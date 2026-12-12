@@ -1,5 +1,5 @@
 import { pool } from "../../config/db";
-import type { Graph } from "../graph/types";
+import type { PipelineGraph } from "../graph/types";
 import type { NodeExecutionResult, NodeExecutionStatus } from "../execution/types";
 import type {
   PersistedNodeResult,
@@ -10,11 +10,12 @@ import type {
 } from "./types";
 
 export interface RunsRepository {
-  createRun(graph: Graph): Promise<RunId>;
+  createRun(graph: PipelineGraph): Promise<RunId>;
   markRunRunning(runId: RunId): Promise<void>;
   insertNodeResult(runId: RunId, result: NodeExecutionResult): Promise<void>;
   finalizeRun(runId: RunId, status: NodeExecutionStatus): Promise<void>;
   getRunById(runId: RunId): Promise<PersistedRunDetail | null>;
+  listRuns(limit: number): Promise<PersistedRun[]>;
 }
 
 // Raw column shapes as returned by node-postgres. Kept private to this
@@ -24,7 +25,7 @@ export interface RunsRepository {
 interface RunRow {
   id: string;
   status: RunStatus;
-  graph: Graph;
+  graph: PipelineGraph;
   created_at: Date;
   started_at: Date | null;
   completed_at: Date | null;
@@ -114,7 +115,7 @@ export function buildNodeResultInsertParams(
   };
 }
 
-export async function createRun(graph: Graph): Promise<RunId> {
+export async function createRun(graph: PipelineGraph): Promise<RunId> {
   const result = await pool.query<{ id: RunId }>(
     `INSERT INTO runs (status, graph) VALUES ('pending', $1::jsonb) RETURNING id`,
     [JSON.stringify(graph)],
@@ -201,10 +202,29 @@ export async function getRunById(runId: RunId): Promise<PersistedRunDetail | nul
   };
 }
 
+/**
+ * The `limit` most recent runs, newest first. `id` breaks ties because
+ * created_at is the inserting transaction's start time, which two runs can
+ * share; without a tiebreaker their relative order could change between
+ * calls.
+ */
+export async function listRuns(limit: number): Promise<PersistedRun[]> {
+  const result = await pool.query<RunRow>(
+    `SELECT id, status, graph, created_at, started_at, completed_at
+     FROM runs
+     ORDER BY created_at DESC, id DESC
+     LIMIT $1`,
+    [limit],
+  );
+
+  return result.rows.map(mapRunRow);
+}
+
 export const runsRepository: RunsRepository = {
   createRun,
   markRunRunning,
   insertNodeResult,
   finalizeRun,
   getRunById,
+  listRuns,
 };
