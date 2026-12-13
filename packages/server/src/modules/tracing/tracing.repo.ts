@@ -2,38 +2,64 @@ import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
 import type {
+  DiffSource,
+  DiffSpan,
   IngestResult,
   IngestSpan,
   ProjectId,
   SpanError,
   SpanId,
   SpanKind,
+  SpanOutline,
   SpanStatus,
   StoredSpan,
-  TraceCursor,
   TraceId,
+  TraceListQuery,
   TraceSummary,
 } from "./types";
-
-export interface ListTracesQuery {
-  /** Rows to return at most. */
-  limit: number;
-  /** Return only traces after this position in newest-first order. */
-  after: TraceCursor | null;
-}
 
 export interface StoredTrace {
   trace: TraceSummary;
   spans: StoredSpan[];
 }
 
+export interface StoredTraceOutline {
+  trace: TraceSummary;
+  spans: SpanOutline[];
+}
+
 /** Every method is scoped to one project: no query can read another's rows. */
 export interface TracingRepository {
   ingestSpans(projectId: ProjectId, spans: readonly IngestSpan[]): Promise<IngestResult>;
-  /** Newest first: started_at DESC, then trace_id DESC. */
-  listTraces(projectId: ProjectId, query: ListTracesQuery): Promise<TraceSummary[]>;
+  /**
+   * Newest first: started_at DESC, then trace_id DESC. `query.limit` rows
+   * at most, after `query.after`, matching `query.filter`.
+   */
+  listTraces(projectId: ProjectId, query: TraceListQuery): Promise<TraceSummary[]>;
   /** The trace and all its spans, or null if this project has no such trace. */
   getTrace(projectId: ProjectId, traceId: TraceId): Promise<StoredTrace | null>;
+  /** Like getTrace, but the spans come without input, output and attributes. */
+  getTraceOutline(projectId: ProjectId, traceId: TraceId): Promise<StoredTraceOutline | null>;
+  /** One span with every field, or null if this project has no such span in that trace. */
+  getSpan(projectId: ProjectId, traceId: TraceId, spanId: SpanId): Promise<StoredSpan | null>;
+  /**
+   * Two traces as GET /v1/diff compares them, read in one snapshot: their
+   * summaries and spans, payloads replaced by hashes. Null for a trace this
+   * project does not have.
+   */
+  getDiffSources(
+    projectId: ProjectId,
+    baseTraceId: TraceId,
+    headTraceId: TraceId,
+  ): Promise<{ base: DiffSource | null; head: DiffSource | null }>;
+}
+
+/**
+ * Escapes LIKE's wildcards (`%`, `_`) and its escape character (`\`)
+ * so user text matches literally. Used with `ESCAPE '\'`.
+ */
+export function escapeLikePattern(text: string): string {
+  return text.replace(/[\\%_]/g, (character) => `\\${character}`);
 }
 
 /**
@@ -78,12 +104,16 @@ export async function lockTraces(
 }
 
 /**
- * All spans arrive as one JSONB array parameter, which keeps a 1000-span
+ * All spans arrive as one JSON array parameter, which keeps a 1000-span
  * batch far below Postgres's 65,535 bind-parameter limit.
  *
- * jsonb_array_elements plus `->` is used instead of jsonb_to_recordset
+ * JSON, not JSONB: input and output are stored as the text they were sent
+ * with, so a replay serves objects back with their keys in the order the
+ * program made them (see migration 006). error and attributes are JSONB.
+ *
+ * json_array_elements plus `->` is used instead of json_to_recordset
  * because the latter turns a JSON null into SQL NULL: `s->'input'` is SQL
- * NULL when the key is absent ("not recorded") and a JSONB null when it
+ * NULL when the key is absent ("not recorded") and a JSON null when it
  * was sent as null ("recorded as null"). `error` carries no such
  * distinction, so its JSON null becomes SQL NULL to satisfy
  * spans_status_error_chk.
@@ -113,14 +143,14 @@ const INSERT_SPANS_SQL = `
     (s->>'sequence')::integer,
     s->'input',
     s->'output',
-    NULLIF(s->'error', 'null'::jsonb),
+    NULLIF((s->'error')::jsonb, 'null'::jsonb),
     s->>'model',
     s->>'provider',
     (s->>'inputTokens')::integer,
     (s->>'outputTokens')::integer,
     (s->>'costUsd')::numeric,
-    s->'attributes'
-  FROM jsonb_array_elements($2::jsonb) AS s
+    (s->'attributes')::jsonb
+  FROM json_array_elements($2::json) AS s
   ON CONFLICT (project_id, trace_id, span_id) DO NOTHING
   RETURNING trace_id`;
 
@@ -136,12 +166,25 @@ const INSERT_SPANS_SQL = `
  * from a failed tool call succeeded, and error_count still records the
  * failure. Until the root arrives there is nothing to defer to, so the
  * trace counts as failed if any span received so far failed.
+ *
+ * Lineage (source_trace_id, replayed_from_span_id) comes from the root
+ * span's agenttrace.replay.* attributes, and only when both are ids: a
+ * malformed value is ignored, never a reason to reject the span.
  */
 const UPSERT_TRACE_SUMMARIES_SQL = `
   INSERT INTO traces (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
-    span_count, error_count, input_tokens, output_tokens, cost_usd, updated_at
+    span_count, error_count, input_tokens, output_tokens, cost_usd,
+    source_trace_id, replayed_from_span_id, updated_at
   )
+  SELECT
+    summary.project_id, summary.trace_id, summary.name, summary.root_span_id, summary.status,
+    summary.started_at, summary.ended_at, summary.span_count, summary.error_count,
+    summary.input_tokens, summary.output_tokens, summary.cost_usd,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.source_trace_id' END,
+    CASE WHEN lineage.lineage_ok THEN summary.root_attributes->>'agenttrace.replay.from_span_id' END,
+    now()
+  FROM (
   SELECT
     s.project_id,
     s.trace_id,
@@ -161,10 +204,22 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     sum(s.input_tokens),
     sum(s.output_tokens),
     sum(s.cost_usd),
-    now()
+    (array_agg(s.attributes ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
+      FILTER (WHERE s.parent_span_id IS NULL))[1]
   FROM spans AS s
   WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[])
   GROUP BY s.project_id, s.trace_id
+  ) AS summary (
+    project_id, trace_id, name, root_span_id, status, started_at, ended_at,
+    span_count, error_count, input_tokens, output_tokens, cost_usd, root_attributes
+  )
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(
+      summary.root_attributes->>'agenttrace.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
+        AND summary.root_attributes->>'agenttrace.replay.from_span_id' ~ '^[0-9a-f]{16}$',
+      false
+    ) AS lineage_ok
+  ) AS lineage
   ON CONFLICT (project_id, trace_id) DO UPDATE SET
     name = EXCLUDED.name,
     root_span_id = EXCLUDED.root_span_id,
@@ -176,28 +231,65 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     input_tokens = EXCLUDED.input_tokens,
     output_tokens = EXCLUDED.output_tokens,
     cost_usd = EXCLUDED.cost_usd,
+    source_trace_id = EXCLUDED.source_trace_id,
+    replayed_from_span_id = EXCLUDED.replayed_from_span_id,
     updated_at = EXCLUDED.updated_at`;
 
 const TRACE_COLUMNS = `
   trace_id, name, root_span_id, status, started_at, ended_at, span_count,
-  error_count, input_tokens, output_tokens, cost_usd, updated_at`;
+  error_count, input_tokens, output_tokens, cost_usd, updated_at,
+  source_trace_id, replayed_from_span_id`;
 
 /**
  * Keyset pagination: the row comparison matches the index order
  * (project_id, started_at DESC, trace_id DESC), so each page is an index
  * range scan however deep it is, unlike OFFSET.
+ *
+ * The SQL is put together from fixed fragments only; every value, the
+ * user's search text included, is a bind parameter. Filters are checked
+ * while walking that index, which stops once a page is full: cheap when
+ * matches are common, a longer scan when they are rare.
  */
-const LIST_TRACES_SQL = `
-  SELECT ${TRACE_COLUMNS} FROM traces
-  WHERE project_id = $1::uuid
-  ORDER BY started_at DESC, trace_id DESC
-  LIMIT $2`;
+export function buildListTracesQuery(
+  projectId: ProjectId,
+  { limit, after, filter }: TraceListQuery,
+): { text: string; values: unknown[] } {
+  const values: unknown[] = [projectId, limit];
+  const conditions = ["project_id = $1::uuid"];
+  const parameter = (value: unknown): string => {
+    values.push(value);
+    return `$${values.length}`;
+  };
 
-const LIST_TRACES_AFTER_SQL = `
+  if (after !== null) {
+    const startTime = parameter(after.startTime);
+    const traceId = parameter(after.traceId);
+    conditions.push(`(started_at, trace_id) < (${startTime}::timestamptz, ${traceId}::text)`);
+  }
+  if (filter.status !== null) {
+    conditions.push(`status = ${parameter(filter.status)}`);
+  }
+  if (filter.nameContains !== null) {
+    conditions.push(
+      `name ILIKE '%' || ${parameter(escapeLikePattern(filter.nameContains))} || '%' ESCAPE '\\'`,
+    );
+  }
+  // Implies source_trace_id IS NOT NULL, so traces_project_source_idx
+  // serves this in index order.
+  const replayOf = filter.replayOf ?? null;
+  if (replayOf !== null) {
+    conditions.push(`source_trace_id = ${parameter(replayOf)}`);
+  }
+
+  return {
+    text: `
   SELECT ${TRACE_COLUMNS} FROM traces
-  WHERE project_id = $1::uuid AND (started_at, trace_id) < ($3::timestamptz, $4::text)
+  WHERE ${conditions.join(" AND ")}
   ORDER BY started_at DESC, trace_id DESC
-  LIMIT $2`;
+  LIMIT $2`,
+    values,
+  };
+}
 
 const GET_TRACE_SQL = `
   SELECT ${TRACE_COLUMNS} FROM traces
@@ -219,6 +311,47 @@ const GET_SPANS_SQL = `
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
 
+/**
+ * GET_SPANS_SQL without the payload columns. payload_bytes is the size of
+ * what was left out as JSONB's text form, which spaces things slightly
+ * differently from the JSON a client receives, hence "approximate".
+ */
+const GET_SPAN_OUTLINES_SQL = `
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         input IS NOT NULL AS has_input, output IS NOT NULL AS has_output,
+         COALESCE(octet_length(input::text), 0)::bigint
+           + COALESCE(octet_length(output::text), 0)::bigint
+           + octet_length(attributes::text)::bigint AS payload_bytes,
+         error, model, provider, input_tokens, output_tokens, cost_usd
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2
+  ORDER BY started_at, sequence NULLS LAST, span_id`;
+
+/** A primary-key lookup. */
+const GET_SPAN_SQL = `
+  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         input IS NOT NULL AS has_input, input,
+         output IS NOT NULL AS has_output, output,
+         error, model, provider, input_tokens, output_tokens, cost_usd, attributes
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
+
+/**
+ * The spans of a trace for the diff, in the order of GET_SPANS_SQL. No
+ * payloads: md5 of each payload's JSONB text instead (normalized, so equal
+ * values hash equally whatever their key order), NULL when not recorded.
+ */
+const GET_DIFF_SPANS_SQL = `
+  SELECT span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+         error->>'type' AS error_type, error->>'message' AS error_message,
+         model, provider, input_tokens, output_tokens, cost_usd,
+         md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
+         attributes->>'agenttrace.replay.source_span_id' AS replay_source_span_id,
+         attributes->>'agenttrace.replay.mode' AS replay_mode
+  FROM spans
+  WHERE project_id = $1::uuid AND trace_id = $2
+  ORDER BY started_at, sequence NULLS LAST, span_id`;
+
 /** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
 interface TraceRow {
   trace_id: TraceId;
@@ -233,6 +366,30 @@ interface TraceRow {
   output_tokens: string | null;
   cost_usd: string | null;
   updated_at: Date;
+  source_trace_id: TraceId | null;
+  replayed_from_span_id: SpanId | null;
+}
+
+interface DiffSpanRow {
+  span_id: SpanId;
+  parent_span_id: SpanId | null;
+  name: string;
+  kind: SpanKind;
+  status: SpanStatus;
+  started_at: Date;
+  ended_at: Date;
+  sequence: number | null;
+  error_type: string | null;
+  error_message: string | null;
+  model: string | null;
+  provider: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: string | null;
+  input_hash: string | null;
+  output_hash: string | null;
+  replay_source_span_id: string | null;
+  replay_mode: string | null;
 }
 
 interface SpanRow {
@@ -258,6 +415,10 @@ interface SpanRow {
   attributes: JsonObject;
 }
 
+type SpanOutlineRow = Omit<SpanRow, "input" | "output" | "attributes"> & {
+  payload_bytes: string;
+};
+
 /**
  * BIGINT and NUMERIC as numbers. Token sums stay far below 2^53, and cost
  * is a float in the API anyway; clients wanting exact decimal arithmetic
@@ -282,6 +443,35 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     outputTokens: toNumberOrNull(row.output_tokens),
     costUsd: toNumberOrNull(row.cost_usd),
     updatedAt: row.updated_at.toISOString(),
+    replayOf:
+      row.source_trace_id !== null && row.replayed_from_span_id !== null
+        ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id }
+        : null,
+  };
+}
+
+function toDiffSpan(row: DiffSpanRow): DiffSpan {
+  return {
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    durationMs: row.ended_at.getTime() - row.started_at.getTime(),
+    sequence: row.sequence,
+    errorType: row.error_type,
+    errorMessage: row.error_message,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    costUsd: toNumberOrNull(row.cost_usd),
+    inputHash: row.input_hash,
+    outputHash: row.output_hash,
+    replaySourceSpanId: row.replay_source_span_id,
+    replayMode: row.replay_mode,
   };
 }
 
@@ -314,6 +504,29 @@ function toStoredSpan(row: SpanRow): StoredSpan {
   }
 
   return span;
+}
+
+function toSpanOutline(row: SpanOutlineRow): SpanOutline {
+  return {
+    traceId: row.trace_id,
+    spanId: row.span_id,
+    parentSpanId: row.parent_span_id,
+    name: row.name,
+    kind: row.kind,
+    status: row.status,
+    startTime: row.started_at.toISOString(),
+    endTime: row.ended_at.toISOString(),
+    sequence: row.sequence,
+    error: row.error,
+    model: row.model,
+    provider: row.provider,
+    inputTokens: row.input_tokens,
+    outputTokens: row.output_tokens,
+    costUsd: toNumberOrNull(row.cost_usd),
+    hasInput: row.has_input,
+    hasOutput: row.has_output,
+    payloadBytes: Number(row.payload_bytes),
+  };
 }
 
 function toError(value: unknown): Error {
@@ -369,53 +582,93 @@ export function createTracingRepository(pool: Pool): TracingRepository {
       }
     },
 
-    async listTraces(projectId, { limit, after }) {
-      const result =
-        after === null
-          ? await pool.query<TraceRow>(LIST_TRACES_SQL, [projectId, limit])
-          : await pool.query<TraceRow>(LIST_TRACES_AFTER_SQL, [
-              projectId,
-              limit,
-              after.startTime,
-              after.traceId,
-            ]);
-
+    async listTraces(projectId, query) {
+      const { text, values } = buildListTracesQuery(projectId, query);
+      const result = await pool.query<TraceRow>(text, values);
       return result.rows.map(toTraceSummary);
     },
 
-    /**
-     * Reads the summary and the spans in one REPEATABLE READ snapshot, so
-     * an ingest landing in between cannot make them disagree (say, a
-     * spanCount of 3 next to 4 spans).
-     */
-    async getTrace(projectId, traceId) {
-      const client = await pool.connect();
-      let brokenConnection: Error | undefined;
+    getTrace(projectId, traceId) {
+      return readTrace(pool, projectId, traceId, GET_SPANS_SQL, toStoredSpan);
+    },
 
-      try {
-        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-        const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
-        const traceRow = traceResult.rows[0];
-        const spanResult =
-          traceRow === undefined
-            ? undefined
-            : await client.query<SpanRow>(GET_SPANS_SQL, [projectId, traceId]);
-        await client.query("COMMIT");
+    getTraceOutline(projectId, traceId) {
+      return readTrace(pool, projectId, traceId, GET_SPAN_OUTLINES_SQL, toSpanOutline);
+    },
 
-        if (traceRow === undefined || spanResult === undefined) {
-          return null;
-        }
-        return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toStoredSpan) };
-      } catch (error) {
-        try {
-          await client.query("ROLLBACK");
-        } catch (rollbackError) {
-          brokenConnection = toError(rollbackError);
-        }
-        throw error;
-      } finally {
-        client.release(brokenConnection);
-      }
+    async getSpan(projectId, traceId, spanId) {
+      const result = await pool.query<SpanRow>(GET_SPAN_SQL, [projectId, traceId, spanId]);
+      const row = result.rows[0];
+      return row === undefined ? null : toStoredSpan(row);
+    },
+
+    async getDiffSources(projectId, baseTraceId, headTraceId) {
+      return inSnapshot(pool, async (client) => {
+        const read = (traceId: TraceId): Promise<DiffSource | null> =>
+          readTraceIn(client, projectId, traceId, GET_DIFF_SPANS_SQL, toDiffSpan);
+        const base = await read(baseTraceId);
+        const head = base === null ? null : await read(headTraceId);
+        return { base, head };
+      });
     },
   };
+}
+
+/**
+ * Runs `work` in one REPEATABLE READ, read-only transaction on a client of
+ * its own, so everything it reads comes from one snapshot.
+ */
+async function inSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  let brokenConnection: Error | undefined;
+
+  try {
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      // The connection is in an unknown state; release(error) below
+      // destroys it instead of returning it to the pool.
+      brokenConnection = toError(rollbackError);
+    }
+    throw error;
+  } finally {
+    client.release(brokenConnection);
+  }
+}
+
+/**
+ * Reads a trace's summary and its spans in one REPEATABLE READ snapshot, so
+ * an ingest landing in between cannot make them disagree (say, a
+ * spanCount of 3 next to 4 spans).
+ */
+async function readTrace<Row extends object, Span>(
+  pool: Pool,
+  projectId: ProjectId,
+  traceId: TraceId,
+  spansSql: string,
+  toSpan: (row: Row) => Span,
+): Promise<{ trace: TraceSummary; spans: Span[] } | null> {
+  return inSnapshot(pool, (client) => readTraceIn(client, projectId, traceId, spansSql, toSpan));
+}
+
+/** A trace's summary and spans, read with `client`; null if the project has no such trace. */
+async function readTraceIn<Row extends object, Span>(
+  client: Pick<PoolClient, "query">,
+  projectId: ProjectId,
+  traceId: TraceId,
+  spansSql: string,
+  toSpan: (row: Row) => Span,
+): Promise<{ trace: TraceSummary; spans: Span[] } | null> {
+  const traceResult = await client.query<TraceRow>(GET_TRACE_SQL, [projectId, traceId]);
+  const traceRow = traceResult.rows[0];
+  if (traceRow === undefined) {
+    return null;
+  }
+  const spanResult = await client.query<Row>(spansSql, [projectId, traceId]);
+  return { trace: toTraceSummary(traceRow), spans: spanResult.rows.map(toSpan) };
 }

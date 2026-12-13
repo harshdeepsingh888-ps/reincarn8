@@ -14,16 +14,23 @@ agent framework, and TypeScript comes first.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
-**Status:** Phases 1 and 2 are done. The server stores spans and serves
+| Traces | A failed tool call, and why |
+| --- | --- |
+| ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) |
+
+**Status:** Phases 1 to 4 are done. The server stores spans and serves
 traces, and the TypeScript SDK,
 [`@agenttrace/sdk`](packages/sdk/README.md), records them from your code,
 with OpenAI and Anthropic calls traced automatically. You can also send
 spans with plain HTTP. The wire contract is in
-[docs/INGESTION_API.md](docs/INGESTION_API.md).
+[docs/INGESTION_API.md](docs/INGESTION_API.md). The trace viewer shows
+where a run failed, why, and what it cost. **Replay** re-runs a recorded
+trace from any step, serving the steps before it from the recording, and
+the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
 
 ## Quickstart
 
-You need Node.js 20 or later and Docker.
+You need Node.js 20.19 or later (or 22.12 or later) and Docker.
 
 1. Start PostgreSQL 16:
 
@@ -105,6 +112,109 @@ call failed, but the retry succeeded and the agent answered. Its 4 steps
 come back as children of `weather-agent`, in the order they ran, with the
 token counts of both LLM calls.
 
+## Open the trace viewer
+
+Build once, then start the server. It serves the viewer and the API on
+the same port:
+
+```bash
+npm run build
+npm start          # http://localhost:4000
+```
+
+Open http://localhost:4000 and connect with the key from step 4. The
+server URL defaults to the page's own address.
+
+- **Traces** lists runs, newest first: status, duration, spans, errors,
+  tokens and cost. Filter by status or name; both stay in the URL, so a
+  filtered list can be shared. **Live** polls for new runs every 3
+  seconds while the tab is visible.
+- **A trace** shows its span tree next to a timeline. Failed spans are
+  red; **Jump to first error** goes to the earliest one. Select a span (or
+  use the arrow keys and Enter) to see its error and stack, its input and
+  output, and its attributes. LLM calls read as a transcript (OpenAI Chat
+  Completions, Anthropic Messages, OpenAI Responses), with the raw JSON a
+  click away.
+
+If `packages/web/dist` is missing, `npm start` serves only the API and says
+so once at startup.
+
+To work on the viewer, run the server and Vite side by side:
+
+```bash
+npm run dev        # API on :4000
+npm run dev:web    # viewer on http://localhost:5173, proxying /v1 to :4000
+```
+
+### Where the API key is kept
+
+The viewer keeps the key in this browser's `localStorage`, so a reload does
+not ask for it again. **Disconnect** removes it, and so does any 401 (a
+revoked key sends you back to Connect with an explanation). The key is sent
+only in the `Authorization` header, never in a URL.
+
+Anything running in the page can read `localStorage`, so the viewer treats
+agent payloads as untrusted: every input, output, error and attribute is
+rendered as text. It never renders HTML or Markdown from them, so
+`<img src=x onerror=alert(1)>` shows up as those characters. The server's
+Content-Security-Policy allows scripts, styles and connections only from
+its own origin, so injected markup could neither run nor send the key
+elsewhere. More in [packages/web/README.md](packages/web/README.md).
+
+## Replay a run from any step
+
+With the example's trace recorded, replay it from the `get_weather` call that
+failed, this time with the weather API fixed:
+
+```bash
+npm run replay -w examples/basic-agent -- <traceId>
+```
+
+```text
+Replaying trace ed557996c584499e0cb5ee691c4aec5b from span 02ac7f017f57558b, with the weather API fixed.
+
+  agent weather-agent     ran live (70 ms)
+    llm chat gpt-4o-mini  served from recording (0 ms, $0)
+    tool get_weather      ran live (27 ms)
+    llm chat gpt-4o-mini  ran live (33 ms)
+
+Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
+
+Divergences (1):
+  missing_call: The recorded tool "get_weather" (ad8f059854b78d97) was not called in the replay
+
+Replay trace ID: 3d77586044a22b5dbcc147c36edfaac6 (4 spans sent, 0 dropped)
+Compare it with the recording in the web UI:
+  http://localhost:4000/diff?base=ed557996c584499e0cb5ee691c4aec5b&head=3d77586044a22b5dbcc147c36edfaac6
+```
+
+The first LLM call was served from the recording: no network, no tokens.
+`get_weather` and everything after it ran live. The tool succeeded this
+time, so the retry the recording has never happened. Open the printed link
+(the server from [Open the trace viewer](#open-the-trace-viewer) serves it)
+to compare the two runs:
+
+![The diff page: the replay's first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence, the retry only in the recording](docs/screenshots/diff.png)
+
+In your own code, wrap the agent's entry point in `at.replay`. Every span in
+the viewer has **Replay from here**, which gives you this snippet with the
+IDs filled in:
+
+```ts
+const result = await at.replay(
+  { sourceTraceId: "<trace id>", fromSpanId: "<span id>" },
+  () => runMyAgent(question),
+);
+await at.flush();
+console.log(result.traceId, result.divergences);
+```
+
+Wrap anything with side effects (email, payments, writes) as kind `"tool"`:
+tools are served before the replay point, and after it a tool call with a
+new input is blocked unless you allow it with `liveTools`. What can be
+replayed, the limitations and the whole API are in
+[docs/REPLAY.md](docs/REPLAY.md).
+
 ## Send and fetch a trace with HTTP
 
 [`examples/trace.json`](examples/trace.json) holds a 3-span trace:
@@ -156,10 +266,13 @@ curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | Route | Auth | Purpose |
 | --- | --- | --- |
 | `POST /v1/spans` | API key | Ingest 1–1000 spans. Idempotent and all-or-nothing |
-| `GET /v1/traces?limit=&cursor=` | API key | List traces, newest first, with keyset pagination |
-| `GET /v1/traces/:traceId` | API key | One trace: summary, span tree and orphans |
+| `GET /v1/traces?limit=&cursor=&status=&q=&replayOf=` | API key | List traces, newest first, with keyset pagination. Filter by status, by name, and to the replays of a trace |
+| `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree and orphans. `payloads=false` leaves out inputs, outputs and attributes |
+| `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
+| `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
+| `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
 | `GET /health` | none | Liveness check |
-| `/runs` | none | Legacy DAG-runs API. Phase 4 (replay) replaces it |
+| `GET /`, `/connect`, `/traces/...`, `/diff` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
 
 Every field, limit and status code is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md).
@@ -174,6 +287,8 @@ Every field, limit and status code is in
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
 | `AGENTTRACE_BASE_URL` | `http://localhost:4000` | The server the SDK sends spans to |
+| `AGENTTRACE_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
+| `AGENTTRACE_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
 
 ## Tests
 
@@ -189,9 +304,20 @@ need PostgreSQL are skipped, with a message saying so, unless
 tests apply the migrations to that database first. Two suites need it:
 
 - the server's integration tests;
-- the end-to-end test in `examples/basic-agent`. It runs the example agent
-  against the server app, started in the test process, sends the spans over
-  HTTP, and checks the trace it reads back.
+- the end-to-end tests in `examples/basic-agent`. They run the example agent
+  against the server app, started in the test process, send the spans over
+  HTTP, and check the trace they read back. The replay tests record a run,
+  replay it (from the failed tool with the API fixed, from the last LLM call,
+  with a tool blocked and then allowed), and check the replay's steps, its
+  divergences and `GET /v1/diff`. Another records inputs that PostgreSQL
+  stores differently from how they were sent (key order, unicode, NUL, lone
+  surrogates, floats such as `1.0` and `1e21`, a value cut by
+  `maxPayloadBytes`) and checks that the replay still matches every one.
+
+The viewer's tests (Vitest and Testing Library, in `packages/web`) cover the
+waterfall maths, tree flattening, the transcript parsers, the API client's
+errors, and the pages, including that a payload of HTML is rendered as
+text.
 
 A contract test in the server package checks that whatever an application
 hands the SDK (circular objects, BigInt, NUL characters, 5 MB strings),
@@ -205,6 +331,48 @@ docker compose exec postgres createdb -U postgres agenttrace_test
 TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm test
 ```
 
+### Browser tests
+
+Playwright tests drive the real viewer. They build the UI, migrate the test
+database, create a project and key, start the server on port 4100, and run
+the example agent three times. In a second project they record the example
+once more and replay it with `npm run replay`'s script.
+
+- The smoke test connects in Chromium, opens a trace, checks its 5 spans,
+  selects the failed `get_weather` span and finds its `WeatherTimeoutError`,
+  then checks that **Jump to first error** moves keyboard focus to the tree.
+- The diff test, in light and in dark mode, opens the replay, follows
+  **Compare with source**, checks the summary, and checks that **Jump to
+  first divergence** moves focus to the failed `get_weather` call, which
+  changed from error to ok.
+
+They fail on any console error or CSP violation. Their screenshots go to
+`packages/web/test-results/`, so a run leaves the working tree unchanged.
+
+```bash
+npx playwright install chromium    # once
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test npm run test:e2e
+```
+
+In PowerShell, set the variable first:
+
+```powershell
+$env:TEST_DATABASE_URL = "postgresql://postgres:postgres@127.0.0.1:5432/agenttrace_test"
+npm run test:e2e
+```
+
+They are skipped unless `TEST_DATABASE_URL` is set. (`npm run test:e2e` sets
+`E2E=1` itself, through a small node launcher; a bare `npx playwright test`
+skips the tests unless `E2E=1` is set too.)
+
+To refresh the README's screenshots in `docs/screenshots/` (the trace list,
+a trace, and the diff), run the same tests with `UPDATE_SCREENSHOTS=1`,
+which this script sets for you on any shell:
+
+```bash
+npm run screenshots -w packages/web
+```
+
 ## Layout
 
 The repository is an npm workspace. Run every command above from the root:
@@ -214,20 +382,21 @@ it delegates to the right package.
 | --- | --- |
 | `packages/server/` | The API server, `@agenttrace/server` |
 | `packages/sdk/` | The TypeScript SDK, `@agenttrace/sdk` |
-| `examples/basic-agent/` | An example agent traced with the SDK |
-| `docs/` | The vision and the ingestion contract |
+| `packages/web/` | The trace viewer, `@agenttrace/web` (React, Vite) |
+| `examples/basic-agent/` | An example agent traced with the SDK, and a script that replays it |
+| `docs/` | The vision, the ingestion contract, replay, and screenshots |
 
 The server source is under `packages/server/src/`.
 
 | Path | Contents |
 | --- | --- |
-| `modules/tracing/` | Span validation, ingestion, trace queries, tree building, cursors |
+| `modules/tracing/` | Span validation, ingestion, trace queries, tree building, cursors, cassettes, the trace diff |
 | `modules/auth/` | API keys and the bearer-token middleware |
 | `middleware/` | The shared JSON error handler |
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |
+| `web/` | Serving the built viewer, and the security headers |
 | `scripts/` | `create-key.ts`, behind `npm run keys:create` |
-| `modules/runs/`, `execution/`, `nodes/`, `graph/` | Legacy DAG executor. Roadmap Phase 4 replaces it |
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.
