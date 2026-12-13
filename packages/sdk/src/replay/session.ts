@@ -8,7 +8,7 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import { legacyBinaryValue, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -17,6 +17,7 @@ import type {
   CassetteSpan,
   ReplayDivergence,
   ReplayDivergenceKind,
+  ReplayDivergenceRegion,
   ReplayMode,
   ReplayResult,
   ReplayStep,
@@ -115,11 +116,25 @@ function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNod
  * the size limit carries the same hash of its whole value in its marker.
  */
 export function liveInputHash(input: { value: unknown } | undefined): string {
+  return liveInputHashes(input).hash;
+}
+
+/**
+ * liveInputHash, and `legacy`: the hash of the input as a recording from
+ * before binary hashes holds it ("[Binary N bytes]"), when the input has
+ * binary data. A recorded input equal to either is the same input, so an
+ * old recording still matches, its binaries compared by length only.
+ */
+export function liveInputHashes(input: { value: unknown } | undefined): { hash: string; legacy: string | undefined } {
   if (input === undefined) {
-    return ABSENT;
+    return { hash: ABSENT, legacy: undefined };
   }
   const value = toJsonValue(input.value);
-  return value === undefined ? ABSENT : canonicalSha256(value);
+  if (value === undefined) {
+    return { hash: ABSENT, legacy: undefined };
+  }
+  const legacy = legacyBinaryValue(value);
+  return { hash: canonicalSha256(value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
 }
 
 /**
@@ -149,7 +164,8 @@ export interface SessionSettings {
  */
 export class ReplaySession {
   readonly cassette: Cassette;
-  readonly point: SourceNode;
+  /** The replay point; undefined in a full replay, where every call is "before". */
+  readonly point: SourceNode | undefined;
   private readonly root: SourceNode;
   private readonly nodes: SourceNode[] = [];
   private readonly pointAncestors = new Set<SourceNode>();
@@ -166,7 +182,7 @@ export class ReplaySession {
 
   constructor(
     cassette: Cassette,
-    fromSpanId: string,
+    fromSpanId: string | undefined,
     readonly settings: SessionSettings,
   ) {
     this.cassette = cassette;
@@ -222,6 +238,11 @@ export class ReplaySession {
     this.root = build(firstRoot, undefined);
     this.nodes.sort((a, b) => a.span.sequence - b.span.sequence);
 
+    if (fromSpanId === undefined) {
+      this.point = undefined;
+      this.checkNeededRecordings();
+      return;
+    }
     if (!isSpanId(fromSpanId) || !byId.has(fromSpanId)) {
       throw new ReplaySetupError(
         "span_not_found",
@@ -312,7 +333,7 @@ export class ReplaySession {
     if (this.pointAncestors.has(node)) {
       return "ancestor";
     }
-    return node.span.sequence < this.point.span.sequence ? "before" : "after";
+    return this.point === undefined || node.span.sequence < this.point.span.sequence ? "before" : "after";
   }
 
   /** The recorded input's hash; null when it cannot be compared. */
@@ -359,16 +380,19 @@ export class ReplaySession {
     parent: SourceNode,
     call: ReplayCall,
     liveHash: string | undefined,
+    legacyHash: string | undefined,
   ): { node: SourceNode; outcome: "equal" | "unverified" | "mismatch" } | undefined {
     const group = parent.groups.get(groupKey(call.kind, call.name));
     if (group === undefined) {
       return undefined;
     }
-    if (liveHash !== undefined) {
-      const bucket = this.byHash(group).get(liveHash);
-      const equal = bucket === undefined ? undefined : firstUnconsumed(bucket);
-      if (equal !== undefined) {
-        return { node: equal, outcome: "equal" };
+    for (const hash of [liveHash, legacyHash]) {
+      if (hash !== undefined) {
+        const bucket = this.byHash(group).get(hash);
+        const equal = bucket === undefined ? undefined : firstUnconsumed(bucket);
+        if (equal !== undefined) {
+          return { node: equal, outcome: "equal" };
+        }
       }
     }
     const node = firstUnconsumed(group);
@@ -408,6 +432,7 @@ export class ReplaySession {
     }
     this.addDivergence({
       kind: "unexpected_trace",
+      region: this.pointStarted ? "after" : "before",
       name,
       spanKind: "agent",
       message: `A second trace, ${JSON.stringify(name)}, started inside the replayed function; it is recorded as a normal trace`,
@@ -433,7 +458,9 @@ export class ReplaySession {
     parent: SpanReplay | undefined,
     sink: ReplayAttributeSink,
   ): SpanReplay {
-    const liveHash = this.settings.captureContent ? liveInputHash(call.input) : undefined;
+    const hashes = this.settings.captureContent ? liveInputHashes(call.input) : undefined;
+    const liveHash = hashes?.hash;
+    const legacyHash = hashes?.legacy;
     let source: SourceNode | undefined;
     let divergence: { kind: ReplayDivergenceKind; message: string } | undefined;
     let comparison: "equal" | "unverified" | "mismatch" | undefined;
@@ -451,10 +478,11 @@ export class ReplaySession {
         comparison = "unverified";
       } else {
         const hash = this.sourceHash(this.root);
-        comparison = hash === null ? "unverified" : hash === liveHash ? "equal" : "mismatch";
+        comparison =
+          hash === null ? "unverified" : hash === liveHash || hash === legacyHash ? "equal" : "mismatch";
       }
     } else if (parent.source !== undefined && parent.action === "run") {
-      const found = this.match(parent.source, call, liveHash);
+      const found = this.match(parent.source, call, liveHash, legacyHash);
       if (found !== undefined) {
         source = found.node;
         comparison = found.outcome;
@@ -481,6 +509,10 @@ export class ReplaySession {
     if (source !== undefined) {
       source.consumed = true;
     }
+    // When it happened, not where the matched span was recorded: decided
+    // before a replay point that starts now marks the run as past it.
+    const divergenceRegion: ReplayDivergenceRegion =
+      source !== undefined && source === this.point ? "point" : this.pointStarted ? "after" : "before";
     const region = source === undefined ? undefined : this.region(source);
     if (region === "point") {
       this.pointStarted = true;
@@ -509,6 +541,7 @@ export class ReplaySession {
     if (divergence !== undefined) {
       const recorded: ReplayDivergence = {
         kind: divergence.kind,
+        region: divergenceRegion,
         name: call.name,
         spanKind: call.kind,
         spanId,
@@ -533,7 +566,9 @@ export class ReplaySession {
     }
     if (parent === undefined) {
       sink.setSdkAttribute(REPLAY_SOURCE_TRACE_ATTRIBUTE, this.cassette.trace.traceId);
-      sink.setSdkAttribute(REPLAY_FROM_SPAN_ATTRIBUTE, this.point.span.spanId);
+      if (this.point !== undefined) {
+        sink.setSdkAttribute(REPLAY_FROM_SPAN_ATTRIBUTE, this.point.span.spanId);
+      }
     }
 
     return { session: this, source, action: decided.action, mode: decided.mode, error, step };
@@ -617,6 +652,9 @@ export class ReplaySession {
         if (expected) {
           this.divergences.push({
             kind: "missing_call",
+            // Never made, so placed where it was recorded: a call recorded
+            // after the replay point no longer being made is expected.
+            region: this.region(node) === "after" ? "after" : "before",
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
@@ -624,13 +662,15 @@ export class ReplaySession {
           });
         }
       }
-      if (!this.pointStarted) {
+      const point = this.point;
+      if (point !== undefined && !this.pointStarted) {
         this.divergences.push({
           kind: "replay_point_not_reached",
-          name: this.point.span.name,
-          spanKind: this.point.span.kind,
-          sourceSpanId: this.point.span.spanId,
-          message: `The replay never reached ${this.point.span.kind} ${JSON.stringify(this.point.span.name)} (${this.point.span.spanId})`,
+          region: "point",
+          name: point.span.name,
+          spanKind: point.span.kind,
+          sourceSpanId: point.span.spanId,
+          message: `The replay never reached ${point.span.kind} ${JSON.stringify(point.span.name)} (${point.span.spanId})`,
         });
       }
       this.finished = true;
@@ -643,9 +683,9 @@ export class ReplaySession {
     return {
       traceId: this.replayTraceId ?? zeroTraceId,
       sourceTraceId: this.cassette.trace.traceId,
-      fromSpanId: this.point.span.spanId,
+      fromSpanId: this.point?.span.spanId ?? null,
       outcome,
-      reachedReplayPoint: this.pointStarted,
+      reachedReplayPoint: this.point === undefined ? null : this.pointStarted,
       inputsVerified: this.inputsVerified,
       divergences: [...this.divergences],
       calls,

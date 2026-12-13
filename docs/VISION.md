@@ -52,10 +52,13 @@ These are deliberately out of scope until replay works end to end:
    compare the two runs; see [REPLAY.md](REPLAY.md). It retired the earlier DAG executor and node types (`runs/`,
    `execution/`, `nodes/` and the `/runs` API), whose tables migration 004
    drops.
-5. **Traces-as-tests.** A CLI and a GitHub Action.
-6. **Later.**
+5. **Traces as tests** (done). `@agenttrace/sdk/testing`, the `agenttrace`
+   CLI, a GitHub Action, and Vercel AI SDK support; see [TESTING.md](TESTING.md).
+6. **Self-hosting and OpenTelemetry** (done). A Docker image and compose
+   file ([SELF_HOSTING.md](SELF_HOSTING.md)), and OTLP/HTTP JSON ingestion
+   ([OTLP.md](OTLP.md)).
+7. **Later.**
    - Python SDK
-   - OpenTelemetry (OTLP) ingestion
    - evals
    - hosted cloud
 
