@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "../../shared/json";
+import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
 
 /**
  * OTLP/HTTP JSON (ExportTraceServiceRequest) to the span wire format of
@@ -35,8 +35,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** An OTLP AnyValue as JSON. 64-bit integers stay strings when a number would lose digits. */
-export function anyValue(value: unknown): JsonValue {
+/**
+ * An OTLP AnyValue as JSON. 64-bit integers stay strings when a number would
+ * lose digits. `depth` counts the arrays and objects around the value.
+ *
+ * Depth is the validator's to judge, by the rule of /v1/spans: input, output
+ * and attributes (the attributes object itself counting as a level) may nest
+ * MAX_JSON_DEPTH levels. A value deeper than that fits no field, so it is
+ * converted only to MAX_JSON_DEPTH + 1 levels, the last one empty: the
+ * recursion stays shallow, and its span is rejected on its own, in
+ * partialSuccess.
+ */
+export function anyValue(value: unknown, depth = 0): JsonValue {
   if (!isRecord(value)) {
     return null;
   }
@@ -60,12 +70,18 @@ export function anyValue(value: unknown): JsonValue {
     // "NaN", "Infinity": not JSON numbers.
     return value.doubleValue;
   }
+  if (isRecord(value.arrayValue) && depth >= MAX_JSON_DEPTH) {
+    return [];
+  }
+  if (isRecord(value.kvlistValue) && depth >= MAX_JSON_DEPTH) {
+    return {};
+  }
   if (isRecord(value.arrayValue)) {
     const values = value.arrayValue.values;
-    return Array.isArray(values) ? values.map(anyValue) : [];
+    return Array.isArray(values) ? values.map((item) => anyValue(item, depth + 1)) : [];
   }
   if (isRecord(value.kvlistValue)) {
-    return Object.fromEntries(readAttributes(value.kvlistValue.values));
+    return Object.fromEntries(readAttributes(value.kvlistValue.values, depth + 1));
   }
   if (typeof value.bytesValue === "string") {
     return value.bytesValue;
@@ -74,14 +90,14 @@ export function anyValue(value: unknown): JsonValue {
 }
 
 /** OTLP KeyValue[] as a map; later keys win, as in the SDKs. */
-function readAttributes(list: unknown): Attributes {
+function readAttributes(list: unknown, depth = 0): Attributes {
   const attributes: Attributes = new Map();
   if (!Array.isArray(list)) {
     return attributes;
   }
   for (const entry of list) {
     if (isRecord(entry) && typeof entry.key === "string") {
-      attributes.set(entry.key, anyValue(entry.value));
+      attributes.set(entry.key, anyValue(entry.value, depth));
     }
   }
   return attributes;

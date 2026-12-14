@@ -71,6 +71,10 @@ To also replay these runs, use [`agentTraceMiddleware` and `traceTools`](AI_SDK.
 
 Error bodies are a `google.rpc.Status` in JSON, as OTLP specifies.
 
+A span with more than 256 attributes after conversion is rejected on its own, in `partialSuccess`. OpenTelemetry SDKs keep 128 by default.
+
+A span whose attributes nest arrays and objects more than 128 levels deep is rejected on its own too, by the rule of `POST /v1/spans`. The attributes object counts as a level, so an attribute value (an `arrayValue` or `kvlistValue`) may nest 127 levels. A value nested deeper, even far deeper, rejects only its span; the rest of the export is stored.
+
 Each span is validated on its own:
 - An invalid span is rejected alone. The rest of the export is stored.
 - A span that repeats an earlier span's ids in the same export is rejected.

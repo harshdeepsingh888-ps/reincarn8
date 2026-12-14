@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { after, before, describe, test, type TestContext } from "node:test";
@@ -13,6 +14,7 @@ import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { anyValue, nanosToTimestamp } from "../src/modules/otlp/otlp-convert";
+import { exceedsJsonDepth, MAX_JSON_DEPTH } from "../src/shared/json";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
 import { getCassette, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../src/modules/tracing/types";
@@ -50,7 +52,7 @@ async function startApp(t: TestContext, ingestMaxBodyBytes = 5 * 1024 * 1024) {
     server.close();
   });
   const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  async function post(body: string, headers: Record<string, string> = {}) {
+  async function post(body: string | Uint8Array<ArrayBuffer>, headers: Record<string, string> = {}) {
     const response = await fetch(`${baseUrl}/otlp/v1/traces`, {
       method: "POST",
       headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json", ...headers },
@@ -243,6 +245,112 @@ test("anyValue and nanosToTimestamp", () => {
   assert.equal(nanosToTimestamp("soon"), undefined);
 });
 
+/** An OTLP AnyValue of `depth` nested arrays, as JSON text. */
+function nestedAnyValue(depth: number): string {
+  return '{"arrayValue":{"values":['.repeat(depth) + '{"stringValue":"x"}' + "]}}".repeat(depth);
+}
+
+/**
+ * An export with one span per entry, named `name`, whose attribute "deep"
+ * is the AnyValue JSON text `value`. The values are spliced in as text:
+ * JSON.stringify would overflow the stack on the deepest.
+ */
+function exportWithAttributes(entries: ReadonlyArray<{ name: string; value: string }>): string {
+  const spans = entries.map(({ name }, index) => ({
+    traceId: "5b8efff798038103d269b633813fc60c",
+    spanId: (index + 1).toString(16).padStart(16, "0"),
+    name,
+    startTimeUnixNano: "1767225600000000000",
+    endTimeUnixNano: "1767225601000000000",
+    attributes: [{ key: "deep", value: `@VALUE${index}@` }],
+  }));
+  let text = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans }] }] });
+  entries.forEach(({ value }, index) => {
+    text = text.replace(`"@VALUE${index}@"`, () => value);
+  });
+  return text;
+}
+
+test("an attribute nested too deep rejects only its own span, at the limit /v1/spans has", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(
+    exportWithAttributes([
+      { name: "flat", value: '{"stringValue":"x"}' },
+      { name: "127 levels", value: nestedAnyValue(127) },
+      { name: "128 levels", value: nestedAnyValue(128) },
+      { name: "129 levels", value: nestedAnyValue(129) },
+      { name: "100,000 levels", value: nestedAnyValue(100_000) },
+    ]),
+  );
+  assert.equal(response.status, 200);
+  // The attributes object is a level too, as on /v1/spans: a value nested
+  // 127 levels makes attributes 128 deep, the most a span may hold. The
+  // message is the /v1/spans validator's own.
+  const tooDeep = "attributes must not be nested more than 128 levels deep";
+  assert.deepEqual(response.body, {
+    partialSuccess: {
+      rejectedSpans: "3",
+      errorMessage: `3 of 5 spans were rejected: span 2 (128 levels): ${tooDeep}; span 3 (129 levels): ${tooDeep}; span 4 (100,000 levels): ${tooDeep}`,
+    },
+  });
+  assert.deepEqual(
+    batches.map((batch) => batch.map((span) => span.name)),
+    [["flat", "127 levels"]],
+  );
+  const kept = batches[0]?.[1]?.attributes.deep;
+  assert.equal(exceedsJsonDepth(kept, 127), false, "stored whole, all 127 levels");
+  assert.equal(exceedsJsonDepth(kept, 126), true);
+});
+
+test("anyValue converts at most one level past the limit, so validation rejects a deeper value without walking it", () => {
+  const atLimit = anyValue(JSON.parse(nestedAnyValue(MAX_JSON_DEPTH)) as unknown);
+  assert.equal(exceedsJsonDepth(atLimit, MAX_JSON_DEPTH), false, "converted whole");
+  assert.equal(exceedsJsonDepth(atLimit, MAX_JSON_DEPTH - 1), true);
+  for (const depth of [MAX_JSON_DEPTH + 1, 100_000]) {
+    const deeper = anyValue(JSON.parse(nestedAnyValue(depth)) as unknown);
+    assert.equal(exceedsJsonDepth(deeper, MAX_JSON_DEPTH), true, `${depth} levels: too deep for any field`);
+    assert.equal(exceedsJsonDepth(deeper, MAX_JSON_DEPTH + 1), false, `${depth} levels: cut one level past the limit`);
+  }
+});
+
+test("a gzip body that inflates past the limit is a 413", async (t) => {
+  const { batches, post } = await startApp(t, 64 * 1024);
+  const response = await post(new Uint8Array(gzipSync(" ".repeat(8 * 1024 * 1024))), { "content-encoding": "gzip" });
+  assert.equal(response.status, 413);
+  assert.equal(response.body.code, 3);
+  assert.equal(batches.length, 0);
+});
+
+test("a 500 is a fixed google.rpc.Status, without the error's message", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const failure = new Error("syntax error at or near \"INSERT INTO spans\"");
+  const server = createApp({
+    v1: {
+      findProjectIdByApiKey: async () => PROJECT,
+      ingestSpans: () => Promise.reject(failure),
+      listTraces: notUsed,
+      getTraceDetail: notUsed,
+      getTraceOutline: notUsed,
+      getSpan: notUsed,
+      getCassette: notUsed,
+      getDiff: notUsed,
+      ingestMaxBodyBytes: 1024 * 1024,
+    },
+  }).listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/otlp/v1/traces`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${KEY}`, "content-type": "application/json" },
+    body: JSON.stringify(fixture("genai-semconv.json")),
+  });
+  assert.equal(response.status, 500);
+  assert.deepEqual(await response.json(), { code: 13, message: "Internal server error" });
+});
+
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || undefined;
 
 describe(
@@ -287,6 +395,28 @@ describe(
       };
     });
     after(async () => close());
+
+    test("a /v1/spans input nested 100,000 levels deep is a 400, before it reaches PostgreSQL", async () => {
+      const span = {
+        traceId: randomUUID().replaceAll("-", ""),
+        spanId: "a1b2c3d4e5f60718",
+        name: "deep",
+        kind: "function",
+        status: "ok",
+        startTime: "2026-01-01T00:00:00.000Z",
+        endTime: "2026-01-01T00:00:01.000Z",
+        input: "@NESTED@",
+      };
+      const body = JSON.stringify({ spans: [span] }).replace('"@NESTED@"', () => "[".repeat(100_000) + "]".repeat(100_000));
+      const response = await fetch(`${baseUrl}/v1/spans`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+        body,
+      });
+      assert.equal(response.status, 400);
+      const stored = await pool.query("SELECT 1 FROM spans WHERE trace_id = $1", [span.traceId]);
+      assert.equal(stored.rowCount, 0);
+    });
 
     test("stored once, read back as a trace, and not replayable (no sequence)", async () => {
       const body = JSON.stringify(fixture("vercel-ai-sdk.json"));
