@@ -11,6 +11,7 @@ written here is not part of the contract.
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
 - [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
+- [GET /v1/pricing](#get-v1pricing): the prices costs are estimated from
 - [Example](#example)
 
 ## Conventions
@@ -161,7 +162,7 @@ but rejects only that span, in `partialSuccess`. See [OTLP.md](OTLP.md).
 | `provider` | string or null | no | 1 to 256 characters, for example `"anthropic"` |
 | `inputTokens` | integer or null | no | 0 to 2147483647 |
 | `outputTokens` | integer or null | no | 0 to 2147483647 |
-| `costUsd` | number or null | no | At least 0 and below 1,000,000. Stored with 8 decimal places, so smaller fractions are rounded |
+| `costUsd` | number or null | no | At least 0 and below 1,000,000. Stored with 8 decimal places, so smaller fractions are rounded. When an `llm` span has none, the server may estimate it from the model's list price: see [docs/COSTS.md](COSTS.md) |
 | `attributes` | object or null | no | Any JSON object. Defaults to `{}`. Use it for everything else, ideally with OpenTelemetry attribute names such as `gen_ai.request.temperature` |
 
 Character counts are UTF-16 code units, as JavaScript's `string.length`
@@ -243,7 +244,11 @@ The error's `field` gives the path, for example `input.messages[1].content`.
 
 Attribute keys starting with `agenttrace.` belong to AgentTrace. The SDK
 sets them, over an application attribute of the same name. Other clients
-should not send them unless they mean what is listed here.
+should not send them unless they mean what is listed here. The table also
+lists the OpenTelemetry-style `gen_ai.usage.cache_*` attributes and the
+`anthropic.usage.cache_creation.*` and `openai.usage.cache_creation.*`
+attributes the SDKs set on LLM spans:
+send them with the meaning given here.
 
 | Key | On | Value |
 | --- | --- | --- |
@@ -255,15 +260,110 @@ should not send them unless they mean what is listed here.
 | `agenttrace.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
 | `agenttrace.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
 | `agenttrace.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
+| `agenttrace.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
+| `agenttrace.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
+| `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
+| `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
+| `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 5-minute cache entry, a non-negative integer |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 1-hour cache entry, a non-negative integer |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 30-minute retention (OpenAI's default), a non-negative integer |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 12-hour retention, a non-negative integer |
 
-The server reads two of them: a trace whose root span has both
+The server reads some of them. A trace whose root span has both
 `agenttrace.replay.source_trace_id` and `agenttrace.replay.from_span_id`,
 each a well-formed ID, is a replay of that trace from that span
 ([`replayOf`](#trace-summary)). A malformed value is kept in the span's
 attributes and otherwise ignored; it never rejects the span. The diff pairs
 a replay's spans with recorded ones through `agenttrace.replay.source_span_id`
 and marks served ones by `agenttrace.replay.mode`. See
-[REPLAY.md](REPLAY.md).
+[REPLAY.md](REPLAY.md). Cost estimates read `agenttrace.replay.mode`,
+`agenttrace.llm.service_tier`, `agenttrace.llm.speed` and the cache
+attributes: see [COSTS.md](COSTS.md).
+
+**Token usage on LLM spans.** `inputTokens` is every prompt token of the
+call, cached ones included, and `provider` is `"openai"` or `"anthropic"`
+for those vendors. The two `gen_ai.usage.cache_*` attributes split out the
+cached part, and are present only when the provider reported the count (0
+when it reported 0). The SDKs set them from these fields:
+
+| Attribute | OpenAI | Anthropic | Vercel AI SDK |
+| --- | --- | --- | --- |
+| `gen_ai.usage.cache_read.input_tokens` | `usage.prompt_tokens_details.cached_tokens` (Chat Completions), `usage.input_tokens_details.cached_tokens` (Responses) | `usage.cache_read_input_tokens` | `usage.inputTokens.cacheRead` |
+| `gen_ai.usage.cache_creation.input_tokens` | `usage.prompt_tokens_details.cache_write_tokens` (Chat Completions) or `usage.input_tokens_details.cache_write_tokens` (Responses) | `usage.cache_creation_input_tokens` | `usage.inputTokens.cacheWrite` |
+
+For Anthropic, whose `input_tokens` leaves the cached tokens out, the SDKs
+send `inputTokens` as `input_tokens` plus both cache counts. OpenAI's input
+count already includes both: it bills each input token at one rate, uncached,
+cached or cache write. Other clients should send the same: the total in
+`inputTokens` and the cache read and write parts in these attributes.
+
+**Details that change the price.** The SDKs also record what the provider
+says about how it served the call, so a cost can use the right rate rather
+than the standard one. Each is present only when the response reports it
+(a count of 0 included); none is ever inferred from the request.
+
+| Attribute | OpenAI | Anthropic | Vercel AI SDK |
+| --- | --- | --- | --- |
+| `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | Not reported | `usage.cache_creation.ephemeral_5m_input_tokens` | Not recorded |
+| `anthropic.usage.cache_creation.ephemeral_1h_input_tokens` | Not reported | `usage.cache_creation.ephemeral_1h_input_tokens` | Not recorded |
+| `openai.usage.cache_creation.ttl_30m_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_30m_tokens` (Responses) | Not reported | Not recorded |
+| `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported | Not recorded |
+| `agenttrace.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
+| `agenttrace.llm.speed` | Not reported | `usage.speed` | Not recorded |
+
+For an Anthropic stream these come from `message_start` and are updated
+by `message_delta`; a field a later event leaves out, or sends as `null`,
+keeps its earlier value, and the same holds for each key inside
+`cache_creation`.
+
+The Vercel AI SDK provider package AgentTrace was checked against does not
+hand these details to the application in a documented field, so the AI SDK
+integration records none of them ([AI_SDK.md](AI_SDK.md)). It does record
+the cache write total, from `inputTokens.cacheWrite`.
+
+A call served in a replay records no tokens, no cache counts and none of
+these details: it spent nothing. The application still gets them back in
+the served response's usage.
+
+Cost estimates read the cache counts, their split, the service tier and
+the speed: see [COSTS.md](COSTS.md#how-it-is-worked-out).
+
+#### Other names, over OTLP
+
+`POST /otlp/v1/traces` also reads names other instrumentations use for
+some of these attributes. When a span does not have the attribute named
+on the left, the first of the names on the right that it has is copied to
+it. The original attribute stays, and the value is copied as it is, so a
+malformed count still means no estimate. `POST /v1/spans` reads only the
+names in the tables above.
+
+| Copied to | From |
+| --- | --- |
+| `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens`, the OpenTelemetry GenAI conventions' newer name, which Anthropic's own spans use; else `ai.usage.inputTokenDetails.cacheWriteTokens`, from the Vercel AI SDK 6 and later |
+| `gen_ai.usage.cache_read.input_tokens` | `ai.usage.inputTokenDetails.cacheReadTokens`, from the Vercel AI SDK 6 and later |
+| `agenttrace.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
+
+A cache count is copied only from instrumentations whose input count
+includes the cache parts, as `inputTokens` must (the AI SDK's
+`ai.usage.inputTokens` and the GenAI conventions'
+`gen_ai.usage.input_tokens` do). Not copied:
+
+- `ai.usage.cachedInputTokens`: Vercel AI SDK 5 sent it with an input
+  count that, for Anthropic, left the cache parts out, and a span does not
+  say which version sent it. Version 6 and later also send
+  `ai.usage.inputTokenDetails.cacheReadTokens`.
+- `openai.request.service_tier`: the tier asked for, not the one that
+  served the call.
+
+**OpenLLMetry's Anthropic instrumentation** reports Anthropic's own
+`input_tokens`, which leave the cache reads and writes out, as
+`gen_ai.usage.input_tokens`. Its cache counts use the names above. For
+spans whose instrumentation scope is `@traceloop/instrumentation-anthropic`
+at a version checked (0.23.0 to 0.27.0), `inputTokens` is
+`gen_ai.usage.input_tokens` plus both cache counts, and
+`gen_ai.usage.input_tokens` stays in the attributes as reported. Other
+versions and other packages, OpenLLMetry's Python instrumentation
+included, are taken as they are.
 
 ### Responses
 
@@ -365,7 +465,9 @@ given status or name.
 ### Trace summary
 
 Summaries are recomputed from all of the trace's stored spans whenever a
-new span arrives, so they do not depend on arrival order.
+new span arrives, so they do not depend on arrival order. The three LLM
+span counts are worked out from the spans when the trace is read, so
+traces stored before them have them too.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -381,6 +483,10 @@ new span arrives, so they do not depend on arrival order.
 | `inputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `outputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
 | `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
+| `costSource` | string or null | `"estimated"` if any span's cost is an estimate, else `"reported"` if any span has a cost, else `null` |
+| `llmSpanCount` | integer | Spans of kind `"llm"` |
+| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `agenttrace.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
+| `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `at.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
@@ -417,6 +523,22 @@ The API never confirms that a trace exists outside the caller's project.
   which are omitted when not recorded.
 - It also has these fields:
   - `durationMs` (integer): `endTime − startTime`.
+  - `costSource` (string or null): where `costUsd` came from.
+    `"reported"`: the client sent it. `"estimated"`: the server worked
+    it out from the model's list price when it stored the span (see
+    [docs/COSTS.md](COSTS.md)). `null` when there is no cost. Set by the
+    server only: a `costSource` in a request is ignored. Spans stored
+    before cost estimates existed have none recorded, and a cost they have
+    reads as `"reported"`.
+  - `costNote` (string or null): why an LLM span that reports token
+    counts has no cost, as one of the [cost notes](#cost-notes) below.
+    `null` whenever the span has a cost, and for every span the server
+    did not try to estimate: one that is not `"llm"`, reports a cost or
+    no token counts, is a replay step that made no call
+    (`agenttrace.replay.mode` `"cached"` or `"blocked"`), or arrived
+    while estimation was off. Set by the server only, when it stores the
+    span, like an estimate: a `costNote` in a request is ignored, and
+    spans stored before cost notes existed have none.
   - `children` (array of span nodes).
 - Children, roots and orphans are each sorted by `startTime`, then
   `sequence` (spans without one come after those with one), then
@@ -427,6 +549,28 @@ The API never confirms that a trace exists outside the caller's project.
 **Size:** v1 returns the whole trace in one response, with no pagination
 of spans inside a trace. Add `?payloads=false` for a response without
 the prompts and responses, and fetch those one span at a time.
+
+### Cost notes
+
+Why an LLM span with token counts got no estimate. The server checks in
+this order and gives the first that applies: what the span itself gets
+wrong before what the price table lacks. A newer server may add codes:
+read one you do not know as "no estimate". See [docs/COSTS.md](COSTS.md)
+for the prices behind them.
+
+| `costNote` | The span |
+| --- | --- |
+| `no_model` | Names no `model` |
+| `no_token_count` | Has `inputTokens` or `outputTokens`, not both |
+| `cache_count_invalid` | Has a `gen_ai.usage.cache_read.input_tokens` or `gen_ai.usage.cache_creation.input_tokens` that is not a whole number of tokens, 0 or more |
+| `cache_exceeds_input` | Reports cache reads and writes that add up to more than `inputTokens`, which includes them |
+| `unknown_model` | Names a model the price table has no entry for, with that provider. Also a model id two providers share, sent without a provider |
+| `tier_invalid` | Has an `agenttrace.llm.service_tier` or `agenttrace.llm.speed` that is not text |
+| `tier_unpriced` | Names a tier or speed the table has no prices for, for this model: for example Anthropic's Priority Tier, an unknown speed, or another tier at fast speed |
+| `long_context_unpriced` | Has a prompt long enough for long-context prices the table does not have, for this model and tier |
+| `cache_read_unpriced` | Read from the cache, and the table has no cache-read price for the model |
+| `cache_write_unpriced` | Wrote to the cache, and the table has no cache-write price for the model |
+| `too_large` | Would cost $1,000,000 or more, which `costUsd` cannot hold |
 
 ### payloads=false
 
@@ -557,11 +701,11 @@ of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidsp
   "summary": {
     "counts": { "same": 2, "changed": 1, "added": 0, "removed": 1, "cached": 1, "skipped": 0 },
     "totals": {
-      "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": null },
-      "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": null },
-      "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": null }
+      "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": 0.0000483, "costSource": "estimated" },
+      "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": 0.0000282, "costSource": "estimated" },
+      "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": -0.0000201, "costSource": "estimated" }
     },
-    "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": null },
+    "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": 0.0000201, "costSource": "estimated" },
     "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
   },
   "rows": [ <row>, ... ]
@@ -585,10 +729,10 @@ base order. Each row:
 | --- | --- |
 | `key` | `"<base span id>:<head span id>"`, with `-` for a missing side. Unique in the diff |
 | `depth` | 0 for a root |
-| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
+| `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`agenttrace.replay.mode`, or null) |
 | `state` | See below |
 | `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
-| `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it |
+| `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it. `costSource` is `"estimated"` when either cost is an estimate |
 
 | `state` | Meaning |
 | --- | --- |
@@ -606,16 +750,37 @@ sides have one.
 **`summary`:**
 
 - `counts`: rows per state.
-- `totals`: the two traces' durations and usage, and head − base.
+- `totals`: the two traces' durations and usage, and head − base. Each
+  has a `costSource`, `"estimated"` when the cost counts an estimate.
 - `saved`: for a replay, what serving steps saved: the recorded duration of
   `cached` rows, and the recorded tokens and cost of `cached` and
   `skipped` rows, each `null` when none of them recorded it (a model with
-  no price has tokens but no cost). `null` for unrelated traces. A served
+  no price has tokens but no cost), with a `costSource` like the totals'.
+  `null` for unrelated traces. A served
   span records no usage itself, so the head's totals are what the replay
   spent.
 - `firstDivergence`: the key of the first row in tree order that is
   `changed`, `added` or `removed` with no such row below it, where the two
   runs first went apart; `null` when none is.
+
+## GET /v1/pricing
+
+Says whether the server estimates costs, and from which prices. The
+viewer shows the dates next to estimated costs.
+
+**200 OK.**
+
+```json
+{ "estimating": true, "tableDate": "2026-12-14", "overridesTableDate": null }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `estimating` | `false` when `AGENTTRACE_ESTIMATE_COSTS=false` |
+| `tableDate` | When the built-in list prices were checked, YYYY-MM-DD |
+| `overridesTableDate` | The `tableDate` of the server's own prices file (`AGENTTRACE_PRICES_FILE`), or `null` |
+
+See [docs/COSTS.md](COSTS.md).
 
 ## Example
 
@@ -656,6 +821,10 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
     "inputTokens": 412,
     "outputTokens": 38,
     "costUsd": 0.001806,
+    "costSource": "reported",
+    "llmSpanCount": 1,
+    "unpricedLlmSpanCount": 0,
+    "unpricedCostNote": null,
     "updatedAt": "2026-12-12T10:28:06.753Z"
   },
   "spans": [
@@ -675,6 +844,8 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "inputTokens": null,
       "outputTokens": null,
       "costUsd": null,
+      "costSource": null,
+      "costNote": null,
       "attributes": {},
       "input": { "question": "Do I need an umbrella in Oslo today?" },
       "output": { "answer": "I couldn't reach the weather service, so I can't say for sure." },
@@ -696,6 +867,8 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "inputTokens": 412,
           "outputTokens": 38,
           "costUsd": 0.001806,
+          "costSource": "reported",
+          "costNote": null,
           "attributes": { "gen_ai.request.temperature": 0.2 },
           "input": [{ "role": "user", "content": "Do I need an umbrella in Oslo today?" }],
           "output": [
@@ -719,6 +892,8 @@ curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "inputTokens": null,
               "outputTokens": null,
               "costUsd": null,
+              "costSource": null,
+              "costNote": null,
               "attributes": {},
               "input": { "city": "Oslo" },
               "durationMs": 5000,

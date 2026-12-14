@@ -6,8 +6,13 @@ from typing import Any
 
 from .._tracer import RecordingSpan
 from ._common import (
+    CACHE_CREATION_TOKENS_ATTRIBUTE,
+    CACHE_READ_TOKENS_ATTRIBUTE,
     FINISH_REASONS_ATTRIBUTE,
+    OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE,
+    OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE,
     RESPONSE_ID_ATTRIBUTE,
+    SERVICE_TIER_ATTRIBUTE,
     as_list,
     as_record,
     patch_method,
@@ -21,17 +26,76 @@ from ._recorded import (
     recorded_finish_reasons,
     recorded_id,
     recorded_model,
+    recorded_number,
+    recorded_string,
 )
 
 # -- chat completions --------------------------------------------------------
 
+#: cache_write_tokens_details keys, and the attributes they are recorded as.
+_CACHE_WRITE_SPLIT = (
+    ("ttl_30m_tokens", OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE),
+    ("ttl_12h_tokens", OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE),
+)
+
+
+def _record_openai_usage(span: RecordingSpan, usage: Any, input_key: str, output_key: str, details_key: str) -> None:
+    """The input count already includes the cached prompt tokens and the tokens written to the cache
+    (OpenAI bills each input token at one rate: uncached, cached or cache write); those parts are kept
+    as attributes when the response reports them, 0 included."""
+    if not isinstance(usage, dict):
+        return
+    span.set_usage(input_tokens=read_number(usage, input_key), output_tokens=read_number(usage, output_key))
+    details = usage.get(details_key)
+    cached = read_number(details, "cached_tokens") if isinstance(details, dict) else None
+    if cached is not None:
+        span.set_sdk_attribute(CACHE_READ_TOKENS_ATTRIBUTE, cached)
+    if not isinstance(details, dict):
+        return
+    written = read_number(details, "cache_write_tokens")
+    if written is not None:
+        span.set_sdk_attribute(CACHE_CREATION_TOKENS_ATTRIBUTE, written)
+    split = details.get("cache_write_tokens_details")
+    if isinstance(split, dict):
+        for key, attribute in _CACHE_WRITE_SPLIT:
+            tokens = read_number(split, key)
+            if tokens is not None:
+                span.set_sdk_attribute(attribute, tokens)
+
+
+def _replay_cached_details(call: RecordedLlmCall) -> dict[str, Any] | None:
+    """The prompt or input token details a served response carries: the cached and cache-write
+    counts recorded, if any were."""
+    details: dict[str, Any] = {}
+    cached = recorded_number(call, CACHE_READ_TOKENS_ATTRIBUTE)
+    if cached is not None:
+        details["cached_tokens"] = cached
+    written = recorded_number(call, CACHE_CREATION_TOKENS_ATTRIBUTE)
+    if written is not None:
+        details["cache_write_tokens"] = written
+    split = {
+        key: tokens for key, attribute in _CACHE_WRITE_SPLIT if (tokens := recorded_number(call, attribute)) is not None
+    }
+    if split:
+        details["cache_write_tokens_details"] = split
+    return details or None
+
+
+def _record_service_tier(span: RecordingSpan, tier: str | None) -> None:
+    """The service tier a response says served it, verbatim. "auto" is a value of the request,
+    not a tier, so it is never recorded."""
+    if tier is not None and tier != "auto":
+        span.set_sdk_attribute(SERVICE_TIER_ATTRIBUTE, tier)
+
+
+def _replay_service_tier(call: RecordedLlmCall) -> dict[str, Any]:
+    """The service_tier field of a served response: the recorded tier, or no field."""
+    tier = recorded_string(call, SERVICE_TIER_ATTRIBUTE)
+    return {} if tier is None else {"service_tier": tier}
+
 
 def _record_usage(span: RecordingSpan, usage: Any) -> None:
-    if isinstance(usage, dict):
-        span.set_usage(
-            input_tokens=read_number(usage, "prompt_tokens"),
-            output_tokens=read_number(usage, "completion_tokens"),
-        )
+    _record_openai_usage(span, usage, "prompt_tokens", "completion_tokens", "prompt_tokens_details")
 
 
 def _choices_output(messages: list[Any]) -> Any:
@@ -50,10 +114,14 @@ class _ChatAccumulator:
         self.model: str | None = None
         self.id: str | None = None
         self.usage: Any = None
+        self.service_tier: str | None = None
 
     def add(self, chunk: dict[str, Any]) -> None:
         self.model = read_string(chunk, "model") or self.model
         self.id = read_string(chunk, "id") or self.id
+        # Every chunk can say it; the last one that does has the final word.
+        tier = read_string(chunk, "service_tier")
+        self.service_tier = tier if tier is not None else self.service_tier
         if isinstance(chunk.get("usage"), dict):
             self.usage = chunk["usage"]
         for choice in as_list(chunk.get("choices")):
@@ -92,6 +160,7 @@ class _ChatAccumulator:
     def finish(self, span: RecordingSpan) -> BaseException | None:
         span.set_model(self.model)
         _record_usage(span, self.usage)
+        _record_service_tier(span, self.service_tier)
         if self.id is not None:
             span.set_sdk_attribute(RESPONSE_ID_ATTRIBUTE, self.id)
         ordered = [self.choices[index] for index in sorted(self.choices)]
@@ -126,10 +195,15 @@ def _recorded_messages(output: Any) -> list[dict[str, Any]]:
     return [output] if isinstance(output, dict) else []
 
 
-def _chat_usage(call: RecordedLlmCall) -> dict[str, int]:
+def _chat_usage(call: RecordedLlmCall) -> dict[str, Any]:
     prompt = call.input_tokens or 0
     completion = call.output_tokens or 0
-    return {"prompt_tokens": prompt, "completion_tokens": completion, "total_tokens": prompt + completion}
+    usage: dict[str, Any] = {"prompt_tokens": prompt, "completion_tokens": completion,
+                             "total_tokens": prompt + completion}
+    details = _replay_cached_details(call)
+    if details is not None:
+        usage["prompt_tokens_details"] = details
+    return usage
 
 
 class OpenAIChatAdapter:
@@ -143,6 +217,7 @@ class OpenAIChatAdapter:
             return None
         span.set_model(read_string(record, "model"))
         _record_usage(span, record.get("usage"))
+        _record_service_tier(span, read_string(record, "service_tier"))
         response_id = read_string(record, "id")
         if response_id is not None:
             span.set_sdk_attribute(RESPONSE_ID_ATTRIBUTE, response_id)
@@ -176,6 +251,7 @@ class OpenAIChatAdapter:
                 for index, message in enumerate(_recorded_messages(call.output))
             ],
             "usage": _chat_usage(call),
+            **_replay_service_tier(call),
         }
 
     def replay_events(self, call: RecordedLlmCall, params: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -184,6 +260,7 @@ class OpenAIChatAdapter:
             "object": "chat.completion.chunk",
             "created": created_seconds(call),
             "model": recorded_model(call, params),
+            **_replay_service_tier(call),
         }
         reasons = recorded_finish_reasons(call)
 
@@ -269,11 +346,8 @@ def _record_identity(span: RecordingSpan, response: dict[str, Any]) -> None:
 
 def _record_response_object(span: RecordingSpan, response: dict[str, Any]) -> BaseException | None:
     _record_identity(span, response)
-    usage = response.get("usage")
-    if isinstance(usage, dict):
-        span.set_usage(
-            input_tokens=read_number(usage, "input_tokens"), output_tokens=read_number(usage, "output_tokens")
-        )
+    _record_openai_usage(span, response.get("usage"), "input_tokens", "output_tokens", "input_tokens_details")
+    _record_service_tier(span, read_string(response, "service_tier"))
     status = read_string(response, "status")
     incomplete = response.get("incomplete_details")
     reason = (read_string(incomplete, "reason") if isinstance(incomplete, dict) else None) or status
@@ -334,6 +408,11 @@ def _wire_response(call: RecordedLlmCall, params: dict[str, Any] | None) -> dict
     incomplete = reason is not None and reason != "completed"
     tokens_in = call.input_tokens or 0
     tokens_out = call.output_tokens or 0
+    usage: dict[str, Any] = {"input_tokens": tokens_in, "output_tokens": tokens_out,
+                             "total_tokens": tokens_in + tokens_out}
+    details = _replay_cached_details(call)
+    if details is not None:
+        usage["input_tokens_details"] = details
     return {
         "id": recorded_id(call, "resp_replay_"),
         "object": "response",
@@ -341,9 +420,10 @@ def _wire_response(call: RecordedLlmCall, params: dict[str, Any] | None) -> dict
         "status": "incomplete" if incomplete else "completed",
         "model": recorded_model(call, params),
         "output": call.output if isinstance(call.output, list) else [],
-        "usage": {"input_tokens": tokens_in, "output_tokens": tokens_out, "total_tokens": tokens_in + tokens_out},
+        "usage": usage,
         "error": None,
         "incomplete_details": {"reason": reason} if incomplete else None,
+        **_replay_service_tier(call),
     }
 
 

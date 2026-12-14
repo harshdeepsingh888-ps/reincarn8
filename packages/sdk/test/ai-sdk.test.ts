@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type {
   LanguageModelV4GenerateResult,
   LanguageModelV4Middleware,
@@ -470,3 +471,156 @@ function stepSummary(step: {
     response: { id: step.response.id, modelId: step.response.modelId, timestamp: step.response.timestamp },
   };
 }
+
+describe("cached prompt tokens and provider names", () => {
+  function cachedUsage(
+    total: number,
+    cacheRead: number | undefined,
+    cacheWrite: number | undefined,
+  ): LanguageModelV4Usage {
+    return {
+      inputTokens: { total, noCache: total - (cacheRead ?? 0) - (cacheWrite ?? 0), cacheRead, cacheWrite },
+      outputTokens: { total: 4, text: 4, reasoning: undefined },
+    };
+  }
+
+  function reply(modelUsage: LanguageModelV4Usage): LanguageModelV4GenerateResult {
+    return {
+      content: [{ type: "text", text: "Sales rose." }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: modelUsage,
+      response: { id: "resp-cache", modelId: "served-model", timestamp: TIMESTAMP },
+      warnings: [],
+    };
+  }
+
+  async function generate(provider: string, modelUsage: LanguageModelV4Usage) {
+    const recorder = createTestTrace();
+    const model = new MockLanguageModelV4({ provider, modelId: "the-model", doGenerate: [reply(modelUsage)] });
+    const live = await recorder.at.trace("agent", async () => {
+      const result = await generateText({ model: traced(model, recorder.at), prompt: "Summarize." });
+      return recorder.at.span("finish", () => result.usage);
+    });
+    const spans = await recorder.sent();
+    return { live, spans, llm: ofKind(spans, "llm")[0] as ExportedSpan };
+  }
+
+  test("the cache read and write counts become the gen_ai cache attributes; inputTokens is the total", async () => {
+    const { llm } = await generate("anthropic.messages", cachedUsage(113, 100, 3));
+    assert.equal(llm.provider, "anthropic");
+    assert.equal(llm.inputTokens, 113);
+    assert.equal(llm.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
+    assert.equal(llm.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 3);
+  });
+
+  test("a count the provider does not report is left out; 0 is kept", async () => {
+    const { llm } = await generate("openai.responses", cachedUsage(1500, 0, undefined));
+    assert.equal(llm.provider, "openai");
+    assert.equal(llm.inputTokens, 1500);
+    assert.equal(llm.attributes?.["gen_ai.usage.cache_read.input_tokens"], 0);
+    assert.equal("gen_ai.usage.cache_creation.input_tokens" in (llm.attributes ?? {}), false);
+  });
+
+  test("a streamed call records the counts of its finish part", async () => {
+    const recorder = createTestTrace();
+    const model = new MockLanguageModelV4({
+      provider: "openai.chat",
+      modelId: "the-model",
+      doStream: [
+        {
+          stream: convertArrayToReadableStream<LanguageModelV4StreamPart>([
+            { type: "stream-start", warnings: [] },
+            { type: "text-start", id: "t1" },
+            { type: "text-delta", id: "t1", delta: "Rainy." },
+            { type: "text-end", id: "t1" },
+            {
+              type: "finish",
+              finishReason: { unified: "stop", raw: "stop" },
+              usage: cachedUsage(1100, 1024, undefined),
+            },
+          ]),
+        },
+      ],
+    });
+    await recorder.at.trace("agent", async () => {
+      const result = streamText({ model: traced(model, recorder.at), prompt: "Weather?" });
+      return result.text;
+    });
+    const llm = ofKind(await recorder.sent(), "llm")[0];
+    assert.equal(llm?.provider, "openai");
+    assert.equal(llm?.inputTokens, 1100);
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 1024);
+  });
+
+  test("a served call gives back the recorded usage, cache counts included, and its span records none", async () => {
+    const { live, spans } = await generate("openai.chat", cachedUsage(2006, 1920, undefined));
+    const cassette = toCassette(spans);
+    const replayer = createTestTrace();
+    const model = new MockLanguageModelV4({ provider: "openai.chat", modelId: "the-model", doGenerate: [] });
+    const result = await replayer.at.replay({ cassette, fromSpanId: spanNamed(cassette, "finish").spanId }, () =>
+      replayer.at.trace("agent", async () => {
+        const replayed = await generateText({ model: traced(model, replayer.at), prompt: "Summarize." });
+        return replayer.at.span("finish", () => replayed.usage);
+      }),
+    );
+    assert.deepEqual(result.outcome, { ok: true, value: live });
+    const served = ofKind(await replayer.sent(), "llm")[0];
+    assert.equal(served?.attributes?.[REPLAY_MODE_ATTRIBUTE], "cached");
+    assert.equal(served?.inputTokens, undefined);
+    assert.equal("gen_ai.usage.cache_read.input_tokens" in (served?.attributes ?? {}), false);
+  });
+
+  test("@ai-sdk/openai-compatible: OpenAI's cache_write_tokens is recorded as the cache creation count", async () => {
+    // The real provider package over a fake fetch: it maps prompt_tokens_details.cache_write_tokens
+    // to inputTokens.cacheWrite. It does not pass on a TTL split, so none is recorded.
+    const completion = {
+      id: "chatcmpl-ai-sdk-write",
+      object: "chat.completion",
+      created: 1767225600,
+      model: "gpt-5.6",
+      choices: [{ index: 0, message: { role: "assistant", content: "Fine." }, finish_reason: "stop" }],
+      usage: {
+        prompt_tokens: 3000,
+        completion_tokens: 2,
+        total_tokens: 3002,
+        prompt_tokens_details: { cached_tokens: 100, cache_write_tokens: 2800 },
+      },
+    };
+    const provider = createOpenAICompatible({
+      name: "openai",
+      baseURL: "http://openai.test/v1",
+      fetch: async () =>
+        new Response(JSON.stringify(completion), { status: 200, headers: { "content-type": "application/json" } }),
+    });
+    const recorder = createTestTrace();
+    await recorder.at.trace("agent", async () => {
+      const model = wrapLanguageModel({
+        model: provider.chatModel("gpt-5.6"),
+        middleware: agentTraceMiddleware({ agentTrace: recorder.at }),
+      });
+      return (await generateText({ model, prompt: "Review the contract." })).text;
+    });
+    const llm = ofKind(await recorder.sent(), "llm")[0];
+    assert.equal(llm?.provider, "openai");
+    assert.equal(llm?.inputTokens, 3000);
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 2800);
+    const ttl = Object.keys(llm?.attributes ?? {}).filter((key) => key.startsWith("openai.usage."));
+    assert.deepEqual(ttl, []);
+  });
+
+  test("provider ids: the part before the first dot, so OpenAI and Anthropic models name their vendor", async () => {
+    const names: Record<string, string> = {};
+    for (const id of ["openai.chat", "openai.responses", "anthropic.messages", "google.generative-ai", "ollama"]) {
+      const { llm } = await generate(id, cachedUsage(10, undefined, undefined));
+      names[id] = llm.provider ?? "";
+    }
+    assert.deepEqual(names, {
+      "openai.chat": "openai",
+      "openai.responses": "openai",
+      "anthropic.messages": "anthropic",
+      "google.generative-ai": "google",
+      ollama: "ollama",
+    });
+  });
+});

@@ -204,6 +204,7 @@ server URL defaults to the page's own address.
   tokens and cost. Filter by status or name; both stay in the URL, so a
   filtered list can be shared. **Live** polls for new runs every 3
   seconds while the tab is visible.
+- **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red; **Jump to first error** goes to the earliest one. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and
@@ -249,7 +250,7 @@ npm run replay -w examples/basic-agent -- <traceId>
 Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.
 
   agent weather-agent     ran live (95 ms)
-    llm chat gpt-4o-mini  served from recording (0 ms, $0)
+    llm chat gpt-4o-mini  served from recording (4 ms, $0)
     tool get_weather      ran live (25 ms)
     llm chat gpt-4o-mini  ran live (37 ms)
 
@@ -466,6 +467,8 @@ Every field, limit and status code is in
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
+| `AGENTTRACE_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
+| `AGENTTRACE_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `AGENTTRACE_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
 | `AGENTTRACE_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
@@ -483,14 +486,14 @@ audit; check each project's docs.
 | | AgentTrace | Laminar | LangGraph time travel | Temporal |
 | --- | --- | --- | --- | --- |
 | What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
-| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `agentTraceMiddleware`, `traceTools`, `at.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `agentTraceMiddleware`, `traceTools`, `at.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `at.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
 | What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
 | Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
-| Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |
+| Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)); in Python, `cassette_test` and a pytest fixture ([python/README.md](python/README.md#record-and-cassette-tests)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |
 | Self-hosted | Yes: Node.js and PostgreSQL | Yes | Yes (the library) | Yes |
 
 Where AgentTrace is behind:
-- It has a TypeScript SDK only.
+- It has SDKs for TypeScript and Python only.
 - It has no evals.
 - Its replay relies on your code: code that runs again must be deterministic, and a served call's side effects do not happen (see [docs/REPLAY.md](docs/REPLAY.md#limitations)).
 - It does not offer durable execution.
@@ -570,13 +573,13 @@ They are skipped unless `TEST_DATABASE_URL` is set. (`npm run test:e2e` sets
 `E2E=1` itself, through a small node launcher; a bare `npx playwright test`
 skips the tests unless `E2E=1` is set too.)
 
-To refresh the README's screenshots in `docs/screenshots/` (the trace list,
-a trace, and the diff), run the same tests with `UPDATE_SCREENSHOTS=1`,
-which this script sets for you on any shell:
-
-```bash
-npm run screenshots -w packages/web
-```
+The README's screenshots and demo GIF in `docs/screenshots/` are made by
+`npm run demo:capture`, which needs Docker and Playwright's Chromium (or set
+`AGENTTRACE_CAPTURE_CHROMIUM` to another Chromium or Chrome). Two captures
+give identical files: see
+[Regenerating the visuals](docs/launch/demo-script.md#regenerating-the-visuals).
+The older `npm run screenshots -w packages/web` writes the same three PNGs
+at 1× from these tests, with real times and IDs.
 
 ## Layout
 

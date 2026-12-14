@@ -31,6 +31,8 @@ function span(
     inputTokens: null,
     outputTokens: null,
     costUsd: null,
+    costSource: null,
+    costNote: null,
     attributes: {},
   };
 }

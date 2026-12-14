@@ -4,8 +4,11 @@ import {
   asArray,
   FINISH_REASONS_ATTRIBUTE,
   isRecord,
-  readNumber,
   readString,
+  recordOpenAIUsage,
+  recordServiceTier,
+  replayCachedDetails,
+  replayServiceTier,
   RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
   type ReportedFailure,
@@ -48,13 +51,12 @@ function recordIdentity(span: RecordingSpan, response: Record<string, unknown>):
  */
 function recordResponseObject(span: RecordingSpan, response: Record<string, unknown>): ReportedFailure {
   recordIdentity(span, response);
-  const usage = safeGet(response, "usage");
-  if (isRecord(usage)) {
-    span.setUsage({
-      inputTokens: readNumber(usage, "input_tokens"),
-      outputTokens: readNumber(usage, "output_tokens"),
-    });
-  }
+  recordOpenAIUsage(span, safeGet(response, "usage"), {
+    input: "input_tokens",
+    output: "output_tokens",
+    details: "input_tokens_details",
+  });
+  recordServiceTier(span, readString(response, "service_tier"));
 
   const status = readString(response, "status");
   const incomplete = safeGet(response, "incomplete_details");
@@ -150,6 +152,11 @@ function wireResponse(call: RecordedLlmCall, params: Record<string, unknown> | u
   const incomplete = reason !== undefined && reason !== "completed";
   const input = call.usage.inputTokens ?? 0;
   const output = call.usage.outputTokens ?? 0;
+  const usage: Record<string, unknown> = { input_tokens: input, output_tokens: output, total_tokens: input + output };
+  const details = replayCachedDetails(call);
+  if (details !== undefined) {
+    usage.input_tokens_details = details;
+  }
   return {
     id: recordedId(call, "resp_replay_"),
     object: "response",
@@ -157,9 +164,10 @@ function wireResponse(call: RecordedLlmCall, params: Record<string, unknown> | u
     status: incomplete ? "incomplete" : "completed",
     model: recordedModel(call, params),
     output: Array.isArray(call.output) ? call.output : [],
-    usage: { input_tokens: input, output_tokens: output, total_tokens: input + output },
+    usage,
     error: null,
     incomplete_details: incomplete ? { reason } : null,
+    ...replayServiceTier(call),
   };
 }
 

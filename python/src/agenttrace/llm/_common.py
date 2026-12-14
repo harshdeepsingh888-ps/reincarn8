@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
 from .._serialize import UNDEFINED, safe_getattr
@@ -20,8 +20,27 @@ from .._tracer import RecordingSpan, StartSpanRequest, Tracer, get_default_trace
 STREAM_INCOMPLETE_ATTRIBUTE = "agenttrace.stream.incomplete"
 RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id"
 FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons"
+#: Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens.
+CACHE_READ_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_read.input_tokens"
+#: Prompt tokens written to the provider's prompt cache: a part of the span's inputTokens.
+CACHE_CREATION_TOKENS_ATTRIBUTE = "gen_ai.usage.cache_creation.input_tokens"
+#: Anthropic: the part of the cache write kept for 5 minutes (named as Anthropic's own spans name it).
+CACHE_CREATION_5M_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_5m_input_tokens"
+#: Anthropic: the part of the cache write kept for 1 hour.
+CACHE_CREATION_1H_TOKENS_ATTRIBUTE = "anthropic.usage.cache_creation.ephemeral_1h_input_tokens"
+#: OpenAI: the part of the cache write kept for 30 minutes (the default).
+OPENAI_CACHE_CREATION_30M_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_30m_input_tokens"
+#: OpenAI: the part of the cache write kept for 12 hours.
+OPENAI_CACHE_CREATION_12H_TOKENS_ATTRIBUTE = "openai.usage.cache_creation.ttl_12h_input_tokens"
+#: The service tier the provider says served the call ("default", "flex", "priority", "standard", ...).
+SERVICE_TIER_ATTRIBUTE = "agenttrace.llm.service_tier"
+#: Anthropic: the speed mode the provider says served the call ("standard" or "fast").
+SPEED_ATTRIBUTE = "agenttrace.llm.speed"
 
 _WRAPPED_MARK = "__agenttrace_wrapped__"
+#: The header the providers' with_raw_response ("true", "raw") and with_streaming_response ("stream") add to a call:
+#: the method then returns the raw HTTP response, whose parse() gives the usual value.
+RAW_RESPONSE_HEADER = "X-Stainless-Raw-Response"
 
 
 class StreamAccumulator(Protocol):
@@ -85,9 +104,121 @@ def _is_not_given(value: Any) -> bool:
     return type(value).__name__ in ("NotGiven", "Omit")
 
 
+#: Keyword arguments that say how to send a call, not what to ask: never recorded, as the TypeScript SDK never
+#: records its transport options. A User-Agent (which the OpenAI Agents SDK sets per version), the raw-response
+#: header of with_raw_response and with_streaming_response, or a timeout then leave the recorded input, and its
+#: hash, unchanged. extra_body is kept: its fields go into the request body the model receives.
+TRANSPORT_OPTIONS = frozenset({"extra_headers", "extra_query", "timeout"})
+
+
 def request_input(params: dict[str, Any]) -> dict[str, Any]:
-    """The call's keyword arguments, without the providers' "not given" sentinels."""
-    return {key: value for key, value in params.items() if not _is_not_given(value)}
+    """The call's keyword arguments, without the providers' "not given" sentinels and the transport options."""
+    return {
+        key: value for key, value in params.items() if key not in TRANSPORT_OPTIONS and not _is_not_given(value)
+    }
+
+
+def raw_response_mode(params: dict[str, Any]) -> str | None:
+    """"true" (with_raw_response, legacy), "raw" or "stream" (with_streaming_response); None for a plain call."""
+    headers = params.get("extra_headers")
+    if not isinstance(headers, Mapping):
+        return None
+    value = headers.get(RAW_RESPONSE_HEADER)
+    return value if isinstance(value, str) and value else None
+
+
+def _parse_is_async(mode: str, is_async: bool) -> bool:
+    # The legacy raw response ("true") parses synchronously, even from an async client.
+    return is_async and mode != "true"
+
+
+class ServedRawResponse:
+    """Stands in for the raw HTTP response of a call served from a recording, for code that called
+    with_raw_response or with_streaming_response: parse() returns the served value. There was no HTTP exchange,
+    so there is no request ID, the headers are empty and the status is 200."""
+
+    request_id: str | None = None
+    status_code = 200
+    http_response: Any = None
+    retries_taken = 0
+
+    def __init__(self, value: Any, async_parse: bool) -> None:
+        self._value = value
+        self.headers: dict[str, str] = {}
+        self.is_closed = False
+        if async_parse:
+            self.parse = self._parse_async  # type: ignore[method-assign]
+            self.close = self._close_async  # type: ignore[method-assign]
+
+    def parse(self, *, to: Any = None) -> Any:
+        return self._value
+
+    async def _parse_async(self, *, to: Any = None) -> Any:
+        return self._value
+
+    def close(self) -> None:
+        self.is_closed = True
+
+    async def _close_async(self) -> None:
+        self.is_closed = True
+
+
+def _observe_raw(
+    adapter: LlmAdapter, tracer: Tracer, span: RecordingSpan, streamed: bool, raw: Any, mode: str, is_async: bool
+) -> None:
+    """Reads the value the raw response's parse() returns, as a plain call's return value is read. The span ends
+    then; a raw response never parsed sends no span, as a plain call whose result is never read."""
+    parse = safe_getattr(raw, "parse")
+    if not callable(parse):
+        _on_response(adapter, tracer, span, streamed, raw, is_async)
+        return
+    settled = False
+
+    def settle(value: Any, custom_type: bool) -> None:
+        nonlocal settled
+        if settled:
+            return
+        settled = True
+        if custom_type:
+            # parse(to=...): a type of the caller's choosing, which the adapter cannot read.
+            span.end(True, None)
+        else:
+            _on_response(adapter, tracer, span, streamed, value, is_async)
+
+    def fail(error: BaseException) -> None:
+        nonlocal settled
+        if not settled:
+            settled = True
+            span.end(False, error=error)
+
+    if _parse_is_async(mode, is_async):
+
+        async def parse_async(*args: Any, **kwargs: Any) -> Any:
+            try:
+                value = await parse(*args, **kwargs)
+            except BaseException as error:
+                fail(error)
+                raise
+            settle(value, kwargs.get("to") is not None)
+            return value
+
+        replacement: Any = parse_async
+    else:
+
+        def parse_sync(*args: Any, **kwargs: Any) -> Any:
+            try:
+                value = parse(*args, **kwargs)
+            except BaseException as error:
+                fail(error)
+                raise
+            settle(value, kwargs.get("to") is not None)
+            return value
+
+        replacement = parse_sync
+    try:
+        raw.parse = replacement
+    except Exception:
+        _on_response(adapter, tracer, span, streamed, raw, is_async)
 
 
 def _resolve_tracer(agent_trace: Any) -> Tracer | None:
@@ -260,8 +391,10 @@ def trace_llm_call(
     span = _start(adapter, tracer, params)
     if span is None:
         return original(*args, **kwargs)
+    raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
-        return _settle_from_recording(adapter, span, params, streamed, False)
+        served = _settle_from_recording(adapter, span, params, streamed, False)
+        return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, False))
     token = tracer.activate(span)
     try:
         result = original(*args, **kwargs)
@@ -272,20 +405,26 @@ def trace_llm_call(
         tracer.deactivate(token)
     if inspect.iscoroutine(result):
         # An async method that did not look like one: observe its result when awaited.
-        return _finish_when_awaited(adapter, tracer, span, streamed, result)
-    _on_response(adapter, tracer, span, streamed, result, False)
+        return _finish_when_awaited(adapter, tracer, span, streamed, result, raw_mode)
+    if raw_mode is not None:
+        _observe_raw(adapter, tracer, span, streamed, result, raw_mode, False)
+    else:
+        _on_response(adapter, tracer, span, streamed, result, False)
     return result
 
 
 async def _finish_when_awaited(
-    adapter: LlmAdapter, tracer: Tracer, span: RecordingSpan, streamed: bool, pending: Any
+    adapter: LlmAdapter, tracer: Tracer, span: RecordingSpan, streamed: bool, pending: Any, raw_mode: str | None
 ) -> Any:
     try:
         result = await pending
     except BaseException as error:
         span.end(False, error=error)
         raise
-    _on_response(adapter, tracer, span, streamed, result, True)
+    if raw_mode is not None:
+        _observe_raw(adapter, tracer, span, streamed, result, raw_mode, True)
+    else:
+        _on_response(adapter, tracer, span, streamed, result, True)
     return result
 
 
@@ -301,8 +440,10 @@ async def trace_llm_call_async(
     span = _start(adapter, tracer, params)
     if span is None:
         return await original(*args, **kwargs)
+    raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
-        return _settle_from_recording(adapter, span, params, streamed, True)
+        served = _settle_from_recording(adapter, span, params, streamed, True)
+        return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, True))
     token = tracer.activate(span)
     try:
         result = await original(*args, **kwargs)
@@ -311,7 +452,10 @@ async def trace_llm_call_async(
         raise
     finally:
         tracer.deactivate(token)
-    _on_response(adapter, tracer, span, streamed, result, True)
+    if raw_mode is not None:
+        _observe_raw(adapter, tracer, span, streamed, result, raw_mode, True)
+    else:
+        _on_response(adapter, tracer, span, streamed, result, True)
     return result
 
 

@@ -7,6 +7,10 @@ import {
   patchMethod,
   readNumber,
   readString,
+  recordOpenAIUsage,
+  recordServiceTier,
+  replayCachedDetails,
+  replayServiceTier,
   resourceAt,
   RESPONSE_ID_ATTRIBUTE,
   type LlmAdapter,
@@ -30,13 +34,10 @@ export interface OpenAIClientLike {
 }
 
 function recordUsage(span: RecordingSpan, usage: unknown): void {
-  if (!isRecord(usage)) {
-    return;
-  }
-  // prompt_tokens already includes cached prompt tokens.
-  span.setUsage({
-    inputTokens: readNumber(usage, "prompt_tokens"),
-    outputTokens: readNumber(usage, "completion_tokens"),
+  recordOpenAIUsage(span, usage, {
+    input: "prompt_tokens",
+    output: "completion_tokens",
+    details: "prompt_tokens_details",
   });
 }
 
@@ -74,6 +75,7 @@ function createAccumulator(): StreamAccumulator {
   let model: string | undefined;
   let id: string | undefined;
   let usage: unknown;
+  let serviceTier: string | undefined;
 
   return {
     add(chunk) {
@@ -82,6 +84,8 @@ function createAccumulator(): StreamAccumulator {
       }
       model = readString(chunk, "model") ?? model;
       id = readString(chunk, "id") ?? id;
+      // Every chunk can say it; the last one that does has the final word.
+      serviceTier = readString(chunk, "service_tier") ?? serviceTier;
       const chunkUsage = safeGet(chunk, "usage");
       if (isRecord(chunkUsage)) {
         usage = chunkUsage;
@@ -135,6 +139,7 @@ function createAccumulator(): StreamAccumulator {
     finish(span) {
       span.setModel(model);
       recordUsage(span, usage);
+      recordServiceTier(span, serviceTier);
       if (id !== undefined) {
         span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);
       }
@@ -187,10 +192,19 @@ function isWholeCompletion(output: unknown): boolean {
   return isRecord(output) && Array.isArray(safeGet(output, "choices"));
 }
 
-function replayUsage(call: RecordedLlmCall) {
+function replayUsage(call: RecordedLlmCall): Record<string, unknown> {
   const prompt = call.usage.inputTokens ?? 0;
   const completion = call.usage.outputTokens ?? 0;
-  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
+  const usage: Record<string, unknown> = {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
+  };
+  const details = replayCachedDetails(call);
+  if (details !== undefined) {
+    usage.prompt_tokens_details = details;
+  }
+  return usage;
 }
 
 /** A chat.completion rebuilt from a recorded call. */
@@ -211,6 +225,7 @@ function replayCompletion(call: RecordedLlmCall, params: Record<string, unknown>
       logprobs: null,
     })),
     usage: replayUsage(call),
+    ...replayServiceTier(call),
   };
 }
 
@@ -225,6 +240,7 @@ function replayChunks(call: RecordedLlmCall, params: Record<string, unknown> | u
     object: "chat.completion.chunk",
     created: createdSeconds(call),
     model: recordedModel(call, params),
+    ...replayServiceTier(call),
   };
   const reasons = recordedFinishReasons(call);
   const chunk = (index: number, delta: Record<string, unknown>, finishReason: string | null) => ({
@@ -290,6 +306,7 @@ export const openAIAdapter: LlmAdapter = {
     }
     span.setModel(readString(response, "model"));
     recordUsage(span, safeGet(response, "usage"));
+    recordServiceTier(span, readString(response, "service_tier"));
     const id = readString(response, "id");
     if (id !== undefined) {
       span.setSdkAttribute(RESPONSE_ID_ATTRIBUTE, id);
