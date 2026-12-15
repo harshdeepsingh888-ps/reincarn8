@@ -28,7 +28,7 @@ From a clone, install it in editable mode instead: `pip install -e python` from 
 from agenttrace import AgentTrace, wrap_openai
 from openai import OpenAI
 
-at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://localhost:4000)
+at = AgentTrace()  # reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL (default http://127.0.0.1:4000)
 client = wrap_openai(OpenAI(), agent_trace=at)
 
 @at.span(kind="tool")
@@ -48,6 +48,9 @@ at.flush()
 ```
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
+
+On Windows, write `127.0.0.1` rather than `localhost` in `AGENTTRACE_BASE_URL` when the server runs in Docker. It is
+published on IPv4 only, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
 
 ## Spans
 
@@ -245,6 +248,38 @@ answer = await ask("Umbrella in Oslo?")
   traced, but only the Responses API is tested here. The Responses WebSocket transport and the Realtime and voice
   pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show
   in its `llm` span's output, not as `tool` spans.
+
+## Command line
+
+`python -m agenttrace` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
+is the TypeScript CLI (`@agenttrace/cli`, the `agenttrace` command) in Python, with no dependencies: the same commands,
+flags, output and exit codes.
+
+```bash
+python -m agenttrace pull <traceId> [-o <file>]
+python -m agenttrace inspect <file>
+python -m agenttrace --help
+```
+
+- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `AGENTTRACE_API_KEY` from `AGENTTRACE_BASE_URL`
+  (default `http://127.0.0.1:4000`), and writes it to
+  `.agenttrace/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
+  names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
+  and to replay with `cassette_test`.
+- **`inspect`** prints the tree:
+
+  ```text
+  $ python -m agenttrace inspect tests/cassettes/weather.cassette.json
+  Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
+  `- agent  weather-agent  ok
+     |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
+     |- tool  get_weather  error
+     `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
+  ```
+
+- **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
+  the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
+  cassette); `2` wrong arguments, or `AGENTTRACE_API_KEY` is not set.
 
 ## Example
 

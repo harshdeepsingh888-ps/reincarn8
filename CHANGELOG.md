@@ -41,6 +41,9 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Cache writes on OpenAI models before GPT-5.6 (gpt-5.5, gpt-5.4, gpt-4o and others) are priced at the input rate of the tier the call ran on, as OpenAI bills them. (#20)
 - `costNote` on spans (migration 008): why an LLM span that reports token counts got no estimate, one of 11 codes (`no_model`, `no_token_count`, `cache_count_invalid`, `cache_exceeds_input`, `unknown_model`, `tier_invalid`, `tier_unpriced`, `long_context_unpriced`, `cache_read_unpriced`, `cache_write_unpriced`, `too_large`), checked in that order. Set by the server only; null when the span has a cost, for spans not estimated, and when estimation is off. No backfill. See [docs/INGESTION_API.md](docs/INGESTION_API.md#cost-notes). (#22)
 - Trace summaries count the LLM calls their cost leaves out: `llmSpanCount`, `unpricedLlmSpanCount` (calls that were made, with token counts and no cost, including those stored before cost notes or with estimation off) and `unpricedCostNote`, the most common reason. Worked out when the trace is read, so older traces have them too, with no schema change. (#24)
+- Span outlines (`?payloads=false`) carry `replayMode`, the span's `agenttrace.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
+- `AGENTTRACE_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
+- `npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]` deletes old traces once, or says what it would delete. (#31)
 
 #### Changed
 
@@ -59,6 +62,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
   - `gen_ai.usage.cache_write.input_tokens` and `ai.usage.inputTokenDetails.cacheWriteTokens` → `gen_ai.usage.cache_creation.input_tokens`;
   - `ai.usage.inputTokenDetails.cacheReadTokens` → `gen_ai.usage.cache_read.input_tokens`;
   - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `agenttrace.llm.service_tier`.
+- The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
 
 ### Web UI
 
@@ -73,10 +77,13 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Estimated costs are marked `≈` in the trace list, trace stats, span panel, diff totals, diff row panel, the diff's saved sentence and the replay dialog, with a tooltip giving the price date. (#17)
 - The span panel says why a span has no estimate ("no list price for the priority tier"), and next to an estimate the tier or speed it was priced at ("≈$0.012 · fast") and the cache writes by lifetime ("writes: 600 × 5m, 400 × 1h"). (#22)
 - The trace header says how many LLM calls its cost leaves out ("≈$0.55 · 3 of 27 LLM calls unpriced") and the trace list shows "· 3 unpriced", both with the most common reason on hover. (#24)
+- The span tree marks each LLM call the trace's cost leaves out with a muted "no $", its reason on hover and in the row's accessible name, and clicking the header's "· 3 of 27 LLM calls unpriced" selects the first of them in tree order. (#26)
+- On the diff page, each side's cost total says how many LLM calls it leaves out ("≈$0.42 · 2 unpriced", the reason on hover), and a replay's saving adds "The totals leave out 3 LLM calls with no price (2 in base, 1 in head)." (#28)
 
 #### Changed
 
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
+- A replay whose source trace is gone says that it may have been deleted. (#31)
 
 #### Fixed
 
@@ -133,6 +140,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)
 - An OpenAI stream split with `tee()` lost its span. (#3)
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
+- `npx agenttrace` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 
 ### Python SDK
 
@@ -146,6 +154,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - OpenAI cached prompt tokens are recorded as `gen_ai.usage.cache_read.input_tokens`, and a served call returns them to the application. (#16)
 - The same served-call attributes as the TypeScript SDK: cache-write totals and TTL split, `agenttrace.llm.service_tier` and `agenttrace.llm.speed`. (#19)
 - The OpenAI Agents SDK (`openai-agents`): a run over a `wrap_openai`-wrapped `AsyncOpenAI` records an `llm` span per model call, with `Runner.run` and `Runner.run_streamed`, and function tools under `@at.wrap` record `tool` spans; `at.replay`, `at.record` and `acassette_test` work on the run. See the "OpenAI Agents SDK" section of `python/README.md`. (#25)
+- `python -m agenttrace pull <traceId> [-o <file>]` and `python -m agenttrace inspect <file>`: the TypeScript CLI's commands, with the same flags, messages, exit codes and output (a pulled cassette is byte for byte the file `@agenttrace/cli` writes), and no dependencies. See the "Command line" section of `python/README.md`. (#27)
 
 #### Changed
 
@@ -155,6 +164,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - At interpreter exit, each pending batch is tried once; when one cannot be sent, the rest of the queue is dropped with one `export_failed` report. A plain `shutdown()` keeps its retries. (#13)
 - The sdist no longer ships `tests/` or `examples/`. (#11, #14)
 - Transport options (`extra_headers`, `extra_query`, `timeout`) are no longer part of a call's recorded input, matching the TypeScript SDK, so a header such as the OpenAI Agents SDK's versioned `User-Agent` no longer changes the input hash. `extra_body` is still recorded. Recordings made with `extra_headers` before this replay with `input_mismatch`. (#25)
+- The default server URL is `http://127.0.0.1:4000`; it was `http://localhost:4000`. On Windows, each request to a server in Docker through `localhost` took about 2 seconds longer. `AGENTTRACE_BASE_URL` is still used as given. (#30)
 
 #### Fixed
 
@@ -177,6 +187,7 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - A `## Python` section in the root README and an Install section in `python/README.md`, with the warning that `pip install agenttrace` installs an unrelated package. (#14)
 - `npm run demo:capture` regenerates the README screenshots and a new hero GIF (`docs/screenshots/demo.gif`). `AGENTTRACE_CAPTURE_CHROMIUM` points it at another Chromium build. (#15, #18)
 - `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
+- `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
 
 #### Changed
 
@@ -187,3 +198,6 @@ yet, so everything is under Unreleased; a release moves its entries into a secti
 - Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `at.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
 - The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
+- The command `npm run example` prints to fetch its trace failed in PowerShell; on Windows it is now `curl.exe` with `$env:AGENTTRACE_API_KEY`. (#30)
+- The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx agenttrace` needs a build in a clone. (#30)
+- The docs warn that `@agenttrace/sdk` and `@agenttrace/cli` on npm currently belong to an unrelated project. (#30)

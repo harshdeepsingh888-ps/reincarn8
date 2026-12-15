@@ -228,6 +228,17 @@ and `· 3 unpriced` in the trace list, with the reason on hover, and
 nothing when every call that ran is priced. A replay's served and
 blocked steps made no call, so they are not counted.
 
+In the span tree, each of those calls has a small `no $` marker, with
+its reason on hover and in the row's accessible name ("no cost recorded"
+for one stored before cost notes or with estimation off). Clicking the
+header's count selects the first of them in tree order, opening its
+parents.
+
+Comparing two traces, each side's cost total says the same, `≈$0.42 ·
+2 unpriced`, and a replay's saving adds that the totals leave those calls
+out: "The totals leave out 3 LLM calls with no price (2 in base, 1 in
+head)."
+
 ## Your own prices
 
 Set `AGENTTRACE_PRICES_FILE` to a JSON file with the same schema as the

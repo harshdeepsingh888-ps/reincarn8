@@ -590,6 +590,7 @@ order, but every span node:
 | `hasInput` | boolean | `input` was recorded (possibly as `null`) |
 | `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
 | `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
+| `replayMode` | string or null | The span's [`agenttrace.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
 
 The 404 rules are the same as without the parameter.
 
@@ -752,6 +753,8 @@ sides have one.
 - `counts`: rows per state.
 - `totals`: the two traces' durations and usage, and head − base. Each
   has a `costSource`, `"estimated"` when the cost counts an estimate.
+  How many LLM calls each cost leaves out is in the `base` and `head`
+  summaries' `unpricedLlmSpanCount`.
 - `saved`: for a replay, what serving steps saved: the recorded duration of
   `cached` rows, and the recorded tokens and cost of `cached` and
   `skipped` rows, each `null` when none of them recorded it (a model with
