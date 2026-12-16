@@ -7,8 +7,8 @@ How it works:
 2. It reads the most relevant note.
 3. It writes three quiz questions to `out/flashcards-<topic>.md`.
 
-Every model call and tool call is traced with `@agenttrace/sdk`:
-- the model through `agentTraceMiddleware`;
+Every model call and tool call is traced with `@reincarn8/sdk`:
+- the model through `reincarn8Middleware`;
 - the tools through `traceTools`.
 
 | Tool | Does |
@@ -63,10 +63,10 @@ Small models sometimes skip a tool or answer without calling one. The trace show
 
 ### See the trace
 
-Without an AgentTrace key, the agent runs and records nothing. To see the trace:
+Without a Reincarn8 key, the agent runs and records nothing. To see the trace:
 1. Start the server and web UI as in the [root README](../../README.md).
 2. Create a key.
-3. Put it in the repository's `.env` as `AGENTTRACE_API_KEY`.
+3. Put it in the repository's `.env` as `REINCARN8_API_KEY`.
 
 ## Tests, offline
 
@@ -88,7 +88,7 @@ After an intended change, record the cassette again:
 npm run record -w examples/study-agent
 ```
 
-Then review the cassette's diff before you commit it. The script sets `AGENTTRACE_RECORD=all` through a small node launcher, so it works in PowerShell, cmd and bash alike.
+Then review the cassette's diff before you commit it. The script sets `REINCARN8_RECORD=all` through a small node launcher, so it works in PowerShell, cmd and bash alike.
 
 ## The notes
 

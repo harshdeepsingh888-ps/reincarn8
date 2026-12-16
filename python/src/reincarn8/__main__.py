@@ -1,4 +1,4 @@
-"""`python -m agenttrace pull <traceId>` and `python -m agenttrace inspect <file>`: see _cli.py."""
+"""`python -m reincarn8 pull <traceId>` and `python -m reincarn8 inspect <file>`: see _cli.py."""
 
 import sys
 

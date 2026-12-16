@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import test from "node:test";
 
-import { createAgentTrace } from "../src/index";
+import { createReincarn8 } from "../src/index";
 import { systemClock } from "../src/options";
 import { TRUNCATED_KEY } from "../src/serialize";
-import { createAgentTraceWith, TRUNCATED_FIELDS_ATTRIBUTE } from "../src/tracer";
-import type { AgentTraceProblem, ExportedSpan, SpanHandle } from "../src/types";
+import { createReincarn8With, TRUNCATED_FIELDS_ATTRIBUTE } from "../src/tracer";
+import type { Reincarn8Problem, ExportedSpan, SpanHandle } from "../src/types";
 import { createTestTrace, only } from "./helpers/test-trace";
 
 const ZERO_TRACE_ID = "0".repeat(32);
@@ -412,7 +412,7 @@ test("a throwing clock or logger never reaches user code", async () => {
     setTimeout: () => ({}),
     clearTimeout: () => {},
   };
-  const at = createAgentTraceWith(
+  const at = createReincarn8With(
     {
       apiKey: "k",
       fetch: () => Promise.reject(new Error("unused")),
@@ -467,9 +467,9 @@ test("trace() without a function rejects with a TypeError instead of throwing", 
 // ---------------------------------------------------------------------
 
 test("disabled without an API key: one warning, functions still run, nothing is sent", async () => {
-  const problems: AgentTraceProblem[] = [];
+  const problems: Reincarn8Problem[] = [];
   let requests = 0;
-  const at = createAgentTraceWith(
+  const at = createReincarn8With(
     {
       fetch: () => {
         requests += 1;
@@ -514,17 +514,17 @@ test("enabled: false disables the SDK even with an API key", async () => {
   );
 });
 
-test("the public createAgentTrace reads the key from AGENTTRACE_API_KEY", async () => {
-  const saved = process.env.AGENTTRACE_API_KEY;
-  delete process.env.AGENTTRACE_API_KEY;
-  const warnings: AgentTraceProblem[] = [];
+test("the public createReincarn8 reads the key from REINCARN8_API_KEY", async () => {
+  const saved = process.env.REINCARN8_API_KEY;
+  delete process.env.REINCARN8_API_KEY;
+  const warnings: Reincarn8Problem[] = [];
   try {
-    const at = createAgentTrace({ logger: (problem) => warnings.push(problem) });
+    const at = createReincarn8({ logger: (problem) => warnings.push(problem) });
     assert.equal(await at.span("x", () => "ran"), "ran");
     assert.equal(warnings[0]?.type, "disabled");
   } finally {
     if (saved !== undefined) {
-      process.env.AGENTTRACE_API_KEY = saved;
+      process.env.REINCARN8_API_KEY = saved;
     }
   }
 });

@@ -1,7 +1,7 @@
 {
-  "name": "@agenttrace/sdk",
+  "name": "@reincarn8/sdk",
   "version": "0.2.0",
-  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as AgentTrace spans",
+  "description": "TypeScript SDK that records agent steps, LLM calls and tool calls as Reincarn8 spans",
   "keywords": [
     "agents",
     "llm",
@@ -11,12 +11,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/reincarn8.git",
     "directory": "packages/sdk"
   },
-  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/sdk#readme",
+  "homepage": "https://github.com/harshdeepsingh888-ps/reincarn8/tree/master/packages/sdk#readme",
   "bugs": {
-    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+    "url": "https://github.com/harshdeepsingh888-ps/reincarn8/issues"
   },
   "sideEffects": false,
   "exports": {

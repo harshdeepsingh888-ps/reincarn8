@@ -1,29 +1,29 @@
-import { createAgentTraceWith, type TracerDeps } from "../../src/tracer";
-import type { AgentTrace, AgentTraceOptions, AgentTraceProblem, ExportedSpan } from "../../src/types";
+import { createReincarn8With, type TracerDeps } from "../../src/tracer";
+import type { Reincarn8, Reincarn8Options, Reincarn8Problem, ExportedSpan } from "../../src/types";
 import { FakeClock } from "./fake-clock";
 import { FakeFetch } from "./fake-fetch";
 
 export interface TestTrace {
-  at: AgentTrace;
+  at: Reincarn8;
   clock: FakeClock;
   transport: FakeFetch;
-  problems: AgentTraceProblem[];
+  problems: Reincarn8Problem[];
   /** Flushes, then returns every span sent so far. */
   sent(): Promise<ExportedSpan[]>;
 }
 
-/** An AgentTrace on a fake clock and transport, collecting problems. */
+/** A Reincarn8 on a fake clock and transport, collecting problems. */
 export function createTestTrace(
-  options: Partial<AgentTraceOptions> = {},
+  options: Partial<Reincarn8Options> = {},
   deps: TracerDeps = {},
 ): TestTrace {
   const clock = new FakeClock();
   const transport = new FakeFetch();
-  const problems: AgentTraceProblem[] = [];
-  const at = createAgentTraceWith(
+  const problems: Reincarn8Problem[] = [];
+  const at = createReincarn8With(
     {
       apiKey: "at_test_key",
-      baseUrl: "http://agenttrace.test",
+      baseUrl: "http://reincarn8.test",
       fetch: transport.fetch,
       clock,
       logger: (problem) => problems.push(problem),

@@ -1,11 +1,11 @@
-export { createAgentTrace } from "./tracer";
+export { createReincarn8 } from "./tracer";
 export { SDK_VERSION } from "./version";
 export type {
-  AgentTrace,
-  AgentTraceLogger,
-  AgentTraceOptions,
-  AgentTraceProblem,
-  AgentTraceStats,
+  Reincarn8,
+  Reincarn8Logger,
+  Reincarn8Options,
+  Reincarn8Problem,
+  Reincarn8Stats,
   Clock,
   ExportedSpan,
   FetchLike,
@@ -23,9 +23,9 @@ export type {
   WrapOptions,
 } from "./types";
 export {
-  agentTraceMiddleware,
+  reincarn8Middleware,
   traceTools,
-  type AgentTraceMiddleware,
+  type Reincarn8Middleware,
   type AiSdkCallOptionsLike,
   type AiSdkGenerateResultLike,
   type AiSdkModelLike,

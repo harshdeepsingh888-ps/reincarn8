@@ -1,14 +1,14 @@
-const SDK_SNIPPET = `import { createAgentTrace } from "@agenttrace/sdk";
+const SDK_SNIPPET = `import { createReincarn8 } from "@reincarn8/sdk";
 
-// Reads AGENTTRACE_API_KEY and AGENTTRACE_BASE_URL.
-const at = createAgentTrace();
+// Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
+const r8 = createReincarn8();
 
-const answer = await at.trace("my-agent", { input: { question } }, async () => {
+const answer = await r8.trace("my-agent", { input: { question } }, async () => {
   // Your agent's steps, LLM calls and tool calls.
 });
 
 // In a script: send what is still queued before the process exits.
-await at.shutdown();`;
+await r8.shutdown();`;
 
 function CodeBlock({ children }: { children: string }) {
   return (
@@ -36,7 +36,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
         <li>
           Put the API key you connected with in the repository&apos;s <code>.env</code>:
-          <CodeBlock>{`AGENTTRACE_API_KEY=<your key>\nAGENTTRACE_BASE_URL=${baseUrl}`}</CodeBlock>
+          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${baseUrl}`}</CodeBlock>
         </li>
         <li>
           Run the example agent. It makes two LLM calls and a tool call that times out, then

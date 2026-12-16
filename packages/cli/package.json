@@ -1,7 +1,7 @@
 {
-  "name": "@agenttrace/cli",
+  "name": "@reincarn8/cli",
   "version": "0.2.0",
-  "description": "Command line for AgentTrace: pull a recorded trace as a cassette, inspect one",
+  "description": "Command line for Reincarn8: pull a recorded trace as a cassette, inspect one",
   "keywords": [
     "agents",
     "llm",
@@ -9,20 +9,20 @@
     "replay",
     "testing",
     "cli",
-    "agenttrace"
+    "reincarn8"
   ],
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/harshdeepsingh888-ps/AGENTTRACE.git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/reincarn8.git",
     "directory": "packages/cli"
   },
-  "homepage": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/tree/master/packages/cli#readme",
+  "homepage": "https://github.com/harshdeepsingh888-ps/reincarn8/tree/master/packages/cli#readme",
   "bugs": {
-    "url": "https://github.com/harshdeepsingh888-ps/AGENTTRACE/issues"
+    "url": "https://github.com/harshdeepsingh888-ps/reincarn8/issues"
   },
   "bin": {
-    "agenttrace": "bin/agenttrace.js"
+    "reincarn8": "bin/reincarn8.js"
   },
   "files": [
     "bin",

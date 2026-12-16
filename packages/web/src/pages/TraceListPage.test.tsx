@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
@@ -22,8 +22,8 @@ describe("the trace list", () => {
 
     const guide = await screen.findByRole("region", { name: "Send your first trace" });
     expect(within(guide).getByText("npm run example")).toBeInTheDocument();
-    expect(within(guide).getByText(/createAgentTrace\(\)/)).toBeInTheDocument();
-    expect(within(guide).getByText(new RegExp(`AGENTTRACE_BASE_URL=${TEST_BASE_URL}`))).toBeInTheDocument();
+    expect(within(guide).getByText(/createReincarn8\(\)/)).toBeInTheDocument();
+    expect(within(guide).getByText(new RegExp(`REINCARN8_BASE_URL=${TEST_BASE_URL}`))).toBeInTheDocument();
   });
 
   test("shows each trace's status, name, duration, spans, errors, tokens and cost", async () => {
@@ -111,6 +111,53 @@ describe("the trace list", () => {
     );
   });
 
+  test("a status clicked after the search is in the URL, but before the page re-renders, keeps the search", async () => {
+    const fetchImpl = fakeFetch({
+      "/v1/traces": () => jsonResponse({ traces: [traceSummary()], nextCursor: null }),
+    });
+    const { router } = renderApp("/", { fetchImpl, storage: connectedStorage() });
+    const user = userEvent.setup();
+    const search = await screen.findByLabelText("Search trace names");
+    const ok = screen.getByRole("button", { name: "OK" });
+
+    // The router tells its subscribers about a new URL before React renders
+    // it, so this click always runs the handler of the previous render.
+    let clicks = 0;
+    const unsubscribe = router.subscribe((state) => {
+      if (clicks === 0 && state.location.search === "?q=weather") {
+        clicks += 1;
+        ok.click();
+      }
+    });
+    await user.click(search);
+    await user.paste("weather");
+
+    await waitFor(() => expect(router.state.location.search).toContain("status=ok"), { timeout: 3000 });
+    unsubscribe();
+    expect(clicks).toBe(1);
+    expect(router.state.location.search).toBe("?q=weather&status=ok");
+    expect(search).toHaveValue("weather");
+  });
+
+  test("a status clicked while the search is still waiting for a pause ends with both in the URL", async () => {
+    const fetchImpl = fakeFetch({
+      "/v1/traces": () => jsonResponse({ traces: [traceSummary()], nextCursor: null }),
+    });
+    const { router } = renderApp("/", { fetchImpl, storage: connectedStorage() });
+    const user = userEvent.setup();
+    const search = await screen.findByLabelText("Search trace names");
+
+    fireEvent.change(search, { target: { value: "weather" } });
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    expect(router.state.location.search).toBe("?status=ok");
+
+    await waitFor(() => expect(router.state.location.search).toBe("?status=ok&q=weather"), { timeout: 3000 });
+    expect(search).toHaveValue("weather");
+    // And a later change still starts from that URL.
+    await user.click(screen.getByRole("button", { name: "All" }));
+    await waitFor(() => expect(router.state.location.search).toBe("?q=weather"));
+  });
+
   test("Load more fetches the next page with nextCursor", async () => {
     const fetchImpl = fakeFetch({
       "/v1/traces": (url) =>
@@ -137,7 +184,7 @@ describe("the trace list", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load traces");
-    expect(alert).toHaveTextContent(`Could not reach the AgentTrace server at ${TEST_BASE_URL}`);
+    expect(alert).toHaveTextContent(`Could not reach the Reincarn8 server at ${TEST_BASE_URL}`);
 
     down = false;
     await userEvent.setup().click(within(alert).getByRole("button", { name: "Retry" }));
