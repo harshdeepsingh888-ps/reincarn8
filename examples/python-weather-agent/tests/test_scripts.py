@@ -6,6 +6,7 @@ import os
 import sys
 from types import SimpleNamespace
 
+import config
 import main
 import pytest
 import replay
@@ -47,3 +48,20 @@ def test_a_path_with_spaces_is_quoted(tmp_path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(sys, "executable", str(spaced))
     monkeypatch.chdir(elsewhere)
     assert main.interpreter() == f'"{spaced}"'
+
+
+def test_the_api_is_called_at_127_0_0_1_and_the_viewer_opened_at_localhost(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REINCARN8_BASE_URL", raising=False)
+    assert config.base_url() == "http://127.0.0.1:4000"
+    assert config.viewer_url() == "http://localhost:4000"
+
+    monkeypatch.setenv("REINCARN8_BASE_URL", "http://127.0.0.1:4100/")
+    assert config.viewer_url() == "http://localhost:4100"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://traces.example.com", "http://127.0.0.10:4000", "http://127.0.0.1.nip.io", "https://traces.example.com/at"]
+)
+def test_another_servers_address_is_used_as_it_is(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("REINCARN8_BASE_URL", f"{url}/")
+    assert config.base_url() == config.viewer_url() == url

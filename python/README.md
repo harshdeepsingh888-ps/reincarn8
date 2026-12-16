@@ -21,6 +21,10 @@ From a clone, install it in editable mode instead: `pip install -e python` from 
 
 ## Quick start
 
+This needs a running server and its API key (see the
+[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#60-second-quickstart)), the
+`openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
+
 ```python
 from reincarn8 import Reincarn8, wrap_openai
 from openai import OpenAI
@@ -46,8 +50,8 @@ r8.flush()
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
 
-On Windows, write `127.0.0.1` rather than `localhost` in `REINCARN8_BASE_URL` when the server runs in Docker. It is
-published on IPv4 only, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
+On Windows, write `127.0.0.1` rather than `localhost` in `REINCARN8_BASE_URL` when the server runs on your machine. It
+listens on IPv4 only by default, in Docker or from source, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
 
 ## Spans
 

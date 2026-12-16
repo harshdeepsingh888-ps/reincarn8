@@ -39,7 +39,7 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
    docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
    ```
 
-Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://localhost:4000` and `REINCARN8_API_KEY`.
+Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`.
 
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
@@ -59,6 +59,7 @@ What happens on start:
 | --- | --- | --- |
 | `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?` |
 | `PORT` | `4000` | The port the server listens on inside the container |
+| `HOST` | `0.0.0.0` in the image; `127.0.0.1` when run from source | The address the server listens on. Inside a container it has to be `0.0.0.0`; the compose file then publishes the port on `127.0.0.1` only. **Outside a container, `0.0.0.0` exposes the server to your network**, over plain HTTP |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
 | `REINCARN8_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
@@ -86,6 +87,16 @@ docker compose -f docker-compose.full.yml run --rm server npm run db:migrate
 | `GET /healthz` | none | Readiness: `200 {"status":"ok"}` when the database answers within 2 seconds, else `503 {"status":"unavailable"}` |
 
 Neither returns versions, error messages or configuration. The image's `HEALTHCHECK` uses `/healthz`.
+
+## Revoking a key
+
+An API key can read and write every trace in its project, so revoke one that leaks. Give the command the key's first 11 characters, which `keys:create` printed as its prefix. Never give it the whole key: npm prints the commands it runs, so the key would end up in your terminal and logs.
+
+```bash
+docker compose -f docker-compose.full.yml exec server npm run keys:revoke -- --prefix at_XXXXXXXX
+```
+
+It prints the project the key belonged to, and the key gets a 401 from the next request on. If no active key has that prefix, it exits with code 1. If several do, which is very unlikely, it revokes none of them unless you add `--all`. Then create a new key for the same project name.
 
 ## Backups
 
@@ -196,6 +207,8 @@ server {
 ```
 
 The server serves the UI and the API from the same origin, so no CORS setup is needed.
+
+The server has no rate limiting. If others can reach it, limit requests in the reverse proxy.
 
 ## Platforms
 

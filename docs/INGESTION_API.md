@@ -44,6 +44,8 @@ Authorization: Bearer at_<43 characters>
 - **Creating a key:** `npm run keys:create -- --project "<name>"`. This
   creates the project if it does not exist yet. The key is printed once and
   cannot be shown again.
+- **Revoking a key:** `npm run keys:revoke -- --prefix at_XXXXXXXX`, with the
+  first 11 characters of the key.
 - **Failure:** a missing header, a scheme other than `Bearer`, an unknown key
   or a revoked key all get `401 UNAUTHORIZED` with
   `WWW-Authenticate: Bearer realm="reincarn8"`.
@@ -792,7 +794,7 @@ The repository has a 3-span trace in
 call, and a tool call made from that LLM call, which timed out.
 
 ```bash
-curl -s -X POST http://localhost:4000/v1/spans \
+curl -s -X POST http://127.0.0.1:4000/v1/spans \
   -H "Authorization: Bearer $REINCARN8_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
@@ -805,7 +807,7 @@ curl -s -X POST http://localhost:4000/v1/spans \
 Running the same command again returns `{"accepted":0,"duplicates":3}`.
 
 ```bash
-curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
+curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 ```
 

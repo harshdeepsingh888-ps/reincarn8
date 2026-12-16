@@ -81,7 +81,15 @@ a scripted model, so no model API key is needed.
    a link to the diff page, which shows the two runs side by side.
 
 To run from source instead, with the server in watch mode, follow the
-next section.
+next section. First stop this server, which uses the same port, and clear
+its key, which would be used instead of the one in `.env`:
+
+```bash
+docker compose -f docker-compose.full.yml stop
+unset REINCARN8_API_KEY
+```
+
+In PowerShell, clear the key with `Remove-Item Env:REINCARN8_API_KEY`.
 
 ## Quickstart
 
@@ -161,7 +169,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
 
 Fetch it with:
-  curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://localhost:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
+  curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://127.0.0.1:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
 The curl command reads the key from your shell, so export it first
@@ -339,7 +347,7 @@ npx reincarn8 inspect <file>        # the span tree, in the terminal
 `pull` reads the key from your shell, not from `.env`: run
 `export REINCARN8_API_KEY=at_...` first, or
 `$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
-too if the server isn't at `http://localhost:4000`.
+too if the server isn't at `http://127.0.0.1:4000`.
 
 > **Note:** `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet, so use them from a clone for now.
 
@@ -403,7 +411,7 @@ The server applies its migrations on start. `GET /healthz` checks the database.
 Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's `experimental_telemetry`. Configure the exporter with:
 
 ```bash
-OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://localhost:4000/otlp/v1/traces
+OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4000/otlp/v1/traces
 OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf   # or http/json
 OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your API key>
 ```
@@ -428,18 +436,18 @@ Run these commands in a second terminal, from the repository root.
 export REINCARN8_API_KEY="at_..."   # the key from step 4
 
 # Ingest the trace
-curl -s -X POST http://localhost:4000/v1/spans \
+curl -s -X POST http://127.0.0.1:4000/v1/spans \
   -H "Authorization: Bearer $REINCARN8_API_KEY" \
   -H "Content-Type: application/json" \
   --data-binary @examples/trace.json
 # {"accepted":3,"duplicates":0}
 
 # List traces, newest first
-curl -s "http://localhost:4000/v1/traces?limit=10" \
+curl -s "http://127.0.0.1:4000/v1/traces?limit=10" \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 
 # Fetch the trace with its span tree
-curl -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
+curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
   -H "Authorization: Bearer $REINCARN8_API_KEY"
 ```
 
@@ -456,8 +464,8 @@ In PowerShell, use `curl.exe` and quote the `@` argument:
 
 ```powershell
 $env:REINCARN8_API_KEY = "at_..."
-curl.exe -s -X POST http://localhost:4000/v1/spans -H "Authorization: Bearer $env:REINCARN8_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
-curl.exe -s http://localhost:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:REINCARN8_API_KEY"
+curl.exe -s -X POST http://127.0.0.1:4000/v1/spans -H "Authorization: Bearer $env:REINCARN8_API_KEY" -H "Content-Type: application/json" --data-binary "@examples/trace.json"
+curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H "Authorization: Bearer $env:REINCARN8_API_KEY"
 ```
 
 ## API
@@ -482,6 +490,7 @@ Every field, limit and status code is in
 | --- | --- | --- |
 | `DATABASE_URL` | (required) | PostgreSQL connection string |
 | `PORT` | `4000` | HTTP port |
+| `HOST` | `127.0.0.1`; in the Docker image, `0.0.0.0` | The address the server listens on. The default is this machine only. **`0.0.0.0` exposes the server to your network**, over plain HTTP: see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#behind-a-reverse-proxy) |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
@@ -489,9 +498,9 @@ Every field, limit and status code is in
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
 | `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
-| `REINCARN8_BASE_URL` | `http://localhost:4000`; in Python, `http://127.0.0.1:4000` | The server the SDK sends spans to |
+| `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
-| `REINCARN8_DEV_API_URL` | `http://localhost:4000` | Where `npm run dev:web` proxies `/v1` |
+| `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/v1` |
 
 ## How Reincarn8 compares
 
@@ -636,7 +645,7 @@ The server source is under `packages/server/src/`.
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |
 | `web/` | Serving the built viewer, and the security headers |
-| `scripts/` | `create-key.ts`, behind `npm run keys:create` |
+| `scripts/` | The admin commands: `npm run keys:create`, `keys:revoke` and `traces:prune` |
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.

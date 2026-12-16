@@ -6,6 +6,15 @@ import { builtinModules, createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+// No settings from the shell: with a key, the checks below would send their
+// traces to a real server, and with REINCARN8_REPORT_DIR they would write a
+// failing report among your own.
+for (const name of Object.keys(process.env)) {
+  if (name.toUpperCase().startsWith("REINCARN8_")) {
+    delete process.env[name];
+  }
+}
+
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(import.meta.url);
 

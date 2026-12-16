@@ -96,10 +96,14 @@ If you ran it before the rename:
 - Span outlines (`?payloads=false`) carry `replayMode`, the span's `reincarn8.replay.mode` attribute, so a client can tell a replay's served step from a call that was made. (#26)
 - `REINCARN8_RETENTION_DAYS` deletes traces, with their spans, that started more than that many days ago: a minute after the server starts and then hourly. Unset or `0` keeps everything; a bad value stops the server at startup. See `docs/SELF_HOSTING.md`. (#31)
 - `npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]` deletes old traces once, or says what it would delete. (#31)
+- `npm run keys:revoke -- --prefix at_XXXXXXXX` revokes an API key, given its first 11 characters. (#45)
+- `HOST`: the address the server listens on. (#45)
 
 #### Changed
 
 - A trace's `status` is its root span's status, so an agent that recovered from a failed tool call is `ok`, while `errorCount` still shows the failure. Until the root arrives, the status is `error` if any span received so far failed. (#1)
+- **The server listens on `127.0.0.1` by default** when run from source. It used to accept connections from the whole network. Set `HOST=0.0.0.0` to get that back. The Docker image sets it already. (#45)
+- Every `/v1` and `/otlp` response has `Cache-Control: no-store`, so browsers and proxies keep no copy of your traces. (#45)
 - The legacy DAG executor and the `/runs` API are removed. `/runs` now answers with a JSON 404. (#5)
 - Span payloads are stored as `json`, not `jsonb` (migration 006), so a value served in a replay keeps its key order. Rows stored before keep JSONB's order. (#5)
   - The migration rewrites the `spans` table under an exclusive lock: on a large existing table, plan for downtime.
@@ -117,6 +121,9 @@ If you ran it before the rename:
 - The server keeps running when PostgreSQL restarts. It used to exit as soon as a connection closed; now it logs the lost connection and opens a new one, and only requests in progress fail. (#32)
 - A corrupt or cut-short compressed body caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#37)
 - An OTLP export with far more than 1000 spans held up the whole server for seconds before its 400. The spans are now counted before they are converted. (#37)
+- When its port was already in use, the server said it was listening and then exited with code 0. It now says that the port is in use and exits with code 1. (#40)
+- **Security:** a client with a valid API key could crash the server with one malformed gzip body on `/v1/spans` or `/otlp/v1/traces`. `body-parser` is updated to 2.4.0 ([GHSA-27r3-jxmh-p828](https://github.com/advisories/GHSA-27r3-jxmh-p828)). (#44)
+- Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
 
 ### Web UI
 
@@ -175,6 +182,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The SDK and the CLI use the server at `http://127.0.0.1:4000` by default, not `http://localhost:4000`, like the Python SDK. `localhost` can resolve to `::1` first, and the server listens on IPv4 only by default. (#47)
 - `ReplayOptions.fromSpanId` is optional. Leaving it out replays the whole run. (#6)
   - **Type change:** `ReplayResult.fromSpanId` is now `string | null`, and `ReplayResult.reachedReplayPoint` is `boolean | null`. Both are `null` for a full replay.
   - Code that reads either field as a non-null value needs a check.
@@ -196,6 +204,7 @@ If you ran it before the rename:
 - An OpenAI stream split with `tee()` lost its span. (#3)
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
 - `npx reincarn8` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
+- Error messages from `r8.replay` and `r8.record` called them `at.replay` and `at.record`, the name before the rename. (#43)
 
 ### Python SDK
 
@@ -246,10 +255,12 @@ If you ran it before the rename:
 
 #### Changed
 
+- The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
 - The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
 
 #### Fixed
 
+- `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)
 - Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `r8.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
 - The replay scripts in both examples printed a fixed "served from recording (0 ms, $0)"; they now print the served step's real duration. (#21)
@@ -257,5 +268,8 @@ If you ran it before the rename:
 - The README has PowerShell forms of the `POSTGRES_PORT` and `TEST_DATABASE_URL` commands, and says that `npx reincarn8` needs a build in a clone. (#30)
 - The docs say that `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet. (#30)
 - `npm install` no longer changes `package-lock.json` in a fresh clone. (#35)
+- `npm run build` with `REINCARN8_API_KEY` set sent three traces named `smoke` to the server. It now sends nothing. (#42)
 - The docs say that `reincarn8 pull` reads `REINCARN8_API_KEY` from the shell, not from `.env`. (#35)
 - The Python examples' install steps say to run them from the repository root. (#35)
+- The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
+- The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
