@@ -950,6 +950,14 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       child({ name: "lookup", kind: "tool", input: "{\"city\": \"Os" }),
       child({ name: "chat", kind: "llm", input: [{ role: "user", content: "a" }], output: [{ type: "function_call", call_id: "c", name: "f", arguments: "{oops" }] }),
       child({ name: "chat", kind: "llm", input: [{ role: "user", content: "b" }], output: { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "f", arguments: "{\"ok\": 1}" } }] } }),
+      // A Claude Agent SDK run stopped at its turn limit: told by the attribute, not the error's text.
+      child({
+        name: "claude-agent",
+        kind: "agent",
+        status: "error",
+        error: { type: "ClaudeAgentRunError", message: "the run failed (error_max_turns)" },
+        attributes: { "claude_agent.result_subtype": "error_max_turns" },
+      }),
     ];
     await tracing.ingestSpans(projectId, validated(spans));
 
@@ -962,6 +970,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       [
         ["repeated_tool_call", ids.slice(1, 4)],
         ["malformed_tool_arguments", [ids[8], ids[9]]],
+        ["turn_limit", [ids[11]]],
       ],
     );
     assert.deepEqual(outline.signals, detail.signals);

@@ -3,7 +3,7 @@ import type { CostEstimator } from "../pricing/estimate";
 import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
 import { diffTraces } from "./diff";
-import { signalFacts, traceSignals, type SignalSpan } from "./signals";
+import { signalFacts, traceSignals, type SignalFacts, type SignalSpan } from "./signals";
 import { buildSpanTree } from "./trace-tree";
 import { createTracingRepository, type TracingRepository } from "./tracing.repo";
 import type {
@@ -90,7 +90,7 @@ export async function getTraceDetail(
 }
 
 /** The fields of a span the failure signals read, besides its payload facts. */
-function signalSpan(span: Omit<SignalSpan, "inputKey" | "malformedArguments">): Omit<SignalSpan, "inputKey" | "malformedArguments"> {
+function signalSpan(span: Omit<SignalSpan, keyof SignalFacts>): Omit<SignalSpan, keyof SignalFacts> {
   const { spanId, parentSpanId, name, kind, status, startTime, endTime, error } = span;
   return { spanId, parentSpanId, name, kind, status, startTime, endTime, error };
 }

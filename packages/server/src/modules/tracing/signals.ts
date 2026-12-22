@@ -45,6 +45,12 @@ export interface SignalFacts {
   inputKey: string | null;
   /** Tool-call arguments that are text but not JSON. */
   malformedArguments: boolean;
+  /**
+   * The span's attributes say its run stopped at the turn limit: a Claude
+   * Agent SDK run whose result has subtype error_max_turns (see
+   * TURN_LIMIT_SUBTYPES).
+   */
+  turnLimitReported: boolean;
 }
 
 /** A span as the rules read it. */
@@ -143,12 +149,18 @@ export function hasMalformedArguments(
 }
 
 /** The facts of a span whose payloads were read (payloads=true, and the in-memory repository). */
-export function signalFacts(span: { kind: SpanKind; input?: JsonValue; output?: JsonValue }): SignalFacts {
+export function signalFacts(span: {
+  kind: SpanKind;
+  input?: JsonValue;
+  output?: JsonValue;
+  attributes?: { [key: string]: JsonValue };
+}): SignalFacts {
   const counted = span.kind === "llm" || span.kind === "tool";
   const { input } = span;
   return {
     inputKey: counted && input !== undefined && !isUnhashedTruncation(input) ? canonicalJson(input) : null,
     malformedArguments: hasMalformedArguments(span.kind, typeof input === "string" ? input : null, span.output),
+    turnLimitReported: isTurnLimitSubtype(span.attributes?.[RESULT_SUBTYPE_ATTRIBUTE]),
   };
 }
 
@@ -278,6 +290,20 @@ function isTurnLimit(error: SpanError): boolean {
   return TURN_LIMIT_TYPES.has(typeName(error)) || TURN_LIMIT_MESSAGE.test(error.message);
 }
 
+/**
+ * The attribute the SDKs' Claude Agent SDK recording (claude-agent.ts,
+ * claude_agent.py) sets on the agent span from the result message's
+ * subtype, and the subtypes that mean the run hit its turn limit
+ * (SDKResultError in sdk.d.ts of @anthropic-ai/claude-agent-sdk 0.3.356).
+ * Read rather than the error's text, which the CLI words.
+ */
+export const RESULT_SUBTYPE_ATTRIBUTE = "claude_agent.result_subtype";
+const TURN_LIMIT_SUBTYPES = new Set(["error_max_turns"]);
+
+export function isTurnLimitSubtype(value: JsonValue | undefined): boolean {
+  return typeof value === "string" && TURN_LIMIT_SUBTYPES.has(value);
+}
+
 function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
@@ -310,7 +336,9 @@ export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
   }
 
   // The limit's error goes up through the agent spans: the deepest one raised it.
-  const limited = spans.filter((span) => span.error !== null && isTurnLimit(span.error));
+  const limited = spans.filter(
+    (span) => (span.error !== null && isTurnLimit(span.error)) || (span.status === "error" && span.turnLimitReported),
+  );
   if (limited.length > 0) {
     const parents = new Map(spans.map((span) => [span.spanId, span.parentSpanId]));
     const depth = (span: SignalSpan) => {

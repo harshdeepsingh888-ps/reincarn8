@@ -19,14 +19,18 @@ interface SpanSpec {
   output?: JsonValue;
   error?: SpanError;
   id?: string;
+  attributes?: { [key: string]: JsonValue };
 }
 
 function span(spec: SpanSpec): SignalSpan {
   counter += 1;
   const kind = spec.kind ?? "tool";
-  const payloads: { kind: SpanKind; input?: JsonValue; output?: JsonValue } = { kind };
+  const payloads: { kind: SpanKind; input?: JsonValue; output?: JsonValue; attributes?: { [key: string]: JsonValue } } = {
+    kind,
+  };
   if ("input" in spec) payloads.input = spec.input;
   if ("output" in spec) payloads.output = spec.output;
+  if (spec.attributes !== undefined) payloads.attributes = spec.attributes;
   return {
     spanId: spec.id ?? `s${counter}`,
     parentSpanId: spec.parent === undefined ? "root" : spec.parent,
@@ -205,6 +209,34 @@ describe("failure signals", () => {
       ]);
     }
     assert.deepEqual(limit("RecursionError", "maximum recursion depth exceeded"), []);
+  });
+
+  test("turn_limit: a Claude Agent SDK run whose result is error_max_turns, by its attribute", () => {
+    const run = (subtype: JsonValue, message = "the run failed") =>
+      traceSignals([
+        root(),
+        span({
+          id: "claude",
+          kind: "agent",
+          name: "claude-agent",
+          at: 1,
+          seconds: 50,
+          error: { type: "ClaudeAgentRunError", message },
+          attributes: { "claude_agent.result_subtype": subtype, "claude_agent.num_turns": 3 },
+        }),
+      ]);
+    assert.deepEqual(run("error_max_turns"), [
+      { kind: "turn_limit", spanIds: ["claude"], message: "The run hit its framework's turn or step limit before finishing." },
+    ]);
+    // Other error subtypes are not a limit, whatever the error says; nor is a value that is not text.
+    assert.deepEqual(run("error_during_execution"), []);
+    assert.deepEqual(run("error_max_budget_usd"), []);
+    assert.deepEqual(run(["error_max_turns"]), []);
+    // The attribute on a span that did not fail is no limit either.
+    const ok = span({ kind: "agent", name: "claude-agent", at: 1, attributes: { "claude_agent.result_subtype": "error_max_turns" } });
+    assert.deepEqual(traceSignals([root(), ok]), []);
+    assert.equal(signalFacts({ kind: "agent", attributes: { "claude_agent.result_subtype": "error_max_turns" } }).turnLimitReported, true);
+    assert.equal(signalFacts({ kind: "agent" }).turnLimitReported, false);
   });
 
   test("malformed_tool_arguments: tool-call arguments in an llm output, or a tool's JSON-looking input, that do not parse", () => {
