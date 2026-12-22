@@ -290,7 +290,8 @@ class _Recorder:
     def _user(self, message: Any, now: float) -> None:
         parent_id = _field(message, "parent_tool_use_id")
         chain = self._chain(parent_id if isinstance(parent_id, str) else None, now)
-        self._close_call(chain)
+        # The model message stays open: a parallel tool's result can arrive before its later frames.
+        # It closes on the next message id, the result, or the end of the run, at its last frame.
         chain.last_arrival_ms = now
         results = [block for block in _blocks(message) if block.get("type") == "tool_result"]
         own_result = _field(message, "tool_use_result")
@@ -408,15 +409,13 @@ async def trace_claude_agent(
         root = tracer.start_span(
             StartSpanRequest(name=name, kind="agent", input=(input,) if input is not None else None)
         )
-    if root is None:
-        async for message in messages:
-            yield message
-        return
-    recorder = _Recorder(tracer, root)
+    recorder = _Recorder(tracer, root) if tracer is not None and root is not None else None
 
-    def record(step: Any, argument: Any) -> None:
+    def record(step: str, argument: Any) -> None:
+        if recorder is None or tracer is None:
+            return
         try:
-            step(argument)
+            getattr(recorder, step)(argument)
         except Exception as error:
             tracer.report("internal", "Could not record a Claude Agent SDK message", error)
 
@@ -427,13 +426,13 @@ async def trace_claude_agent(
                 message = await iterator.__anext__()
             except StopAsyncIteration:
                 break
-            record(recorder.add, message)
+            record("add", message)
             yield message
     except GeneratorExit:
-        record(recorder.finish, ClaudeAgentStreamError("the message stream was closed before it finished"))
+        record("finish", ClaudeAgentStreamError("the message stream was closed before it finished"))
         await _close(iterator)
         raise
     except BaseException as error:
-        record(recorder.finish, error)
+        record("finish", error)
         raise
-    record(recorder.finish, None)
+    record("finish", None)

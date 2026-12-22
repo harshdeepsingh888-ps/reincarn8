@@ -294,3 +294,57 @@ async def test_it_records_but_refuses_to_replay() -> None:
     assert isinstance(replayed.outcome.error, ClaudeAgentReplayError)
     assert "cannot be replayed" in str(replayed.outcome.error)
     assert "python/README.md#claude-agent-sdk" in str(replayed.outcome.error)
+
+
+async def test_a_tool_result_between_frames_of_one_message_keeps_one_llm_span() -> None:
+    r8, transport, clock = recorder()
+    await run(r8, clock, [
+        (100.0, AssistantMessage([ToolUseBlock("t1", "Read", {"file_path": "a"})], MODEL, message_id="m",
+                                 usage=usage(5))),
+        (150.0, UserMessage([ToolResultBlock("t1", "A")])),
+        (200.0, AssistantMessage([ToolUseBlock("t2", "Read", {"file_path": "b"})], MODEL, message_id="m",
+                                 usage=usage(20))),
+        (260.0, UserMessage([ToolResultBlock("t2", "B")])),
+        (300.0, AssistantMessage([TextBlock("Both read.")], MODEL, message_id="m2", usage=usage(3))),
+        (310.0, result()),
+    ])
+    found = spans(r8, transport)
+    first, second = of_kind(found, "llm")
+    assert [block["id"] for block in first["output"]["content"]] == ["t1", "t2"]
+    assert first["outputTokens"] == 20 and first["inputTokens"] == 12 + 2000 + 300  # Counted once.
+    assert (first["startTime"], first["endTime"]) == (iso(0), iso(200))
+    assert second["startTime"] == iso(260)
+    assert [t["status"] for t in of_kind(found, "tool")] == ["ok", "ok"]
+
+
+async def test_an_api_error_message_is_an_error_llm_span() -> None:
+    r8, transport, clock = recorder()
+    await run(r8, clock, [
+        (100.0, AssistantMessage([TextBlock("API Error: overloaded")], MODEL, message_id="m", error="server_error")),
+        (110.0, result(is_error=True, subtype="success", result="API Error: overloaded")),
+    ])
+    found = spans(r8, transport)
+    (llm,) = of_kind(found, "llm")
+    assert llm["status"] == "error"
+    assert (llm["error"]["type"], llm["error"]["message"]) == ("ClaudeAgentRunError", "server_error")
+    assert of_kind(found, "agent")[0]["status"] == "error"
+
+
+async def test_a_subagent_whose_tool_call_was_not_seen_goes_under_the_agent_span() -> None:
+    r8, transport, clock = recorder()
+    await run(r8, clock, [
+        (100.0, AssistantMessage([TextBlock("Looking.")], MODEL, message_id="s1", parent_tool_use_id="toolu_gone")),
+        (110.0, result()),
+    ])
+    found = spans(r8, transport)
+    (root,) = of_kind(found, "agent")
+    assert of_kind(found, "llm")[0]["parentSpanId"] == root["spanId"]
+
+
+async def test_without_a_recorder_it_only_passes_messages_through_and_closes() -> None:
+    clock = Clock()
+    stream = Stream(clock, weather_run())
+    messages = trace_claude_agent(stream, reincarn8=object())  # Not a Reincarn8: nothing is recorded.
+    assert isinstance(await messages.__anext__(), SystemMessage)
+    await messages.aclose()
+    assert stream.closed
