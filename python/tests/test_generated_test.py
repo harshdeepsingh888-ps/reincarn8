@@ -32,7 +32,7 @@ def test_the_generated_pytest_file_is_valid_python() -> None:
     assert set(imported) <= set(reincarn8.testing.__all__)
 
     tests = [node for node in tree.body if isinstance(node, ast.FunctionDef)]
-    assert [test.name for test in tests] == ["test_say_hi_tick_x_q_end"]
+    assert [test.name for test in tests] == ["test_say_hi_tick_x_q_end_01234567"]
     assert [arg.arg for arg in tests[0].args.args] == ["reincarn8_cassette"]
     assert hasattr(reincarn8.testing, "reincarn8_cassette")
 

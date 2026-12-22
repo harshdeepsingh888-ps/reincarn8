@@ -4,7 +4,7 @@ import { useSpanDetail, useTraceOutline } from "../api/queries";
 import type { TraceOutline } from "../api/types";
 import { useConnection } from "../connection/ConnectionProvider";
 import {
-  CLI_DEFAULT_BASE_URL,
+  cliBaseUrl,
   failedStep,
   makeTest,
   outputCheck,
@@ -111,7 +111,7 @@ function TestFiles({ outline }: { outline: TraceOutline }) {
     );
   }
 
-  const baseUrl = connection?.baseUrl;
+  const baseUrl = cliBaseUrl(connection?.baseUrl);
   const file = made[language];
   const tabs = [
     { key: "typescript", label: "TypeScript" },
@@ -142,7 +142,7 @@ function TestFiles({ outline }: { outline: TraceOutline }) {
       <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${language}`} className="space-y-3 pt-3">
         <p className="text-sm">
           1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code> set in your shell
-          {baseUrl !== undefined && baseUrl !== CLI_DEFAULT_BASE_URL ? (
+          {baseUrl !== null ? (
             <>
               {" "}
               and <code>REINCARN8_BASE_URL={baseUrl}</code>
@@ -205,8 +205,10 @@ function FailedRunDialog({ outline, onClose }: { outline: TraceOutline; onClose(
         <li>
           {step !== null && plan?.available === true ? (
             <>
-              Replay from the first failed step, <code>{step.name}</code>, where your agent runs. The steps before it
-              are served from this recording; from it on, the run is live and uses your fix.
+              Replay from the first failed step, <code>{step.name}</code>, where your agent runs.{" "}
+              {plan.steps > 0
+                ? "The calls before it are served from this recording; from it on, the run is live and uses your fix."
+                : "Nothing before it can be served, so the whole run is live and uses your fix."}
               <div className="mt-2">
                 <CodeBlock label="Replay code" text={replaySnippet(outline.trace.traceId, step.spanId)} />
               </div>
@@ -216,9 +218,9 @@ function FailedRunDialog({ outline, onClose }: { outline: TraceOutline; onClose(
           )}
         </li>
         <li>
-          That run is recorded as a new trace: a replay is listed under <strong>Replays</strong> on this page. Open it,
-          or compare it with this run, and press <strong>Make this a test</strong> there for an offline test of the
-          fixed run.
+          That run is recorded as a new trace, listed under <strong>Replays</strong> on the failed run&apos;s page.
+          Open it, or compare it with the failed run, and press <strong>Make this a test</strong> there for an offline
+          test of the fixed run.
         </li>
       </ol>
     </Dialog>

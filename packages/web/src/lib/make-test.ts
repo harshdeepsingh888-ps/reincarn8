@@ -1,4 +1,5 @@
 import type { JsonValue, SpanOutlineNode, TraceOutline } from "../api/types";
+import { SERVED_KINDS } from "./replay";
 import { compareSpans } from "./tree";
 
 /**
@@ -10,6 +11,29 @@ import { compareSpans } from "./tree";
 
 /** The server the CLI reads when REINCARN8_BASE_URL is not set. */
 export const CLI_DEFAULT_BASE_URL = "http://127.0.0.1:4000";
+
+/**
+ * The REINCARN8_BASE_URL the CLI needs to reach the viewer's server, or
+ * null when its default already does. The CLI avoids localhost (it can
+ * resolve to ::1 first, and the server listens on IPv4 only by default),
+ * so a localhost URL is given as 127.0.0.1.
+ */
+export function cliBaseUrl(viewerBaseUrl: string | undefined): string | null {
+  if (viewerBaseUrl === undefined) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(viewerBaseUrl);
+  } catch {
+    return viewerBaseUrl;
+  }
+  if (url.hostname === "localhost") {
+    url.hostname = "127.0.0.1";
+  }
+  const text = url.toString().replace(/\/+$/, "");
+  return text === CLI_DEFAULT_BASE_URL ? null : text;
+}
 
 export type TestAvailability = { available: true } | { available: false; reason: string };
 
@@ -66,7 +90,11 @@ export function failedStep(outline: TraceOutline): SpanOutlineNode | null {
   return first;
 }
 
-/** The tool span names of the run, each once, in the order they first ran. */
+/**
+ * The tool span names of the run, each once, in the order they first ran.
+ * A tool inside another tool, LLM or retrieval call is left out: a replay
+ * serves that call whole, so the test's toolCalled would never see it.
+ */
 export function toolNames(outline: TraceOutline): string[] {
   const tools: SpanOutlineNode[] = [];
   const stack = [...outline.spans];
@@ -74,7 +102,9 @@ export function toolNames(outline: TraceOutline): string[] {
     if (span.kind === "tool") {
       tools.push(span);
     }
-    stack.push(...span.children);
+    if (!SERVED_KINDS.has(span.kind)) {
+      stack.push(...span.children);
+    }
   }
   return [...new Set(tools.sort(compareSpans).map((span) => span.name))];
 }
@@ -185,8 +215,10 @@ export interface MakeTestInput {
 export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeTest {
   const base = slug(name);
   const short = traceId.slice(0, 8);
+  // The trace id in every name, so a second test from the same agent does
+  // not overwrite the first one's cassette.
   const tsCassette = `test/cassettes/${base}-${short}.cassette.json`;
-  const pyTest = `test_${base.replace(/-/g, "_")}`;
+  const pyTest = `test_${base.replace(/-/g, "_")}_${short}`;
   const pyCassette = `tests/cassettes/${pyTest}.json`;
   const title = `${name} (trace ${short})`;
 
@@ -200,7 +232,7 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   const typescript: TestFile = {
     command: `npx reincarn8 pull ${traceId} -o ${tsCassette}`,
     cassettePath: tsCassette,
-    fileName: `test/${base}.cassette.test.ts`,
+    fileName: `test/${base}-${short}.cassette.test.ts`,
     code: [
       'import test from "node:test";',
       "",
@@ -237,7 +269,7 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   const python: TestFile = {
     command: `python -m reincarn8 pull ${traceId} -o ${pyCassette}`,
     cassettePath: pyCassette,
-    fileName: `tests/test_${base.replace(/-/g, "_")}.py`,
+    fileName: `tests/${pyTest}.py`,
     code: [
       ...(pyImports.length > 0 ? [`from reincarn8.testing import ${pyImports.join(", ")}`, ""] : []),
       "# TODO: import your agent's entry point.",

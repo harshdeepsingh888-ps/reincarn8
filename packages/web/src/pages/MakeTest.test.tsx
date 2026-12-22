@@ -84,7 +84,7 @@ describe("Make this a test, on the trace detail page", () => {
     expect(tsCode).toContain('outputMatches("Yes, take an umbrella in Oslo: 7°C and rain."),');
     expect(tsCode).toContain('toolCalled("get_weather"),');
     expect(tsCode).toContain('import { cassetteTest, outputMatches, toolCalled } from "@reincarn8/sdk/testing";');
-    expect(within(dialog).getByText("test/weather-agent.cassette.test.ts")).toBeInTheDocument();
+    expect(within(dialog).getByText("test/weather-agent-0af76519.cassette.test.ts")).toBeInTheDocument();
     // The server is not the CLI's default, so the panel names it.
     expect(dialog).toHaveTextContent("REINCARN8_BASE_URL=http://reincarn8.test");
 
@@ -96,10 +96,10 @@ describe("Make this a test, on the trace detail page", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Python" }));
     expect(within(dialog).getByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
     expect(codeBlock(dialog, "Python pull command")).toBe(
-      `python -m reincarn8 pull ${TRACE_ID} -o tests/cassettes/test_weather_agent.json`,
+      `python -m reincarn8 pull ${TRACE_ID} -o tests/cassettes/test_weather_agent_0af76519.json`,
     );
     const pyCode = codeBlock(dialog, "Python test file");
-    expect(pyCode).toContain("def test_weather_agent(reincarn8_cassette):");
+    expect(pyCode).toContain("def test_weather_agent_0af76519(reincarn8_cassette):");
     expect(pyCode).toContain('output_matches("Yes, take an umbrella in Oslo: 7°C and rain."),');
     expect(pyCode).toContain('tool_called("get_weather"),');
     await user.click(within(dialog).getByRole("button", { name: "Copy the Python test file" }));
@@ -160,11 +160,29 @@ describe("Make this a test, on the trace detail page", () => {
     expect(dialog).toHaveTextContent("Fix the bug.");
     // The failed step is the tool that failed, not the agent that passed its error on.
     expect(dialog).toHaveTextContent("Replay from the first failed step, get_weather");
+    expect(dialog).toHaveTextContent("The calls before it are served from this recording");
     const replay = codeBlock(dialog, "Replay code");
     expect(replay).toContain(`sourceTraceId: "${TRACE_ID}",`);
     expect(replay).toContain('fromSpanId: "a000000000000003",');
     expect(dialog).toHaveTextContent("press Make this a test there");
     expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  test("when the root itself is where it failed, the replay says the whole run is live", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const failed = {
+      ...outline,
+      trace: { ...outline.trace, status: "error" as const },
+      spans: mapSpans(outline.spans, (span) => ({ ...span, status: span.kind === "agent" ? ("error" as const) : ("ok" as const) })),
+    };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([failed]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(dialog).toHaveTextContent("Replay from the first failed step, weather-agent");
+    expect(dialog).toHaveTextContent("Nothing before it can be served, so the whole run is live");
+    expect(codeBlock(dialog, "Replay code")).toContain('fromSpanId: "a000000000000001",');
   });
 });
 

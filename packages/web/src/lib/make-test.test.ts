@@ -5,7 +5,7 @@ import type { SpanOutlineNode, TraceOutline } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
 // The helpers' source, to check the generated imports against its exports.
 import testingSource from "../../../sdk/src/testing.ts?raw";
-import { failedStep, makeTest, outputCheck, pythonLiteral, slug, testAvailability, toolNames } from "./make-test";
+import { cliBaseUrl, failedStep, makeTest, outputCheck, pythonLiteral, slug, testAvailability, toolNames } from "./make-test";
 
 /**
  * The generated test files are never run here, so each is held to what can
@@ -69,6 +69,25 @@ test("toolNames: each tool once, in the order it first ran", () => {
   expect(toolNames({ ...outline, spans: [{ ...root, children: [...root.children, extra] }] })).toEqual(["search", "get_weather"]);
 });
 
+test("toolNames leaves out a tool inside another tool, LLM or retrieval call", () => {
+  const inner = outlineSpan({ name: "fetch_forecast", kind: "tool", sequence: 3 });
+  const outer = outlineSpan({ name: "get_weather", kind: "tool", sequence: 2 }, [inner]);
+  const inLlm = outlineSpan({ name: "llm_tool", kind: "tool", sequence: 5 });
+  const llm = outlineSpan({ name: "chat", kind: "llm", sequence: 4 }, [inLlm]);
+  const step = outlineSpan({ name: "step", kind: "function", sequence: 6 }, [outlineSpan({ name: "search", kind: "tool", sequence: 7 })]);
+  const root = outlineSpan({ name: "agent", kind: "agent", sequence: 1 }, [outer, llm, step]);
+  expect(toolNames({ ...exampleOutline(), spans: [root] })).toEqual(["get_weather", "search"]);
+});
+
+test("cliBaseUrl: nothing for the CLI's default server, localhost given as 127.0.0.1", () => {
+  expect(cliBaseUrl(undefined)).toBeNull();
+  expect(cliBaseUrl("http://127.0.0.1:4000")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4000")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4000/")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4612")).toBe("http://127.0.0.1:4612");
+  expect(cliBaseUrl("https://reincarn8.internal")).toBe("https://reincarn8.internal");
+});
+
 test("slug: the CLI's file names", () => {
   expect(slug("Weather Agent: v2!")).toBe("weather-agent-v2");
   expect(slug("")).toBe("trace");
@@ -128,9 +147,11 @@ describe("makeTest", () => {
     expect(made.typescript.command).toBe(`npx reincarn8 pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`);
     expect(made.typescript.code).toContain('cassette: "test/cassettes/weather-agent-abababab.cassette.json",');
     // The pytest fixture reads tests/cassettes/<test name>.json.
-    expect(made.python.command).toBe(`python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent.json`);
-    expect(made.python.code).toContain("def test_weather_agent(reincarn8_cassette):");
-    expect(made.python.fileName).toBe("tests/test_weather_agent.py");
+    expect(made.python.command).toBe(`python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent_abababab.json`);
+    expect(made.python.code).toContain("def test_weather_agent_abababab(reincarn8_cassette):");
+    // The trace id in every name: a second test from the same agent overwrites nothing.
+    expect(made.python.fileName).toBe("tests/test_weather_agent_abababab.py");
+    expect(made.typescript.fileName).toBe("test/weather-agent-abababab.cassette.test.ts");
     // Nothing to import when there is nothing to check.
     expect(made.python.code).not.toContain("from reincarn8.testing import");
     expect(made.typescript.code).toContain('import { cassetteTest } from "@reincarn8/sdk/testing";');
