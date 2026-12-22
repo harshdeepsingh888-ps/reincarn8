@@ -14,21 +14,25 @@ REINCARN8_RECORD picks what happens:
 
 A replay serves every llm, tool and retrieval call from the cassette, so no
 provider is called; a divergence (a call with another input, a missing or an
-unexpected call) fails the test. With REINCARN8_REPORT_DIR set, each run
+unexpected call) fails the test. ``expect=`` adds outcome checks on what the run
+returned and which tools it called (``output_equals``, ``output_matches``,
+``tool_called``, ``tool_not_called``, ``satisfies``). With REINCARN8_REPORT_DIR set, each run
 writes a JSON report there. With pytest, the ``reincarn8_cassette`` fixture
 names the cassette after the test: ``tests/cassettes/<test name>.json``.
 """
 
 from __future__ import annotations
 
+import inspect
 import json
 import os
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Generator, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ._json import canonical_json
 from ._replay_session import RecordResult, ReplayResult
 from ._serialize import UNDEFINED, to_json_value
 from ._tracer import Reincarn8, get_default_reincarn8
@@ -37,11 +41,228 @@ RECORD_MODES = ("none", "missing", "all")
 
 
 class CassetteMismatch(AssertionError):
-    """The replay did not follow the cassette."""
+    """The replay did not follow the cassette, or the run did not meet its expectations."""
 
-    def __init__(self, message: str, result: ReplayResult) -> None:
+    def __init__(self, message: str, result: ReplayResult | None, failures: Sequence[str] = ()) -> None:
         super().__init__(message)
+        #: The replay; None when a recorded run failed its expectations.
         self.result = result
+        #: One line per failure.
+        self.failures = list(failures)
+
+
+@dataclass
+class RunOutcome:
+    """What a run did, as an outcome matcher sees it."""
+
+    #: What the function returned.
+    value: Any
+    #: That value as JSON, the way the SDK records an output (None when it has none). It is what the function
+    #: returned, not the root span's recorded output, which set_output changes.
+    output: Any
+    #: The tool calls the run made, served or live, by span name, in the order they started. A tool called inside
+    #: another tool, LLM or retrieval call is not counted: a replay serves that call whole and never runs what is
+    #: inside it, so a recording and its replay count the same calls.
+    tool_calls: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class OutcomeMatcher:
+    """One expectation about a run's outcome. ``check`` returns None when it holds, else why not."""
+
+    description: str
+    check: Callable[[RunOutcome], Any]
+
+
+def _json_of(value: Any) -> Any:
+    converted = to_json_value(value)
+    return None if converted is UNDEFINED else converted
+
+
+def _pretty(value: Any) -> list[str]:
+    return json.dumps(json.loads(canonical_json(value)), indent=2, ensure_ascii=False).split("\n")
+
+
+def output_equals(expected: Any) -> OutcomeMatcher:
+    """The run returned this value, compared as canonical JSON (key order does not matter)."""
+    want = _json_of(expected)
+
+    def check(run: RunOutcome) -> str | None:
+        if canonical_json(want) == canonical_json(run.output):
+            return None
+        lines = [f"- {line}" for line in _pretty(want)] + [f"+ {line}" for line in _pretty(run.output)]
+        return "\n".join(["the output differs (- expected, + returned)", *lines[:30]])
+
+    return OutcomeMatcher("the output equals the expected value", check)
+
+
+def _output_text(output: Any) -> str:
+    if output is None:
+        return ""
+    return output if isinstance(output, str) else canonical_json(output)
+
+
+def output_matches(pattern: str | re.Pattern[str]) -> OutcomeMatcher:
+    """The run's output contains this text, or matches this compiled regular expression
+    (re.search). An output that is not a string is matched as its JSON text."""
+    if isinstance(pattern, str):
+        description = f"the output contains {json.dumps(pattern, ensure_ascii=False)}"
+    else:
+        description = f"the output matches /{pattern.pattern}/"
+
+    def check(run: RunOutcome) -> str | None:
+        text = _output_text(run.output)
+        found = pattern in text if isinstance(pattern, str) else pattern.search(text) is not None
+        if found:
+            return None
+        shown = text if len(text) <= 200 else text[:200] + "..."
+        return f"it does not: {json.dumps(shown, ensure_ascii=False)}"
+
+    return OutcomeMatcher(description, check)
+
+
+def _times(count: int) -> str:
+    return f"{count} time{'' if count == 1 else 's'}"
+
+
+def tool_called(name: str, *, times: int | None = None) -> OutcomeMatcher:
+    """The run called the tool with this span name: at least once, or exactly ``times`` times."""
+    quoted = json.dumps(name, ensure_ascii=False)
+    description = f"the tool {quoted} is called" + ("" if times is None else f" {_times(times)}")
+
+    def check(run: RunOutcome) -> str | None:
+        count = run.tool_calls.count(name)
+        if (count > 0) if times is None else (count == times):
+            return None
+        called = ", ".join(json.dumps(call, ensure_ascii=False) for call in run.tool_calls) or "no tools"
+        return f"it was called {_times(count)}; the run called {called}"
+
+    return OutcomeMatcher(description, check)
+
+
+def tool_not_called(name: str) -> OutcomeMatcher:
+    """The run never called the tool with this span name."""
+
+    def check(run: RunOutcome) -> str | None:
+        count = run.tool_calls.count(name)
+        return None if count == 0 else f"it was called {_times(count)}"
+
+    return OutcomeMatcher(f"the tool {json.dumps(name, ensure_ascii=False)} is not called", check)
+
+
+def satisfies(description: str, predicate: Callable[[RunOutcome], Any]) -> OutcomeMatcher:
+    """Your own check: ``predicate`` gets the RunOutcome and returns True when it holds. With
+    acassette_test it may be async. An exception fails the check."""
+
+    def check(run: RunOutcome) -> Any:
+        result = predicate(run)
+        if inspect.isawaitable(result):
+            return _AsyncVerdict(result)
+        return None if result else "it does not hold"
+
+    return OutcomeMatcher(description, check)
+
+
+class _AsyncVerdict:
+    """An async predicate's verdict: awaited by acassette_test, closed unawaited by cassette_test."""
+
+    def __init__(self, result: Awaitable[Any]) -> None:
+        self._result = result
+
+    def __await__(self) -> Generator[Any, None, str | None]:
+        return self._resolve().__await__()
+
+    async def _resolve(self) -> str | None:
+        return None if await self._result else "it does not hold"
+
+    def close(self) -> None:
+        close = getattr(self._result, "close", None)
+        if close is not None:
+            close()
+
+
+def _error_text(error: BaseException) -> str:
+    return f"{type(error).__name__}: {error}"
+
+
+def _failure(matcher: OutcomeMatcher, reason: str) -> str:
+    return f"expect: {matcher.description}: " + reason.replace("\n", "\n    ")
+
+
+def _check_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> list[str]:
+    failures: list[str] = []
+    for matcher in matchers:
+        try:
+            reason = matcher.check(run)
+            if inspect.isawaitable(reason):
+                close = getattr(reason, "close", None)
+                if close is not None:
+                    close()
+                reason = "the check is async: use acassette_test"
+        except Exception as error:  # a failing check is a failure, not a crash
+            reason = f"the check threw {_error_text(error)}"
+        if reason is not None:
+            failures.append(_failure(matcher, reason))
+    return failures
+
+
+async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> list[str]:
+    failures: list[str] = []
+    for matcher in matchers:
+        try:
+            reason = matcher.check(run)
+            if inspect.isawaitable(reason):
+                reason = await reason
+        except Exception as error:  # a failing check is a failure, not a crash
+            reason = f"the check threw {_error_text(error)}"
+        if reason is not None:
+            failures.append(_failure(matcher, reason))
+    return failures
+
+
+#: Kinds a replay serves whole: what runs inside them is not replayed.
+_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
+
+
+def _top_level_tools(spans: list[tuple[str, str | None, str, str]]) -> list[str]:
+    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor."""
+    by_id = {span_id: (parent, kind) for span_id, parent, _, kind in spans}
+    names: list[str] = []
+    for _, parent, name, kind in spans:
+        if kind != "tool":
+            continue
+        seen: set[str] = set()
+        inside_served = False
+        while parent is not None and parent in by_id and parent not in seen:
+            seen.add(parent)
+            parent, parent_kind = by_id[parent]
+            if parent_kind in _SERVED_KINDS:
+                inside_served = True
+                break
+        if not inside_served:
+            names.append(name)
+    return names
+
+
+def _recorded_outcome(result: RecordResult) -> RunOutcome:
+    spans = (result.cassette or {}).get("spans", [])
+    tools = _top_level_tools([(s["spanId"], s.get("parentSpanId"), s["name"], s.get("kind", "")) for s in spans])
+    return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
+
+
+def _replayed_outcome(result: ReplayResult) -> RunOutcome:
+    steps = [step for step in result.steps if step.mode != "blocked"]
+    tools = _top_level_tools([(step.span_id, step.parent_span_id, step.name, step.kind) for step in steps])
+    return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
+
+
+def _expectations_failed(label: str, path: Path, failures: list[str], result: ReplayResult | None) -> CassetteMismatch:
+    what = f"the recorded run ({path} was written)" if result is None else f"the replay of {path}"
+    return CassetteMismatch(
+        f"{label}: {what} does not meet its expectations:\n" + "\n".join(f"- {line}" for line in failures),
+        result,
+        failures,
+    )
 
 
 @dataclass
@@ -92,11 +313,13 @@ def _load_cassette(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _report(name: str, run: CassetteRun) -> None:
+def _report(name: str, run: CassetteRun, failures: Sequence[str] = ()) -> None:
     directory = os.environ.get("REINCARN8_REPORT_DIR")
     if not directory:
         return
     report: dict[str, Any] = {"name": name, "mode": run.mode, "cassette": str(run.cassette_path)}
+    if failures:
+        report["expectationFailures"] = list(failures)
     if run.replay is not None:
         report["replay"] = run.replay.to_json()
     elif run.record is not None:
@@ -115,12 +338,14 @@ def _report(name: str, run: CassetteRun) -> None:
 
 
 def _check(result: ReplayResult, allow_divergences: bool) -> None:
-    problems = [f"- {d.kind} ({d.region}): {d.message}" for d in result.divergences]
-    if result.outcome.ok and (allow_divergences or not problems):
+    lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
+    if result.outcome.ok and (allow_divergences or not lines):
         return
-    if not result.outcome.ok and result.outcome.error is not None and not problems:
+    if not result.outcome.ok and result.outcome.error is not None and not lines:
         raise result.outcome.error
-    raise CassetteMismatch("the replay did not follow the cassette:\n" + "\n".join(problems), result)
+    raise CassetteMismatch(
+        "the replay did not follow the cassette:\n" + "\n".join(f"- {line}" for line in lines), result, lines
+    )
 
 
 def cassette_test(
@@ -133,6 +358,7 @@ def cassette_test(
     record: str | None = None,
     name: str | None = None,
     allow_divergences: bool = False,
+    expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
     reincarn8 = _resolve(reincarn8)
@@ -142,15 +368,23 @@ def cassette_test(
         recorded = reincarn8.record(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
-        _report(label, run)
+        missed = _check_expectations(expect, _recorded_outcome(recorded)) if expect and recorded.outcome.ok else []
+        _report(label, run, missed)
         recorded.outcome.unwrap()
+        if missed:
+            raise _expectations_failed(label, path, missed, None)
         return run
     result = reincarn8.replay(
         fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
-    _report(label, run)
+    failures: list[str] = []
+    if expect and result.outcome.ok and (allow_divergences or not result.divergences):
+        failures = _check_expectations(expect, _replayed_outcome(result))
+    _report(label, run, failures)
     _check(result, allow_divergences)
+    if failures:
+        raise _expectations_failed(label, path, failures, result)
     return run
 
 
@@ -164,6 +398,7 @@ async def acassette_test(
     record: str | None = None,
     name: str | None = None,
     allow_divergences: bool = False,
+    expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """cassette_test() for an async function."""
     reincarn8 = _resolve(reincarn8)
@@ -173,15 +408,25 @@ async def acassette_test(
         recorded = await reincarn8.arecord(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
-        _report(label, run)
+        missed = []
+        if expect and recorded.outcome.ok:
+            missed = await _acheck_expectations(expect, _recorded_outcome(recorded))
+        _report(label, run, missed)
         recorded.outcome.unwrap()
+        if missed:
+            raise _expectations_failed(label, path, missed, None)
         return run
     result = await reincarn8.areplay(
         fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
-    _report(label, run)
+    failures: list[str] = []
+    if expect and result.outcome.ok and (allow_divergences or not result.divergences):
+        failures = await _acheck_expectations(expect, _replayed_outcome(result))
+    _report(label, run, failures)
     _check(result, allow_divergences)
+    if failures:
+        raise _expectations_failed(label, path, failures, result)
     return run
 
 
@@ -224,8 +469,15 @@ __all__ = [
     "CassetteMismatch",
     "CassetteRun",
     "CassetteRunner",
+    "OutcomeMatcher",
+    "RunOutcome",
     "acassette_test",
     "cassette_path_for",
     "cassette_test",
+    "output_equals",
+    "output_matches",
     "record_mode",
+    "satisfies",
+    "tool_called",
+    "tool_not_called",
 ]

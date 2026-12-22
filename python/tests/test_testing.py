@@ -1,11 +1,23 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from helpers import make_trace
-from reincarn8.testing import CassetteMismatch, acassette_test, cassette_test, record_mode
+from reincarn8.testing import (
+    CassetteMismatch,
+    RunOutcome,
+    acassette_test,
+    cassette_test,
+    output_equals,
+    output_matches,
+    record_mode,
+    satisfies,
+    tool_called,
+    tool_not_called,
+)
 
 pytest_plugins = ["pytester"]
 
@@ -115,3 +127,178 @@ def test_the_pytest_fixture(pytester: pytest.Pytester, monkeypatch: pytest.Monke
     third = pytester.runpytest_inprocess("-s", "-p", "no:cacheprovider")
     third.assert_outcomes(passed=1)
     assert "MODE replayed test_game.json" in third.stdout.str()
+
+
+def test_expect_checks_the_outcome_not_the_exact_output(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build(r8, state), path, reincarn8=r8, record="all")
+
+    run = cassette_test(
+        build(r8, state),
+        path,
+        reincarn8=r8,
+        expect=[
+            output_matches("degrees"),
+            output_matches(re.compile(r"^\d+ degrees$")),
+            output_equals("20 degrees"),
+            tool_called("lookup"),
+            tool_called("lookup", times=1),
+            tool_not_called("send_email"),
+            satisfies("short", lambda outcome: len(outcome.value) < 20),
+        ],
+    )
+    assert run.value == "20 degrees" and state["calls"] == 1
+
+
+def test_each_failing_expectation_is_listed(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build(r8, state), path, reincarn8=r8, record="all")
+
+    def broken(outcome: RunOutcome) -> bool:
+        raise ValueError("bad")
+
+    with pytest.raises(CassetteMismatch, match="does not meet its expectations") as raised:
+        cassette_test(
+            build(r8, state),
+            path,
+            reincarn8=r8,
+            name="missed",
+            expect=[
+                output_matches("rain"),
+                tool_called("lookup", times=2),
+                tool_not_called("lookup"),
+                output_equals("21 degrees"),
+                satisfies("long", lambda outcome: len(outcome.value) > 50),
+                satisfies("parses", broken),
+                tool_called("lookup"),
+            ],
+        )
+    assert [line.split("\n")[0] for line in raised.value.failures] == [
+        'expect: the output contains "rain": it does not: "20 degrees"',
+        'expect: the tool "lookup" is called 2 times: it was called 1 time; the run called "lookup"',
+        'expect: the tool "lookup" is not called: it was called 1 time',
+        "expect: the output equals the expected value: the output differs (- expected, + returned)",
+        "expect: long: it does not hold",
+        "expect: parses: the check threw ValueError: bad",
+    ]
+    assert '- "21 degrees"' in raised.value.failures[3] and '+ "20 degrees"' in raised.value.failures[3]
+    assert raised.value.result is not None
+    report = json.loads((reports / "missed.json").read_text("utf-8"))
+    assert len(report["expectationFailures"]) == 6
+
+
+def test_output_equals_ignores_key_order_and_sees_tool_calls(tmp_path) -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> dict:
+        return {"city": city, "sky": "clear"}
+
+    @r8.trace("agent")
+    def agent() -> dict:
+        return {"answer": "yes", "source": lookup("Oslo")}
+
+    path = tmp_path / "dict.json"
+    cassette_test(agent, path, reincarn8=r8, record="all")
+    seen: list[RunOutcome] = []
+    cassette_test(
+        agent,
+        path,
+        reincarn8=r8,
+        expect=[
+            output_equals({"source": {"sky": "clear", "city": "Oslo"}, "answer": "yes"}),
+            satisfies("sees the run", lambda outcome: seen.append(outcome) is None),
+        ],
+    )
+    assert seen[0].tool_calls == ["lookup"]
+    assert seen[0].output == {"answer": "yes", "source": {"city": "Oslo", "sky": "clear"}}
+
+
+def test_divergences_still_fail_with_expect(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build(r8, state), path, reincarn8=r8, record="all")
+    state["city"] = "Berlin"
+    with pytest.raises(CassetteMismatch, match=r"input_mismatch \(before\)") as raised:
+        cassette_test(build(r8, state), path, reincarn8=r8, expect=[output_matches("degrees")])
+    assert raised.value.failures[0].startswith("input_mismatch (before)")
+
+
+def test_a_recorded_run_is_checked_too(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    recorded = cassette_test(build(r8, state), path, reincarn8=r8, record="all", expect=[tool_called("lookup")])
+    assert recorded.mode == "recorded"
+    with pytest.raises(CassetteMismatch, match=r"the recorded run \(.*was written\) does not meet") as raised:
+        cassette_test(build(r8, state), path, reincarn8=r8, record="all", expect=[tool_not_called("lookup")])
+    assert raised.value.result is None and path.exists()
+
+
+async def test_async_expectations(tmp_path) -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    async def search(query: str) -> list[str]:
+        return [query.upper()]
+
+    @r8.trace("async agent")
+    async def agent() -> str:
+        return (await search("oslo"))[0]
+
+    async def judged(outcome: RunOutcome) -> bool:
+        return outcome.value == "OSLO"
+
+    path = tmp_path / "async.json"
+    await acassette_test(agent, path, reincarn8=r8, record="all")
+    run = await acassette_test(agent, path, reincarn8=r8, expect=[satisfies("judged", judged), tool_called("search")])
+    assert run.value == "OSLO"
+
+    @r8.trace("sync agent")
+    def sync_agent() -> str:
+        return "OSLO"
+
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(
+            sync_agent, tmp_path / "sync.json", reincarn8=r8, record="all", expect=[satisfies("judged", judged)]
+        )
+    assert raised.value.failures == ["expect: judged: the check is async: use acassette_test"]
+
+
+def test_a_tool_inside_another_tool_counts_in_neither_mode(tmp_path) -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def fetch_forecast(city: str) -> str:
+        return f"{city}: rain"
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        return fetch_forecast(city)
+
+    @r8.trace("agent")
+    def agent() -> str:
+        return get_weather("Oslo")
+
+    path = tmp_path / "nested.json"
+    seen: list[list[str]] = []
+    for record in ("all", "none"):
+        cassette_test(
+            agent,
+            path,
+            reincarn8=r8,
+            record=record,
+            expect=[
+                tool_called("get_weather", times=1),
+                tool_not_called("fetch_forecast"),
+                satisfies("sees the tools", lambda outcome: seen.append(outcome.tool_calls) is None),
+            ],
+        )
+    assert seen == [["get_weather"], ["get_weather"]]

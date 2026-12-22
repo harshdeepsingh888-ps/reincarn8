@@ -51,6 +51,100 @@ live, so a failing test stays offline.
 under `node:test`, vitest and jest. When the cassette passes, it resolves to
 `{ value, replay, recorded }`, or throws what `run` threw, as `run` would.
 
+## Check the outcome, not every detail
+
+By default the test compares the run's output exactly. With `expect`, it
+checks what matters instead: what the run returned and which tools it
+called. A reworded answer then still passes.
+
+```ts
+import { cassetteTest, outputMatches, satisfies, toolCalled, toolNotCalled } from "@reincarn8/sdk/testing";
+
+await cassetteTest({
+  reincarn8: r8,
+  cassette: "test/cassettes/weather.cassette.json",
+  run: () => runAgent(r8, "Do I need an umbrella in Oslo?"),
+  expect: [
+    outputMatches(/umbrella/i),
+    toolCalled("get_weather"),
+    toolNotCalled("send_email"),
+    satisfies("names the city", ({ value }) => value.answer.includes("Oslo")),
+  ],
+});
+```
+
+| Check | Holds when |
+| --- | --- |
+| `outputEquals(value)` | the run returned this value, compared as canonical JSON (key order does not matter) |
+| `outputMatches(text \| regexp)` | the output contains the text or matches the regexp; an output that isn't a string is matched as its JSON |
+| `toolCalled(name, { times })` | the run called the tool with this span name: at least once, or exactly `times` times |
+| `toolNotCalled(name)` | the run never called it |
+| `satisfies(description, predicate)` | `predicate({ value, output, toolCalls })` returns true. It may be async; a throw fails the check |
+
+Every check that fails is listed in the `CassetteTestError`.
+
+What `expect` changes, and what it doesn't:
+- **The exact output check is off,** unless you set `compareOutput: true`.
+- **Divergences still fail.** A call with another input can't be served
+  from the cassette, so an offline test can't go on past it.
+- **Another outcome still fails** in TypeScript: the recording succeeded
+  and the replay failed, or the other way round.
+- **A recorded run is checked too.** The cassette is written first.
+
+In Python, `cassette_test`, `acassette_test` and the `reincarn8_cassette`
+fixture take `expect=[...]`. The checks are the same, in snake case:
+`output_equals`, `output_matches` (a string, or a compiled `re` pattern),
+`tool_called(name, times=)`, `tool_not_called` and `satisfies`. Only
+`acassette_test` awaits an async check. Python has no outcome or output
+comparison of its own: a run that raises fails the test with its error, and
+without `expect` nothing checks what a run returned.
+
+`toolCalled` counts the tool calls a replay makes. A tool called inside
+another tool, LLM or retrieval call isn't counted, in a recorded run either:
+the replay serves the outer call whole and never runs it.
+
+## Turn a failed run into a test
+
+The viewer's **Make this a test** button gives two things, for TypeScript
+and Python:
+- the command that pulls a trace into your repository as a cassette;
+- a test file that replays it with outcome checks.
+
+The command is `npx reincarn8 pull <traceId> -o <file>` or
+`python -m reincarn8 pull <traceId> -o <file>`. Its cassette path is the
+one the test reads.
+
+A failed run makes a poor cassette:
+- **A bug in a model or tool call:** the replay serves that call's failure
+  again, so the test can't pass.
+- **A bug in your own code:** with the fix, the replay succeeds where the
+  recording failed. In TypeScript, `cassetteTest` fails on that change of
+  outcome. In Python, a call the failed run never made fails as
+  `unexpected_call`; with none, the test passes on a recording of the
+  failure, not of the fixed run.
+
+So the test comes from the replay that checks the fix:
+1. Fix the bug.
+2. Replay from the failed step, with the code the button gives. The steps
+   before it are served from the recording; from it on, the run is live and
+   uses your fix.
+3. That replay is recorded as a new trace. Pulled, it is a complete
+   cassette: the served steps keep their recorded input and output. Press
+   **Make this a test** on it, or on the comparison page's head trace.
+
+**What the offline test covers.** It runs your own code again, but serves
+the model and tool calls from the cassette. A fix in your agent's code is
+tested; a fix inside a tool shows up only in the input of the calls after
+it.
+
+### Check a fix live, not in CI
+
+To try a fix against the real model and tools without making a test,
+replay with `fromSpanId` set to the failed span. Allow the tools that may
+run again with `liveTools`. Everything from that span on calls your real
+model and tools, so it costs tokens and isn't repeatable: do it by hand,
+not in CI. See [REPLAY.md](REPLAY.md).
+
 ## Record modes
 
 | `record` (or `REINCARN8_RECORD`) | Cassette file exists | Cassette file missing |

@@ -1,0 +1,169 @@
+import ts from "typescript";
+import { describe, expect, test } from "vitest";
+
+import type { SpanOutlineNode, TraceOutline } from "../api/types";
+import { exampleOutline, outlineSpan } from "../test/spans";
+// The helpers' source, to check the generated imports against its exports.
+import testingSource from "../../../sdk/src/testing.ts?raw";
+import { pythonReplaySnippet } from "./replay";
+import { cliBaseUrl, failedStep, makeTest, outputCheck, pythonLiteral, slug, testAvailability, toolNames } from "./make-test";
+
+/**
+ * The generated test files are never run here, so each is held to what can
+ * be checked: the samples for a hostile trace name are committed (the
+ * Python one is parsed by python/tests/test_generated_test.py), the
+ * TypeScript one must parse, and both may import only what the testing
+ * helpers export.
+ */
+
+/** Relative to this file, as toMatchFileSnapshot reads it. */
+const FIXTURES = "./__fixtures__/make-test";
+const HOSTILE = {
+  traceId: "0123456789abcdef0123456789abcdef",
+  name: 'say "hi"\n`tick` ${x}   \'q\' \\ end',
+  tools: ['get "weather"', "send`email`"],
+  output: { kind: "contains", text: 'It\'s "7°C" ${not} `code`\\' } as const,
+};
+
+function withSequence(outline: TraceOutline, sequence: (span: SpanOutlineNode) => number | null): TraceOutline {
+  const map = (spans: SpanOutlineNode[]): SpanOutlineNode[] =>
+    spans.map((span) => ({ ...span, sequence: sequence(span), children: map(span.children) }));
+  return { ...outline, spans: map(outline.spans), orphans: map(outline.orphans) };
+}
+
+describe("testAvailability: the server's cassette rules", () => {
+  test("an SDK trace can be made a test", () => {
+    expect(testAvailability(exampleOutline())).toEqual({ available: true });
+  });
+
+  test("not without a root span, nor with any span lacking a sequence", () => {
+    const outline = exampleOutline();
+    expect(testAvailability({ ...outline, trace: { ...outline.trace, rootSpanId: null } }).available).toBe(false);
+    expect(testAvailability({ ...outline, trace: { ...outline.trace, name: null } }).available).toBe(false);
+    const one = withSequence(outline, (span) => (span.spanId === "a000000000000004" ? null : span.sequence));
+    expect(testAvailability(one)).toMatchObject({ available: false, reason: expect.stringMatching(/^1 of this trace's spans/) });
+  });
+});
+
+describe("failedStep", () => {
+  test("is the earliest failed span with no failed child", () => {
+    const outline = exampleOutline();
+    const failedRoot = {
+      ...outline,
+      spans: outline.spans.map((root) => ({ ...root, status: "error" as const })),
+    };
+    expect(failedStep(failedRoot)?.spanId).toBe("a000000000000003");
+  });
+
+  test("is the root when nothing under it failed, and null when nothing failed", () => {
+    const root = outlineSpan({ name: "agent", status: "error", sequence: 1 }, [outlineSpan({ name: "llm", sequence: 2 })]);
+    const outline = { ...exampleOutline(), spans: [root] };
+    expect(failedStep(outline)?.name).toBe("agent");
+    expect(failedStep({ ...outline, spans: [{ ...root, status: "ok" }] })).toBeNull();
+  });
+});
+
+test("toolNames: each tool once, in the order it first ran", () => {
+  const outline = exampleOutline();
+  const root = outline.spans[0] as SpanOutlineNode;
+  const extra = outlineSpan({ name: "search", kind: "tool", sequence: 0, startTime: "2026-01-01T11:59:59.000Z" });
+  expect(toolNames({ ...outline, spans: [{ ...root, children: [...root.children, extra] }] })).toEqual(["search", "get_weather"]);
+});
+
+test("toolNames leaves out a tool inside another tool, LLM or retrieval call", () => {
+  const inner = outlineSpan({ name: "fetch_forecast", kind: "tool", sequence: 3 });
+  const outer = outlineSpan({ name: "get_weather", kind: "tool", sequence: 2 }, [inner]);
+  const inLlm = outlineSpan({ name: "llm_tool", kind: "tool", sequence: 5 });
+  const llm = outlineSpan({ name: "chat", kind: "llm", sequence: 4 }, [inLlm]);
+  const step = outlineSpan({ name: "step", kind: "function", sequence: 6 }, [outlineSpan({ name: "search", kind: "tool", sequence: 7 })]);
+  const root = outlineSpan({ name: "agent", kind: "agent", sequence: 1 }, [outer, llm, step]);
+  expect(toolNames({ ...exampleOutline(), spans: [root] })).toEqual(["get_weather", "search"]);
+});
+
+test("cliBaseUrl: nothing for the CLI's default server, localhost given as 127.0.0.1", () => {
+  expect(cliBaseUrl(undefined)).toBeNull();
+  expect(cliBaseUrl("http://127.0.0.1:4000")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4000")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4000/")).toBeNull();
+  expect(cliBaseUrl("http://localhost:4612")).toBe("http://127.0.0.1:4612");
+  expect(cliBaseUrl("https://reincarn8.internal")).toBe("https://reincarn8.internal");
+});
+
+test("slug: the CLI's file names", () => {
+  expect(slug("Weather Agent: v2!")).toBe("weather-agent-v2");
+  expect(slug("")).toBe("trace");
+  expect(slug(null)).toBe("trace");
+  expect(slug(`${"a".repeat(59)} b`)).toBe("a".repeat(59));
+});
+
+test("pythonLiteral: JSON values as Python", () => {
+  expect(pythonLiteral({ a: [1, true, false, null, "x\"\n"], "k\"": 2.5 })).toBe('{"a": [1, True, False, None, "x\\"\\n"], "k\\"": 2.5}');
+});
+
+test("outputCheck: a text's first line, a small JSON value, else nothing", () => {
+  expect(outputCheck("\n  Yes, take an umbrella.  \nMore")).toEqual({ kind: "contains", text: "Yes, take an umbrella." });
+  expect(outputCheck("x".repeat(100))).toEqual({ kind: "contains", text: "x".repeat(60) });
+  expect(outputCheck({ answer: "yes" })).toEqual({ kind: "equals", value: { answer: "yes" } });
+  expect(outputCheck({ big: "x".repeat(500) })).toBeNull();
+  expect(outputCheck(undefined)).toBeNull();
+  expect(outputCheck(null)).toBeNull();
+  expect(outputCheck("   ")).toBeNull();
+});
+
+describe("makeTest", () => {
+  test("for a hostile name: the committed samples, a TypeScript file that parses, and real imports only", async () => {
+    const made = makeTest(HOSTILE);
+    await expect(made.typescript.code).toMatchFileSnapshot(`${FIXTURES}/hostile.cassette.test.ts.txt`);
+    await expect(made.python.code).toMatchFileSnapshot(`${FIXTURES}/test_hostile.py.txt`);
+    // The failed-run panel's Python replay code, parsed by the same Python test.
+    await expect(pythonReplaySnippet(HOSTILE.traceId, "0123456789abcdef")).toMatchFileSnapshot(`${FIXTURES}/replay.py.txt`);
+
+    const source = ts.createSourceFile("generated.test.ts", made.typescript.code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
+    const diagnostics = (source as unknown as { parseDiagnostics: ts.Diagnostic[] }).parseDiagnostics;
+    expect(diagnostics.map((each) => ts.flattenDiagnosticMessageText(each.messageText, "\n"))).toEqual([]);
+
+    // The title is the name, whole: it survives as one string literal.
+    const titles: string[] = [];
+    source.forEachChild(function visit(node) {
+      if (ts.isCallExpression(node) && node.expression.getText(source) === "test") {
+        const first = node.arguments[0];
+        if (first !== undefined && ts.isStringLiteral(first)) {
+          titles.push(first.text);
+        }
+      }
+      node.forEachChild(visit);
+    });
+    expect(titles).toEqual([`${HOSTILE.name} (trace 01234567)`]);
+
+    const exported = new Set(
+      [...testingSource.matchAll(/^export (?:async )?(?:function|class) (\w+)/gm)].map((match) => match[1]),
+    );
+    const imported = /import \{ ([^}]+) \} from "@reincarn8\/sdk\/testing"/.exec(made.typescript.code)?.[1]?.split(", ") ?? [];
+    expect(imported).toEqual(["cassetteTest", "outputMatches", "toolCalled"]);
+    for (const name of imported) {
+      expect(exported).toContain(name);
+    }
+  });
+
+  test("the command writes the cassette where the test reads it", () => {
+    const made = makeTest({ traceId: "ab".repeat(16), name: "Weather Agent", tools: [], output: null });
+    expect(made.typescript.command).toBe(`npx reincarn8 pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`);
+    expect(made.typescript.code).toContain('cassette: "test/cassettes/weather-agent-abababab.cassette.json",');
+    // The pytest fixture reads tests/cassettes/<test name>.json.
+    expect(made.python.command).toBe(`python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent_abababab.json`);
+    expect(made.python.code).toContain("def test_weather_agent_abababab(reincarn8_cassette):");
+    // The trace id in every name: a second test from the same agent overwrites nothing.
+    expect(made.python.fileName).toBe("tests/test_weather_agent_abababab.py");
+    expect(made.typescript.fileName).toBe("test/weather-agent-abababab.cassette.test.ts");
+    // Nothing to import when there is nothing to check.
+    expect(made.python.code).not.toContain("from reincarn8.testing import");
+    expect(made.typescript.code).toContain('import { cassetteTest } from "@reincarn8/sdk/testing";');
+  });
+
+  test("a JSON output is checked with outputEquals", () => {
+    const made = makeTest({ traceId: "ab".repeat(16), name: "x", tools: ["lookup"], output: { kind: "equals", value: { ok: true, n: null } } });
+    expect(made.typescript.code).toContain('outputEquals({"ok":true,"n":null}),');
+    expect(made.python.code).toContain('output_equals({"ok": True, "n": None}),');
+    expect(made.python.code).toContain("from reincarn8.testing import output_equals, tool_called");
+  });
+});
