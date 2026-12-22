@@ -5,6 +5,7 @@ import type { DiffRow, DiffState } from "../api/types";
 import { rowName, STATE_LABELS, type VisibleDiffRow } from "../lib/diff-tree";
 import { formatDelta, formatDuration } from "../lib/format";
 import { DiffStateBadge } from "./DiffBadges";
+import { DivergenceBadge } from "./DivergenceBadge";
 import { KindIcon } from "./KindIcon";
 
 export const DIFF_ROW_HEIGHT = 28;
@@ -41,7 +42,8 @@ export function diffRowLabel(row: DiffRow, firstDivergence: boolean): string {
       ? `${row.base.name} → ${row.head.name}`
       : rowName(row);
   const changes = row.changes.length > 0 ? `: ${row.changes.join(", ")} differ` : "";
-  return `${name}, ${span?.kind ?? "span"}, ${STATE_LABELS[row.state]}${changes}${
+  const divergence = row.divergence === null || row.divergence === undefined ? "" : ` (${row.divergence})`;
+  return `${name}, ${span?.kind ?? "span"}, ${STATE_LABELS[row.state]}${changes}${divergence}${
     firstDivergence ? ", first divergence" : ""
   }`;
 }
@@ -257,6 +259,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, onClic
         )}
         <span aria-hidden="true" className="contents">
           <DiffStateBadge state={row.state} />
+          <DivergenceBadge divergence={row.divergence} />
           {span !== null && <KindIcon kind={span.kind} />}
         </span>
         <span className={`truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`} title={name}>

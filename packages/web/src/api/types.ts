@@ -197,6 +197,9 @@ export interface DiffNumbers {
   costSource?: CostSource | null;
 }
 
+/** How much a divergence matters (docs/INGESTION_API.md, GET /v1/diff). */
+export type DivergenceClass = "status" | "path" | "arguments" | "wording";
+
 export interface DiffRow {
   key: string;
   depth: number;
@@ -204,6 +207,8 @@ export interface DiffRow {
   head: SpanBrief | null;
   state: DiffState;
   changes: DiffChange[];
+  /** Absent from a server before divergence classes. */
+  divergence?: DivergenceClass | null;
   deltas: DiffNumbers;
 }
 
@@ -216,6 +221,9 @@ export interface TraceDiff {
     totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
     saved: DiffNumbers | null;
     firstDivergence: string | null;
+    /** Absent from a server before divergence classes, as is the next field. */
+    divergences?: Record<DivergenceClass, number>;
+    firstNonWordingDivergence?: string | null;
   };
   rows: DiffRow[];
 }

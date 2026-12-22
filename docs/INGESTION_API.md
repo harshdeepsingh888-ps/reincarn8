@@ -753,7 +753,9 @@ of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidsp
       "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": -0.0000201, "costSource": "estimated" }
     },
     "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": 0.0000201, "costSource": "estimated" },
-    "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
+    "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6",
+    "divergences": { "status": 1, "path": 1, "arguments": 0, "wording": 1 },
+    "firstNonWordingDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
   },
   "rows": [ <row>, ... ]
 }
@@ -779,6 +781,7 @@ base order. Each row:
 | `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`reincarn8.replay.mode`, or null) |
 | `state` | See below |
 | `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
+| `divergence` | For `changed`, `added` and `removed`: how much the difference matters, one of the [divergence classes](#divergence-classes). `null` for the other states |
 | `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it. `costSource` is `"estimated"` when either cost is an estimate |
 
 | `state` | Meaning |
@@ -793,6 +796,28 @@ base order. Each row:
 Input and output are compared by their JSON value (key order does not
 count), and only when both sides recorded them; a model only when both
 sides have one.
+
+#### Divergence classes
+
+Replays of LLM agents almost never match word for word, so each differing
+row gets one class. When several apply, the first in this table wins.
+
+| `divergence` | Meaning |
+| --- | --- |
+| `status` | One side `ok`, the other `error` |
+| `path` | The run went another way: a row only on one side (`added`, `removed`), another name or kind, or an `llm` span that now calls other tools, more or fewer of them, or none |
+| `arguments` | The same tool, called with other arguments: a `tool` or `retrieval` span's input, or the arguments of an `llm` span's tool calls |
+| `wording` | The same step with other text: an `llm` span with the same tool calls (or none on both sides), a `tool` span with the same input and another output, both sides failing with another message, or an `agent` or `function` span whose payloads differ (its children say how) |
+
+An `llm` span's tool calls are read from its output in the shapes the
+viewer's transcript reads: OpenAI Chat `tool_calls` and `function_call`,
+Anthropic `tool_use` blocks, OpenAI Responses `function_call` items and
+OpenTelemetry GenAI `tool_call` parts. Their arguments are compared as
+parsed JSON, so key order and whitespace do not count, and the calls as a
+set, so parallel calls returned in another order are the same. A
+truncated or unrecorded output has unknown calls: such a row is
+`wording`, and a different path still shows in the tool rows under it.
+The calls are read on the server only: a diff never carries payloads.
 
 **`summary`:**
 
@@ -811,6 +836,11 @@ sides have one.
 - `firstDivergence`: the key of the first row in tree order that is
   `changed`, `added` or `removed` with no such row below it, where the two
   runs first went apart; `null` when none is.
+- `divergences`: rows per [divergence class](#divergence-classes).
+- `firstNonWordingDivergence`: as `firstDivergence`, counting only rows
+  whose class is not `wording`: where the runs first take another path,
+  call a tool differently or fail differently. `null` when only wording
+  differs.
 
 ## GET /v1/pricing
 
