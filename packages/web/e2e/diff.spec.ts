@@ -96,7 +96,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       // Jump to first divergence: the failed get_weather, which now succeeds.
       const tree = page.getByRole("tree", { name: "Aligned spans" });
       const divergence = tree.getByRole("treeitem", {
-        name: "get_weather, tool, changed: status, error differ, first divergence",
+        name: "get_weather, tool, changed: status, error differ (status), first divergence",
       });
       await page.getByRole("button", { name: "Jump to first divergence" }).click();
       await expect(tree).toBeFocused();
