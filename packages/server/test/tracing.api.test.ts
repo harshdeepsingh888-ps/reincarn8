@@ -1767,3 +1767,45 @@ test("GET /v1/diff requires a key and two trace ids", async (t) => {
     assert.equal(errorCode(response), "VALIDATION_ERROR");
   }
 });
+
+test("GET /v1/traces/:traceId carries the trace's failure signals, the same with and without payloads", async (t) => {
+  const api = await startApi(t);
+  const spanId = (n: number) => `00f067aa0ba9${String(n).padStart(4, "0")}`;
+  const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+  const call = (n: number, overrides: Record<string, unknown>) =>
+    span({ spanId: spanId(n), parentSpanId: spanId(1), startTime: at(n * 2), endTime: at(n * 2 + 1), ...overrides });
+  const loop = [2, 3, 4].map((n) => call(n, { name: "get_weather", kind: "tool", input: { city: "Oslo" }, output: { rainMm: 3 } }));
+  await api.postSpans({
+    spans: [
+      span({ spanId: spanId(1), startTime: at(0), endTime: at(30) }),
+      ...loop,
+      call(5, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }),
+      call(6, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], output: { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "f", arguments: "{oops" } }] } }),
+    ],
+  });
+
+  const full = await api.send(`/v1/traces/${TRACE_ID}`);
+  const outline = await api.send(`/v1/traces/${TRACE_ID}?payloads=false`);
+  assert.deepEqual([full.status, outline.status], [200, 200]);
+  const signals = (full.body as { signals: unknown }).signals;
+  assert.deepEqual(signals, [
+    {
+      kind: "repeated_tool_call",
+      spanIds: [spanId(2), spanId(3), spanId(4)],
+      message: "get_weather was called 3 times in a row with the same input: the agent may be stuck in a loop.",
+    },
+    {
+      kind: "provider_error",
+      spanIds: [spanId(5)],
+      message: "1 LLM call failed on the provider's rate limit (429): a provider failure, not the agent's mistake.",
+    },
+    { kind: "malformed_tool_arguments", spanIds: [spanId(6)], message: "1 tool call has arguments that are not valid JSON." },
+  ]);
+  assert.deepEqual((outline.body as { signals: unknown }).signals, signals);
+  // The facts read for the signals stay on the server.
+  assert.equal(JSON.stringify(outline.body).includes("signalFacts"), false);
+
+  await api.postSpans({ spans: [span({ traceId: "f".repeat(32) })] });
+  const quiet = await api.send(`/v1/traces/${"f".repeat(32)}?payloads=false`);
+  assert.deepEqual((quiet.body as { signals: unknown }).signals, []);
+});

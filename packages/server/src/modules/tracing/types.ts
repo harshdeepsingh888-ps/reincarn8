@@ -1,5 +1,6 @@
 import { NotFoundError } from "../../shared/errors";
 import type { JsonObject, JsonValue } from "../../shared/json";
+import type { Signal } from "./signals";
 
 export type ProjectId = string;
 /** 32 lowercase hex characters, the OpenTelemetry trace id format. */
@@ -242,6 +243,8 @@ export interface TraceDetail {
   spans: SpanNode[];
   /** Spans whose parent has not arrived (yet), each with its subtree. */
   orphans: SpanNode[];
+  /** Rule-based failure flags on the trace's spans (see signals.ts). */
+  signals: Signal[];
 }
 
 /** GET /v1/traces/:traceId?payloads=false: the tree without payloads. */
@@ -249,6 +252,8 @@ export interface TraceOutline {
   trace: TraceSummary;
   spans: SpanOutlineNode[];
   orphans: SpanOutlineNode[];
+  /** As TraceDetail's, the same for both forms. */
+  signals: Signal[];
 }
 
 /** One span of a cassette: a stored span with its usage grouped. */
