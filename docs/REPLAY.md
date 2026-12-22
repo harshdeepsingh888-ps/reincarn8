@@ -177,6 +177,72 @@ default and remembered, greys out wording-only rows, and **Jump to
 first divergence** then goes to the first row that is not wording. See
 [INGESTION_API.md](INGESTION_API.md#divergence-classes).
 
+## Find where it broke
+
+You have a failed trace and a fix, but which step should the replay start
+from? `r8.findBreak` (TypeScript SDK) tries for you: it replays the trace
+with your fixed agent from one candidate step after another, and reports
+the latest step from which the run now succeeds.
+
+```ts
+const result = await r8.findBreak({
+  sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+  run: () => agent.run("Book a trip to Paris"),
+  liveTools: ["book_hotel"],
+  expect: [outputMatches(/Booked/)], // optional: outcome checks from @reincarn8/sdk/testing
+});
+if (result.found) {
+  console.log(`It broke at ${result.found.name} (${result.found.spanId});`);
+  console.log(`the fixed run is trace ${result.found.replayTraceId}`);
+}
+```
+
+**Candidates.** By default: the recording's `llm` and `tool` spans, in the
+order they started, up to the first `llm`, `tool` or `retrieval` span
+that failed (all of them when none did). A span inside another `llm`,
+`tool` or `retrieval` call is never one, since a replay serves that call
+whole. Pass `candidates` (span IDs) to choose your own.
+
+**Order.** With `strategy: "linear"` (the default) it replays from the
+latest candidate, then the one before, and so on, and stops at the first
+success. Starting later serves more of the recording and runs less live,
+so this finds the most recent good starting point with the fewest live
+calls. `strategy: "bisect"` halves the candidates instead, and **assumes**
+that once a replay from a step succeeds, a replay from any earlier step
+succeeds too: the earlier the start, the more of the fixed agent runs.
+When that holds, both find the same step; when it does not (a step that
+only works with a recorded answer after it), bisect may miss the latest
+success. Use linear when unsure.
+
+**Success.** A replay counts when the run returns without throwing, no
+step before the candidate diverged from the recording, no tool was
+blocked, and every check in `expect` holds. The checks get `{ value,
+output, toolCalls }`, the same as cassette tests' outcome checks.
+
+**Side effects.** Tools run live only when `liveTools` allows them, as in
+`r8.replay`: any other tool whose input changed is blocked, and that
+attempt reports it in `blockedTools` with status `blocked`. A replay runs
+its starting step live, so a tool not in `liveTools` is never a
+candidate: it is listed in `skipped` instead. A tool you did not allow
+never runs.
+
+**Cost.** At most `maxAttempts` replays (default 8), one at a time; the
+search stops there with `stoppedBy: "max_attempts"`. Each attempt
+reports the `usage` (tokens and cost) of its live steps, and its replay
+trace.
+
+| Result field | Meaning |
+| --- | --- |
+| `found` | `{ spanId, name, kind, replayTraceId }`: the step, and the trace of the replay that succeeded from it, to [make a test](TESTING.md) of. `null` when no replay succeeded |
+| `stoppedBy` | `"found"`, `"exhausted"` (no candidate left to try) or `"max_attempts"` |
+| `candidates`, `skipped` | The steps considered, in recorded order; the tools left out, with why |
+| `attempts` | One per replay, in the order run: the step, `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
+
+It rejects only with `ReplaySetupError`, before any replay: bad options,
+a candidate not in the trace, or a trace that cannot be downloaded.
+There is no CLI command yet: the search runs your agent, so it lives in
+your code. The Python SDK does not have it yet.
+
 ## What can be replayed
 
 - **A trace recorded by the SDK**, once its root span has arrived. Spans
