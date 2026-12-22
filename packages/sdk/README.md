@@ -338,6 +338,65 @@ The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
 replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
 
+## OpenAI Agents SDK
+
+An [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) (`@openai/agents`) agent is traced
+through its OpenAI client and its tools. Give the Agents SDK a client wrapped with `wrapOpenAI`, and
+wrap each tool's `execute` with `traceToolExecute`:
+
+```ts
+import { Agent, run, setDefaultOpenAIClient, setTracingDisabled, tool } from "@openai/agents";
+import { createReincarn8, traceToolExecute, wrapOpenAI } from "@reincarn8/sdk";
+import OpenAI from "openai";
+import { z } from "zod";
+
+const r8 = createReincarn8();
+setDefaultOpenAIClient(wrapOpenAI(new OpenAI())); // or new OpenAIResponsesModel(wrapOpenAI(client), model)
+setTracingDisabled(true);
+
+const getWeather = tool({
+  name: "get_weather",
+  description: "The current weather in a city.",
+  parameters: z.object({ city: z.string() }),
+  execute: traceToolExecute("get_weather", async ({ city }: { city: string }) => `${city}: 14°C, light rain`),
+});
+
+const agent = new Agent({ name: "weather", instructions: "Answer briefly.", tools: [getWeather], model: "gpt-4.1" });
+
+const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in Oslo?")).finalOutput);
+```
+
+- **What you get:** one `llm` span per model call (the Responses API or Chat Completions, streamed or
+  not, with tool calls, tokens and cache counts), and a `tool` span per tool call, under the span you
+  run the agent in. `r8.replay`, `r8.record` and `cassetteTest` work on the run as on any other:
+  replayed from a tool call, the model calls and tools before it are served. After the replay point,
+  a tool call whose input matches a recorded one is served too; one with a new input runs only if
+  the tool is in `liveTools`, and is otherwise refused with a `ReplayBlockedError`.
+- **A refused or failing tool does not stop the run.** The Agents SDK catches what `execute` throws
+  and, with the default `errorFunction`, hands the model an error message as the tool's result, as
+  the AI SDK does. A refusal shows in the replay's `calls.blocked` and its `steps`, not as a
+  rejection of `run()`.
+- **`traceToolExecute(name, execute, options?)`** records `execute`'s first argument, the tool's parsed
+  input, as the span's input, and returns a function of the same type as `execute`. Annotate
+  `execute`'s parameter, as above, so its type does not depend on inference through `tool()`. The Agents SDK also passes the run context and the call's details;
+  they reach `execute` unchanged but are not recorded, so a replay matches the call by its input. Do
+  not use `r8.wrap` here: it records every argument, the run context included, so no replay would
+  match. The name is required, and nothing in `traceToolExecute` is specific to the Agents SDK: it
+  fits any framework that calls `execute(input, ...context)`.
+- **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's
+  platform with your OpenAI key. Reincarn8 neither needs nor changes it; turn it off with
+  `setTracingDisabled(true)` if you do not want it. Its agent, handoff and guardrail spans are not
+  recorded by Reincarn8.
+- **Not recorded or replayed:** the Responses WebSocket transport
+  (`setOpenAIResponsesTransport("websocket")`), which does not go through the client's
+  `responses.create`; Realtime and voice agents; and hosted tools (web search, file search, code
+  interpreter), which run inside the model call and appear only in its output.
+- **How this is verified:** by reading `@openai/agents` 0.25.0's source, and by a test that makes
+  `OpenAIResponsesModel`'s exact calls (`responses.create` with request options, `withResponse()` and
+  its streamed `data`) on a wrapped client, recorded and then served. `OpenAIChatCompletionsModel`
+  calls `chat.completions.create` the same way; that is checked by reading only. None of it has yet
+  been run against the Agents SDK's own `Runner`.
+
 ## Claude Agent SDK
 
 ```ts
