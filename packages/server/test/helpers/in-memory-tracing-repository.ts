@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { compareSpans } from "../../src/modules/tracing/trace-tree";
+import { toolCallsOf } from "../../src/modules/tracing/divergence";
 import { signalFacts } from "../../src/modules/tracing/signals";
 import { mostCommonCostNote, type StoredSpanOutline, type TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
@@ -145,6 +146,7 @@ function toDiffSpan(span: IngestSpan): DiffSpan {
     costSource: span.costSource,
     inputHash: md5(span.input),
     outputHash: md5(span.output),
+    toolCalls: span.kind === "llm" ? toolCallsOf(span.output) : null,
     replaySourceSpanId: stringAttribute(span, "reincarn8.replay.source_span_id"),
     replayMode: stringAttribute(span, "reincarn8.replay.mode"),
   };

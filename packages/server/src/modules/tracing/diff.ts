@@ -1,3 +1,4 @@
+import { classifyDivergence, type DivergenceClass } from "./divergence";
 import { compareSpans } from "./trace-tree";
 import type {
   CostSource,
@@ -358,6 +359,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     cached: 0,
     skipped: 0,
   };
+  const divergences: Record<DivergenceClass, number> = { status: 0, path: 0, arguments: 0, wording: 0 };
   // What the served steps spent in the recording. Usage that no counted
   // span recorded stays null, as in a trace's totals: unknown, not zero.
   let savedDurationMs = 0;
@@ -378,6 +380,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     const headSpan = pair.head?.span;
     let state: DiffState;
     let changes: DiffChange[] = [];
+    let divergence: DivergenceClass | null;
     let rowDeltas = NO_NUMBERS;
     if (baseSpan !== undefined && headSpan !== undefined) {
       changes = compare(baseSpan, headSpan);
@@ -388,7 +391,11 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     } else {
       state = underCached ? "skipped" : "removed";
     }
+    divergence = classifyDivergence(state, baseSpan, headSpan, changes);
     counts[state] += 1;
+    if (divergence !== null) {
+      divergences[divergence] += 1;
+    }
 
     if (baseSpan !== undefined && (state === "cached" || state === "skipped")) {
       if (state === "cached") {
@@ -408,6 +415,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
       head: headSpan === undefined ? null : brief(headSpan),
       state,
       changes,
+      divergence,
       deltas: rowDeltas,
     });
     parentIndex.push(parent);
@@ -421,16 +429,22 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     }
   }
 
-  // Post-order (children come after their parent in pre-order, so walk
-  // backwards): whether anything below each row differs.
-  const differsBelow = new Array<boolean>(rows.length).fill(false);
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const parent = parentIndex[index] as number;
-    if (parent >= 0 && (differsBelow[index] === true || DIFFERING.has((rows[index] as DiffRow).state))) {
-      differsBelow[parent] = true;
+  /**
+   * The first row, in tree order, that `differs` with no such row below it.
+   * Post-order (children come after their parent in pre-order, so walk
+   * backwards) finds whether anything below each row does.
+   */
+  const firstLeaf = (differs: (row: DiffRow) => boolean): string | null => {
+    const differsBelow = new Array<boolean>(rows.length).fill(false);
+    for (let index = rows.length - 1; index >= 0; index -= 1) {
+      const parent = parentIndex[index] as number;
+      if (parent >= 0 && (differsBelow[index] === true || differs(rows[index] as DiffRow))) {
+        differsBelow[parent] = true;
+      }
     }
-  }
-  const first = rows.findIndex((row, index) => DIFFERING.has(row.state) && differsBelow[index] !== true);
+    const found = rows.findIndex((row, index) => differs(row) && differsBelow[index] !== true);
+    return found === -1 ? null : (rows[found] as DiffRow).key;
+  };
 
   const baseTotals = traceNumbers(base);
   const headTotals = traceNumbers(head);
@@ -459,7 +473,9 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
             costSource: sourceOf(savedCost, ...savedCostSources),
           }
         : null,
-    firstDivergence: first === -1 ? null : (rows[first] as DiffRow).key,
+    firstDivergence: firstLeaf((row) => DIFFERING.has(row.state)),
+    divergences,
+    firstNonWordingDivergence: firstLeaf((row) => row.divergence !== null && row.divergence !== "wording"),
   };
 
   return { relation, base: base.trace, head: head.trace, summary, rows };

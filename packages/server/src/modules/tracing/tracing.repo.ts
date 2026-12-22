@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
+import { toolCallsOf } from "./divergence";
 import { hasMalformedArguments, type SignalFacts } from "./signals";
 import { COST_NOTES } from "./types";
 import type {
@@ -437,7 +438,8 @@ const GET_DIFF_SPANS_SQL = `
          model, provider, input_tokens, output_tokens, cost_usd, cost_source,
          md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
          attributes->>'reincarn8.replay.source_span_id' AS replay_source_span_id,
-         attributes->>'reincarn8.replay.mode' AS replay_mode
+         attributes->>'reincarn8.replay.mode' AS replay_mode,
+         CASE WHEN kind = 'llm' THEN output END AS llm_output
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -486,6 +488,7 @@ interface DiffSpanRow {
   output_hash: string | null;
   replay_source_span_id: string | null;
   replay_mode: string | null;
+  llm_output: JsonValue | null;
 }
 
 interface SpanRow {
@@ -608,6 +611,8 @@ function toDiffSpan(row: DiffSpanRow): DiffSpan {
     costSource: toCostSource(row.cost_source, row.cost_usd),
     inputHash: row.input_hash,
     outputHash: row.output_hash,
+    // SQL NULL (not recorded) and JSON null both read as null: the hash tells them apart.
+    toolCalls: row.kind === "llm" && row.output_hash !== null ? toolCallsOf(row.llm_output) : null,
     replaySourceSpanId: row.replay_source_span_id,
     replayMode: row.replay_mode,
   };

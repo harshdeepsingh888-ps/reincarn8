@@ -1319,6 +1319,56 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(nullVsAbsent?.head?.hasOutput, false);
   });
 
+  test("the diff classes divergences from the llm outputs' tool calls it reads", async () => {
+    const projectId = await newProject();
+    const [base, head] = [newTraceId(), newTraceId()];
+    const chat = (traceId: TraceId, spanId: string, second: number, output: unknown) => ({
+      traceId,
+      spanId,
+      parentSpanId: "d000000000000001",
+      name: "chat",
+      kind: "llm",
+      status: "ok",
+      startTime: `2026-06-01T00:00:0${second}.000Z`,
+      endTime: `2026-06-01T00:00:0${second}.500Z`,
+      input: [{ role: "user", content: "rain?" }],
+      output,
+    });
+    const call = (text: string, name: string, args: string) => ({
+      role: "assistant",
+      content: text,
+      tool_calls: [{ id: "c", type: "function", function: { name, arguments: args } }],
+    });
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        rootSpan(base, {}),
+        chat(base, "d000000000000002", 1, call("Checking.", "get_weather", '{"city":"Oslo","days":2}')),
+        chat(base, "d000000000000003", 2, call("Again.", "get_weather", '{"city":"Oslo"}')),
+        chat(base, "d000000000000004", 3, call("Once more.", "get_weather", "{}")),
+        chat(base, "d000000000000005", 4, "Sunny."),
+        rootSpan(head, {}),
+        chat(head, "d000000000000002", 1, call("Let me look.", "get_weather", '{ "days": 2, "city": "Oslo" }')),
+        chat(head, "d000000000000003", 2, call("Again.", "get_weather", '{"city":"Bergen"}')),
+        chat(head, "d000000000000004", 3, call("Once more.", "search", "{}")),
+        chat(head, "d000000000000005", 4, "It is sunny."),
+      ]),
+    );
+
+    const result = await getDiff(projectId, base, head, { repository: tracing });
+    assert.ok(result.ok);
+    assert.deepEqual(
+      result.diff.rows.slice(1).map((row) => [row.state, row.divergence]),
+      [
+        ["changed", "wording"],
+        ["changed", "arguments"],
+        ["changed", "path"],
+        ["changed", "wording"],
+      ],
+    );
+    assert.equal(result.diff.summary.firstNonWordingDivergence, "d000000000000003:d000000000000003");
+  });
+
   test("getDiff is not found for another project's trace", async () => {
     const projectId = await newProject();
     const other = await newProject();
