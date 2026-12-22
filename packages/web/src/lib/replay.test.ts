@@ -101,6 +101,17 @@ describe("replayPlan", () => {
     });
     expect(replayPlan([], "c000000000000001")).toMatchObject({ available: false });
   });
+
+  test("says plainly that an OTLP trace, with no sequence anywhere, cannot be replayed, and what can", () => {
+    const otlp = [
+      outlineSpan({ spanId: "d000000000000001", name: "agent", sequence: null }, [
+        outlineSpan({ spanId: "d000000000000002", name: "chat", kind: "llm", sequence: null }),
+      ]),
+    ];
+    const plan = replayPlan(otlp, "d000000000000002");
+    expect(plan).toMatchObject({ available: false, reason: expect.stringMatching(/^OpenTelemetry \(OTLP\) traces can.t be replayed/) });
+    expect(plan).toMatchObject({ reason: expect.stringMatching(/Record the run with the Reincarn8 SDK to replay it\.$/) });
+  });
 });
 
 test("replaySnippet fills in the ids as string literals", () => {

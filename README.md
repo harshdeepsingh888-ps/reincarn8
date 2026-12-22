@@ -225,7 +225,11 @@ server URL defaults to the page's own address.
   seconds while the tab is visible.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
-  red; **Jump to first error** goes to the earliest one. Select a span (or
+  red; **Jump to first error** goes to the earliest one. A **Signals**
+  strip above the tree flags what is worth a look, with no LLM: a tool or
+  model call repeated in a loop, provider failures (rate limits, outages,
+  content filters), a turn limit hit, tool arguments that are not JSON.
+  Click one to select its span. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and
   output, and its attributes. LLM calls read as a transcript (OpenAI Chat
   Completions, Anthropic Messages, OpenAI Responses), with the raw JSON a
@@ -478,7 +482,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | --- | --- | --- |
 | `POST /v1/spans` | API key | Ingest 1–1000 spans. Idempotent and all-or-nothing |
 | `GET /v1/traces?limit=&cursor=&status=&q=&replayOf=` | API key | List traces, newest first, with keyset pagination. Filter by status, by name, and to the replays of a trace |
-| `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree and orphans. `payloads=false` leaves out inputs, outputs and attributes |
+| `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree, orphans and [failure signals](docs/INGESTION_API.md#failure-signals). `payloads=false` leaves out inputs, outputs and attributes |
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
