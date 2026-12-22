@@ -343,6 +343,7 @@ names in the tables above.
 | --- | --- |
 | `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens`, the OpenTelemetry GenAI conventions' newer name, which Anthropic's own spans use; else `ai.usage.inputTokenDetails.cacheWriteTokens`, from the Vercel AI SDK 6 and later |
 | `gen_ai.usage.cache_read.input_tokens` | `ai.usage.inputTokenDetails.cacheReadTokens`, from the Vercel AI SDK 6 and later |
+| `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` | OpenInference's `llm.token_count.prompt_details.cache_read` and `llm.token_count.prompt_details.cache_write`, only when `inputTokens` is OpenInference's `llm.token_count.prompt` (see below) |
 | `reincarn8.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
 
 A cache count is copied only from instrumentations whose input count
@@ -356,6 +357,24 @@ includes the cache parts, as `inputTokens` must (the AI SDK's
   `ai.usage.inputTokenDetails.cacheReadTokens`.
 - `openai.request.service_tier`: the tier asked for, not the one that
   served the call.
+- `llm.token_count.prompt_details.cache_input`: OpenInference defines it
+  only as "the number of input tokens in the prompt that were cached",
+  which does not say whether they were read or written.
+
+**OpenInference.** Its specification makes the cache counts sub-counts of
+`llm.token_count.prompt` ("Sub-Counts Are Inclusive", `spec/spans/llm.md`),
+and asks instrumentations whose provider leaves the cache out of its input
+count, as Anthropic does, to add it back. The instrumentations checked do:
+`openinference-instrumentation-anthropic` for Python (from 0.1.14, a
+release before the first that reports cache counts) and for JavaScript
+(from the release that added them), the Bedrock instrumentations for
+Python and JavaScript, the LangChain instrumentation for Anthropic's
+usage, and the LlamaIndex instrumentation.
+So the prompt count is `inputTokens` as it is, and the cache counts are
+copied. They are not copied when `inputTokens` comes from another
+attribute: the `openinference-vercel` span processor puts the Vercel AI
+SDK 5's `ai.usage.cachedInputTokens` in `cache_read`, next to the AI
+SDK's own input count.
 
 **OpenLLMetry's Anthropic instrumentation** reports Anthropic's own
 `input_tokens`, which leave the cache reads and writes out, as

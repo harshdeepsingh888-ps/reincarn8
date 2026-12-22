@@ -3,6 +3,7 @@
 Reincarn8 accepts traces from any OpenTelemetry SDK or collector, over OTLP/HTTP, in protobuf or JSON:
 - the OpenTelemetry Python and JavaScript SDKs;
 - the Vercel AI SDK's telemetry;
+- OpenInference instrumentations (LangChain, LlamaIndex, CrewAI, DSPy and others; see below);
 - the OpenTelemetry Collector;
 - any other OTLP exporter.
 
@@ -83,6 +84,33 @@ Each `ai.generateText` call becomes a trace:
 
 To also replay these runs, use [`reincarn8Middleware` and `traceTools`](AI_SDK.md) instead. OTLP traces cannot be replayed (see below).
 
+### OpenInference instrumentations
+
+[OpenInference](https://github.com/Arize-ai/openinference) instrumentations trace many Python and JavaScript frameworks and SDKs, for example:
+- LangChain and LangGraph;
+- LlamaIndex;
+- CrewAI;
+- DSPy;
+- the OpenAI and Anthropic SDKs (`openinference-instrumentation-openai`, `openinference-instrumentation-anthropic`).
+
+They record OpenInference attributes (`openinference.span.kind`, `llm.model_name`, `llm.token_count.*`, `input.value`, `llm.input_messages.*` and others) instead of the GenAI semantic conventions. Reincarn8 maps these too, so their spans get a kind, a model, token counts, an input and an output with no Reincarn8 code. Point the OpenTelemetry exporter at Reincarn8 as above, then turn on the instrumentation:
+
+```python
+from openinference.instrumentation.langchain import LangChainInstrumentor
+
+LangChainInstrumentor().instrument(tracer_provider=provider)
+```
+
+What is mapped:
+- **Kind.** `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, and `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. `CHAIN`, the steps between, and every other kind → `function`.
+- **LLM messages.** An `llm` span's input and output are its flattened `llm.input_messages` and `llm.output_messages`, rebuilt into an array of messages (`role`, `content`, `name`, `tool_call_id`, `tool_calls`) that the viewer shows as a transcript. Content items become blocks: `text`, `image` (with its `url`), reasoning as `thinking`, and an ordered `tool_use` item as a `tool_use` block. The attributes used are removed, so a long conversation stays under the 256-attribute limit.
+- **Other input and output.** `input.value` and `output.value`. With an `input.mime_type` / `output.mime_type` of `application/json` the value is parsed whatever JSON it holds; otherwise text that starts with `{` or `[` is parsed when it is JSON, as for the other attributes. The mime types stay in the attributes. An `llm` span with messages keeps `input.value` and `output.value` in the attributes too.
+- **Token counts and cache.** `llm.token_count.prompt` and `llm.token_count.completion`. The OpenInference specification makes the cache counts part of the prompt count, so the prompt count is `inputTokens` as it is, and `llm.token_count.prompt_details.cache_read` and `cache_write` are copied to the names cost estimation reads. See [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp).
+
+The attribute names were checked against the OpenInference specification and its `openinference-semantic-conventions` package 0.1.48 (commit [`bbb1f6d`](https://github.com/Arize-ai/openinference/tree/bbb1f6d117977913c112287f0c0bf91dccd871ae/spec)). The mapping is tested with spans written to that specification, not with each framework's instrumentation.
+
+When a span carries both GenAI (`gen_ai.*`) and OpenInference attributes, as with OpenInference's `OPENINFERENCE_ENABLE_GENAI_SEMCONV`, each field comes from `gen_ai.*` first. The OpenInference attributes that were not used stay in the attributes.
+
 ## What the server answers
 
 | Case | Status | Body |
@@ -117,13 +145,13 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `startTime`, `endTime` | `startTimeUnixNano`, `endTimeUnixNano`, stored to the millisecond |
 | `status` | `status.code` 2 (ERROR) → `error`; OK and UNSET → `ok` |
 | `error` | The `exception` event: `exception.type`, `exception.message` and `exception.stacktrace`. With no such event, a failed span's `status.message` |
-| `kind` | `gen_ai.operation.name`: `chat`, `text_completion` and `generate_content` → `llm`; `execute_tool` → `tool`; `invoke_agent` and `create_agent` → `agent`; `embeddings` → `retrieval`. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. Anything else → `function` |
-| `model` | `gen_ai.request.model`, else `gen_ai.response.model`, else `ai.model.id` |
-| `provider` | `gen_ai.provider.name`, else `gen_ai.system`, else `ai.model.provider` |
-| `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
-| `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. JSON text is parsed |
-| `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. JSON text is parsed |
-| `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens` and `openai.response.service_tier`, are also copied to the names Reincarn8 reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
+| `kind` | `gen_ai.operation.name`: `chat`, `text_completion` and `generate_content` → `llm`; `execute_tool` → `tool`; `invoke_agent` and `create_agent` → `agent`; `embeddings` → `retrieval`. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. With neither (or an `ai.operationId` not listed), OpenInference's `openinference.span.kind`: `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. Anything else, `CHAIN` included → `function` |
+| `model` | `gen_ai.request.model`, else `gen_ai.response.model`, else `ai.model.id`, else OpenInference's `llm.model_name`, `llm.response.model_name` or `llm.request.model_name` |
+| `provider` | `gen_ai.provider.name`, else `gen_ai.system`, else `ai.model.provider`, else OpenInference's `llm.provider` (the host, such as `azure`), else `llm.system` |
+| `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`, else OpenInference's `llm.token_count.prompt` / `completion`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
+| `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`, else `input.value`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. Then OpenInference: an `llm` span's `llm.input_messages`, rebuilt into an array, else `input.value`. JSON text is parsed (see [OpenInference](#openinference-instrumentations)) |
+| `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`, else `output.value`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. Then OpenInference: an `llm` span's `llm.output_messages`, rebuilt into an array, else `output.value`. JSON text is parsed |
+| `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens`, OpenInference's `llm.token_count.prompt_details.cache_read` and `openai.response.service_tier`, are also copied to the names Reincarn8 reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
 | `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting the cache reads and writes, and the service tier, when present. See [COSTS.md](COSTS.md) |
 
 Attribute values are converted to JSON:
