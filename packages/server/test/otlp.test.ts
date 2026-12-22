@@ -18,6 +18,7 @@ import { exceedsJsonDepth, MAX_JSON_DEPTH } from "../src/shared/json";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
 import { getCassette, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../src/modules/tracing/types";
+import { anyOf, chatContent, genAiExport, INPUT_MESSAGES, OUTPUT_MESSAGES, SYSTEM_INSTRUCTIONS, TOOL_DEFINITIONS } from "./helpers/genai-v010";
 
 const KEY = "at_test_otlp_key";
 const PROJECT = "7b0c2f3e-0000-4000-8000-000000000001";
@@ -911,4 +912,104 @@ test("gen_ai.* and ai.* come before OpenInference, field by field; OpenInference
   assert.equal(ours?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
   assert.equal(routed?.model, "claude-opus-4-8");
   assert.equal(routed?.attributes?.["llm.request.model_name"], "claude-opus-5");
+});
+
+test("gen_ai.operation.name values of semantic-conventions-genai v0.1.0 map to kinds", async (t) => {
+  const { batches, post } = await startApp(t);
+  const expected: Array<[string, string]> = [
+    ["chat", "llm"],
+    ["text_completion", "llm"],
+    ["generate_content", "llm"],
+    ["realtime_inference", "llm"],
+    ["execute_tool", "tool"],
+    ["invoke_agent", "agent"],
+    ["create_agent", "agent"],
+    ["invoke_workflow", "agent"],
+    ["embeddings", "retrieval"],
+    ["retrieval", "retrieval"],
+    ["search_memory", "retrieval"],
+    ["plan", "function"],
+    ["invoke_runner", "function"],
+    ["fetch_response", "function"],
+    ["user_speech", "function"],
+    ["create_memory", "function"],
+    ["update_memory", "function"],
+    ["upsert_memory", "function"],
+    ["delete_memory", "function"],
+    ["create_memory_store", "function"],
+    ["delete_memory_store", "function"],
+    ["invoke_my_framework", "function"],
+  ];
+  const response = await post(JSON.stringify(genAiExport(expected.map(([operation]) => ({ "gen_ai.operation.name": str(operation) })))));
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (batches[0] ?? []).map((span, index) => [expected[index]?.[0], span.kind]),
+    expected,
+  );
+});
+
+test("v0.1.0 structured values: messages with nested tool calls, system instructions first, tool definitions kept", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(JSON.stringify(genAiExport([chatContent("structured"), chatContent("text")])));
+  assert.deepEqual([response.status, response.body], [200, {}]);
+  const [structured, text] = batches[0] ?? [];
+  assert.equal(structured?.kind, "llm");
+  assert.deepEqual(structured?.input, [{ role: "system", parts: SYSTEM_INSTRUCTIONS }, ...(INPUT_MESSAGES as unknown[])]);
+  assert.deepEqual(structured?.output, OUTPUT_MESSAGES);
+  assert.deepEqual(structured?.attributes, {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.tool.definitions": TOOL_DEFINITIONS,
+    "service.name": "weather-agent",
+  });
+  // The arguments stay an object, numbers numbers.
+  const assistant = (structured?.input as Array<{ parts: Array<{ arguments?: unknown }> }>)[2];
+  assert.deepEqual(assistant?.parts[0]?.arguments, { city: "Oslo", options: { units: "metric", days: 2, hourly: [6, 12, 18] } });
+  // JSON text, as instrumentations before v0.1.0 send it: the same span, apart from its id and name.
+  assert.deepEqual({ ...text, spanId: structured?.spanId, name: structured?.name }, structured);
+});
+
+test("gen_ai.system_instructions stays an attribute without gen_ai.input.messages; text that is not JSON is one text part", async (t) => {
+  const { batches, post } = await startApp(t);
+  const chat = { "gen_ai.operation.name": str("chat") };
+  const response = await post(
+    JSON.stringify(
+      genAiExport([
+        { ...chat, "gen_ai.system_instructions": anyOf(SYSTEM_INSTRUCTIONS) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "gen_ai.input.messages": anyOf([{ role: "user", parts: [] }]) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "ai.prompt.messages": str('[{"role":"user","content":"hi"}]') },
+        { ...chat, "gen_ai.system_instructions": anyOf({ type: "text" }), "gen_ai.input.messages": anyOf([]) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "gen_ai.input.messages": str("not JSON") },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual([spans[0]?.input, spans[0]?.attributes?.["gen_ai.system_instructions"]], [undefined, SYSTEM_INSTRUCTIONS]);
+  assert.deepEqual(spans[1]?.input, [{ role: "system", parts: [{ type: "text", content: "Be brief." }] }, { role: "user", parts: [] }]);
+  assert.equal(spans[1]?.attributes?.["gen_ai.system_instructions"], undefined);
+  // Another source of the input, or instructions that are not parts, or messages that are not an array: kept apart.
+  assert.deepEqual(
+    spans.slice(2).map((span) => [span.input, span.attributes?.["gen_ai.system_instructions"]]),
+    [
+      [[{ role: "user", content: "hi" }], "Be brief."],
+      [[], { type: "text" }],
+      ["not JSON", "Be brief."],
+    ],
+  );
+});
+
+test("gen_ai.system_instructions too deep to fit under the input stays an attribute", async (t) => {
+  const { batches, post } = await startApp(t);
+  // Parts nested MAX_JSON_DEPTH - 1 levels fit as an attribute (the attributes object is a level),
+  // but not under the input array and its message.
+  let deep: Parameters<typeof anyOf>[0] = "x";
+  for (let level = 0; level < MAX_JSON_DEPTH - 1; level += 1) deep = [deep];
+  const response = await post(
+    JSON.stringify(
+      genAiExport([{ "gen_ai.operation.name": str("chat"), "gen_ai.system_instructions": anyOf(deep), "gen_ai.input.messages": anyOf([]) }]),
+    ),
+  );
+  assert.deepEqual([response.status, response.body], [200, {}]);
+  assert.deepEqual(batches[0]?.[0]?.input, []);
+  assert.ok(exceedsJsonDepth(batches[0]?.[0]?.attributes?.["gen_ai.system_instructions"], MAX_JSON_DEPTH - 2));
 });

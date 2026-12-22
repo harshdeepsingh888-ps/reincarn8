@@ -1,4 +1,4 @@
-import { MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
+import { exceedsJsonDepth, MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
 import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE } from "../pricing/estimate";
 
 /**
@@ -13,7 +13,8 @@ import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE 
  *   status                          status.code ERROR (2) -> error; OK, UNSET -> ok
  *   error                           the "exception" event: exception.type,
  *                                   .message, .stacktrace (else status.message)
- *   kind                            gen_ai.operation.name, else the Vercel AI SDK's
+ *   kind                            gen_ai.operation.name (semantic-conventions-genai
+ *                                   v0.1.0), else the Vercel AI SDK's
  *                                   ai.operationId, else OpenInference's
  *                                   openinference.span.kind, else function
  *   model                           gen_ai.request.model, else gen_ai.response.model
@@ -21,13 +22,20 @@ import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE 
  *   inputTokens, outputTokens       gen_ai.usage.input_tokens / output_tokens; the whole
  *                                   prompt, cache parts included (see wholePrompt)
  *   input, output                   gen_ai.input/output.messages, tool call arguments/result;
- *                                   else OpenInference's (see takeMessages, takeValue)
- *
- * Each field falls back to the AI SDK's ai.* names, then to OpenInference's
- * (spec/ at Arize-ai/openinference bbb1f6d, semantic conventions 0.1.48).
+ *                                   else OpenInference's (see takeMessages, takeValue); an
+ *                                   input from gen_ai.input.messages begins with
+ *                                   gen_ai.system_instructions (see takeGenAiInput)
  *   attributes                      every other span attribute, plus the resource's service.name;
  *                                   known other names for the cache counts and the served tier
  *                                   are copied to ours (see ATTRIBUTE_ALIASES)
+ *
+ * Each field falls back to the AI SDK's ai.* names, then to OpenInference's
+ * (spec/ at Arize-ai/openinference bbb1f6d, semantic conventions 0.1.48).
+ *
+ * The GenAI conventions' messages, system instructions and tool definitions
+ * are structured values (arrayValue, kvlistValue) since v0.1.0, and JSON text
+ * before it: both are read (see payload), and those left in the attributes
+ * are stored as JSON either way (see JSON_SCHEMA_ATTRIBUTES).
  *
  * No sequence: OTLP has no start order, so these traces cannot be replayed.
  * Anything malformed in a span is passed through for the validator to
@@ -191,20 +199,32 @@ function takePayload(attributes: Attributes, ...keys: string[]): JsonValue | und
   return undefined;
 }
 
-const LLM_OPERATIONS = new Set(["chat", "text_completion", "generate_content"]);
-const AGENT_OPERATIONS = new Set(["invoke_agent", "create_agent"]);
+/**
+ * gen_ai.operation.name values of semantic-conventions-genai v0.1.0
+ * (model/gen-ai/registry.yaml) by kind. invoke_workflow is an agent: v0.1.0
+ * records a workflow as an invoke_agent span. The others (plan,
+ * invoke_runner, fetch_response, user_speech, the memory record and store
+ * operations, an invoke_{framework_entrypoint} name) are function, as is
+ * any value not listed.
+ */
+const LLM_OPERATIONS = new Set(["chat", "text_completion", "generate_content", "realtime_inference"]);
+const AGENT_OPERATIONS = new Set(["invoke_agent", "create_agent", "invoke_workflow"]);
+const RETRIEVAL_OPERATIONS = new Set(["embeddings", "retrieval", "search_memory"]);
 const AI_SDK_CALLS = new Set(["ai.generateText", "ai.streamText", "ai.generateObject", "ai.streamObject"]);
 
 type SpanKind = "agent" | "llm" | "tool" | "retrieval" | "function";
 
-/** gen_ai.operation.name, else the Vercel AI SDK's ai.operationId, else function. */
+/**
+ * gen_ai.operation.name, else the Vercel AI SDK's ai.operationId, else
+ * OpenInference's openinference.span.kind, else function.
+ */
 export function spanKind(attributes: Attributes): SpanKind {
   const operation = attributes.get("gen_ai.operation.name");
   if (typeof operation === "string") {
     if (LLM_OPERATIONS.has(operation)) return "llm";
     if (operation === "execute_tool") return "tool";
     if (AGENT_OPERATIONS.has(operation)) return "agent";
-    if (operation === "embeddings") return "retrieval";
+    if (RETRIEVAL_OPERATIONS.has(operation)) return "retrieval";
     return "function";
   }
   const aiOperation = attributes.get("ai.operationId");
@@ -519,6 +539,38 @@ function wholePrompt(attributes: Attributes, scope: Scope, reported: number): nu
   return Number.isSafeInteger(whole) ? whole : reported;
 }
 
+const SYSTEM_INSTRUCTIONS = "gen_ai.system_instructions";
+
+/**
+ * The GenAI attributes with a JSON schema that stay in the attributes:
+ * JSON text, as sent before v0.1.0, is parsed (see payload), so a span is
+ * stored the same in either form. Messages become input and output.
+ */
+const JSON_SCHEMA_ATTRIBUTES = [SYSTEM_INSTRUCTIONS, "gen_ai.tool.definitions"];
+
+/**
+ * gen_ai.input.messages, removed. When it is an array and the span has
+ * gen_ai.system_instructions (the system prompt of an API that takes it apart
+ * from the chat history, an array of parts), the instructions come first, as
+ * a system message, and are removed too: { role: "system", parts }. Text
+ * that is not JSON is one text part. Otherwise, or when the instructions
+ * would nest deeper than an input may, they stay in the attributes.
+ */
+function takeGenAiInput(attributes: Attributes): JsonValue | undefined {
+  const messages = takePayload(attributes, "gen_ai.input.messages");
+  if (!Array.isArray(messages) || !attributes.has(SYSTEM_INSTRUCTIONS)) {
+    return messages;
+  }
+  const instructions = payload(attributes.get(SYSTEM_INSTRUCTIONS) ?? null);
+  const parts = typeof instructions === "string" ? [{ type: "text", content: instructions }] : instructions;
+  // The input array and the message hold the parts: two levels.
+  if (!Array.isArray(parts) || exceedsJsonDepth(parts, MAX_JSON_DEPTH - 2)) {
+    return messages;
+  }
+  attributes.delete(SYSTEM_INSTRUCTIONS);
+  return [{ role: "system", parts }, ...messages];
+}
+
 /** The first source that has the field, null included: a later one is not read. */
 function firstSet(...sources: (() => JsonValue | undefined)[]): JsonValue | undefined {
   for (const source of sources) {
@@ -596,7 +648,10 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: S
     () =>
       kind === "tool"
         ? takePayload(attributes, "gen_ai.tool.call.arguments", "ai.toolCall.args", "ai.toolCall.input")
-        : takePayload(attributes, "gen_ai.input.messages", "ai.prompt.messages", "ai.prompt", "ai.values"),
+        : firstSet(
+            () => takeGenAiInput(attributes),
+            () => takePayload(attributes, "ai.prompt.messages", "ai.prompt", "ai.values"),
+          ),
     () => (kind === "llm" ? takeMessages(attributes, "input") : undefined),
     () => takeValue(attributes, "input"),
   );
@@ -611,6 +666,12 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: S
   );
   if (output !== undefined) wire.output = output;
 
+  for (const key of JSON_SCHEMA_ATTRIBUTES) {
+    const value = attributes.get(key);
+    if (typeof value === "string") {
+      attributes.set(key, payload(value));
+    }
+  }
   if (serviceName !== undefined && !attributes.has("service.name")) {
     attributes.set("service.name", serviceName);
   }
