@@ -253,6 +253,54 @@ answer = await ask("Umbrella in Oslo?")
   pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show
   in its `llm` span's output, not as `tool` spans.
 
+## Claude Agent SDK
+
+A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) run (`claude-agent-sdk`) is recorded from
+the messages it streams. Wrap what `query()` returns, or `ClaudeSDKClient.receive_response()`, and iterate as before:
+every message comes through unchanged.
+
+```python
+from contextlib import aclosing
+
+from claude_agent_sdk import ClaudeAgentOptions, query
+
+from reincarn8 import trace_claude_agent
+
+prompt = "Why is the build failing?"
+options = ClaudeAgentOptions(allowed_tools=["Read", "Grep", "Bash"])
+async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), name="ci-doctor", input=prompt,
+                                       reincarn8=r8)) as messages:
+    async for message in messages:
+        ...
+```
+
+- **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache counts and
+  their TTL split, as `wrap_anthropic` records them), and one `tool` span per tool call: built-in tools, MCP tools and
+  your own SDK tools, with the tool's input and result. A failed tool call (`is_error`) is an error span. A subagent's
+  messages nest under the `Agent` tool span that started it; by default the SDK streams only a subagent's tool calls
+  and results, so its `llm` spans hold just those blocks, unless you set `forward_subagent_text=True`. The agent span's output is the result message's `result`,
+  and its status the result's `is_error`.
+- **Cost:** each `llm` span is priced by the server, as any Claude call is, so the trace's cost is an estimate per call.
+  The SDK's own figures are on the agent span as attributes: `claude_agent.total_cost_usd`, `claude_agent.num_turns`,
+  `claude_agent.duration_ms`, `claude_agent.session_id` and the per-model `claude_agent.model_usage`. They are not
+  added to the trace's cost, which would count the run twice.
+- **Timing is approximate.** The agent loop runs inside the Claude Code CLI, a subprocess, so the times are when each
+  message reached your code. An `llm` span starts when the previous message arrived and ends when its last block
+  arrived. A `tool` span runs from the tool call to its result.
+- **Close it when you stop early.** `break` leaves an async generator suspended until it is garbage collected; with
+  `aclosing` it closes at once. Spans still open then end with a `ClaudeAgentStreamError`. An exception from the stream
+  is recorded on them and raised as usual.
+- **Messages are read by their shape.** Reincarn8 does not import or require `claude-agent-sdk`. Messages are recognised
+  by class name (`AssistantMessage`, `UserMessage`, `ResultMessage`); others (system, stream events, task progress) pass
+  through without a span.
+- **No replay.** The model and tool calls happen inside the CLI, where a replay cannot serve them. Inside `r8.replay`,
+  `r8.areplay` or a cassette test, `trace_claude_agent` raises `ClaudeAgentReplayError` instead of running the agent
+  live. To go back to a step of a real run, use the SDK's own `resume=<session id>` with `resume_session_at=<message
+  uuid>` and `fork_session=True`: it branches the session from that message and runs live from there. Playing a whole
+  recorded run back, with no CLI, so your code around the agent can be tested offline, is planned.
+- **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any OTLP trace does
+  ([docs/OTLP.md](../docs/OTLP.md)): it can be viewed, and it cannot be replayed.
+
 ## Command line
 
 `python -m reincarn8` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
