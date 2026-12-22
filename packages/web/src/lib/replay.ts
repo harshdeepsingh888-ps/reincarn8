@@ -148,3 +148,19 @@ export function replaySnippet(sourceTraceId: string, fromSpanId: string): string
 function hasAnySequence(nodes: readonly SpanOutlineNode[]): boolean {
   return nodes.some((node) => node.sequence !== null || hasAnySequence(node.children));
 }
+
+/**
+ * The same replay for the Python SDK (python/README.md): r8.replay takes
+ * the function first, then the ids as keyword arguments.
+ */
+export function pythonReplaySnippet(sourceTraceId: string, fromSpanId: string): string {
+  return [
+    "# TODO: your agent's entry point, called as the recorded run was.",
+    "result = r8.replay(",
+    "    run_agent,",
+    `    source_trace_id=${JSON.stringify(sourceTraceId)},`,
+    `    from_span_id=${JSON.stringify(fromSpanId)},`,
+    ")",
+    "print(result.trace_id, result.divergences)",
+  ].join("\n");
+}

@@ -14,7 +14,9 @@ import pytest
 
 import reincarn8.testing
 
-SAMPLE = Path(__file__).resolve().parents[2] / "packages/web/src/lib/__fixtures__/make-test/test_hostile.py.txt"
+SAMPLES = Path(__file__).resolve().parents[2] / "packages/web/src/lib/__fixtures__/make-test"
+SAMPLE = SAMPLES / "test_hostile.py.txt"
+REPLAY = SAMPLES / "replay.py.txt"
 
 pytestmark = pytest.mark.skipif(not SAMPLE.exists(), reason="the web package's samples are not beside this checkout")
 
@@ -42,3 +44,27 @@ def test_the_generated_pytest_file_is_valid_python() -> None:
             calls.setdefault(node.func.id, []).extend(arg.value for arg in node.args if isinstance(arg, ast.Constant))
     assert calls["output_matches"] == ["It's \"7°C\" ${not} `code`\\"]
     assert sorted(calls["tool_called"]) == sorted(['get "weather"', "send`email`"])
+
+
+def test_the_generated_replay_code_is_valid_python() -> None:
+    """The failed-run panel's Python replay code: r8.replay(fn, source_trace_id=, from_span_id=), as python/README."""
+    tree = ast.parse(REPLAY.read_text("utf-8"), filename=REPLAY.name)
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "replay"
+    ]
+    assert len(calls) == 1
+    call = calls[0]
+    assert [ast.unparse(arg) for arg in call.args] == ["run_agent"]
+    keywords = {kw.arg: kw.value.value for kw in call.keywords if isinstance(kw.value, ast.Constant)}
+    assert keywords == {
+        "source_trace_id": "0123456789abcdef0123456789abcdef",
+        "from_span_id": "0123456789abcdef",
+    }
+    # The keywords r8.replay takes.
+    import inspect
+
+    from reincarn8 import Reincarn8
+
+    assert set(keywords) <= set(inspect.signature(Reincarn8.replay).parameters)

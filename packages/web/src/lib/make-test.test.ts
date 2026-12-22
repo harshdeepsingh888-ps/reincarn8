@@ -5,6 +5,7 @@ import type { SpanOutlineNode, TraceOutline } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
 // The helpers' source, to check the generated imports against its exports.
 import testingSource from "../../../sdk/src/testing.ts?raw";
+import { pythonReplaySnippet } from "./replay";
 import { cliBaseUrl, failedStep, makeTest, outputCheck, pythonLiteral, slug, testAvailability, toolNames } from "./make-test";
 
 /**
@@ -114,6 +115,8 @@ describe("makeTest", () => {
     const made = makeTest(HOSTILE);
     await expect(made.typescript.code).toMatchFileSnapshot(`${FIXTURES}/hostile.cassette.test.ts.txt`);
     await expect(made.python.code).toMatchFileSnapshot(`${FIXTURES}/test_hostile.py.txt`);
+    // The failed-run panel's Python replay code, parsed by the same Python test.
+    await expect(pythonReplaySnippet(HOSTILE.traceId, "0123456789abcdef")).toMatchFileSnapshot(`${FIXTURES}/replay.py.txt`);
 
     const source = ts.createSourceFile("generated.test.ts", made.typescript.code, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
     const diagnostics = (source as unknown as { parseDiagnostics: ts.Diagnostic[] }).parseDiagnostics;

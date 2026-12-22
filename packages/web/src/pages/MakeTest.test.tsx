@@ -1,12 +1,15 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import type { SpanDetail, SpanOutlineNode, TraceDiff, TraceOutline } from "../api/types";
+import { resetMakeTestLanguage } from "../components/MakeTestPanel";
 import { connectedStorage, jsonResponse, renderApp, TEST_KEY, traceSummary } from "../test/helpers";
 import { exampleOutline, TRACE_ID } from "../test/spans";
 
 const HEAD = "b".repeat(32);
+
+afterEach(() => resetMakeTestLanguage());
 const ANSWER = "Yes, take an umbrella in Oslo: 7°C and rain.\nThe forecast says so all day.";
 
 function mapSpans(spans: SpanOutlineNode[], change: (span: SpanOutlineNode) => SpanOutlineNode): SpanOutlineNode[] {
@@ -161,11 +164,52 @@ describe("Make this a test, on the trace detail page", () => {
     // The failed step is the tool that failed, not the agent that passed its error on.
     expect(dialog).toHaveTextContent("Replay from the first failed step, get_weather");
     expect(dialog).toHaveTextContent("The calls before it are served from this recording");
-    const replay = codeBlock(dialog, "Replay code");
+    const replay = codeBlock(dialog, "TypeScript replay code");
     expect(replay).toContain(`sourceTraceId: "${TRACE_ID}",`);
     expect(replay).toContain('fromSpanId: "a000000000000003",');
     expect(dialog).toHaveTextContent("press Make this a test there");
-    expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
+    // No test file yet: that comes from the replay.
+    expect(within(dialog).queryByRole("button", { name: /pull command|test file/ })).not.toBeInTheDocument();
+  });
+
+  test("the replay code comes in Python too, and the choice carries to the next panel", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const failed = {
+      ...outline,
+      trace: { ...outline.trace, status: "error" as const },
+      spans: mapSpans(outline.spans, (span) => (span.kind === "agent" ? { ...span, status: "error" as const } : span)),
+    };
+    const ok = { ...outline, trace: { ...outline.trace, traceId: HEAD } };
+    const view = renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([failed, ok]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    let dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
+    expect(codeBlock(dialog, "Python replay code")).toBe(
+      [
+        "# TODO: your agent's entry point, called as the recorded run was.",
+        "result = r8.replay(",
+        "    run_agent,",
+        `    source_trace_id="${TRACE_ID}",`,
+        '    from_span_id="a000000000000003",',
+        ")",
+        "print(result.trace_id, result.divergences)",
+      ].join("\n"),
+    );
+    expect(within(dialog).queryByRole("button", { name: "Copy the TypeScript replay code" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Copy the Python replay code" }));
+    expect(await navigator.clipboard.readText()).toContain("result = r8.replay(");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+
+    // The replay's own panel opens on Python.
+    await view.router.navigate(`/traces/${HEAD}`);
+    await screen.findByText(HEAD);
+    await user.click(screen.getByRole("button", { name: "Make this a test" }));
+    dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(await within(dialog).findByRole("tab", { name: "Python", selected: true })).toBeInTheDocument();
+    expect(codeBlock(dialog, "Python pull command")).toContain(`python -m reincarn8 pull ${HEAD}`);
   });
 
   test("when the root itself is where it failed, the replay says the whole run is live", async () => {
@@ -182,7 +226,7 @@ describe("Make this a test, on the trace detail page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
     expect(dialog).toHaveTextContent("Replay from the first failed step, weather-agent");
     expect(dialog).toHaveTextContent("Nothing before it can be served, so the whole run is live");
-    expect(codeBlock(dialog, "Replay code")).toContain('fromSpanId: "a000000000000001",');
+    expect(codeBlock(dialog, "TypeScript replay code")).toContain('fromSpanId: "a000000000000001",');
   });
 });
 
