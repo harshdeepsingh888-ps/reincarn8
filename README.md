@@ -370,6 +370,25 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
     command: npm test
 ```
 
+### Turn a failed run into a test
+
+1. **Open the failed run in the viewer.** Its **Make this a test** button
+   shows what to do:
+   - fix the bug;
+   - replay from the failed step with the code it gives you;
+   - open that replay.
+2. **Press Make this a test on the replay,** or on the comparison's head
+   trace. You get two things, for TypeScript and Python:
+   - the command that pulls the trace into your repository as a cassette;
+   - a test file that replays it offline.
+3. **Point the test at your agent and commit both.** The test checks the
+   outcome: it uses `outputMatches` and `toolCalled` (`output_matches`
+   and `tool_called` in Python), not the exact output. In CI, the action
+   above runs it.
+
+Traces sent over OTLP have no sequence numbers, so they can't be replayed:
+the button is disabled for them.
+
 The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
 ## Python
