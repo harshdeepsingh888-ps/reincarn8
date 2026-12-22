@@ -27,7 +27,8 @@ The spans:
   message id, so frames are grouped by (parent_tool_use_id, message id). Their usage is merged, later
   values winning, never summed.
 - one tool span per tool_use block, ended by the tool_result with the same id (is_error gives an
-  error status).
+  error status). Its output is the content the model was shown; the SDK's own tool_use_result is in
+  the claude_agent.tool_use_result attribute.
 - a subagent's messages (parent_tool_use_id set to the id of the Agent tool call
   that started it) nest under that tool span.
 
@@ -50,6 +51,8 @@ from .llm._common import as_record, read_number
 DOCS_URL = "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/python/README.md#claude-agent-sdk"
 
 TOOL_USE_ID_ATTRIBUTE = "claude_agent.tool_use_id"
+#: The SDK's own result for a tool (UserMessage.tool_use_result), next to the content the model was shown.
+TOOL_USE_RESULT_ATTRIBUTE = "claude_agent.tool_use_result"
 #: The result message's figures, as the SDK reported them, on the agent span.
 RESULT_ATTRIBUTES = (
     ("total_cost_usd", "claude_agent.total_cost_usd"),
@@ -302,13 +305,16 @@ class _Recorder:
                 continue
             self._close_chain(tool_id, now, None)
             content = block.get("content")
-            # The tool's own result (often richer than what the model was sent), when it is this one's.
-            value = own_result if own_result is not None and len(results) == 1 else content
+            # The output is what the model was shown: the CLI streams no llm input, so this is the only
+            # place it is recorded, and what the next call read. The SDK's own result, when it is this
+            # tool's, goes in an attribute (serialized and truncated with the span's other attributes).
+            if own_result is not None and len(results) == 1:
+                tool.span.attributes[TOOL_USE_RESULT_ATTRIBUTE] = own_result
             if block.get("is_error") is True:
-                tool.span.set_output(value)
+                tool.span.set_output(content)
                 self._end(tool.span, now, False, error=ClaudeAgentToolError(_result_text(content)))
             else:
-                self._end(tool.span, now, True, value)
+                self._end(tool.span, now, True, content)
 
     def _close_chain(self, key: str | None, now: float, cause: BaseException | None) -> None:
         """Ends what is still open in a chain: its model message, and its tools and their subagents."""

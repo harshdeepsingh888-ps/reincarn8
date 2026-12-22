@@ -276,7 +276,8 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
 
 - **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache counts and
   their TTL split, as `wrap_anthropic` records them), and one `tool` span per tool call: built-in tools, MCP tools and
-  your own SDK tools, with the tool's input and result. A failed tool call (`is_error`) is an error span. A subagent's
+  your own SDK tools, with the tool's input and, as its output, the result the model was shown; the SDK's own
+  result for the tool (often richer) is in the `claude_agent.tool_use_result` attribute. A failed tool call (`is_error`) is an error span. A subagent's
   messages nest under the `Agent` tool span that started it; by default the SDK streams only a subagent's tool calls
   and results, so its `llm` spans hold just those blocks, unless you set `forward_subagent_text=True`. The agent span's output is the result message's `result`,
   and its status the result's `is_error`.

@@ -112,7 +112,8 @@ async def test_streamed_frames_are_one_llm_span_per_message() -> None:
     assert tool["parentSpanId"] == root["spanId"]
     assert tool["name"] == "get_weather" and tool["status"] == "ok"
     assert tool["input"] == {"city": "Oslo"}
-    assert tool["output"] == {"temperature": 14, "sky": "rain"}  # The tool's own result.
+    assert tool["output"] == "14°C, rain"  # What the model was shown.
+    assert tool["attributes"]["claude_agent.tool_use_result"] == {"temperature": 14, "sky": "rain"}
     assert tool["attributes"]["claude_agent.tool_use_id"] == "toolu_1"
     assert (tool["startTime"], tool["endTime"]) == (iso(600), iso(900))
     assert first["sequence"] < tool["sequence"] < second["sequence"]
@@ -144,7 +145,8 @@ async def test_a_failed_tool_call_is_an_error_span() -> None:
     assert tool["status"] == "error"
     assert tool["error"]["type"] == "ClaudeAgentToolError"
     assert tool["error"]["message"] == "ls: /nope: No such file"
-    assert tool["output"] == "Error: ls: /nope: No such file"
+    assert tool["output"] == [{"type": "text", "text": "ls: /nope: No such file"}]
+    assert tool["attributes"]["claude_agent.tool_use_result"] == "Error: ls: /nope: No such file"
     assert of_kind(found, "agent")[0]["status"] == "ok"  # The agent recovered.
 
 
