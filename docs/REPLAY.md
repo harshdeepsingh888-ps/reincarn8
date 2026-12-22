@@ -185,11 +185,13 @@ with your fixed agent from one candidate step after another, and reports
 the latest step from which the run now succeeds.
 
 ```ts
+import { outputMatches, toolNotCalled } from "@reincarn8/sdk/testing";
+
 const result = await r8.findBreak({
   sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736",
   run: () => agent.run("Book a trip to Paris"),
   liveTools: ["book_hotel"],
-  expect: [outputMatches(/Booked/)], // optional: outcome checks from @reincarn8/sdk/testing
+  expect: [outputMatches(/Booked/), toolNotCalled("refund")], // optional
 });
 if (result.found) {
   console.log(`It broke at ${result.found.name} (${result.found.spanId});`);
@@ -220,8 +222,9 @@ success. Use linear when unsure.
 
 **Success.** A replay counts when the run returns without throwing, no
 step before the candidate diverged from the recording, no tool was
-blocked, and every check in `expect` holds. The checks get `{ value,
-output, toolCalls }`, the same as cassette tests' outcome checks.
+blocked, and every check in `expect` holds. These are the [outcome
+checks](TESTING.md) of cassette tests: `outputEquals`, `outputMatches`,
+`toolCalled`, `toolNotCalled` and `satisfies`.
 
 **Side effects.** Tools run live only when `liveTools` allows them, as in
 `r8.replay`: any other tool whose input changed is blocked, and that

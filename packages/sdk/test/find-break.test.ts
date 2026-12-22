@@ -4,6 +4,7 @@ import test from "node:test";
 import { ReplaySetupError } from "../src/index";
 import type { FindBreakCheck, FindBreakResult } from "../src/replay/find-break";
 import type { Cassette, CassetteSpan } from "../src/replay/types";
+import { outputMatches, toolCalled, toolNotCalled } from "../src/testing";
 import type { Reincarn8 } from "../src/types";
 import { toCassette } from "./helpers/cassette";
 import { createTestTrace } from "./helpers/test-trace";
@@ -348,6 +349,30 @@ test("a replay that fails an expectation does not count as a success", async () 
     ],
   });
   assert.deepEqual(seen, [["lookup", "book"]]);
+});
+
+test("expect takes cassetteTest's outcome matchers", async () => {
+  const source = await recordFailure();
+  const { at } = createTestTrace();
+  const agent = bookingAgent(at, { fixed: true });
+
+  const passing = await at.findBreak({
+    cassette: source.cassette,
+    run: agent.run,
+    liveTools: ["book"],
+    expect: [outputMatches(/^Booked Paris/), toolCalled("book", { times: 1 }), toolNotCalled("refund")],
+  });
+  assert.equal(passing.found?.name, "pick");
+
+  const failing = await at.findBreak({
+    cassette: source.cassette,
+    run: agent.run,
+    liveTools: ["book"],
+    candidates: [source.pick.spanId],
+    expect: [toolNotCalled("book")],
+  });
+  assert.deepEqual(summary(failing).attempts, [["pick", "expect_failed"]]);
+  assert.deepEqual(failing.attempts[0]?.expectFailures, ['the tool "book" is not called: it was called 1 time']);
 });
 
 test("candidates given are replayed in recorded order; unknown ones and bad options reject before any replay", async () => {

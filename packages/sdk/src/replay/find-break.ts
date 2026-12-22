@@ -1,5 +1,6 @@
 import { TraceRecorder } from "../record";
 import { describeError, toJsonValue } from "../serialize";
+import type { OutcomeMatcher, RunOutcome } from "../testing";
 import type { JsonValue, SpanKind } from "../types";
 import { ReplaySetupError } from "./errors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayOptions, ReplayResult, ReplayStep } from "./types";
@@ -11,21 +12,11 @@ import type { Cassette, CassetteSpan, ReplayDivergence, ReplayOptions, ReplayRes
  * "Find where it broke".
  */
 
-/** What a run did, as an expectation sees it: the same shape as cassetteTest's outcome checks. */
-export interface FindBreakRun<T> {
-  /** What run returned. */
-  value: T;
-  /** That value as JSON, the way the SDK records an output. */
-  output: JsonValue | undefined;
-  /** The tool calls the replay made, served or live, by span name, in the order they started. */
-  toolCalls: readonly string[];
-}
+/** What a replay did, as an expectation sees it: cassetteTest's RunOutcome. */
+export type FindBreakRun<T> = RunOutcome<T>;
 
-/** One expectation about a replay's outcome: undefined when it holds, else why not. */
-export interface FindBreakCheck<T = unknown> {
-  readonly description: string;
-  check(run: FindBreakRun<T>): string | undefined | Promise<string | undefined>;
-}
+/** One expectation about a replay's outcome: cassetteTest's OutcomeMatcher (outputEquals, toolCalled...). */
+export type FindBreakCheck<T = unknown> = OutcomeMatcher<T>;
 
 export interface FindBreakOptions<T> {
   /** The failed trace to download from the server. Give this or `cassette`. */
@@ -44,8 +35,12 @@ export interface FindBreakOptions<T> {
    * is never a default: its parent is served whole, and stands in for it.
    */
   candidates?: readonly string[];
-  /** Checks a successful replay must also pass to count. Default: none. */
-  expect?: ReadonlyArray<FindBreakCheck<Awaited<T>>>;
+  /**
+   * Outcome checks a successful replay must also pass to count, as in
+   * cassetteTest: outputEquals, outputMatches, toolCalled, toolNotCalled,
+   * satisfies from @reincarn8/sdk/testing. Default: none.
+   */
+  expect?: ReadonlyArray<OutcomeMatcher<Awaited<T>>>;
   /**
    * Tools allowed to run live, as in r8.replay. Default: none. A tool span
    * is a candidate only when allowed: the step a replay starts from runs
@@ -273,7 +268,7 @@ function liveUsage(recorder: TraceRecorder, steps: readonly ReplayStep[], export
 
 interface Settings<T> {
   candidates: readonly string[] | undefined;
-  expect: ReadonlyArray<FindBreakCheck<Awaited<T>>>;
+  expect: ReadonlyArray<OutcomeMatcher<Awaited<T>>>;
   liveTools: "all" | readonly string[];
   strategy: "linear" | "bisect";
   maxAttempts: number;
@@ -382,7 +377,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
       status = "failed";
     } else {
       const value = replay.outcome.value;
-      const run: FindBreakRun<Awaited<T>> = { value, output: toJsonValue(value), toolCalls: toolCallsOf(replay.steps) };
+      const run: RunOutcome<Awaited<T>> = { value, output: toJsonValue(value), toolCalls: toolCallsOf(replay.steps) };
       for (const matcher of settings.expect) {
         let reason: string | undefined;
         try {
