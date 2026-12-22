@@ -93,6 +93,11 @@ export interface StartSpanRequest {
   returnsPromise?: boolean;
   /** Whether the caller can serve a recorded result in a replay (run() and the LLM wrappers can). */
   canServe?: boolean;
+  /**
+   * When the span started, on config.monotonicNow()'s clock; default now.
+   * For spans built after the fact from a message stream (claude-agent.ts).
+   */
+  startMonotonicMs?: number;
 }
 
 /** Handed to user code when nothing is recorded. */
@@ -191,7 +196,7 @@ export class RecordingSpan {
     this.kind = request.kind;
     this.sequence = Math.min(trace.nextSequence, MAX_INT4);
     trace.nextSequence += 1;
-    this.startMonotonicMs = tracer.config.monotonicNow();
+    this.startMonotonicMs = request.startMonotonicMs ?? tracer.config.monotonicNow();
     this.startWallMs = trace.wallAnchorMs + (this.startMonotonicMs - trace.monotonicAnchorMs);
     this.input = request.input;
     copyEntries(request.attributes, this.attributes);
@@ -268,15 +273,19 @@ export class RecordingSpan {
     this.sdkAttributes[key] = cleanSdkValue(value);
   }
 
-  /** Ends the span once; later calls do nothing. Never throws. */
-  end(outcome: Outcome): void {
+  /**
+   * Ends the span once; later calls do nothing. Never throws. endMonotonicMs:
+   * when it ended, on config.monotonicNow()'s clock (default now).
+   */
+  end(outcome: Outcome, endMonotonicMs?: number): void {
     if (this.ended) {
       return;
     }
     this.ended = true;
     let exported: ExportedSpan | undefined;
     try {
-      const durationMs = Math.max(0, this.tracer.config.monotonicNow() - this.startMonotonicMs);
+      const endMs = endMonotonicMs ?? this.tracer.config.monotonicNow();
+      const durationMs = Math.max(0, endMs - this.startMonotonicMs);
       this.replay?.session.onSpanEnd(this.replay, outcome.ok ? "ok" : "error", durationMs);
       if (this.exported || this.recorder !== undefined) {
         exported = this.toExportedSpan(outcome, this.startWallMs + durationMs);
@@ -597,6 +606,15 @@ export class Tracer {
   private server(): { baseUrl: string; apiKey: string } | undefined {
     const { enabled, endpoint, apiKey } = this.config;
     return enabled && endpoint !== "" ? { baseUrl: endpoint.replace(/\/v1\/spans$/, ""), apiKey } : undefined;
+  }
+
+  /** Whether r8.replay (or cassetteTest, which runs one) is running in this async context. */
+  inReplay(): boolean {
+    if (this.activeReplays <= 0) {
+      return false;
+    }
+    const trace = this.storage.getStore()?.trace;
+    return trace !== undefined ? trace.replay !== undefined : this.replayScope.getStore() !== undefined;
   }
 
   /** Whether r8.replay or r8.record is running in this async context. */

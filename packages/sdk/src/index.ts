@@ -34,6 +34,15 @@ export {
   type AiSdkToolLike,
   type AiSdkWrapOptions,
 } from "./ai-sdk";
+export {
+  ClaudeAgentReplayError,
+  traceClaudeAgent,
+  type ClaudeAgentAssistantMessageLike,
+  type ClaudeAgentContentBlockLike,
+  type ClaudeAgentResultMessageLike,
+  type ClaudeAgentUserMessageLike,
+  type TraceClaudeAgentOptions,
+} from "./claude-agent";
 export { wrapAnthropic, type AnthropicClientLike } from "./llm/anthropic";
 export type { LlmWrapperOptions } from "./llm/common";
 export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";

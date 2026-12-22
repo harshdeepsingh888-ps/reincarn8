@@ -58,7 +58,7 @@ const CACHE_CREATION_SPLIT: ReadonlyArray<readonly [string, string]> = [
  * inputTokens is their sum (every token of the prompt, as for OpenAI), and
  * the cache parts are kept as attributes.
  */
-function recordInputUsage(span: RecordingSpan, usage: Record<string, unknown>): void {
+export function recordInputUsage(span: RecordingSpan, usage: Record<string, unknown>): void {
   const input = readNumber(usage, "input_tokens");
   const cacheRead = readNumber(usage, "cache_read_input_tokens");
   const cacheCreation = readNumber(usage, "cache_creation_input_tokens");
@@ -111,7 +111,7 @@ function reportedFields(usage: Record<string, unknown>): Record<string, unknown>
  * merged the same way one level down, so a delta that reports only one
  * of its TTL parts keeps the other.
  */
-function mergeUsage(
+export function mergeUsage(
   earlier: Record<string, unknown> | undefined,
   delta: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -132,7 +132,7 @@ function recordMessageFields(span: RecordingSpan, message: Record<string, unknow
   }
 }
 
-function recordStopReason(span: RecordingSpan, stopReason: string | undefined): void {
+export function recordStopReason(span: RecordingSpan, stopReason: string | undefined): void {
   if (stopReason !== undefined) {
     span.setSdkAttribute(FINISH_REASONS_ATTRIBUTE, [stopReason]);
   }

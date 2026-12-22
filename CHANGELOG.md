@@ -186,6 +186,7 @@ If you ran it before the rename:
   - `openai.usage.cache_creation.ttl_30m_input_tokens` / `ttl_12h_input_tokens` and `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` / `ephemeral_1h_input_tokens`;
   - `reincarn8.llm.service_tier` (the tier the response reports, never `"auto"`) and `reincarn8.llm.speed` (Anthropic).
 - `r8.findBreak({ sourceTraceId, run, ... })` finds where a failed run broke: it replays the trace with the fixed agent from the latest step before the failure back toward the start (or by bisecting) and reports the latest step from which the run succeeds and passes `expect`, with each attempt's status, blocked tools, and tokens and cost, and the successful replay's trace. Tools run live only when `liveTools` allows them; at most `maxAttempts` replays (default 8). See [docs/REPLAY.md](docs/REPLAY.md#find-where-it-broke). (#58)
+- The Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`): `traceClaudeAgent(messages, { name, input, reincarn8 })` records a run from the messages `query()` streams, passing each through unchanged: an `agent` span with the SDK's cost, turns and session as `claude_agent.*` attributes, an `llm` span per model message with tokens and cache counts, a `tool` span per tool call (its output what the model was shown), and subagents under the `Agent` tool span that started them. Recording only, with no dependency on the SDK; inside `r8.replay` or `cassetteTest` it throws `ClaudeAgentReplayError`. The Python SDK's `trace_claude_agent` (#61) is the same. (#62)
 
 #### Changed
 

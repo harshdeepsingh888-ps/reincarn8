@@ -338,6 +338,56 @@ The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
 replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
 
+## Claude Agent SDK
+
+```ts
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import { traceClaudeAgent } from "@reincarn8/sdk";
+
+const prompt = "Why is the build failing?";
+for await (const message of traceClaudeAgent(query({ prompt, options: { allowedTools: ["Read", "Grep", "Bash"] } }), {
+  name: "ci-doctor",
+  input: prompt,
+})) {
+  console.log(message);
+}
+```
+
+A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript) run is recorded from the
+messages `query()` streams; every message comes through unchanged.
+
+- **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache
+  counts and their TTL split, as `wrapAnthropic` records them), and one `tool` span per tool call: built-in
+  tools, MCP tools and your own SDK tools, with the tool's input and, as its output, the result the model
+  was shown. The SDK's own result for the tool (often richer) is in the `claude_agent.tool_use_result`
+  attribute. A failed tool call (`is_error`) is an error span. A subagent's messages nest under the `Agent`
+  tool span that started it; by default the SDK streams only a subagent's tool calls and results, so its
+  `llm` spans hold just those blocks, unless you set `forwardSubagentText: true`. The agent span's output is
+  the result message's `result`, and its status the result's `is_error`.
+- **Cost:** each `llm` span is priced by the server, as any Claude call is, so the trace's cost is an
+  estimate per call. The SDK's own figures are on the agent span as attributes:
+  `claude_agent.total_cost_usd`, `claude_agent.num_turns`, `claude_agent.duration_ms`,
+  `claude_agent.session_id` and the per-model `claude_agent.model_usage`. They are not added to the
+  trace's cost, which would count the run twice.
+- **Timing is approximate.** The agent loop runs inside the Claude Code CLI, a subprocess, so the times
+  are when each message reached your code. An `llm` span starts when the previous message arrived and
+  ends when its last block arrived. A `tool` span runs from the tool call to its result.
+- **Leaving early is handled.** `break`, `return` or a throw in the loop calls the generator's `return()`,
+  so spans still open end with a `ClaudeAgentStreamError` and the SDK's iterator is closed; nothing to
+  add. An error from the stream is recorded on the open spans and thrown as usual.
+- **Messages are read by their shape.** Reincarn8 does not import or require
+  `@anthropic-ai/claude-agent-sdk`: messages are told apart by `type` (`assistant`, `user`, `result`);
+  others (system, stream events, task progress) pass through without a span.
+- **No replay.** The model and tool calls happen inside the CLI, where a replay cannot serve them. Inside
+  `r8.replay` or `cassetteTest`, `traceClaudeAgent` throws `ClaudeAgentReplayError` instead of running
+  the agent live. To go back to a step of a real run, use the SDK's own `resume: <session id>` with
+  `resumeSessionAt: <message uuid>` and `forkSession: true`: it branches the session from that message
+  and runs live from there. Playing a whole recorded run back, with no CLI, so your code around the agent
+  can be tested offline, is planned.
+- **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any
+  OTLP trace does ([docs/OTLP.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md)):
+  it can be viewed, and it cannot be replayed.
+
 ## Traces as tests
 
 `@reincarn8/sdk/testing` turns a recorded run into a regression test that
