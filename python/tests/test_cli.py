@@ -101,14 +101,22 @@ class Server:
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
-        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+        self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        # shutdown() only stops serve_forever: server_close() closes the listening socket, which
+        # otherwise stays open until a later test's garbage collection reports it (ResourceWarning).
+        self.http.shutdown()
+        self.http.server_close()
+        self.thread.join()
 
 
 @pytest.fixture(scope="module")
 def server() -> Iterator[Server]:
     fake = Server()
     yield fake
-    fake.http.shutdown()
+    fake.close()
 
 
 class Run:
