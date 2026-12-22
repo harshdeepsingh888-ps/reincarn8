@@ -14,12 +14,17 @@ import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE 
  *   error                           the "exception" event: exception.type,
  *                                   .message, .stacktrace (else status.message)
  *   kind                            gen_ai.operation.name, else the Vercel AI SDK's
- *                                   ai.operationId, else function
+ *                                   ai.operationId, else OpenInference's
+ *                                   openinference.span.kind, else function
  *   model                           gen_ai.request.model, else gen_ai.response.model
  *   provider                        gen_ai.provider.name, else gen_ai.system
  *   inputTokens, outputTokens       gen_ai.usage.input_tokens / output_tokens; the whole
  *                                   prompt, cache parts included (see wholePrompt)
- *   input, output                   gen_ai.input/output.messages, tool call arguments/result
+ *   input, output                   gen_ai.input/output.messages, tool call arguments/result;
+ *                                   else OpenInference's (see takeMessages, takeValue)
+ *
+ * Each field falls back to the AI SDK's ai.* names, then to OpenInference's
+ * (spec/ at Arize-ai/openinference bbb1f6d, semantic conventions 0.1.48).
  *   attributes                      every other span attribute, plus the resource's service.name;
  *                                   known other names for the cache counts and the served tier
  *                                   are copied to ours (see ATTRIBUTE_ALIASES)
@@ -209,7 +214,173 @@ export function spanKind(attributes: Attributes): SpanKind {
     if (aiOperation.endsWith(".doEmbed")) return "retrieval";
     if (AI_SDK_CALLS.has(aiOperation)) return "agent";
   }
+  const openInferenceKind = attributes.get("openinference.span.kind");
+  if (typeof openInferenceKind === "string") {
+    return OPENINFERENCE_KINDS.get(openInferenceKind.toUpperCase()) ?? "function";
+  }
   return "function";
+}
+
+/**
+ * openinference.span.kind. CHAIN ("a link between application steps, or the
+ * start of a request") is function, like any step that is not a model call,
+ * a tool or an agent; so are GUARDRAIL, EVALUATOR, PROMPT and UNKNOWN.
+ */
+const OPENINFERENCE_KINDS: ReadonlyMap<string, SpanKind> = new Map([
+  ["LLM", "llm"],
+  ["TOOL", "tool"],
+  ["AGENT", "agent"],
+  ["RETRIEVER", "retrieval"],
+  ["EMBEDDING", "retrieval"],
+  ["RERANKER", "retrieval"],
+]);
+
+/**
+ * OpenInference's input.value or output.value, removed. With a
+ * <side>.mime_type of application/json it is parsed whatever JSON it holds;
+ * otherwise as other text attributes are (see payload). The mime type stays.
+ */
+function takeValue(attributes: Attributes, side: "input" | "output"): JsonValue | undefined {
+  const key = `${side}.value`;
+  if (!attributes.has(key)) {
+    return undefined;
+  }
+  const value = attributes.get(key) ?? null;
+  attributes.delete(key);
+  const mimeType = attributes.get(`${side}.mime_type`);
+  if (typeof value === "string" && typeof mimeType === "string" && /^\s*application\/json\s*(;|$)/i.test(mimeType)) {
+    try {
+      return JSON.parse(value) as JsonValue;
+    } catch {
+      return value;
+    }
+  }
+  return payload(value);
+}
+
+/** One leaf of a flattened OpenInference message, by index. */
+const MESSAGE_KEY = /^llm\.(input|output)_messages\.(\d{1,9})\.message\.(.+)$/;
+const MESSAGE_FIELDS = new Map([
+  ["role", "role"],
+  ["content", "content"],
+  ["name", "name"],
+  ["tool_call_id", "tool_call_id"],
+]);
+const LIST_ITEM = /^(contents|tool_calls)\.(\d{1,9})\.(message_content|tool_call)\.(.+)$/;
+
+type Fields = Map<string, JsonValue>;
+
+/** `fields` under its index in `items`, made when first needed. */
+function itemAt(items: Map<number, Fields>, index: number): Fields {
+  let item = items.get(index);
+  if (item === undefined) {
+    item = new Map();
+    items.set(index, item);
+  }
+  return item;
+}
+
+/** The values of `items` in index order, gaps closed. */
+function inOrder<T>(items: Map<number, T>): T[] {
+  return [...items.entries()].sort(([a], [b]) => a - b).map(([, item]) => item);
+}
+
+/**
+ * A content item as the viewer's transcript reads it: text stays text, an
+ * image gives its url, reasoning becomes a thinking block and an ordered
+ * tool_use item an Anthropic tool_use block. Other fields keep their
+ * OpenInference names, the dots included.
+ */
+function contentItem(fields: Fields): JsonObject {
+  const item = new Map(fields);
+  const rename = (from: string, to: string, convert: (value: JsonValue) => JsonValue = (value) => value) => {
+    if (item.has(from)) {
+      const value = item.get(from) ?? null;
+      item.delete(from);
+      item.set(to, convert(value));
+    }
+  };
+  const type = item.get("type");
+  if (type === "image") {
+    rename("image.image.url", "url");
+  } else if (type === "reasoning") {
+    item.set("type", "thinking");
+    rename("text", "thinking");
+  } else if (type === "tool_use") {
+    rename("function.name", "name");
+    rename("function.arguments", "input", payload);
+  }
+  return Object.fromEntries(item);
+}
+
+/** A tool call in the Chat Completions shape; arguments stay the text sent. */
+function toolCall(fields: Fields): JsonObject {
+  const call = new Map(fields);
+  const fn = new Map<string, JsonValue>();
+  for (const name of ["name", "arguments"]) {
+    const key = `function.${name}`;
+    if (call.has(key)) {
+      fn.set(name, call.get(key) ?? null);
+      call.delete(key);
+    }
+  }
+  return Object.fromEntries([...call, ["type", "function"], ["function", Object.fromEntries(fn)]]);
+}
+
+/**
+ * OpenInference's flattened llm.input_messages or llm.output_messages
+ * (llm.input_messages.<i>.message.role, ...contents.<j>.message_content.text,
+ * ...tool_calls.<j>.tool_call.function.name) as an array of Chat Completions
+ * messages, which the viewer shows as a transcript: role, content (the text,
+ * else the content items), name, tool_call_id and tool_calls. Indices are
+ * kept in order with gaps closed. The leaves used are removed; any other
+ * stays in the attributes.
+ */
+function takeMessages(attributes: Attributes, side: "input" | "output"): JsonValue[] | undefined {
+  interface Message {
+    fields: Fields;
+    contents: Map<number, Fields>;
+    toolCalls: Map<number, Fields>;
+  }
+  const messages = new Map<number, Message>();
+  for (const [key, value] of attributes) {
+    const match = MESSAGE_KEY.exec(key);
+    if (match === null || match[1] !== side) {
+      continue;
+    }
+    const index = Number(match[2]);
+    const suffix = match[3] ?? "";
+    const field = MESSAGE_FIELDS.get(suffix);
+    const item = LIST_ITEM.exec(suffix);
+    if (field === undefined && item === null) {
+      continue;
+    }
+    let message = messages.get(index);
+    if (message === undefined) {
+      message = { fields: new Map(), contents: new Map(), toolCalls: new Map() };
+      messages.set(index, message);
+    }
+    if (field !== undefined) {
+      message.fields.set(field, value);
+    } else if (item !== null) {
+      const list = item[1] === "contents" ? message.contents : message.toolCalls;
+      itemAt(list, Number(item[2])).set(item[4] ?? "", value);
+    }
+    attributes.delete(key);
+  }
+  if (messages.size === 0) {
+    return undefined;
+  }
+  return inOrder(messages).map(({ fields, contents, toolCalls }) => {
+    const message = new Map(fields);
+    if (contents.size > 0) {
+      message.set(message.has("content") ? "contents" : "content", inOrder(contents).map(contentItem));
+    }
+    if (toolCalls.size > 0) {
+      message.set("tool_calls", inOrder(toolCalls).map(toolCall));
+    }
+    return Object.fromEntries(message);
+  });
 }
 
 function isErrorStatus(status: unknown): boolean {
@@ -277,6 +448,28 @@ const ATTRIBUTE_ALIASES: readonly (readonly [name: string, aliases: readonly str
   ],
 ];
 
+/**
+ * OpenInference's cache counts, copied to ours like ATTRIBUTE_ALIASES, but
+ * only for a span whose inputTokens is OpenInference's llm.token_count.prompt:
+ * the spec makes the cache counts sub-counts of it ("Sub-Counts Are
+ * Inclusive", spec/spans/llm.md). Not with another input count: the
+ * openinference-vercel processor puts the AI SDK 5's ai.usage.cachedInputTokens
+ * in cache_read next to the AI SDK's own counts.
+ */
+const OPENINFERENCE_PROMPT = "llm.token_count.prompt";
+const OPENINFERENCE_CACHE_ALIASES: readonly (readonly [name: string, alias: string])[] = [
+  [CACHE_READ_ATTRIBUTE, "llm.token_count.prompt_details.cache_read"],
+  [CACHE_CREATION_ATTRIBUTE, "llm.token_count.prompt_details.cache_write"],
+];
+
+function copyOpenInferenceCacheCounts(attributes: Attributes): void {
+  for (const [name, alias] of OPENINFERENCE_CACHE_ALIASES) {
+    if (!attributes.has(name) && attributes.has(alias)) {
+      attributes.set(name, attributes.get(alias) ?? null);
+    }
+  }
+}
+
 function copyAliases(attributes: Attributes): void {
   for (const [name, aliases] of ATTRIBUTE_ALIASES) {
     if (attributes.has(name)) {
@@ -326,6 +519,17 @@ function wholePrompt(attributes: Attributes, scope: Scope, reported: number): nu
   return Number.isSafeInteger(whole) ? whole : reported;
 }
 
+/** The first source that has the field, null included: a later one is not read. */
+function firstSet(...sources: (() => JsonValue | undefined)[]): JsonValue | undefined {
+  for (const source of sources) {
+    const value = source();
+    if (value !== undefined) {
+      return value;
+    }
+  }
+  return undefined;
+}
+
 function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: Scope): WireSpan {
   if (!isRecord(span)) {
     // Passed on as it is: the validator says what is wrong with it.
@@ -354,27 +558,57 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: S
     wire.error = error;
   }
 
-  const model = takeText(attributes, "gen_ai.request.model", "gen_ai.response.model", "ai.model.id");
+  const model = takeText(
+    attributes,
+    "gen_ai.request.model",
+    "gen_ai.response.model",
+    "ai.model.id",
+    // OpenInference: llm.model_name is the served model when known
+    // (spec/spans/llm.md, "Requested and Response Models").
+    "llm.model_name",
+    "llm.response.model_name",
+    "llm.request.model_name",
+  );
   if (model !== undefined) wire.model = model;
-  const provider = takeText(attributes, "gen_ai.provider.name", "gen_ai.system", "ai.model.provider");
+  const provider = takeText(attributes, "gen_ai.provider.name", "gen_ai.system", "ai.model.provider", "llm.provider", "llm.system");
   if (provider !== undefined) wire.provider = provider;
   const fromGenAiInput = countOf(attributes.get("gen_ai.usage.input_tokens")) !== undefined;
-  const inputTokens = takeCount(attributes, "gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "ai.usage.promptTokens", "ai.usage.inputTokens");
+  const inputKeys = ["gen_ai.usage.input_tokens", "gen_ai.usage.prompt_tokens", "ai.usage.promptTokens", "ai.usage.inputTokens", OPENINFERENCE_PROMPT];
+  const fromOpenInferencePrompt = inputKeys.find((key) => countOf(attributes.get(key)) !== undefined) === OPENINFERENCE_PROMPT;
+  const inputTokens = takeCount(attributes, ...inputKeys);
   if (inputTokens !== undefined) {
     wire.inputTokens = fromGenAiInput ? wholePrompt(attributes, scope, inputTokens) : inputTokens;
   }
-  const outputTokens = takeCount(attributes, "gen_ai.usage.output_tokens", "gen_ai.usage.completion_tokens", "ai.usage.completionTokens", "ai.usage.outputTokens");
+  if (fromOpenInferencePrompt) {
+    copyOpenInferenceCacheCounts(attributes);
+  }
+  const outputTokens = takeCount(
+    attributes,
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.completion_tokens",
+    "ai.usage.completionTokens",
+    "ai.usage.outputTokens",
+    "llm.token_count.completion",
+  );
   if (outputTokens !== undefined) wire.outputTokens = outputTokens;
 
-  const input =
-    kind === "tool"
-      ? takePayload(attributes, "gen_ai.tool.call.arguments", "ai.toolCall.args", "ai.toolCall.input")
-      : takePayload(attributes, "gen_ai.input.messages", "ai.prompt.messages", "ai.prompt", "ai.values");
+  const input = firstSet(
+    () =>
+      kind === "tool"
+        ? takePayload(attributes, "gen_ai.tool.call.arguments", "ai.toolCall.args", "ai.toolCall.input")
+        : takePayload(attributes, "gen_ai.input.messages", "ai.prompt.messages", "ai.prompt", "ai.values"),
+    () => (kind === "llm" ? takeMessages(attributes, "input") : undefined),
+    () => takeValue(attributes, "input"),
+  );
   if (input !== undefined) wire.input = input;
-  const output =
-    kind === "tool"
-      ? takePayload(attributes, "gen_ai.tool.call.result", "ai.toolCall.result", "ai.toolCall.output")
-      : takePayload(attributes, "gen_ai.output.messages", "ai.response.object", "ai.response.text", "ai.response.toolCalls", "ai.embeddings");
+  const output = firstSet(
+    () =>
+      kind === "tool"
+        ? takePayload(attributes, "gen_ai.tool.call.result", "ai.toolCall.result", "ai.toolCall.output")
+        : takePayload(attributes, "gen_ai.output.messages", "ai.response.object", "ai.response.text", "ai.response.toolCalls", "ai.embeddings"),
+    () => (kind === "llm" ? takeMessages(attributes, "output") : undefined),
+    () => takeValue(attributes, "output"),
+  );
   if (output !== undefined) wire.output = output;
 
   if (serviceName !== undefined && !attributes.has("service.name")) {

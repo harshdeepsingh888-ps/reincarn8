@@ -339,6 +339,20 @@ test("protobuf and JSON store the same spans", async (t) => {
   }
 });
 
+test("OpenInference spans: protobuf and JSON store the same spans", async (t) => {
+  const { batches, post } = await startApp(t);
+  const json = fixture("openinference-langchain.json");
+  const asProtobuf = await post(encodeRequest(json));
+  assert.deepEqual([asProtobuf.status, asProtobuf.type, asProtobuf.body.length], [200, PROTOBUF, 0]);
+  const asJson = await post(Buffer.from(JSON.stringify(json)), { "content-type": "application/json" });
+  assert.equal(asJson.status, 200);
+  assert.equal(batches[0]?.length, 6);
+  assert.deepEqual(batches[0], batches[1]);
+  // The LLM span went through the OpenInference mapping in protobuf too.
+  assert.deepEqual([batches[0]?.[2]?.kind, batches[0]?.[2]?.inputTokens, batches[0]?.[2]?.attributes?.["gen_ai.usage.cache_read.input_tokens"]], ["llm", 1200, 1024]);
+  assert.equal(batches[0]?.[4]?.attributes?.["retrieval.documents.0.document.score"], 0.83);
+});
+
 test("gzip and deflate bodies, and an empty export", async (t) => {
   const { batches, post } = await startApp(t);
   const body = encodeRequest(requestOf(SPAN));
