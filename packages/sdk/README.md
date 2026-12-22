@@ -354,7 +354,10 @@ for await (const message of traceClaudeAgent(query({ prompt, options: { allowedT
 ```
 
 A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript) run is recorded from the
-messages `query()` streams; every message comes through unchanged.
+messages `query()` streams; every message comes through unchanged. To see such a trace with no CLI, no SDK
+install and no API key for Claude, run `npm run claude-agent -w examples/basic-agent`: it streams a recorded
+run ([examples/basic-agent/src/claude-agent.ts](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/examples/basic-agent/src/claude-agent.ts))
+through `traceClaudeAgent` to your server.
 
 - **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache
   counts and their TTL split, as `wrapAnthropic` records them), and one `tool` span per tool call: built-in
