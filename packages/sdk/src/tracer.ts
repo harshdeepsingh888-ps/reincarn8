@@ -9,12 +9,13 @@ import {
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
 import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
-import { fetchCassette, validateCassette, type CassetteFetch } from "./replay/cassette";
+import { fetchCassette, isTraceId, validateCassette, type CassetteFetch } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
 import { TraceRecorder } from "./record";
+import { findBreak, type FindBreakOptions, type FindBreakResult } from "./replay/find-break";
 import { readReplayOptions } from "./replay/options";
 import { ReplaySession, type SpanReplay } from "./replay/session";
-import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
+import type { Cassette, RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
 import {
   clampCostUsd,
@@ -641,6 +642,28 @@ export class Tracer {
     return { cassette, traceId: recorder.traceId, outcome };
   }
 
+  /** The recording to replay: `cassette` checked, or trace `sourceTraceId` downloaded. */
+  async sourceCassette(sourceTraceId: string | undefined, cassette: unknown): Promise<Cassette> {
+    if ((sourceTraceId === undefined) === (cassette === undefined)) {
+      throw new ReplaySetupError("invalid_options", "r8.findBreak: pass exactly one of sourceTraceId and cassette");
+    }
+    if (sourceTraceId === undefined) {
+      return validateCassette(cassette);
+    }
+    if (!isTraceId(sourceTraceId)) {
+      throw new ReplaySetupError("invalid_options", "r8.findBreak: sourceTraceId must be a trace ID: 32 lowercase hex characters");
+    }
+    return fetchCassette(this.server(), sourceTraceId, this.cassetteFetch);
+  }
+
+  /** r8.findBreak: see Reincarn8.findBreak. */
+  findBreak<T>(options: FindBreakOptions<T>): Promise<FindBreakResult> {
+    if (this.nested()) {
+      return Promise.reject(new ReplaySetupError("nested_replay", "r8.findBreak cannot run inside r8.replay or r8.record"));
+    }
+    return findBreak(this, options, () => new Date(this.config.clock.now()));
+  }
+
   /**
    * r8.replay: see Reincarn8.replay. Rejects only with ReplaySetupError,
    * before fn runs. With a recorder (cassetteTest), the replay trace is also
@@ -851,6 +874,10 @@ export function createReincarn8With(options: Reincarn8Options, deps: TracerDeps)
 
     record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>> {
       return tracer.record<T>(fn);
+    },
+
+    findBreak<T>(options: FindBreakOptions<T>): Promise<FindBreakResult> {
+      return tracer.findBreak<T>(options);
     },
   };
 
