@@ -390,7 +390,11 @@ const GET_SPANS_SQL = `
  * (see signals.ts), without reading them all: the MD5 of an llm or tool
  * span's input (none for a truncated input without the whole one's
  * sha256), a tool span's input when it is text, and an llm span's output
- * only when it holds a text `arguments` (a tool call's).
+ * only when it holds a text `arguments` (a tool call's). The payload
+ * columns are json, which keeps the text the client sent (migration 006),
+ * so they are read as jsonb here: its text form orders keys and spaces
+ * them one way, so equal inputs hash alike and the pattern matches however
+ * the JSON was written.
  */
 const GET_SPAN_OUTLINES_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
@@ -404,11 +408,11 @@ const GET_SPAN_OUTLINES_SQL = `
            ELSE (attributes->'reincarn8.replay.mode')::text
          END AS replay_mode,
          CASE WHEN kind IN ('llm', 'tool') AND input IS NOT NULL
-                   AND NOT (jsonb_typeof(input) = 'object' AND input ? 'reincarn8.truncated' AND NOT input ? 'sha256')
-              THEN md5(input::text)
+                   AND NOT (json_typeof(input) = 'object' AND input::jsonb ? 'reincarn8.truncated' AND NOT input::jsonb ? 'sha256')
+              THEN md5(input::jsonb::text)
          END AS input_hash,
-         CASE WHEN kind = 'tool' AND jsonb_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
-         CASE WHEN kind = 'llm' AND output::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments
+         CASE WHEN kind = 'tool' AND json_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
+         CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
