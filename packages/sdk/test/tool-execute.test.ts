@@ -20,6 +20,9 @@ interface ToolCallDetails {
 }
 type Execute = (input: { city: string }, runContext?: RunContext, details?: ToolCallDetails) => unknown;
 
+/** What the last invoke passed after the input, to check execute got the same objects. */
+const last: { runContext?: RunContext; details?: ToolCallDetails } = {};
+
 function invoke(execute: Execute, city: string, callId = `call_${city}`): Promise<unknown> {
   const runContext: RunContext = { context: { userId: "u1" }, usage: { requests: 1 } };
   const details: ToolCallDetails = {
@@ -27,6 +30,8 @@ function invoke(execute: Execute, city: string, callId = `call_${city}`): Promis
     signal: new AbortController().signal,
   };
   const parsed = JSON.parse(details.toolCall.arguments) as { city: string };
+  last.runContext = runContext;
+  last.details = details;
   return Promise.resolve(execute(parsed, runContext, details));
 }
 
@@ -51,9 +56,9 @@ test("only the tool's input is recorded; the run context and details reach execu
   assert.deepEqual(span.input, { city: "Oslo" });
   assert.equal(span.output, "Oslo: 14°C, rain");
   const [call] = calls;
-  assert.deepEqual(call?.runContext, { context: { userId: "u1" }, usage: { requests: 1 } });
-  assert.equal((call?.details as ToolCallDetails).toolCall.callId, "call_Oslo");
-  assert.ok((call?.details as ToolCallDetails).signal instanceof AbortSignal);
+  assert.equal(call?.runContext, last.runContext);
+  assert.equal(call?.details, last.details);
+  assert.equal(calls.length, 1);
 });
 
 test("`this` passes through", async () => {
@@ -129,3 +134,29 @@ test("in a replay: served before the point; after it, a new input is blocked unl
   assert.deepEqual(calls.map((call) => (call.input as { city: string }).city), ["Bergen", "Narvik"]);
   assert.deepEqual(live.steps.filter((step) => step.kind === "tool").map((step) => step.mode), ["cached", "live", "live"]);
 });
+
+/**
+ * Compile-time: the README's pattern, an unannotated execute inside a
+ * generic tool({ parameters, execute }) like the Agents SDK's, still gets
+ * its input type from parameters.
+ */
+interface Schema<P> {
+  parse(value: unknown): P;
+}
+declare function agentsTool<P>(options: {
+  name: string;
+  parameters: Schema<P>;
+  execute: (input: P, runContext?: RunContext, details?: ToolCallDetails) => unknown;
+}): { name: string };
+type IsString<T> = [T] extends [string] ? ([string] extends [T] ? true : false) : false;
+export function readmePatternTypechecks(): void {
+  const cityParams: Schema<{ city: string }> = { parse: (value) => value as { city: string } };
+  agentsTool({
+    name: "get_weather",
+    parameters: cityParams,
+    execute: traceToolExecute("get_weather", async ({ city }) => {
+      const isString: IsString<typeof city> = true;
+      return `${city}: ${String(isString)}`;
+    }),
+  });
+}

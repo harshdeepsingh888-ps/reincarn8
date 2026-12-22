@@ -60,11 +60,11 @@ export function tracedToolExecute<F extends Function>(
  * tool({ name: "get_weather", parameters, execute: traceToolExecute("get_weather", async ({ city }) => lookup(city)) });
  * ```
  */
-export function traceToolExecute<F extends (...args: never[]) => unknown>(
+export function traceToolExecute<A extends unknown[], R>(
   name: string,
-  execute: F,
+  execute: (...args: A) => R,
   options?: TraceToolExecuteOptions,
-): F {
+): (...args: A) => R {
   if (typeof name !== "string" || name === "") {
     throw new TypeError("traceToolExecute: name must be a non-empty string");
   }
