@@ -271,7 +271,7 @@ options = ClaudeAgentOptions(allowed_tools=["Read", "Grep", "Bash"])
 async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), name="ci-doctor", input=prompt,
                                        reincarn8=r8)) as messages:
     async for message in messages:
-        ...
+        print(message)
 ```
 
 - **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache counts and
