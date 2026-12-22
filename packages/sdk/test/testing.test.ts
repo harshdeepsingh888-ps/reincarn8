@@ -5,7 +5,18 @@ import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
-import { CassetteTestError, cassetteTest, lineDiff, loadCassette, saveCassette } from "../src/testing";
+import {
+  CassetteTestError,
+  cassetteTest,
+  lineDiff,
+  loadCassette,
+  outputEquals,
+  outputMatches,
+  saveCassette,
+  satisfies,
+  toolCalled,
+  toolNotCalled,
+} from "../src/testing";
 import { createReincarn8With } from "../src/tracer";
 import type { Reincarn8 } from "../src/types";
 
@@ -29,6 +40,8 @@ interface Change {
   prompt?: string;
   skipTool?: boolean;
   suffix?: string;
+  /** Throws after its calls, instead of answering. */
+  fail?: boolean;
 }
 
 /** The agent: plans, looks up the weather, answers. `ran` counts real calls. */
@@ -53,6 +66,9 @@ function weatherAgent(at: Reincarn8, change: Change = {}) {
       await chat(change.prompt ?? "plan: the weather in Paris?");
       const weather = change.skipTool === true ? "sunny" : await getWeather("Paris");
       const answer = await chat(`answer: ${weather}`);
+      if (change.fail === true) {
+        throw new Error("boom");
+      }
       return `${answer}${change.suffix ?? ""}`;
     });
   return { run, ran };
@@ -264,5 +280,149 @@ describe("cassetteTest", () => {
       '    "c": 3,',
       "  ...",
     ]);
+  });
+});
+
+describe("cassetteTest with expect: outcome checks instead of the exact output", () => {
+  test("a reworded answer passes on its outcome, where the exact check fails", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const reworded = weatherAgent(at, { suffix: " today" });
+    await failure(cassetteTest({ reincarn8: at, cassette: file, run: reworded.run }));
+
+    const result = await cassetteTest({
+      reincarn8: at,
+      cassette: file,
+      run: weatherAgent(at, { suffix: " today" }).run,
+      expect: [outputMatches("sunny"), outputMatches(/^It is \w+/), toolCalled("get_weather"), toolNotCalled("send_email")],
+    });
+    assert.equal(result.value, "It is sunny today");
+    assert.equal(result.replay?.calls.cached, 3);
+  });
+
+  test("each failing expectation is listed, and none says to record again", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({
+        reincarn8: at,
+        cassette: file,
+        run: weatherAgent(at).run,
+        expect: [
+          outputMatches("rain"),
+          toolCalled("get_weather", { times: 2 }),
+          toolNotCalled("get_weather"),
+          outputEquals("It is cloudy"),
+          satisfies("the answer is short", (run) => String(run.value).length < 5),
+          toolCalled("get_weather"),
+        ],
+      }),
+    );
+    assert.deepEqual(
+      error.failures.map((line) => line.split("\n")[0]),
+      [
+        'expect: the output contains "rain": it does not: "It is sunny"',
+        'expect: the tool "get_weather" is called 2 times: it was called 1 time; the run called "get_weather"',
+        'expect: the tool "get_weather" is not called: it was called 1 time',
+        "expect: the output equals the expected value: the output differs (- expected, + returned)",
+        "expect: the answer is short: it does not hold",
+      ],
+    );
+    assert.match(error.failures[3] ?? "", /- "It is cloudy"\n\s+\+ "It is sunny"/);
+    assert.match(error.message, /does not meet its expectations/);
+    assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("outputEquals ignores key order; satisfies sees the value, the output and the tool calls, and may be async", async () => {
+    const file = cassettePath();
+    const at = keyless();
+    const tool = at.wrap(async (city: string) => ({ city, sky: "clear" }), { name: "lookup", kind: "tool" });
+    const run = () => at.trace("agent", async () => ({ answer: "yes", source: await tool("Oslo") }));
+    await cassetteTest({ reincarn8: at, cassette: file, run, record: "all" });
+    const seen: unknown[] = [];
+    await cassetteTest({
+      reincarn8: at,
+      cassette: file,
+      run,
+      expect: [
+        outputEquals({ source: { sky: "clear", city: "Oslo" }, answer: "yes" }),
+        satisfies("sees the run", async (outcome) => {
+          seen.push(outcome.value, outcome.output, outcome.toolCalls);
+          return true;
+        }),
+      ],
+    });
+    const output = { answer: "yes", source: { city: "Oslo", sky: "clear" } };
+    assert.deepEqual(seen, [output, output, ["lookup"]]);
+  });
+
+  test("a check that throws fails with its error", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({
+        reincarn8: at,
+        cassette: file,
+        run: weatherAgent(at).run,
+        expect: [
+          satisfies("parses", () => {
+            throw new RangeError("bad");
+          }),
+        ],
+      }),
+    );
+    assert.deepEqual(error.failures, ["expect: parses: the check threw RangeError: bad"]);
+  });
+
+  test("divergences and another outcome than recorded still fail", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const changed = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { prompt: "plan: Rome?" }).run, expect: [outputMatches("sunny")] }),
+    );
+    assert.match(changed.failures[0] ?? "", /^input_mismatch/);
+
+    const failed = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true }).run, expect: [outputMatches("sunny")] }),
+    );
+    assert.ok(failed.failures.some((line) => line.startsWith("outcome: the recording succeeded")));
+  });
+
+  test("compareOutput: true keeps the exact check beside expect", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({
+        reincarn8: at,
+        cassette: file,
+        run: weatherAgent(at, { suffix: "!" }).run,
+        compareOutput: true,
+        expect: [outputMatches("sunny")],
+      }),
+    );
+    assert.match(error.failures[0] ?? "", /^output: the run returned another value/);
+  });
+
+  test("a recorded run is checked too, from its cassette, and the report says it failed", async () => {
+    const file = cassettePath();
+    const reports = path.join(dir, `reports-${counter}`);
+    process.env.REINCARN8_REPORT_DIR = reports;
+    const at = keyless();
+    const ok = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "all", expect: [toolCalled("get_weather")] });
+    assert.equal(ok.recorded, true);
+
+    const error = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, name: "recorded check", run: weatherAgent(at).run, record: "all", expect: [toolNotCalled("get_weather")] }),
+    );
+    assert.match(error.message, /the recorded run does not meet its expectations/);
+    assert.equal(existsSync(file), true);
+    const report = JSON.parse(readFileSync(path.join(reports, "recorded-check.json"), "utf8"));
+    assert.equal(report.status, "failed");
+    assert.match(report.failure, /^expect: the tool "get_weather" is not called/);
   });
 });
