@@ -87,16 +87,21 @@ What `expect` changes, and what it doesn't:
 - **The exact output check is off,** unless you set `compareOutput: true`.
 - **Divergences still fail.** A call with another input can't be served
   from the cassette, so an offline test can't go on past it.
-- **Another outcome still fails:** the recording succeeded and the replay
-  failed, or the other way round.
+- **Another outcome still fails** in TypeScript: the recording succeeded
+  and the replay failed, or the other way round.
 - **A recorded run is checked too.** The cassette is written first.
 
 In Python, `cassette_test`, `acassette_test` and the `reincarn8_cassette`
 fixture take `expect=[...]`. The checks are the same, in snake case:
 `output_equals`, `output_matches` (a string, or a compiled `re` pattern),
 `tool_called(name, times=)`, `tool_not_called` and `satisfies`. Only
-`acassette_test` awaits an async check. Unlike TypeScript, Python compares
-no output without `expect`.
+`acassette_test` awaits an async check. Python has no outcome or output
+comparison of its own: a run that raises fails the test with its error, and
+without `expect` nothing checks what a run returned.
+
+`toolCalled` counts the tool calls a replay makes. A tool called inside
+another tool, LLM or retrieval call isn't counted, in a recorded run either:
+the replay serves the outer call whole and never runs it.
 
 ## Turn a failed run into a test
 
@@ -109,9 +114,16 @@ The command is `npx reincarn8 pull <traceId> -o <file>` or
 `python -m reincarn8 pull <traceId> -o <file>`. Its cassette path is the
 one the test reads.
 
-A test from a failed run fails the same way on every replay, because the
-failed call is served from the cassette. So the test comes from the replay
-that checks the fix:
+A failed run makes a poor cassette:
+- **A bug in a model or tool call:** the replay serves that call's failure
+  again, so the test can't pass.
+- **A bug in your own code:** with the fix, the replay succeeds where the
+  recording failed. In TypeScript, `cassetteTest` fails on that change of
+  outcome. In Python, a call the failed run never made fails as
+  `unexpected_call`; with none, the test passes on a recording of the
+  failure, not of the fixed run.
+
+So the test comes from the replay that checks the fix:
 1. Fix the bug.
 2. Replay from the failed step, with the code the button gives. The steps
    before it are served from the recording; from it on, the run is live and
