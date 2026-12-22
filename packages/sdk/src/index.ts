@@ -39,6 +39,15 @@ export type { LlmWrapperOptions } from "./llm/common";
 export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";
 export { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
 export type {
+  FindBreakAttempt,
+  FindBreakCheck,
+  FindBreakOptions,
+  FindBreakResult,
+  FindBreakRun,
+  FindBreakStatus,
+  FindBreakStep,
+} from "./replay/find-break";
+export type {
   Cassette,
   CassetteSpan,
   ReplayDivergence,
