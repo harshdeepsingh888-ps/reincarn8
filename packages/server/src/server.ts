@@ -7,6 +7,7 @@ import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
+import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
@@ -71,12 +72,14 @@ interface ServerConfig {
   pricing: Pricing;
   /** Days to keep traces, or null to keep them forever. */
   retentionDays: number | null;
+  /** REINCARN8_FIRST_KEY: make and print a key when the database has none. */
+  firstKey: boolean;
 }
 
 /**
  * Every setting read from the environment, checked before anything else
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE and
- * REINCARN8_RETENTION_DAYS included: a mistake in any of them throws,
+ * REINCARN8_RETENTION_DAYS and REINCARN8_FIRST_KEY included: a mistake in any of them throws,
  * with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
@@ -86,10 +89,30 @@ function loadConfig(): ServerConfig {
     ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
     pricing: loadPricing(process.env),
     retentionDays: parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS),
+    firstKey: parseFirstKeySetting(process.env.REINCARN8_FIRST_KEY),
   };
 }
 
-function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays }: ServerConfig): void {
+/**
+ * Once the server listens: a key for the "default" project if the
+ * database has never had one, printed once to stdout. Not awaited, and
+ * never fatal: the server runs on with the database down or unmigrated,
+ * as before.
+ */
+function issueFirstKey(host: string, port: number, uiServed: boolean): void {
+  createFirstKeyIfNone(pool).then(
+    (issued) => {
+      if (issued !== null) {
+        for (const line of firstKeyMessage(issued.key, host, port, uiServed)) {
+          console.log(line);
+        }
+      }
+    },
+    (error: unknown) => console.error(describeFirstKeyError(error)),
+  );
+}
+
+function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, firstKey }: ServerConfig): void {
   console.log(describePricing(pricing));
   if (retentionDays !== null) {
     console.log(
@@ -135,8 +158,11 @@ function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays }:
     if (retentionDays !== null) {
       startRetention({ pool, days: retentionDays });
     }
-    const address = describeAddress(server.address() as AddressInfo);
-    console.log(`Reincarn8 listening on ${address} (${ui.built ? "UI and API" : "API only"})`);
+    const bound = server.address() as AddressInfo;
+    console.log(`Reincarn8 listening on ${describeAddress(bound)} (${ui.built ? "UI and API" : "API only"})`);
+    if (firstKey) {
+      issueFirstKey(host, bound.port, ui.built);
+    }
   });
 }
 
