@@ -655,7 +655,7 @@ it delegates to the right package.
 | `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
 | `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
-| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
+| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent`) |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
