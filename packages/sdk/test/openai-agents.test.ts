@@ -15,7 +15,8 @@ import { createTestTrace } from "./helpers/test-trace";
  * @openai/agents-openai 0.25.0 (openai/openai-agents-js tag v0.25.0,
  * 95101bece1ba5cfc92686ed93d2fda3f964cd0ba,
  * packages/agents-openai/src/openaiResponsesModel.ts, lines 1669-1703 for
- * the call and 1479-1494 for withAttachedResponseRequestId), onto the real
+ * the call, 1479-1494 for withAttachedResponseRequestId and 1453-1477 for
+ * attachOpenAIResponseRequestId), onto the real
  * openai client over a fake fetch.
  */
 
@@ -117,7 +118,8 @@ type PromiseWithMetadata = Promise<unknown> & {
   withResponse?: () => Promise<{ data: unknown; response?: { url?: string } | null }>;
 };
 
-const TERMINAL = new Set(["response.completed", "response.failed", "response.incomplete"]);
+/** TERMINAL_RESPONSES_STREAM_EVENT_TYPES (lines 1358-1364). */
+const TERMINAL = new Set(["response.completed", "response.failed", "response.incomplete", "response.error", "error"]);
 
 /** withAttachedResponseRequestId (lines 1479-1494): sets _request_id on the terminal event's response. */
 async function* withAttachedResponseRequestId(
