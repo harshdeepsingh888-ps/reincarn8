@@ -15,6 +15,8 @@ import asyncio
 import importlib
 import json
 import re
+import sys
+import types
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -322,6 +324,43 @@ def check_openai_agents_sdk(code: str, env: Env, tmp_path: Path, monkeypatch: py
     assert len(requests) == 2
 
 
+def check_claude_agent_sdk(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """claude_agent_sdk is not installed here: a stand-in module whose query() streams the fixture run."""
+    from claude_agent_fixtures import weather_run
+
+    sent = [message for _, message in weather_run()]
+    calls: list[dict[str, Any]] = []
+
+    class ClaudeAgentOptions:
+        def __init__(self, **options: Any) -> None:
+            self.options = options
+
+    async def query(*, prompt: str, options: ClaudeAgentOptions) -> Any:
+        calls.append({"prompt": prompt, **options.options})
+        for message in sent:
+            yield message
+
+    fake = types.ModuleType("claude_agent_sdk")
+    fake.ClaudeAgentOptions = ClaudeAgentOptions  # type: ignore[attr-defined]
+    fake.query = query  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "claude_agent_sdk", fake)
+    printed: list[Any] = []
+    r8 = env.reincarn8()
+    run_block(code, {"r8": r8, "print": printed.append})
+    assert calls == [{"prompt": "Why is the build failing?", "allowed_tools": ["Read", "Grep", "Bash"]}]
+    assert len(printed) == len(sent) and all(got is message for got, message in zip(printed, sent, strict=True))
+    assert r8.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: span["sequence"])
+    assert [(span["kind"], span["name"]) for span in spans] == [
+        ("agent", "ci-doctor"), ("llm", "chat claude-sonnet-4-5"), ("tool", "get_weather"),
+        ("llm", "chat claude-sonnet-4-5"),
+    ]
+    root = spans[0]
+    assert root["input"] == "Why is the build failing?"
+    assert root["attributes"]["claude_agent.total_cost_usd"] == 0.0123
+    assert all(span.get("parentSpanId") == root["spanId"] for span in spans[1:])
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
@@ -330,6 +369,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Replay": check_replay,
     "Record and cassette tests": check_record_and_cassette_tests,
     "OpenAI Agents SDK": check_openai_agents_sdk,
+    "Claude Agent SDK": check_claude_agent_sdk,
 }
 
 
@@ -343,7 +383,7 @@ def test_every_python_block_has_a_test() -> None:
 def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
-    if check in (check_record_and_cassette_tests, check_openai_agents_sdk):
+    if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)
