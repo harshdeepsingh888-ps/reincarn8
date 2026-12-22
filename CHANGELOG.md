@@ -99,6 +99,7 @@ If you ran it before the rename:
 - `npm run keys:revoke -- --prefix at_XXXXXXXX` revokes an API key, given its first 11 characters. (#45)
 - `HOST`: the address the server listens on. (#45)
 - OTLP ingest maps OpenInference attributes, so spans from OpenInference instrumentations (LangChain and LangGraph, LlamaIndex, CrewAI, DSPy, the OpenAI and Anthropic SDKs and others) get their kind, model, provider, token counts, input and output with no Reincarn8 code. `gen_ai.*` and the AI SDK's `ai.*` attributes still come first; OpenInference is the last fallback. An LLM span's flattened `llm.input_messages` / `llm.output_messages` become a messages array the viewer shows as a transcript, and its cache counts are copied to the names cost estimation reads. See [docs/OTLP.md](docs/OTLP.md#openinference-instrumentations). (#52)
+- A first run without the terminal: when the database has never had an API key (not even a revoked one), the server makes one for the project `default` once it listens and prints it once, with a link (`/connect#key=…`) that opens the UI already connected. Servers starting at once make one key between them; restarts print nothing; `REINCARN8_FIRST_KEY=off` turns it off. The web UI saves a `#key=` link's key as the Connect form does and removes it from the address bar. `basic-agent` now prints the trace's viewer link before the command that fetches the JSON, and the Python examples print theirs before the replay command. `npm run keys:create` still makes more keys. (#53)
 
 #### Changed
 
