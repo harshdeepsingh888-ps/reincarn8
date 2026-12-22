@@ -4,9 +4,8 @@ import path from "node:path";
 import { createReincarn8 } from "@reincarn8/sdk";
 
 import { runAgent } from "./agent";
-import { serverUrl } from "./base-url";
 import { createFakeOpenAI } from "./fake-openai";
-import { fetchCommand } from "./fetch-command";
+import { NO_KEY_MESSAGE, runSummary } from "./summary";
 
 // The repository's root .env, where the README has you put
 // REINCARN8_API_KEY. Variables already set in the shell win.
@@ -26,18 +25,13 @@ async function main(): Promise<void> {
 
   console.log(`Answer: ${answer}`);
   if (/^0+$/.test(traceId)) {
-    console.log(
-      "\nNothing was recorded: REINCARN8_API_KEY is not set. Create a key with\n" +
-        '  npm run keys:create -- --project "basic-agent"\n' +
-        "and put it in .env as REINCARN8_API_KEY=<key>.",
-    );
+    console.log(NO_KEY_MESSAGE);
     return;
   }
 
-  const { exportedSpans, droppedSpans } = r8.stats();
-  console.log(`Trace ID: ${traceId} (${exportedSpans} spans sent, ${droppedSpans} dropped)`);
-  console.log("\nFetch it with:");
-  console.log(`  ${fetchCommand(`${serverUrl()}/v1/traces/${traceId}`)}`);
+  for (const line of runSummary(traceId, r8.stats())) {
+    console.log(line);
+  }
 }
 
 void main();
