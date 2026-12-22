@@ -804,10 +804,10 @@ row gets one class. When several apply, the first in this table wins.
 
 | `divergence` | Meaning |
 | --- | --- |
-| `status` | One side `ok`, the other `error` |
+| `status` | One side `ok`, the other `error`; or both `error` with another `error.type`. A different message alone is `wording`: messages often hold ids and timestamps |
 | `path` | The run went another way: a row only on one side (`added`, `removed`), another name or kind, or an `llm` span that now calls other tools, more or fewer of them, or none |
-| `arguments` | The same tool, called with other arguments: a `tool` or `retrieval` span's input, or the arguments of an `llm` span's tool calls |
-| `wording` | The same step with other text: an `llm` span with the same tool calls (or none on both sides), a `tool` span with the same input and another output, both sides failing with another message, or an `agent` or `function` span whose payloads differ (its children say how) |
+| `arguments` | The same step made with other parameters: a `tool` or `retrieval` span's input, the arguments of an `llm` span's tool calls, or another model |
+| `wording` | The same step with other text: an `llm` span with the same model and tool calls (or none on both sides), a `tool` span with the same input and another output, both sides failing with another message, or an `agent` or `function` span whose payloads differ (its children say how) |
 
 An `llm` span's tool calls are read from its output in the shapes the
 viewer's transcript reads: OpenAI Chat `tool_calls` and `function_call`,

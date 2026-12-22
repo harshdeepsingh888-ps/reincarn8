@@ -169,11 +169,11 @@ first divergence is the earliest changed, added or removed row with no
 differing row below it: the deepest place the runs first went apart.
 
 A live step rarely answers word for word as recorded, so each differing
-row is also classed: `status` (ok on one side, error on the other),
-`path` (another tool or span, a span only on one side, other tool calls),
-`arguments` (the same tool with other arguments) or `wording` (the same
-step with other text). The viewer's **Hide wording-only changes**, on by
-default and remembered, shows wording-only rows as the same, and **Jump to
+row is also classed: `status` (ok on one side, error on the other, or
+another error type), `path` (another tool or span, a span only on one
+side, other tool calls), `arguments` (the same tool with other arguments,
+or another model) or `wording` (the same step with other text). The viewer's **Hide wording-only changes**, on by
+default and remembered, greys out wording-only rows, and **Jump to
 first divergence** then goes to the first row that is not wording. See
 [INGESTION_API.md](INGESTION_API.md#divergence-classes).
 

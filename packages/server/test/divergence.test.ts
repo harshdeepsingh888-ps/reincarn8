@@ -16,9 +16,16 @@ const llm = (output: JsonValue | undefined, status: "ok" | "error" = "ok"): Dive
   name: "chat",
   kind: "llm",
   status,
+  errorType: null,
   toolCalls: toolCallsOf(output),
 });
-const tool = (name = "get_weather", status: "ok" | "error" = "ok"): DivergenceSide => ({ name, kind: "tool", status, toolCalls: null });
+const tool = (name = "get_weather", status: "ok" | "error" = "ok", errorType: string | null = status === "error" ? "TimeoutError" : null): DivergenceSide => ({
+  name,
+  kind: "tool",
+  status,
+  errorType,
+  toolCalls: null,
+});
 
 describe("toolCallsOf", () => {
   test("reads OpenAI Chat, legacy function_call, Anthropic, Responses and GenAI tool calls", () => {
@@ -85,6 +92,20 @@ describe("classifyDivergence", () => {
     assert.equal(classifyDivergence("same", tool(), tool(), []), null);
     assert.equal(classifyDivergence("cached", tool(), tool(), []), null);
     assert.equal(classifyDivergence("skipped", tool(), undefined, []), null);
+  });
+
+  test("arguments: another model, with the same tool calls or none; a path change still wins", () => {
+    const same = chat(null, [["get_weather", '{"city":"Pune"}']]);
+    assert.equal(classifyDivergence("changed", llm(same), llm(same), ["model"]), "arguments");
+    assert.equal(classifyDivergence("changed", llm(chat("Sunny.")), llm(chat("It is sunny.")), ["output", "model"]), "arguments");
+    assert.equal(classifyDivergence("changed", llm(undefined), llm(undefined), ["model"]), "arguments");
+    assert.equal(classifyDivergence("changed", llm(chat("Sunny.")), llm(same), ["output", "model"]), "path");
+  });
+
+  test("both sides failing: another error type is status, only another message is wording", () => {
+    assert.equal(classifyDivergence("changed", tool("t", "error", "TimeoutError"), tool("t", "error", "RateLimitError"), ["error"]), "status");
+    assert.equal(classifyDivergence("changed", tool("t", "error", "TimeoutError"), tool("t", "error", null), ["error"]), "status");
+    assert.equal(classifyDivergence("changed", tool("t", "error", "TimeoutError"), tool("t", "error", "TimeoutError"), ["error"]), "wording");
   });
 
   test("an llm output that is unknown on one side cannot tell its tool calls apart: wording", () => {

@@ -2,15 +2,17 @@
  * How much a divergence matters. Replays of LLM agents almost never match
  * word for word, so the diff classes each differing row:
  *
- * - status: one side ok, the other an error.
+ * - status: one side ok, the other an error; or both errors of another
+ *   type (error.type). Only the message differing is wording: messages
+ *   often hold ids and timestamps.
  * - path: the run took another way: a span only on one side, another name
  *   or kind, or an llm call that now calls other tools (or none).
- * - arguments: the same tool, called with other arguments: a tool span's
- *   (or retrieval span's) input, or the arguments of an llm call's tool
- *   calls, compared as parsed JSON.
+ * - arguments: the same step made with other parameters: a tool span's (or
+ *   retrieval span's) input, the arguments of an llm call's tool calls
+ *   (compared as parsed JSON), or another model.
  * - wording: the same step with other text: an llm call with the same tool
- *   calls, a tool with the same input and another output, both sides
- *   failing with another message, or an agent or function span whose
+ *   calls and model, a tool with the same input and another output, both
+ *   sides failing with another message, or an agent or function span whose
  *   payloads differ (its children say how).
  *
  * Severity, highest first: status, path, arguments, wording.
@@ -112,6 +114,8 @@ export interface DivergenceSide {
   name: string;
   kind: SpanKind;
   status: SpanStatus;
+  /** error.type, or null. */
+  errorType: string | null;
   /** For an llm span: see toolCallsOf. Null when unknown or not an llm span. */
   toolCalls: ToolCall[] | null;
 }
@@ -141,7 +145,7 @@ export function classifyDivergence(
   if (state !== "changed" || base === undefined || head === undefined) {
     return null;
   }
-  if (base.status !== head.status) {
+  if (base.status !== head.status || (head.status === "error" && base.errorType !== head.errorType)) {
     return "status";
   }
   if (base.name !== head.name || base.kind !== head.kind) {
@@ -154,7 +158,10 @@ export function classifyDivergence(
     if (!sameList(sortedKeys(base.toolCalls, true), sortedKeys(head.toolCalls, true))) {
       return "arguments";
     }
-    return "wording";
+  }
+  // Comparing two models is what a diff is often for: never wording.
+  if (changes.includes("model")) {
+    return "arguments";
   }
   if ((head.kind === "tool" || head.kind === "retrieval") && changes.includes("input")) {
     return "arguments";
