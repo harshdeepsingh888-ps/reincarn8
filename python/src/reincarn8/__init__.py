@@ -23,12 +23,14 @@ from ._replay_session import (
 from ._report import Problem
 from ._tracer import Reincarn8, SpanHandle
 from ._version import SDK_VERSION
+from .claude_agent import ClaudeAgentReplayError, trace_claude_agent
 from .llm import wrap_anthropic, wrap_openai
 
 __version__ = SDK_VERSION
 
 __all__ = [
     "SDK_VERSION",
+    "ClaudeAgentReplayError",
     "Divergence",
     "Outcome",
     "Problem",
@@ -44,6 +46,7 @@ __all__ = [
     "SpanHandle",
     "Stats",
     "__version__",
+    "trace_claude_agent",
     "wrap_anthropic",
     "wrap_openai",
 ]
