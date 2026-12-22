@@ -1,0 +1,226 @@
+import { useId, useMemo, useState } from "react";
+
+import { useSpanDetail, useTraceOutline } from "../api/queries";
+import type { TraceOutline } from "../api/types";
+import { useConnection } from "../connection/ConnectionProvider";
+import {
+  CLI_DEFAULT_BASE_URL,
+  failedStep,
+  makeTest,
+  outputCheck,
+  testAvailability,
+  toolNames,
+  type TestFile,
+} from "../lib/make-test";
+import { replayPlan, replaySnippet } from "../lib/replay";
+import { CopyButton } from "./CopyButton";
+import { Dialog } from "./Dialog";
+
+const buttonClass =
+  "rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800";
+
+/**
+ * "Make this a test": opens a panel with the command that pulls the trace
+ * as a cassette and a test file that replays it offline. A trace the
+ * server cannot give as a cassette keeps the button, marked disabled with
+ * the reason as its tooltip and description: a disabled button would take
+ * no hover or focus, so nobody could read why.
+ */
+export function MakeTestButton({ outline }: { outline: TraceOutline }) {
+  const [open, setOpen] = useState(false);
+  const reasonId = useId();
+  const availability = useMemo(() => testAvailability(outline), [outline]);
+  return (
+    <>
+      <button
+        type="button"
+        aria-disabled={availability.available ? undefined : true}
+        aria-describedby={availability.available ? undefined : reasonId}
+        title={availability.available ? undefined : availability.reason}
+        onClick={() => availability.available && setOpen(true)}
+        className={buttonClass}
+      >
+        Make this a test
+      </button>
+      {!availability.available && (
+        <span id={reasonId} hidden>
+          {availability.reason}
+        </span>
+      )}
+      {open && availability.available && <MakeTestDialog outline={outline} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+/** The button for a trace whose outline this page has not loaded: the diff page's head. */
+export function MakeTestButtonFor({ traceId }: { traceId: string }) {
+  const outline = useTraceOutline(traceId);
+  if (!outline.isSuccess) {
+    return null;
+  }
+  return <MakeTestButton outline={outline.data} />;
+}
+
+function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose(): void }) {
+  const { trace } = outline;
+  if (trace.status === "error") {
+    return <FailedRunDialog outline={outline} onClose={onClose} />;
+  }
+  return (
+    <Dialog
+      title="Make this a test"
+      onClose={onClose}
+      description={
+        <p>
+          Pull this run into your repository as a cassette, and add a test that replays it offline: no model is
+          called and no key is needed. It checks the outcome (the answer and the tools called) rather than every
+          detail, and still fails when a call before the end changes. Edit the checks to say what matters.
+        </p>
+      }
+    >
+      <TestFiles outline={outline} />
+    </Dialog>
+  );
+}
+
+function TestFiles({ outline }: { outline: TraceOutline }) {
+  const { trace } = outline;
+  const root = useSpanDetail(trace.traceId, trace.rootSpanId);
+  const { connection } = useConnection();
+  const [language, setLanguage] = useState<"typescript" | "python">("typescript");
+  const tabsId = useId();
+
+  const made = useMemo(() => {
+    if (root.isPending) {
+      return null;
+    }
+    const output = root.isSuccess && "output" in root.data ? root.data.output : undefined;
+    return makeTest({
+      traceId: trace.traceId,
+      name: trace.name ?? "trace",
+      tools: toolNames(outline),
+      output: outputCheck(output),
+    });
+  }, [root.isPending, root.isSuccess, root.data, trace.traceId, trace.name, outline]);
+
+  if (made === null) {
+    return (
+      <p role="status" className="text-sm text-gray-500">
+        Loading the run&apos;s output…
+      </p>
+    );
+  }
+
+  const baseUrl = connection?.baseUrl;
+  const file = made[language];
+  const tabs = [
+    { key: "typescript", label: "TypeScript" },
+    { key: "python", label: "Python" },
+  ] as const;
+  return (
+    <div>
+      <div role="tablist" aria-label="Language" className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            id={`${tabsId}-${tab.key}`}
+            aria-selected={language === tab.key}
+            aria-controls={`${tabsId}-panel`}
+            onClick={() => setLanguage(tab.key)}
+            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
+              language === tab.key
+                ? "border-indigo-600 font-medium text-indigo-700 dark:text-indigo-300"
+                : "border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${language}`} className="space-y-3 pt-3">
+        <p className="text-sm">
+          1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code> set in your shell
+          {baseUrl !== undefined && baseUrl !== CLI_DEFAULT_BASE_URL ? (
+            <>
+              {" "}
+              and <code>REINCARN8_BASE_URL={baseUrl}</code>
+            </>
+          ) : null}
+          :
+        </p>
+        <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} pull command`} text={file.command} />
+        <p className="text-sm">
+          2. Save this as <code>{file.fileName}</code>, and point it at your agent:
+        </p>
+        <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} test file`} text={file.code} />
+        <RunIt file={file} language={language} />
+      </div>
+    </div>
+  );
+}
+
+function RunIt({ file, language }: { file: TestFile; language: "typescript" | "python" }) {
+  return (
+    <p className="text-xs text-gray-600 dark:text-gray-400">
+      3. Commit the cassette ({file.cassettePath}) with the test. It runs offline wherever your tests run
+      {language === "typescript" ? " (node:test, vitest or jest)" : " (pytest)"}; in GitHub Actions, the replay-tests
+      action adds a summary of each replay. See docs/TESTING.md.
+    </p>
+  );
+}
+
+function CodeBlock({ label, text }: { label: string; text: string }) {
+  return (
+    <div className="rounded-md border border-gray-200 dark:border-gray-800">
+      <div className="flex items-center border-b border-gray-200 px-3 py-1 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+        {label}
+        <span className="ml-auto">
+          <CopyButton text={text} label={`Copy the ${label}`} />
+        </span>
+      </div>
+      <pre className="overflow-x-auto p-3 text-xs">
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
+/**
+ * A failed run makes no passing test: replayed offline, it fails the same
+ * way. The test comes from the replay that checks the fix instead.
+ */
+function FailedRunDialog({ outline, onClose }: { outline: TraceOutline; onClose(): void }) {
+  const step = failedStep(outline);
+  const plan = step === null ? undefined : replayPlan(outline.spans, step.spanId);
+  return (
+    <Dialog
+      title="Make this a test"
+      onClose={onClose}
+      description={<p>This run failed. A test from it can only pass after the fix.</p>}
+    >
+      <ol className="list-decimal space-y-3 pl-5 text-sm">
+        <li>Fix the bug.</li>
+        <li>
+          {step !== null && plan?.available === true ? (
+            <>
+              Replay from the first failed step, <code>{step.name}</code>, where your agent runs. The steps before it
+              are served from this recording; from it on, the run is live and uses your fix.
+              <div className="mt-2">
+                <CodeBlock label="Replay code" text={replaySnippet(outline.trace.traceId, step.spanId)} />
+              </div>
+            </>
+          ) : (
+            <>Run the agent again with the fix, recorded by the Reincarn8 SDK.</>
+          )}
+        </li>
+        <li>
+          That run is recorded as a new trace: a replay is listed under <strong>Replays</strong> on this page. Open it,
+          or compare it with this run, and press <strong>Make this a test</strong> there for an offline test of the
+          fixed run.
+        </li>
+      </ol>
+    </Dialog>
+  );
+}

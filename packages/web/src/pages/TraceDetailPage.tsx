@@ -8,6 +8,7 @@ import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
+import { MakeTestButton } from "../components/MakeTestPanel";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
@@ -268,6 +269,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           </h1>
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
+            <MakeTestButton outline={outline} />
             {failed !== null && (
               <button
                 type="button"

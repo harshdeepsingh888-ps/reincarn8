@@ -1,0 +1,207 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, test } from "vitest";
+
+import type { SpanDetail, SpanOutlineNode, TraceDiff, TraceOutline } from "../api/types";
+import { connectedStorage, jsonResponse, renderApp, TEST_KEY, traceSummary } from "../test/helpers";
+import { exampleOutline, TRACE_ID } from "../test/spans";
+
+const HEAD = "b".repeat(32);
+const ANSWER = "Yes, take an umbrella in Oslo: 7°C and rain.\nThe forecast says so all day.";
+
+function mapSpans(spans: SpanOutlineNode[], change: (span: SpanOutlineNode) => SpanOutlineNode): SpanOutlineNode[] {
+  return spans.map((span) => change({ ...span, children: mapSpans(span.children, change) }));
+}
+
+/** A server with these traces, their replays (none) and each root span's output. */
+function server(outlines: TraceOutline[], extra: Record<string, unknown> = {}) {
+  const calls: URL[] = [];
+  const fetchImpl = async (input: string) => {
+    const url = new URL(input);
+    calls.push(url);
+    if (url.pathname === "/v1/traces") {
+      return jsonResponse({ traces: [], nextCursor: null });
+    }
+    if (url.pathname in extra) {
+      return jsonResponse(extra[url.pathname]);
+    }
+    for (const outline of outlines) {
+      const { trace } = outline;
+      if (url.pathname === `/v1/traces/${trace.traceId}`) {
+        return jsonResponse(outline);
+      }
+      if (url.pathname === `/v1/traces/${trace.traceId}/spans/${trace.rootSpanId}`) {
+        const root = outline.spans[0] as SpanOutlineNode;
+        const detail: SpanDetail = {
+          traceId: trace.traceId,
+          spanId: root.spanId,
+          parentSpanId: null,
+          name: root.name,
+          kind: root.kind,
+          status: root.status,
+          startTime: root.startTime,
+          endTime: root.endTime,
+          durationMs: root.durationMs,
+          sequence: root.sequence,
+          error: null,
+          model: null,
+          provider: null,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: null,
+          attributes: {},
+          input: "Do I need an umbrella in Oslo?",
+          output: ANSWER,
+        };
+        return jsonResponse({ span: detail });
+      }
+    }
+    return jsonResponse({ error: { code: "NOT_FOUND", message: `no ${url.pathname}` } }, 404);
+  };
+  return Object.assign(fetchImpl, { calls });
+}
+
+function codeBlock(dialog: HTMLElement, label: string): string {
+  const copy = within(dialog).getByRole("button", { name: `Copy the ${label}` });
+  const block = copy.closest("div.rounded-md") as HTMLElement;
+  return block.querySelector("code")?.textContent ?? "";
+}
+
+describe("Make this a test, on the trace detail page", () => {
+  test("gives the pull command and an outcome test, in TypeScript and Python, each copied whole", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([exampleOutline()]), storage: connectedStorage() });
+
+    // The first render in this file is slow on a cold start.
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }, { timeout: 10_000 }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    await within(dialog).findByRole("tab", { name: "TypeScript", selected: true });
+
+    const command = `npx reincarn8 pull ${TRACE_ID} -o test/cassettes/weather-agent-0af76519.cassette.json`;
+    expect(codeBlock(dialog, "TypeScript pull command")).toBe(command);
+    const tsCode = codeBlock(dialog, "TypeScript test file");
+    expect(tsCode).toContain('cassette: "test/cassettes/weather-agent-0af76519.cassette.json",');
+    expect(tsCode).toContain('outputMatches("Yes, take an umbrella in Oslo: 7°C and rain."),');
+    expect(tsCode).toContain('toolCalled("get_weather"),');
+    expect(tsCode).toContain('import { cassetteTest, outputMatches, toolCalled } from "@reincarn8/sdk/testing";');
+    expect(within(dialog).getByText("test/weather-agent.cassette.test.ts")).toBeInTheDocument();
+    // The server is not the CLI's default, so the panel names it.
+    expect(dialog).toHaveTextContent("REINCARN8_BASE_URL=http://reincarn8.test");
+
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript pull command" }));
+    expect(await navigator.clipboard.readText()).toBe(command);
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript test file" }));
+    expect(await navigator.clipboard.readText()).toBe(tsCode);
+
+    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
+    expect(within(dialog).getByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
+    expect(codeBlock(dialog, "Python pull command")).toBe(
+      `python -m reincarn8 pull ${TRACE_ID} -o tests/cassettes/test_weather_agent.json`,
+    );
+    const pyCode = codeBlock(dialog, "Python test file");
+    expect(pyCode).toContain("def test_weather_agent(reincarn8_cassette):");
+    expect(pyCode).toContain('output_matches("Yes, take an umbrella in Oslo: 7°C and rain."),');
+    expect(pyCode).toContain('tool_called("get_weather"),');
+    await user.click(within(dialog).getByRole("button", { name: "Copy the Python test file" }));
+    expect(await navigator.clipboard.readText()).toBe(pyCode);
+
+    // The API key is in no copyable text.
+    expect(dialog.textContent).not.toContain(TEST_KEY);
+  });
+
+  test("an OTLP trace (no sequence numbers) has the button marked disabled, with the reason as its tooltip", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const otlp = { ...outline, spans: mapSpans(outline.spans, (span) => ({ ...span, sequence: null })) };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([otlp]), storage: connectedStorage() });
+
+    const button = await screen.findByRole("button", { name: "Make this a test" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button.getAttribute("title")).toMatch(/^5 of this trace's spans have no sequence number: they came over OTLP/);
+    expect(button.getAttribute("title")).toContain("Record the agent with the Reincarn8 SDK");
+    expect(button).toHaveAccessibleDescription(button.getAttribute("title") ?? "");
+    // It can still take focus, so the reason can be read.
+    button.focus();
+    expect(button).toHaveFocus();
+    await user.click(button);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("one span without a sequence (an orphan too) is enough to disable it", async () => {
+    const outline = exampleOutline();
+    const orphan = { ...(outline.spans[0]?.children[0] as SpanOutlineNode), spanId: "f000000000000001", sequence: null, children: [] };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([{ ...outline, orphans: [orphan] }]), storage: connectedStorage() });
+    const button = await screen.findByRole("button", { name: "Make this a test" });
+    expect(button.getAttribute("title")).toMatch(/^1 of this trace's spans have no sequence number/);
+  });
+
+  test("a trace whose root has not arrived is disabled until it does", async () => {
+    const outline = exampleOutline();
+    const incomplete = { ...outline, trace: { ...outline.trace, rootSpanId: null, name: null } };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([incomplete]), storage: connectedStorage() });
+    const button = await screen.findByRole("button", { name: "Make this a test" });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button.getAttribute("title")).toMatch(/no root span yet/);
+  });
+
+  test("a failed run explains the loop: fix, replay from the failed step, make the test from that replay", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const failed = {
+      ...outline,
+      trace: { ...outline.trace, status: "error" as const },
+      spans: mapSpans(outline.spans, (span) => (span.kind === "agent" ? { ...span, status: "error" as const } : span)),
+    };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([failed]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(dialog).toHaveAccessibleDescription("This run failed. A test from it can only pass after the fix.");
+    expect(dialog).toHaveTextContent("Fix the bug.");
+    // The failed step is the tool that failed, not the agent that passed its error on.
+    expect(dialog).toHaveTextContent("Replay from the first failed step, get_weather");
+    const replay = codeBlock(dialog, "Replay code");
+    expect(replay).toContain(`sourceTraceId: "${TRACE_ID}",`);
+    expect(replay).toContain('fromSpanId: "a000000000000003",');
+    expect(dialog).toHaveTextContent("press Make this a test there");
+    expect(within(dialog).queryByRole("tab")).not.toBeInTheDocument();
+  });
+});
+
+describe("Make this a test, on the diff page", () => {
+  function diff(): TraceDiff {
+    const zero = { durationMs: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 };
+    return {
+      relation: "replay",
+      base: traceSummary({ traceId: TRACE_ID, name: "weather-agent", status: "error" }),
+      head: traceSummary({ traceId: HEAD, name: "weather-agent", replayOf: { traceId: TRACE_ID, spanId: "a000000000000003" } }),
+      summary: {
+        counts: { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0 },
+        totals: { base: zero, head: zero, delta: zero },
+        saved: null,
+        firstDivergence: null,
+      },
+      rows: [],
+    };
+  }
+
+  test("the head trace's card has the button, and its test is made from the head trace", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const head = { ...outline, trace: { ...outline.trace, traceId: HEAD, replayOf: { traceId: TRACE_ID, spanId: "a000000000000003" } } };
+    const fetchImpl = server([head], { "/v1/diff": diff() });
+    renderApp(`/diff?base=${TRACE_ID}&head=${HEAD}`, { fetchImpl, storage: connectedStorage() });
+
+    const button = await screen.findByRole("button", { name: "Make this a test" });
+    expect(screen.getAllByRole("button", { name: "Make this a test" })).toHaveLength(1);
+    await user.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    await waitFor(() =>
+      expect(codeBlock(dialog, "TypeScript pull command")).toBe(
+        `npx reincarn8 pull ${HEAD} -o test/cassettes/weather-agent-bbbbbbbb.cassette.json`,
+      ),
+    );
+    // Only the head's outline was loaded for it, not the base's.
+    expect(fetchImpl.calls.some((url) => url.pathname === `/v1/traces/${TRACE_ID}`)).toBe(false);
+  });
+});
