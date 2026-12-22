@@ -180,6 +180,78 @@ test("bisect with no success says so", async () => {
   assert.equal(result.attempts[result.attempts.length - 1]?.name, "plan");
 });
 
+test("a bug in the agent's own code: found at its function span, with no live LLM call", async () => {
+  const agentWith = (at: Reincarn8, fixed: boolean) => {
+    const calls = { llm: 0, weather: 0 };
+    const llm = (name: string, input: string, output: string) =>
+      at.span(name, { kind: "llm", input }, (span) => {
+        calls.llm += 1;
+        span.setUsage({ inputTokens: 10, outputTokens: 2, costUsd: 0.01 });
+        return output;
+      });
+    const run = () =>
+      at.trace("agent", async () => {
+        await llm("plan", "plan", "get the weather");
+        const weather = await at.span("get_weather", { kind: "tool", input: "Pune" }, () => {
+          calls.weather += 1;
+          return { rain: 0.8 };
+        });
+        const forecast = await llm("forecast", "forecast", "rain likely");
+        return at.span("advice", { kind: "function", input: forecast }, () => {
+          if (!fixed) {
+            throw new TypeError("weather.rain.toFixed is not a function");
+          }
+          return weather.rain > 0.5 ? "Take an umbrella." : "No umbrella.";
+        });
+      });
+    return { run, calls };
+  };
+  const recording = createTestTrace();
+  await agentWith(recording.at, false).run().catch(() => undefined);
+  const cassette = toCassette(await recording.sent());
+
+  for (const strategy of ["linear", "bisect"] as const) {
+    const { at } = createTestTrace();
+    const agent = agentWith(at, true);
+    const result = await at.findBreak({ cassette, run: agent.run, strategy });
+    assert.deepEqual(
+      result.candidates.map((candidate) => candidate.name),
+      ["plan", "forecast", "advice"],
+    );
+    assert.equal(result.found?.name, "advice", strategy);
+    // The replay from advice served plan, get_weather and forecast, and ran only the fixed code.
+    const found = result.attempts.find((attempt) => attempt.replayTraceId === result.found?.replayTraceId);
+    assert.deepEqual(found?.usage, { inputTokens: null, outputTokens: null, costUsd: null });
+    assert.deepEqual(found?.calls, { cached: 3, live: 2, blocked: 0 });
+    if (strategy === "linear") {
+      assert.deepEqual(summary(result).attempts, [["advice", "succeeded"]]);
+      assert.deepEqual(agent.calls, { llm: 0, weather: 0 });
+    } else {
+      // Bisect tries the middle candidate (forecast, one live LLM call) first.
+      assert.deepEqual(summary(result).attempts, [
+        ["forecast", "succeeded"],
+        ["advice", "succeeded"],
+      ]);
+    }
+  }
+});
+
+test("bisect stopped by maxAttempts keeps the latest success it found", async () => {
+  const source = await recordFailure(6);
+  const { at } = createTestTrace();
+  const result = await at.findBreak({
+    cassette: source.cassette,
+    run: bookingAgent(at, { fixed: true, notes: 6 }).run,
+    liveTools: ["book"],
+    strategy: "bisect",
+    maxAttempts: 1,
+  });
+  // One replay, from the middle candidate (a note): a success, though pick is later.
+  assert.deepEqual(summary(result), { found: "note", stoppedBy: "max_attempts", attempts: [["note", "succeeded"]] });
+  assert.equal(result.found?.spanId, source.notes[3]?.spanId);
+  assert.equal(result.found?.replayTraceId, result.attempts[0]?.replayTraceId);
+});
+
 test("a tool that may not run live is reported as blocked and never runs", async () => {
   const source = await recordFailure();
   const { at } = createTestTrace();

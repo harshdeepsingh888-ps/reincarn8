@@ -198,10 +198,14 @@ if (result.found) {
 ```
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
-order they started, up to the first `llm`, `tool` or `retrieval` span
-that failed (all of them when none did). A span inside another `llm`,
-`tool` or `retrieval` call is never one, since a replay serves that call
-whole. Pass `candidates` (span IDs) to choose your own.
+order they started, up to where the run failed: the first failed span with
+no failed child (all of them when none failed). When that span is an
+`agent` or `function` span, a bug in the agent's own code, it is the
+latest candidate too. Replaying from it serves every LLM and tool call
+before it and runs only the fixed code live, so it costs no LLM call. A
+span inside another `llm`, `tool` or `retrieval` call is never one,
+since a replay serves that call whole. Pass `candidates` (span IDs) to
+choose your own.
 
 **Order.** With `strategy: "linear"` (the default) it replays from the
 latest candidate, then the one before, and so on, and stops at the first
@@ -227,7 +231,9 @@ candidate: it is listed in `skipped` instead. A tool you did not allow
 never runs.
 
 **Cost.** At most `maxAttempts` replays (default 8), one at a time; the
-search stops there with `stoppedBy: "max_attempts"`. Each attempt
+search stops there with `stoppedBy: "max_attempts"`. A bisect stopped
+there still returns the latest success it found, which may not be the
+latest step that would succeed. Each attempt
 reports the `usage` (tokens and cost) of its live steps, and its replay
 trace.
 

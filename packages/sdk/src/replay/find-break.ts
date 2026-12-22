@@ -36,9 +36,12 @@ export interface FindBreakOptions<T> {
   run: () => T | Promise<T>;
   /**
    * Span ids to replay from. Default: the recording's llm and tool spans,
-   * in the order they started, up to the first llm, tool or retrieval span
-   * that failed (all of them when none did). A span inside an llm, tool or
-   * retrieval call is never a default: its parent is served whole.
+   * in the order they started, up to where it failed: the first failed span
+   * with no failed child (all of them when none failed). When that span is
+   * an agent or function span (a bug in the agent's own code), it is the
+   * latest candidate too: replaying from it serves every call before it and
+   * runs the fixed code live. A span inside an llm, tool or retrieval call
+   * is never a default: its parent is served whole, and stands in for it.
    */
   candidates?: readonly string[];
   /** Checks a successful replay must also pass to count. Default: none. */
@@ -100,7 +103,9 @@ export interface FindBreakResult {
   strategy: "linear" | "bisect";
   /**
    * The latest candidate a replay succeeded from, with that replay's trace
-   * (to make a test of it); null when none did, or the search stopped first.
+   * (to make a test of it); null when none did. When bisect stops at
+   * maxAttempts, it is the latest success found so far, which may not be
+   * the latest possible.
    */
   found: (FindBreakStep & { replayTraceId: string }) | null;
   /** The candidates, in the order they started. */
@@ -173,12 +178,43 @@ function insideServed(span: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan
   return false;
 }
 
+/** The span a replay can start from that holds `span`: itself, or its outermost served ancestor. */
+function reachable(span: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>): CassetteSpan {
+  let outermost = span;
+  const seen = new Set<string>();
+  for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
+    seen.add(parent);
+    const ancestor = byId.get(parent);
+    if (ancestor === undefined) {
+      break;
+    }
+    if (SERVED_KINDS.has(ancestor.kind)) {
+      outermost = ancestor;
+    }
+    parent = ancestor.parentSpanId;
+  }
+  return outermost;
+}
+
 function defaultCandidates(spans: readonly CassetteSpan[], byId: ReadonlyMap<string, CassetteSpan>): CassetteSpan[] {
-  const top = spans.filter((span) => !insideServed(span, byId));
-  const firstFailure = top.find((span) => span.status === "error" && SERVED_KINDS.has(span.kind));
-  return top.filter(
-    (span) => DEFAULT_KINDS.has(span.kind) && (firstFailure === undefined || span.sequence <= firstFailure.sequence),
+  // Where the run failed: the first failed span with no failed child.
+  const failedParents = new Set(
+    spans.filter((span) => span.status === "error" && span.parentSpanId !== null).map((span) => span.parentSpanId),
   );
+  const failedLeaf = spans.find((span) => span.status === "error" && !failedParents.has(span.spanId));
+  const failure = failedLeaf === undefined ? undefined : reachable(failedLeaf, byId);
+  const candidates = spans.filter(
+    (span) =>
+      !insideServed(span, byId) &&
+      DEFAULT_KINDS.has(span.kind) &&
+      (failure === undefined || span.sequence <= failure.sequence),
+  );
+  // A failure in the agent's own code: replaying from it serves every call
+  // before it, and runs only the fixed code live.
+  if (failure !== undefined && !SERVED_KINDS.has(failure.kind)) {
+    candidates.push(failure);
+  }
+  return candidates;
 }
 
 function step(span: CassetteSpan): FindBreakStep {
@@ -414,7 +450,8 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
   let firstBadIndex = candidates.length;
   while (firstBadIndex - lastGoodIndex > 1) {
     if (attempts.length >= settings.maxAttempts) {
-      return result(undefined, "max_attempts");
+      // The best step proved so far, though a later one may also work.
+      return result(lastGood, "max_attempts");
     }
     const middle = Math.ceil((lastGoodIndex + firstBadIndex) / 2);
     const attempt = await attemptAt(candidates[middle] as CassetteSpan);
