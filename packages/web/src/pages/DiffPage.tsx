@@ -9,7 +9,7 @@ import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
 import { DivergenceSummary } from "../components/DivergenceSummary";
-import { divergenceToJump, muteWording, noDivergenceMessage, useHideWording } from "../lib/divergence";
+import { divergenceToJump, noDivergenceMessage, useHideWording } from "../lib/divergence";
 import { ErrorState } from "../components/ErrorState";
 import { StatusBadge } from "../components/StatusBadge";
 import { unpricedCaution } from "../lib/costNotes";
@@ -217,7 +217,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
   const { counts } = diff.summary;
   const [hideWording, setHideWording] = useHideWording();
   const firstDivergence = divergenceToJump(diff.summary, hideWording);
-  const index = useMemo(() => indexDiffRows(hideWording ? muteWording(diff.rows) : diff.rows), [diff.rows, hideWording]);
+  const index = useMemo(() => indexDiffRows(diff.rows), [diff.rows]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [activeKey, setActiveKey] = useState<string | null>(selectedKey);
   const [scrollTarget, setScrollTarget] = useState<DiffScrollTarget | null>(() =>
@@ -331,6 +331,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
               selectedKey={selected?.key ?? null}
               activeKey={activeKey}
               firstDivergence={firstDivergence}
+              hideWording={hideWording}
               scrollTarget={scrollTarget}
               onActiveChange={setActiveKey}
               onSelect={select}

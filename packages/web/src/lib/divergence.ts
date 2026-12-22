@@ -13,10 +13,10 @@ export const DIVERGENCE_LABELS: Record<DivergenceClass, string> = {
 };
 
 export const DIVERGENCE_DESCRIPTIONS: Record<DivergenceClass, string> = {
-  status: "One side succeeded and the other failed.",
+  status: "One side succeeded and the other failed, or they failed with different error types.",
   path: "The run took another path: another tool or span, a missing or extra span, or other tool calls.",
-  arguments: "The same tool, called with other arguments.",
-  wording: "The same step with other text: the same tool calls and inputs.",
+  arguments: "The same step with other parameters: other tool arguments, or another model.",
+  wording: "The same step with other text: the same model, tool calls and inputs.",
 };
 
 /** Where the setting is kept, in localStorage. */
@@ -36,9 +36,9 @@ export function useHideWording(): [boolean, (hide: boolean) => void] {
   return [hide, update];
 }
 
-/** The rows as the tree shows them with wording hidden: a wording-only row reads as the same. */
-export function muteWording(rows: readonly DiffRow[]): DiffRow[] {
-  return rows.map((row) => (row.divergence === "wording" ? { ...row, state: "same", changes: [], divergence: null } : row));
+/** Whether the tree greys out `row`: a wording-only change, with wording hidden. */
+export function isMutedRow(row: DiffRow, hideWording: boolean): boolean {
+  return hideWording && row.divergence === "wording";
 }
 
 /**

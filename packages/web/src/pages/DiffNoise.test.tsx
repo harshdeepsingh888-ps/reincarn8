@@ -102,7 +102,7 @@ afterEach(() => window.localStorage.clear());
 describe("divergence classes on the diff page", () => {
   test("a badge says each row's class, described on hover", () => {
     render(<DivergenceBadge divergence="arguments" />);
-    expect(screen.getByText("arguments")).toHaveAttribute("title", "The same tool, called with other arguments.");
+    expect(screen.getByText("arguments")).toHaveAttribute("title", "The same step with other parameters: other tool arguments, or another model.");
     const { container } = render(<DivergenceBadge divergence={null} />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -115,8 +115,13 @@ describe("divergence classes on the diff page", () => {
     expect(toggle).toBeChecked();
     const classes = screen.getByRole("list", { name: "Divergences by class" });
     expect(within(classes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1arguments", "2wording"]);
-    // Hidden: the reworded rows read as the same, the argument change keeps its badge.
-    expect(treeItem(/^chat, llm, same$/)).toBeInTheDocument();
+    // Hidden: a reworded row is greyed out with a "wording" chip for its state, its name unchanged;
+    // the argument change keeps its badges.
+    const chat = treeItem(/^chat, llm, changed: output differ \(wording\)$/);
+    expect(chat).toHaveAttribute("data-muted", "true");
+    expect(chat).toHaveTextContent(/^wording/);
+    expect(chat).not.toHaveTextContent("changed");
+    expect(treeItem(/^get_weather/)).not.toHaveAttribute("data-muted");
     expect(treeItem(/^get_weather, tool, changed: input, output differ \(arguments\)/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Jump to first divergence" }));
@@ -132,7 +137,9 @@ describe("divergence classes on the diff page", () => {
 
     const { router } = renderApp(PATH, { fetchImpl: server(diffFixture(ROWS, "a000000000000003:b000000000000003")), storage: connectedStorage() });
     expect(await screen.findByRole("checkbox", { name: "Hide wording-only changes" })).not.toBeChecked();
-    expect(treeItem(/^chat, llm, changed: output differ \(wording\)/)).toBeInTheDocument();
+    const chat = treeItem(/^chat, llm, changed: output differ \(wording\)/);
+    expect(chat).not.toHaveAttribute("data-muted");
+    expect(chat).toHaveTextContent(/changed/);
     await user.click(screen.getByRole("button", { name: "Jump to first divergence" }));
     expect(router.state.location.search).toContain("row=a000000000000002%3Ab000000000000002");
   });

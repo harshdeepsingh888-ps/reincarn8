@@ -6,6 +6,7 @@ import { rowName, STATE_LABELS, type VisibleDiffRow } from "../lib/diff-tree";
 import { formatDelta, formatDuration } from "../lib/format";
 import { DiffStateBadge } from "./DiffBadges";
 import { DivergenceBadge } from "./DivergenceBadge";
+import { isMutedRow } from "../lib/divergence";
 import { KindIcon } from "./KindIcon";
 
 export const DIFF_ROW_HEIGHT = 28;
@@ -28,6 +29,8 @@ interface DiffTreeProps {
   selectedKey: string | null;
   activeKey: string | null;
   firstDivergence: string | null;
+  /** Grey out wording-only rows (see isMutedRow). */
+  hideWording?: boolean;
   scrollTarget: DiffScrollTarget | null;
   onActiveChange(key: string): void;
   onSelect(key: string): void;
@@ -68,6 +71,7 @@ export function DiffTree({
   selectedKey,
   activeKey,
   firstDivergence,
+  hideWording = false,
   scrollTarget,
   onActiveChange,
   onSelect,
@@ -192,6 +196,7 @@ export function DiffTree({
                 selected={key === selectedKey}
                 active={key === activeKey}
                 firstDivergence={key === firstDivergence}
+                muted={isMutedRow(visible.row, hideWording)}
                 onClick={() => {
                   onActiveChange(key);
                   onSelect(key);
@@ -212,15 +217,17 @@ interface DiffTreeRowProps {
   selected: boolean;
   active: boolean;
   firstDivergence: boolean;
+  /** A wording-only change with wording hidden: unhighlighted, a grey "wording" chip for its state. */
+  muted: boolean;
   onClick(): void;
   onToggle(): void;
 }
 
-function DiffTreeRow({ visible, style, selected, active, firstDivergence, onClick, onToggle }: DiffTreeRowProps) {
+function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted, onClick, onToggle }: DiffTreeRowProps) {
   const { row, depth } = visible;
   const span = row.head ?? row.base;
   const name = rowName(row);
-  const background = selected ? "bg-indigo-100 dark:bg-indigo-950" : ROW_BACKGROUNDS[row.state];
+  const background = selected ? "bg-indigo-100 dark:bg-indigo-950" : ROW_BACKGROUNDS[muted ? "same" : row.state];
 
   return (
     <div
@@ -234,6 +241,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, onClic
       aria-label={diffRowLabel(row, firstDivergence)}
       data-row-key={row.key}
       data-state={row.state}
+      data-muted={muted ? "true" : undefined}
       onClick={onClick}
       style={style}
       className={`absolute left-0 right-0 top-0 flex cursor-pointer items-center text-sm ${background} ${
@@ -258,8 +266,16 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, onClic
           <span className="w-4 shrink-0" />
         )}
         <span aria-hidden="true" className="contents">
-          <DiffStateBadge state={row.state} />
-          <DivergenceBadge divergence={row.divergence} />
+          {muted ? (
+            <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+              wording
+            </span>
+          ) : (
+            <>
+              <DiffStateBadge state={row.state} />
+              <DivergenceBadge divergence={row.divergence} />
+            </>
+          )}
           {span !== null && <KindIcon kind={span.kind} />}
         </span>
         <span className={`truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`} title={name}>
