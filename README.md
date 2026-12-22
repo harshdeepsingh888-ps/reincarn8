@@ -45,12 +45,17 @@ The first image build takes a few minutes. After that, getting from
 nothing to a replayed run takes under a minute. The example agent uses
 a scripted model, so no model API key is needed.
 
-1. Start Reincarn8 and create a key:
+1. Start Reincarn8 and copy its first API key:
 
    ```bash
    docker compose -f docker-compose.full.yml up -d --build --wait
-   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project demo
+   docker compose -f docker-compose.full.yml logs server
    ```
+
+   On its first start the server prints an API key once, on the line
+   `Reincarn8: your first API key (shown once, save it now): at_...`.
+   Copy the key from that line, or open the link on the next line to
+   open the UI already connected.
 
 2. Set the key, then install:
 
@@ -123,20 +128,16 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
    npm run db:migrate
    ```
 
-4. Create a project and an API key:
-
-   ```bash
-   npm run keys:create -- --project "my-agent"
-   ```
-
-   The key (`at_...`) is printed **once**. Only its hash is stored, so copy it
-   now.
-
-5. Start the server on port 4000:
+4. Start the server on port 4000:
 
    ```bash
    npm run dev
    ```
+
+   On its first start it prints an API key (`at_...`) **once**; when the
+   web UI is built (`npm run build`), also a link that opens it already
+   connected. Only its hash is stored, so copy it now. `npm run keys:create -- --project "my-agent"` makes more
+   keys.
 
 ## Trace an agent with the SDK
 
@@ -149,7 +150,7 @@ OpenAI-compatible client is a fake, so it needs no OpenAI key. It runs:
 - the `get_weather` tool, which times out once and is retried;
 - an LLM call that writes the answer.
 
-With the server from the quickstart running, add the key from step 4 to
+With the server from the quickstart running, add the key it printed to
 `.env`:
 
 ```bash
@@ -168,7 +169,10 @@ npm run example
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: e1d55672316a44ac0881f7b9636d65bb (5 spans sent, 0 dropped)
 
-Fetch it with:
+Open it in the web UI:
+  http://localhost:4000/traces/e1d55672316a44ac0881f7b9636d65bb
+
+Or fetch the JSON:
   curl -H "Authorization: Bearer $REINCARN8_API_KEY" http://127.0.0.1:4000/v1/traces/e1d55672316a44ac0881f7b9636d65bb
 ```
 
@@ -221,7 +225,11 @@ server URL defaults to the page's own address.
   seconds while the tab is visible.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
-  red; **Jump to first error** goes to the earliest one. Select a span (or
+  red; **Jump to first error** goes to the earliest one. A **Signals**
+  strip above the tree flags what is worth a look, with no LLM: a tool or
+  model call repeated in a loop, provider failures (rate limits, outages,
+  content filters), a turn limit hit, tool arguments that are not JSON.
+  Click one to select its span. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and
   output, and its attributes. LLM calls read as a transcript (OpenAI Chat
   Completions, Anthropic Messages, OpenAI Responses), with the raw JSON a
@@ -362,6 +370,25 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
     command: npm test
 ```
 
+### Turn a failed run into a test
+
+1. **Open the failed run in the viewer.** Its **Make this a test** button
+   shows what to do:
+   - fix the bug;
+   - replay from the failed step with the code it gives you;
+   - open that replay.
+2. **Press Make this a test on the replay,** or on the comparison's head
+   trace. You get two things, for TypeScript and Python:
+   - the command that pulls the trace into your repository as a cassette;
+   - a test file that replays it offline.
+3. **Point the test at your agent and commit both.** The test checks the
+   outcome: it uses `outputMatches` and `toolCalled` (`output_matches`
+   and `tool_called` in Python), not the exact output. In CI, the action
+   above runs it.
+
+Traces sent over OTLP have no sequence numbers, so they can't be replayed:
+the button is disabled for them.
+
 The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
 ## Python
@@ -394,10 +421,10 @@ One container serves the API and the UI, beside PostgreSQL 16:
 
 ```bash
 docker compose -f docker-compose.full.yml up -d --build
-docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+docker compose -f docker-compose.full.yml logs server
 ```
 
-The server applies its migrations on start. `GET /healthz` checks the database.
+The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `npm run keys:create` makes more. `GET /healthz` checks the database.
 
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
 - the environment variables;
@@ -474,7 +501,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | --- | --- | --- |
 | `POST /v1/spans` | API key | Ingest 1–1000 spans. Idempotent and all-or-nothing |
 | `GET /v1/traces?limit=&cursor=&status=&q=&replayOf=` | API key | List traces, newest first, with keyset pagination. Filter by status, by name, and to the replays of a trace |
-| `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree and orphans. `payloads=false` leaves out inputs, outputs and attributes |
+| `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree, orphans and [failure signals](docs/INGESTION_API.md#failure-signals). `payloads=false` leaves out inputs, outputs and attributes |
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
@@ -494,6 +521,7 @@ Every field, limit and status code is in
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | Largest `POST /v1/spans` body, measured after decompression |
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [docs/COSTS.md](docs/COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
+| `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |

@@ -31,6 +31,19 @@ def interpreter() -> str:
     return f'"{command}"' if " " in command else command
 
 
+def run_summary(trace_id: str, exported_spans: int, dropped_spans: int) -> list[str]:
+    """What main() prints after a recorded run: the viewer link first, then the replay command."""
+    return [
+        f"Trace ID: {trace_id} ({exported_spans} spans sent, {dropped_spans} dropped)",
+        "",
+        "Open it in the web UI:",
+        f"  {viewer_url()}/traces/{trace_id}",
+        "",
+        "Or replay it from the failed get_weather call, with the weather API fixed:",
+        f"  {interpreter()} replay.py {trace_id}",
+    ]
+
+
 def main() -> int:
     load_root_env()
     r8 = Reincarn8()  # reads REINCARN8_API_KEY and REINCARN8_BASE_URL
@@ -42,18 +55,16 @@ def main() -> int:
     trace_id = result["trace_id"]
     if set(trace_id) == {"0"}:
         print(
-            "\nNothing was recorded: REINCARN8_API_KEY is not set. Create a key with\n"
+            "\nNothing was recorded: REINCARN8_API_KEY is not set. Copy the key the server printed when it\n"
+            'first started ("your first API key"), or create one with\n'
             '  npm run keys:create -- --project "python-openai-agents"\n'
             "and put it in the repository's .env as REINCARN8_API_KEY=<key>."
         )
         return 0
 
     stats = r8.stats()
-    print(f"Trace ID: {trace_id} ({stats.exported_spans} spans sent, {stats.dropped_spans} dropped)")
-    print("\nReplay it from the failed get_weather call, with the weather API fixed:")
-    print(f"  {interpreter()} replay.py {trace_id}")
-    print("\nOr open it in the web UI:")
-    print(f"  {viewer_url()}/traces/{trace_id}")
+    for line in run_summary(trace_id, stats.exported_spans, stats.dropped_spans):
+        print(line)
     return 0 if stats.dropped_spans == 0 else 1
 
 

@@ -36,6 +36,7 @@ function span(
     costSource: null,
     inputHash: "in",
     outputHash: "out",
+    toolCalls: null,
     replaySourceSpanId: null,
     replayMode: null,
     ...overrides,
@@ -503,4 +504,61 @@ test("a 10,000-deep chain diffs without overflowing the stack", () => {
   assert.equal(diff.rows.length, 10_000);
   assert.equal(diff.rows.at(-1)?.depth, 9_999);
   assert.equal(diff.summary.counts.same, 10_000);
+});
+
+test("divergence classes: a reworded replay has no path divergence; the first non-wording one is where the path parts", () => {
+  const llm = (spanId: string, second: number, text: string, calls: Array<[string, string]>, overrides: Partial<DiffSpan> = {}) =>
+    span(spanId, spanId.slice(0, 1) + "000000000000001", "chat", second, {
+      kind: "llm",
+      outputHash: text + JSON.stringify(calls),
+      toolCalls: calls.map(([name, args]) => ({ name, arguments: args })),
+      ...overrides,
+    });
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent", outputHash: "Take an umbrella." }),
+    llm("b000000000000002", 1, "Let me check.", [["get_weather", '{"city":"Oslo"}']]),
+    span("b000000000000003", "b000000000000001", "get_weather", 2, { inputHash: "oslo", outputHash: "rain 3mm" }),
+    llm("b000000000000004", 3, "Take an umbrella.", []),
+  ]);
+  const replayOf = { traceId: BASE, spanId: "b000000000000002" };
+  const reworded = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 0, { kind: "agent", outputHash: "Bring an umbrella.", replaySourceSpanId: "b000000000000001" }),
+      llm("c000000000000002", 1, "Checking.", [["get_weather", '{"city":"Oslo"}']], { replaySourceSpanId: "b000000000000002" }),
+      span("c000000000000003", "c000000000000001", "get_weather", 2, { inputHash: "oslo", outputHash: "rain: 3 mm", replaySourceSpanId: "b000000000000003" }),
+      llm("c000000000000004", 3, "Bring an umbrella.", [], { replaySourceSpanId: "b000000000000004" }),
+    ],
+    { replayOf },
+  );
+  const quiet = diffTraces(base, reworded);
+  assert.deepEqual(quiet.rows.map((row) => row.divergence), ["wording", "wording", "wording", "wording"]);
+  assert.deepEqual(quiet.summary.divergences, { status: 0, path: 0, arguments: 0, wording: 4 });
+  assert.equal(quiet.summary.firstDivergence, "b000000000000002:c000000000000002");
+  assert.equal(quiet.summary.firstNonWordingDivergence, null);
+
+  const parted = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 0, { kind: "agent", outputHash: "No idea.", replaySourceSpanId: "b000000000000001" }),
+      llm("c000000000000002", 1, "Checking.", [["search", '{"q":"Oslo rain"}']], { replaySourceSpanId: "b000000000000002" }),
+      span("c000000000000003", "c000000000000001", "search", 2, { inputHash: "q", outputHash: "results" }),
+      llm("c000000000000004", 3, "No idea.", [], { replaySourceSpanId: "b000000000000004" }),
+    ],
+    { replayOf },
+  );
+  const diff = diffTraces(base, parted);
+  assert.deepEqual(
+    diff.rows.map((row) => [row.key, row.state, row.divergence]),
+    [
+      ["b000000000000001:c000000000000001", "changed", "wording"],
+      ["b000000000000002:c000000000000002", "changed", "path"],
+      ["-:c000000000000003", "added", "path"],
+      ["b000000000000003:-", "removed", "path"],
+      ["b000000000000004:c000000000000004", "changed", "wording"],
+    ],
+  );
+  assert.deepEqual(diff.summary.divergences, { status: 0, path: 3, arguments: 0, wording: 2 });
+  assert.equal(diff.summary.firstNonWordingDivergence, "b000000000000002:c000000000000002");
+  assert.equal(diff.summary.firstDivergence, "b000000000000002:c000000000000002");
 });

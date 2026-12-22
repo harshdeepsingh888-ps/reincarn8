@@ -1,0 +1,23 @@
+import test from "node:test";
+
+import { createReincarn8 } from "@reincarn8/sdk";
+import { cassetteTest, outputMatches, toolCalled } from "@reincarn8/sdk/testing";
+
+// TODO: import your agent's entry point.
+import { runAgent } from "../src/agent";
+
+test("say \"hi\"\n`tick` ${x} \u2028 'q' \\ end (trace 01234567)", async () => {
+  const r8 = createReincarn8({ enabled: false }); // no key, nothing sent
+  await cassetteTest({
+    reincarn8: r8,
+    cassette: "test/cassettes/say-hi-tick-x-q-end-01234567.cassette.json",
+    // TODO: call it as the recorded run did, with the same input.
+    run: () => runAgent(r8),
+    expect: [
+      outputMatches("It's \"7°C\" ${not} `code`\\"),
+      toolCalled("get \"weather\""),
+      toolCalled("send`email`"),
+      // Add your own: satisfies("the answer is right", ({ value }) => /* your check */ true),
+    ],
+  });
+});

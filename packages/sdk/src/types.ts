@@ -1,3 +1,4 @@
+import type { FindBreakOptions, FindBreakResult } from "./replay/find-break";
 import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 
 /** Kinds the Reincarn8 server accepts. */
@@ -187,6 +188,15 @@ export interface Reincarn8 {
    * or another r8.record, or when fn started no trace. See docs/TESTING.md.
    */
   record<T>(fn: () => T | Promise<T>): Promise<RecordResult<Awaited<T>>>;
+  /**
+   * Finds where a failed run broke: replays it with `run`, the fixed agent,
+   * from one candidate step after another, starting at the latest before
+   * the failure and walking back, and stops at the first replay that
+   * succeeds (and passes `expect`). Tools run live only when `liveTools`
+   * allows them; at most `maxAttempts` replays (default 8). Rejects only
+   * with ReplaySetupError, before any replay runs. See docs/REPLAY.md.
+   */
+  findBreak<T>(options: FindBreakOptions<T>): Promise<FindBreakResult>;
 }
 
 /** A span in the shape POST /v1/spans takes. */

@@ -6,7 +6,7 @@ import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
-import { describeError } from "./serialize";
+import { describeError, toJsonValue } from "./serialize";
 import { tracerOf } from "./tracer";
 import type { Reincarn8, JsonValue } from "./types";
 
@@ -40,8 +40,170 @@ export interface CassetteTestOptions<T> {
   fromSpanId?: string;
   /** Tools allowed to run live after fromSpanId, as in r8.replay. */
   liveTools?: "all" | readonly string[];
-  /** Also fail when the run returns another value than it recorded. Default true. */
+  /**
+   * Also fail when the run returns another value than it recorded. Default
+   * true, or false when `expect` is given: then the expectations decide.
+   */
   compareOutput?: boolean;
+  /**
+   * Outcome checks, instead of the exact output: what the run returned and
+   * which tools it called. Each one that fails is listed. They run on a
+   * recorded run too. A divergence before the replay point and another
+   * outcome than recorded (one succeeded, the other failed) still fail.
+   */
+  expect?: ReadonlyArray<OutcomeMatcher<Awaited<T>>>;
+}
+
+/** What a run did, as an outcome matcher sees it. */
+export interface RunOutcome<T> {
+  /** What run returned. */
+  value: T;
+  /**
+   * That value as JSON, the way the SDK records an output. It is what run
+   * returned, not the root span's recorded output, which setOutput changes.
+   */
+  output: JsonValue | undefined;
+  /**
+   * The tool calls the run made, served or live, by span name, in the order
+   * they started. A tool called inside another tool, LLM or retrieval call
+   * is not counted: a replay serves that call whole and never runs what is
+   * inside it, so a recording and its replay count the same calls.
+   */
+  toolCalls: readonly string[];
+}
+
+/** Kinds a replay serves whole: what runs inside them is not replayed. */
+const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
+
+/** The names of tool spans with no llm, tool or retrieval ancestor, in the order given. */
+function topLevelTools(spans: ReadonlyArray<{ spanId: string; parentSpanId: string | null; name: string; kind: string }>): string[] {
+  const byId = new Map(spans.map((span) => [span.spanId, span]));
+  return spans
+    .filter((span) => {
+      if (span.kind !== "tool") {
+        return false;
+      }
+      const seen = new Set<string>();
+      for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
+        seen.add(parent);
+        const ancestor = byId.get(parent);
+        if (ancestor === undefined) {
+          break;
+        }
+        if (SERVED_KINDS.has(ancestor.kind)) {
+          return false;
+        }
+        parent = ancestor.parentSpanId;
+      }
+      return true;
+    })
+    .map((span) => span.name);
+}
+
+/** One expectation about a run's outcome: see outputEquals, outputMatches, toolCalled, toolNotCalled and satisfies. */
+export interface OutcomeMatcher<T = unknown> {
+  /** Names the check in a failure. */
+  readonly description: string;
+  /** Undefined when it holds, else why not. */
+  check(run: RunOutcome<T>): string | undefined | Promise<string | undefined>;
+}
+
+function outputText(output: JsonValue | undefined): string {
+  if (output === undefined) {
+    return "";
+  }
+  return typeof output === "string" ? output : JSON.stringify(output);
+}
+
+/** The run returned this value, compared as canonical JSON (key order does not matter). */
+export function outputEquals(expected: unknown): OutcomeMatcher {
+  const want = toJsonValue(expected);
+  return {
+    description: "the output equals the expected value",
+    check: ({ output }) => {
+      const same =
+        want === undefined || output === undefined ? want === output : canonicalJson(want) === canonicalJson(output);
+      if (same) {
+        return undefined;
+      }
+      return ["the output differs (- expected, + returned)", ...lineDiff(prettyCanonical(want), prettyCanonical(output))].join("\n");
+    },
+  };
+}
+
+/**
+ * The run's output contains this text, or matches this regular
+ * expression. An output that is not a string is matched as its JSON text.
+ */
+export function outputMatches(pattern: string | RegExp): OutcomeMatcher {
+  const shown = typeof pattern === "string" ? JSON.stringify(pattern) : String(pattern);
+  return {
+    description: `the output ${typeof pattern === "string" ? "contains" : "matches"} ${shown}`,
+    check: ({ output }) => {
+      const text = outputText(output);
+      const found = typeof pattern === "string" ? text.includes(pattern) : new RegExp(pattern.source, pattern.flags.replace("g", "")).test(text);
+      return found ? undefined : `it does not: ${JSON.stringify(text.length > 200 ? `${text.slice(0, 200)}...` : text)}`;
+    },
+  };
+}
+
+function toolsText(toolCalls: readonly string[]): string {
+  return toolCalls.length === 0 ? "no tools" : toolCalls.map((name) => JSON.stringify(name)).join(", ");
+}
+
+/** The run called the tool with this span name: at least once, or exactly `times` times. */
+export function toolCalled(name: string, options: { times?: number } = {}): OutcomeMatcher {
+  const { times } = options;
+  return {
+    description: times === undefined ? `the tool ${JSON.stringify(name)} is called` : `the tool ${JSON.stringify(name)} is called ${times} time${times === 1 ? "" : "s"}`,
+    check: ({ toolCalls }) => {
+      const count = toolCalls.filter((call) => call === name).length;
+      const holds = times === undefined ? count > 0 : count === times;
+      return holds ? undefined : `it was called ${count} time${count === 1 ? "" : "s"}; the run called ${toolsText(toolCalls)}`;
+    },
+  };
+}
+
+/** The run never called the tool with this span name. */
+export function toolNotCalled(name: string): OutcomeMatcher {
+  return {
+    description: `the tool ${JSON.stringify(name)} is not called`,
+    check: ({ toolCalls }) => {
+      const count = toolCalls.filter((call) => call === name).length;
+      return count === 0 ? undefined : `it was called ${count} time${count === 1 ? "" : "s"}`;
+    },
+  };
+}
+
+/**
+ * Your own check: `predicate` gets the run (value, output, toolCalls) and
+ * returns true when it holds. It may be async; a throw fails the check.
+ * `value` is untyped unless you name its type: satisfies<MyResult>(...).
+ */
+export function satisfies<T = any>(
+  description: string,
+  predicate: (run: RunOutcome<T>) => boolean | Promise<boolean>,
+): OutcomeMatcher<T> {
+  return {
+    description,
+    check: async (run) => ((await predicate(run)) ? undefined : "it does not hold"),
+  };
+}
+
+async function checkExpectations<T>(matchers: ReadonlyArray<OutcomeMatcher<T>>, run: RunOutcome<T>): Promise<string[]> {
+  const failures: string[] = [];
+  for (const matcher of matchers) {
+    let reason: string | undefined;
+    try {
+      reason = await matcher.check(run);
+    } catch (error) {
+      reason = `the check threw ${errorText(error)}`;
+    }
+    if (reason !== undefined) {
+      failures.push(`expect: ${matcher.description}: ${reason.split("\n").join("\n    ")}`);
+    }
+  }
+  return failures;
 }
 
 export interface CassetteTestResult<T> {
@@ -246,6 +408,19 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     if (!recorded.outcome.ok) {
       throw recorded.outcome.error;
     }
+    if (options.expect !== undefined && options.expect.length > 0) {
+      const value = recorded.outcome.value;
+      const toolCalls = topLevelTools(recorded.cassette.spans);
+      const failures = await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls });
+      if (failures.length > 0) {
+        const message = [
+          `cassetteTest ${JSON.stringify(name)}: the recorded run does not meet its expectations (${file} was written)`,
+          ...failures.map((failure) => `  ${failure}`),
+        ].join("\n");
+        writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: failures[0] as string });
+        throw new CassetteTestError(message, failures);
+      }
+    }
     return { value: recorded.outcome.value, recorded: true };
   }
 
@@ -292,22 +467,15 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
       if (root.error?.type !== replayed.error?.type || root.error?.message !== replayed.error?.message) {
         failures.push(`outcome: the recording failed with ${spanErrorText(root)}, the replay with ${spanErrorText(replayed)}`);
       }
-    } else if (options.compareOutput !== false && cassetteHasContent(cassette)) {
-      const recordedOutput = outputOf(root);
-      const replayedOutput = outputOf(replayed);
-      const same =
-        recordedOutput === undefined || replayedOutput === undefined
-          ? recordedOutput === replayedOutput
-          : canonicalJson(recordedOutput) === canonicalJson(replayedOutput);
-      if (!same) {
-        failures.push(
-          [
-            "output: the run returned another value than it recorded",
-            ...lineDiff(prettyCanonical(recordedOutput), prettyCanonical(replayedOutput)).map((line) => `    ${line}`),
-          ].join("\n"),
-        );
-      }
+    } else if (options.compareOutput ?? (options.expect === undefined || options.expect.length === 0)) {
+      compareRecordedOutput(cassette, root, replayed, failures);
     }
+  }
+
+  if (failures.length === 0 && replay.outcome.ok && options.expect !== undefined && options.expect.length > 0) {
+    const value = replay.outcome.value;
+    const toolCalls = topLevelTools(replay.steps.filter((step) => step.mode !== "blocked"));
+    failures.push(...(await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls })));
   }
 
   const passed = failures.length === 0;
@@ -321,10 +489,13 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     failure: passed ? null : (failures[0] as string),
   });
   if (!passed) {
+    const intended = failures.some((failure) => !failure.startsWith("expect: "));
     const message = [
-      `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}`,
+      intended
+        ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}`
+        : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations`,
       ...failures.map((failure) => `  ${failure}`),
-      "If the change is intended, record the cassette again with REINCARN8_RECORD=all.",
+      ...(intended ? ["If the change is intended, record the cassette again with REINCARN8_RECORD=all."] : []),
     ].join("\n");
     throw new CassetteTestError(message, failures, replay);
   }
@@ -332,6 +503,27 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     throw replay.outcome.error;
   }
   return { value: replay.outcome.value, replay, recorded: false };
+}
+
+/** The exact-output check: the replayed root's output against the recorded one. */
+function compareRecordedOutput(cassette: Cassette, root: CassetteSpan, replayed: CassetteSpan, failures: string[]): void {
+  if (!cassetteHasContent(cassette)) {
+    return;
+  }
+  const recordedOutput = outputOf(root);
+  const replayedOutput = outputOf(replayed);
+  const same =
+    recordedOutput === undefined || replayedOutput === undefined
+      ? recordedOutput === replayedOutput
+      : canonicalJson(recordedOutput) === canonicalJson(replayedOutput);
+  if (!same) {
+    failures.push(
+      [
+        "output: the run returned another value than it recorded",
+        ...lineDiff(prettyCanonical(recordedOutput), prettyCanonical(replayedOutput)).map((line) => `    ${line}`),
+      ].join("\n"),
+    );
+  }
 }
 
 function spanErrorText(span: CassetteSpan): string {

@@ -41,6 +41,9 @@ Authorization: Bearer at_<43 characters>
 - **Key format:** `at_` followed by 32 random bytes in base64url, 46
   characters in all. The server stores only a SHA-256 hash and the first
   11 characters (for display).
+- **The first key:** when the database has never had a key, the server
+  makes one for the project `default` once it listens, and prints it once
+  (`REINCARN8_FIRST_KEY=off` turns this off).
 - **Creating a key:** `npm run keys:create -- --project "<name>"`. This
   creates the project if it does not exist yet. The key is printed once and
   cannot be shown again.
@@ -343,6 +346,7 @@ names in the tables above.
 | --- | --- |
 | `gen_ai.usage.cache_creation.input_tokens` | `gen_ai.usage.cache_write.input_tokens`, the OpenTelemetry GenAI conventions' newer name, which Anthropic's own spans use; else `ai.usage.inputTokenDetails.cacheWriteTokens`, from the Vercel AI SDK 6 and later |
 | `gen_ai.usage.cache_read.input_tokens` | `ai.usage.inputTokenDetails.cacheReadTokens`, from the Vercel AI SDK 6 and later |
+| `gen_ai.usage.cache_read.input_tokens`, `gen_ai.usage.cache_creation.input_tokens` | OpenInference's `llm.token_count.prompt_details.cache_read` and `llm.token_count.prompt_details.cache_write`, only when `inputTokens` is OpenInference's `llm.token_count.prompt` (see below) |
 | `reincarn8.llm.service_tier` | `openai.response.service_tier`, "the service tier used for the response" in the [OpenTelemetry semantic conventions registry](https://opentelemetry.io/docs/specs/semconv/registry/attributes/openai/); else `gen_ai.openai.response.service_tier`, its deprecated name |
 
 A cache count is copied only from instrumentations whose input count
@@ -356,6 +360,24 @@ includes the cache parts, as `inputTokens` must (the AI SDK's
   `ai.usage.inputTokenDetails.cacheReadTokens`.
 - `openai.request.service_tier`: the tier asked for, not the one that
   served the call.
+- `llm.token_count.prompt_details.cache_input`: OpenInference defines it
+  only as "the number of input tokens in the prompt that were cached",
+  which does not say whether they were read or written.
+
+**OpenInference.** Its specification makes the cache counts sub-counts of
+`llm.token_count.prompt` ("Sub-Counts Are Inclusive", `spec/spans/llm.md`),
+and asks instrumentations whose provider leaves the cache out of its input
+count, as Anthropic does, to add it back. The instrumentations checked do:
+`openinference-instrumentation-anthropic` for Python (from 0.1.14, a
+release before the first that reports cache counts) and for JavaScript
+(from the release that added them), the Bedrock instrumentations for
+Python and JavaScript, the LangChain instrumentation for Anthropic's
+usage, and the LlamaIndex instrumentation.
+So the prompt count is `inputTokens` as it is, and the cache counts are
+copied. They are not copied when `inputTokens` comes from another
+attribute: the `openinference-vercel` span processor puts the Vercel AI
+SDK 5's `ai.usage.cachedInputTokens` in `cache_read`, next to the AI
+SDK's own input count.
 
 **OpenLLMetry's Anthropic instrumentation** reports Anthropic's own
 `input_tokens`, which leave the cache reads and writes out, as
@@ -509,7 +531,7 @@ The API never confirms that a trace exists outside the caller's project.
 **200 OK.**
 
 ```json
-{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ] }
+{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ], "signals": [ <signal>, ... ] }
 ```
 
 | Field | Meaning |
@@ -517,6 +539,7 @@ The API never confirms that a trace exists outside the caller's project.
 | `trace` | The [trace summary](#trace-summary) |
 | `spans` | Root spans (no `parentSpanId`), each with its subtree |
 | `orphans` | Spans whose parent has not arrived (yet), each with its subtree. Spans are never dropped: once the parent arrives, they move into the tree |
+| `signals` | [Failure signals](#failure-signals): rule-based flags on the trace's spans, often empty. The same with and without `payloads=false` |
 
 **Span nodes:**
 
@@ -551,6 +574,27 @@ The API never confirms that a trace exists outside the caller's project.
 **Size:** v1 returns the whole trace in one response, with no pagination
 of spans inside a trace. Add `?payloads=false` for a response without
 the prompts and responses, and fetch those one span at a time.
+
+#### Failure signals
+
+Cheap flags, computed by rules when the trace is read (no LLM, nothing
+stored), that point at the spans worth reading first. Each is
+`{ "kind": <string>, "spanIds": [ <span id>, ... ], "message": <string> }`:
+`spanIds` lists the span to look at first first, and `message` is a
+sentence for a person. The rules are conservative: a normal run, retries
+included, raises none. Signals are ordered by when their first span
+started.
+
+| `kind` | When |
+| --- | --- |
+| `repeated_tool_call` | One tool called 3 or more times in a row under one parent with identical input, each call succeeding and starting after the one before it ended. A retry after a failure, and calls that overlap, do not count |
+| `repeated_llm_call` | The same: an `llm` span's identical input sent 3 or more times in a row under one parent (a stuck loop) |
+| `provider_error` | `llm` spans that failed on the provider, not the agent: a rate limit (429), an overloaded provider (529), a 5xx, a timeout, a content filter or a refusal. Read from `error.type` (the provider SDKs' class names, such as `RateLimitError` and `OverloadedError`, module prefix ignored), else from `error.message`. One signal per kind of failure, listing every such span |
+| `turn_limit` | A run stopped by its framework's turn or step limit: `MaxTurnsExceeded` / `MaxTurnsExceededError` (OpenAI Agents SDK, "Max turns (N) exceeded"), `GraphRecursionError` (LangGraph, "Recursion limit of N reached"). The deepest span with the error comes first |
+| `malformed_tool_arguments` | Tool-call arguments that should be JSON and are not: a text `arguments` in an `llm` span's output (OpenAI Chat, Responses, GenAI `tool_call` parts), or a `tool` span's text input that starts with `{` or `[`. Empty arguments, free-text tool input and truncated payloads are not flagged |
+
+An input truncated by the SDK without the whole input's `sha256` is
+never compared, since two different inputs could share a preview.
 
 ### Cost notes
 
@@ -709,7 +753,9 @@ of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidsp
       "delta": { "durationMs": -52, "inputTokens": -62, "outputTokens": -18, "costUsd": -0.0000201, "costSource": "estimated" }
     },
     "saved": { "durationMs": 34, "inputTokens": 62, "outputTokens": 18, "costUsd": 0.0000201, "costSource": "estimated" },
-    "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
+    "firstDivergence": "e3fd5599e86b8596:4233595bd6bbeef6",
+    "divergences": { "status": 1, "path": 1, "arguments": 0, "wording": 1 },
+    "firstNonWordingDivergence": "e3fd5599e86b8596:4233595bd6bbeef6"
   },
   "rows": [ <row>, ... ]
 }
@@ -735,6 +781,7 @@ base order. Each row:
 | `base`, `head` | The span on each side, or `null`: IDs, name, kind, status, times, `durationMs`, sequence, `error` (`{ type, message }` or null), model, provider, tokens, cost and `costSource`, `hasInput`, `hasOutput` and `replayMode` (`reincarn8.replay.mode`, or null) |
 | `state` | See below |
 | `changes` | For `changed`: which of `name`, `status`, `error`, `input`, `output`, `model` differ |
+| `divergence` | For `changed`, `added` and `removed`: how much the difference matters, one of the [divergence classes](#divergence-classes). `null` for the other states |
 | `deltas` | head − base of `durationMs`, `inputTokens`, `outputTokens` and `costUsd`; `null` where a side is missing or did not record it. `costSource` is `"estimated"` when either cost is an estimate |
 
 | `state` | Meaning |
@@ -749,6 +796,28 @@ base order. Each row:
 Input and output are compared by their JSON value (key order does not
 count), and only when both sides recorded them; a model only when both
 sides have one.
+
+#### Divergence classes
+
+Replays of LLM agents almost never match word for word, so each differing
+row gets one class. When several apply, the first in this table wins.
+
+| `divergence` | Meaning |
+| --- | --- |
+| `status` | One side `ok`, the other `error`; or both `error` with another `error.type`. A different message alone is `wording`: messages often hold ids and timestamps |
+| `path` | The run went another way: a row only on one side (`added`, `removed`), another name or kind, or an `llm` span that now calls other tools, more or fewer of them, or none |
+| `arguments` | The same step made with other parameters: a `tool` or `retrieval` span's input, the arguments of an `llm` span's tool calls, or another model |
+| `wording` | The same step with other text: an `llm` span with the same model and tool calls (or none on both sides), a `tool` span with the same input and another output, both sides failing with another message, or an `agent` or `function` span whose payloads differ (its children say how) |
+
+An `llm` span's tool calls are read from its output in the shapes the
+viewer's transcript reads: OpenAI Chat `tool_calls` and `function_call`,
+Anthropic `tool_use` blocks, OpenAI Responses `function_call` items and
+OpenTelemetry GenAI `tool_call` parts. Their arguments are compared as
+parsed JSON, so key order and whitespace do not count, and the calls as a
+set, so parallel calls returned in another order are the same. A
+truncated or unrecorded output has unknown calls: such a row is
+`wording`, and a different path still shows in the tool rows under it.
+The calls are read on the server only: a diff never carries payloads.
 
 **`summary`:**
 
@@ -767,6 +836,11 @@ sides have one.
 - `firstDivergence`: the key of the first row in tree order that is
   `changed`, `added` or `removed` with no such row below it, where the two
   runs first went apart; `null` when none is.
+- `divergences`: rows per [divergence class](#divergence-classes).
+- `firstNonWordingDivergence`: as `firstDivergence`, counting only rows
+  whose class is not `wording`: where the runs first take another path,
+  call a tool differently or fail differently. `null` when only wording
+  differs.
 
 ## GET /v1/pricing
 

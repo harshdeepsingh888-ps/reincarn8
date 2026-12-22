@@ -355,7 +355,9 @@ const { value } = await cassetteTest({
 
 Record the cassette once with `REINCARN8_RECORD=missing`. After that, the
 test fails with `CassetteTestError` when a call, the outcome or the output
-changes. It works under `node:test`, vitest and jest. See
+changes. To check the outcome rather than the exact output, pass
+`expect: [outputMatches(/umbrella/), toolCalled("get_weather")]`; there are
+also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`, vitest and jest. See
 [docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md).
 
 ## Configuration

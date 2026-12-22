@@ -109,17 +109,17 @@ export REINCARN8_API_KEY=at_...     # or put it in the root .env
 .venv/bin/python main.py
 ```
 
-It prints the answer, the trace ID, the command that replays it and the trace's page in the web UI:
+It prints the answer, the trace ID, the trace's page in the web UI and the command that replays it:
 
 ```text
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 Trace ID: fdce... (6 spans sent, 0 dropped)
 
-Replay it from the failed get_weather call, with the weather API fixed:
-  .venv/bin/python replay.py fdce...
-
-Or open it in the web UI:
+Open it in the web UI:
   http://localhost:4000/traces/fdce...
+
+Or replay it from the failed get_weather call, with the weather API fixed:
+  .venv/bin/python replay.py fdce...
 ```
 
 The replay command names the Python that ran `main.py` (`.venv\Scripts\python.exe` on Windows), so you can copy it

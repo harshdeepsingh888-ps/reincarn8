@@ -1767,3 +1767,110 @@ test("GET /v1/diff requires a key and two trace ids", async (t) => {
     assert.equal(errorCode(response), "VALIDATION_ERROR");
   }
 });
+
+test("GET /v1/traces/:traceId carries the trace's failure signals, the same with and without payloads", async (t) => {
+  const api = await startApi(t);
+  const spanId = (n: number) => `00f067aa0ba9${String(n).padStart(4, "0")}`;
+  const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+  const call = (n: number, overrides: Record<string, unknown>) =>
+    span({ spanId: spanId(n), parentSpanId: spanId(1), startTime: at(n * 2), endTime: at(n * 2 + 1), ...overrides });
+  const loop = [2, 3, 4].map((n) => call(n, { name: "get_weather", kind: "tool", input: { city: "Oslo" }, output: { rainMm: 3 } }));
+  await api.postSpans({
+    spans: [
+      span({ spanId: spanId(1), startTime: at(0), endTime: at(30) }),
+      ...loop,
+      call(5, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }),
+      call(6, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], output: { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "f", arguments: "{oops" } }] } }),
+    ],
+  });
+
+  const full = await api.send(`/v1/traces/${TRACE_ID}`);
+  const outline = await api.send(`/v1/traces/${TRACE_ID}?payloads=false`);
+  assert.deepEqual([full.status, outline.status], [200, 200]);
+  const signals = (full.body as { signals: unknown }).signals;
+  assert.deepEqual(signals, [
+    {
+      kind: "repeated_tool_call",
+      spanIds: [spanId(2), spanId(3), spanId(4)],
+      message: "get_weather was called 3 times in a row with the same input: the agent may be stuck in a loop.",
+    },
+    {
+      kind: "provider_error",
+      spanIds: [spanId(5)],
+      message: "1 LLM call failed on the provider's rate limit (429): a provider failure, not the agent's mistake.",
+    },
+    { kind: "malformed_tool_arguments", spanIds: [spanId(6)], message: "1 tool call has arguments that are not valid JSON." },
+  ]);
+  assert.deepEqual((outline.body as { signals: unknown }).signals, signals);
+  // The facts read for the signals stay on the server.
+  assert.equal(JSON.stringify(outline.body).includes("signalFacts"), false);
+
+  await api.postSpans({ spans: [span({ traceId: "f".repeat(32) })] });
+  const quiet = await api.send(`/v1/traces/${"f".repeat(32)}?payloads=false`);
+  assert.deepEqual((quiet.body as { signals: unknown }).signals, []);
+});
+
+test("GET /v1/diff classes each divergence and finds the first that is not wording, without sending arguments", async (t) => {
+  const api = await startApi(t);
+  const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
+  const call = (args: string) => ({
+    role: "assistant",
+    tool_calls: [{ id: "c1", type: "function", function: { name: "get_weather", arguments: args } }],
+  });
+  const side = (traceId: string, prefix: string, llmText: string, args: string, city: string, attributes: (n: number) => Record<string, unknown>) => [
+    span({ traceId, spanId: `${prefix}00000000000001`, startTime: at(0), endTime: at(5), output: llmText, attributes: attributes(1) }),
+    span({
+      traceId,
+      spanId: `${prefix}00000000000002`,
+      parentSpanId: `${prefix}00000000000001`,
+      name: "chat",
+      kind: "llm",
+      startTime: at(1),
+      endTime: at(2),
+      input: [{ role: "user", content: llmText }],
+      output: { ...call(args), content: llmText },
+      attributes: attributes(2),
+    }),
+    span({
+      traceId,
+      spanId: `${prefix}00000000000003`,
+      parentSpanId: `${prefix}00000000000001`,
+      name: "get_weather",
+      kind: "tool",
+      startTime: at(3),
+      endTime: at(4),
+      input: { city },
+      output: { rainMm: 3 },
+      attributes: attributes(3),
+    }),
+  ];
+  await api.postSpans({ spans: side(SOURCE, "a0", "Checking.", '{"city":"Oslo","units":"metric"}', "Oslo", () => ({})) });
+  const replayAttributes = (n: number) => ({
+    ...(n === 1 ? lineage(SOURCE, "a000000000000002") : { "reincarn8.replay.mode": "live" }),
+    "reincarn8.replay.source_span_id": `a00000000000000${n}`,
+  });
+  // Reworded, the same arguments written another way, but the tool called for another city.
+  await api.postSpans({ spans: side(T1, "c0", "Let me look.", '{ "units": "metric", "city": "Oslo" }', "Bergen", replayAttributes) });
+
+  const response = await api.send(`/v1/diff?base=${SOURCE}&head=${T1}`);
+  assert.equal(response.status, 200);
+  const diff = response.body as Omit<DiffBody, "rows" | "summary"> & {
+    rows: Array<{ key: string; divergence: string | null }>;
+    summary: { firstDivergence: string | null; divergences: Record<string, number>; firstNonWordingDivergence: string | null };
+  };
+  assert.deepEqual(
+    diff.rows.map((row) => [row.key, row.divergence]),
+    [
+      ["a000000000000001:c000000000000001", "wording"],
+      ["a000000000000002:c000000000000002", "wording"],
+      ["a000000000000003:c000000000000003", "arguments"],
+    ],
+  );
+  assert.deepEqual(diff.summary.divergences, { status: 0, path: 0, arguments: 1, wording: 2 });
+  assert.equal(diff.summary.firstDivergence, "a000000000000002:c000000000000002");
+  assert.equal(diff.summary.firstNonWordingDivergence, "a000000000000003:c000000000000003");
+  const text = JSON.stringify(response.body);
+  for (const leaked of ["toolCalls", "metric", "Bergen"]) {
+    assert.equal(text.includes(leaked), false, leaked);
+  }
+});

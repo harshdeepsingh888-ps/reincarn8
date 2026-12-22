@@ -6,3 +6,6 @@ packages/cli/bin/*.js text eol=lf
 # Fixtures are generated (npm run contract:fixture and the like) with LF line endings:
 # keep them LF in every checkout, so a regenerated fixture is not shown as modified.
 fixtures/** text eol=lf
+
+# Generated test samples, compared byte for byte by the web tests.
+packages/web/src/lib/__fixtures__/** text eol=lf

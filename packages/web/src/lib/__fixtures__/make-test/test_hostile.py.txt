@@ -1,0 +1,18 @@
+from reincarn8.testing import output_matches, tool_called
+
+# TODO: import your agent's entry point.
+from agent import run_agent
+
+
+def test_say_hi_tick_x_q_end_01234567(reincarn8_cassette):
+    """Replays trace 0123456789abcdef0123456789abcdef offline."""
+    reincarn8_cassette(
+        # TODO: call it as the recorded run did, with the same input.
+        lambda: run_agent(),
+        expect=[
+            output_matches("It's \"7°C\" ${not} `code`\\"),
+            tool_called("get \"weather\""),
+            tool_called("send`email`"),
+            # Add your own: satisfies("the answer is right", lambda run: True),
+        ],
+    )

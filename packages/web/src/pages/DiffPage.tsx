@@ -8,7 +8,10 @@ import { Cost, CostDelta, UnpricedCalls } from "../components/Cost";
 import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
+import { DivergenceSummary } from "../components/DivergenceSummary";
+import { divergenceToJump, noDivergenceMessage, useHideWording } from "../lib/divergence";
 import { ErrorState } from "../components/ErrorState";
+import { MakeTestButtonFor } from "../components/MakeTestPanel";
 import { StatusBadge } from "../components/StatusBadge";
 import { unpricedCaution } from "../lib/costNotes";
 import { ancestorKeys, indexDiffRows, visibleDiffRows } from "../lib/diff-tree";
@@ -69,7 +72,7 @@ function DiffLoader({ base, head }: { base: string; head: string }) {
   return <DiffView diff={diff.data} />;
 }
 
-function TraceCard({ label, trace }: { label: string; trace: TraceSummary }) {
+function TraceCard({ label, trace, makeTest = false }: { label: string; trace: TraceSummary; makeTest?: boolean }) {
   return (
     <div className="min-w-0 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800">
       <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</p>
@@ -83,6 +86,11 @@ function TraceCard({ label, trace }: { label: string; trace: TraceSummary }) {
         <time dateTime={trace.startTime}>{formatTimestamp(trace.startTime)}</time> ·{" "}
         <code>{trace.traceId}</code>
       </p>
+      {makeTest && (
+        <div className="mt-2">
+          <MakeTestButtonFor traceId={trace.traceId} />
+        </div>
+      )}
     </div>
   );
 }
@@ -212,8 +220,9 @@ function Relation({ diff, children }: { diff: TraceDiff; children?: ReactNode })
 function DiffView({ diff }: { diff: TraceDiff }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedKey = searchParams.get("row");
-  const { firstDivergence, counts } = diff.summary;
-
+  const { counts } = diff.summary;
+  const [hideWording, setHideWording] = useHideWording();
+  const firstDivergence = divergenceToJump(diff.summary, hideWording);
   const index = useMemo(() => indexDiffRows(diff.rows), [diff.rows]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [activeKey, setActiveKey] = useState<string | null>(selectedKey);
@@ -292,13 +301,13 @@ function DiffView({ diff }: { diff: TraceDiff }) {
                 Jump to first divergence
               </button>
             ) : (
-              <p className="text-sm text-gray-600 dark:text-gray-400">No divergence: the runs match span for span.</p>
+              <p className="text-sm text-gray-600 dark:text-gray-400">{noDivergenceMessage(diff.summary, hideWording)}</p>
             )}
           </div>
         </div>
         <div className="grid gap-2 sm:grid-cols-2">
           <TraceCard label="Base" trace={diff.base} />
-          <TraceCard label="Head" trace={diff.head} />
+          <TraceCard label="Head" trace={diff.head} makeTest />
         </div>
         <Relation diff={diff} />
         <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
@@ -310,6 +319,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
             ))}
           </ul>
           <Totals diff={diff} />
+          <DivergenceSummary diff={diff} hideWording={hideWording} onHideWordingChange={setHideWording} />
         </div>
         <Saved diff={diff} />
       </header>
@@ -327,6 +337,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
               selectedKey={selected?.key ?? null}
               activeKey={activeKey}
               firstDivergence={firstDivergence}
+              hideWording={hideWording}
               scrollTarget={scrollTarget}
               onActiveChange={setActiveKey}
               onSelect={select}

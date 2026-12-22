@@ -18,6 +18,7 @@ import { exceedsJsonDepth, MAX_JSON_DEPTH } from "../src/shared/json";
 import { createTracingRepository } from "../src/modules/tracing/tracing.repo";
 import { getCassette, getTraceDetail, ingestSpans } from "../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../src/modules/tracing/types";
+import { anyOf, chatContent, genAiExport, INPUT_MESSAGES, OUTPUT_MESSAGES, SYSTEM_INSTRUCTIONS, TOOL_DEFINITIONS } from "./helpers/genai-v010";
 
 const KEY = "at_test_otlp_key";
 const PROJECT = "7b0c2f3e-0000-4000-8000-000000000001";
@@ -589,3 +590,426 @@ describe(
     });
   },
 );
+
+// --- OpenInference ---
+
+test("OpenInference spans of a LangGraph run, written to the spec, map to span columns", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(JSON.stringify(fixture("openinference-langchain.json")));
+  assert.deepEqual(response, { ...response, status: 200, body: {} });
+  const [chain, agent, openai, tool, retriever, anthropic] = batches[0] ?? [];
+
+  // CHAIN: a step, not a model call. JSON text with an application/json mime type is parsed.
+  assert.equal(chain?.kind, "function");
+  assert.deepEqual(chain?.input, { messages: [["user", "What is the weather in Paris?"]] });
+  assert.deepEqual(chain?.output, { messages: [{ role: "assistant", content: "It is 18°C and sunny in Paris." }] });
+  assert.deepEqual(chain?.attributes, {
+    "openinference.span.kind": "CHAIN",
+    "input.mime_type": "application/json",
+    "output.mime_type": "application/json",
+    metadata: '{"langgraph_step":1,"thread_id":"t-42"}',
+    "service.name": "weather-graph",
+  });
+
+  assert.equal(agent?.kind, "agent");
+  assert.equal(agent?.input, "What is the weather in Paris?");
+  assert.equal(agent?.output, "It is 18°C and sunny in Paris.");
+
+  // LLM: the flattened messages win over input.value and output.value, which stay.
+  assert.equal(openai?.kind, "llm");
+  assert.equal(openai?.model, "gpt-4o-2024-08-06");
+  assert.equal(openai?.provider, "openai", "llm.provider first");
+  assert.deepEqual([openai?.inputTokens, openai?.outputTokens], [1200, 25]);
+  assert.deepEqual(openai?.input, [
+    { role: "system", content: "You are a weather assistant. Use the tools." },
+    { role: "user", content: "What is the weather in Paris?" },
+  ]);
+  assert.deepEqual(openai?.output, [
+    {
+      role: "assistant",
+      tool_calls: [{ id: "call_9f2", type: "function", function: { name: "get_weather", arguments: '{"city": "Paris"}' } }],
+    },
+  ]);
+  const openaiAttributes = openai?.attributes ?? {};
+  assert.deepEqual(
+    Object.keys(openaiAttributes).filter((key) => key.startsWith("llm.input_messages") || key.startsWith("llm.output_messages")),
+    [],
+    "the message leaves used are removed",
+  );
+  assert.deepEqual(openaiAttributes, {
+    "openinference.span.kind": "LLM",
+    "llm.system": "openai",
+    "llm.invocation_parameters": '{"model":"gpt-4o","temperature":0}',
+    "input.value": openaiAttributes["input.value"],
+    "input.mime_type": "application/json",
+    "output.value": openaiAttributes["output.value"],
+    "output.mime_type": "application/json",
+    "llm.tools.0.tool.json_schema": openaiAttributes["llm.tools.0.tool.json_schema"],
+    "llm.token_count.total": 1225,
+    "llm.token_count.prompt_details.cache_read": 1024,
+    "gen_ai.usage.cache_read.input_tokens": 1024,
+    "service.name": "weather-graph",
+  });
+  assert.equal(typeof openaiAttributes["input.value"], "string");
+
+  // TOOL: input.value and output.value are the arguments and the result.
+  assert.equal(tool?.kind, "tool");
+  assert.deepEqual(tool?.input, { city: "Paris" });
+  assert.equal(tool?.output, "18°C, sunny");
+  assert.equal(tool?.attributes?.["tool.name"], "get_weather");
+
+  // RETRIEVER: the query is the input; the documents stay in the attributes.
+  assert.equal(retriever?.kind, "retrieval");
+  assert.equal(retriever?.input, "Paris weather in December");
+  assert.equal(retriever?.output, undefined);
+  assert.equal(retriever?.attributes?.["retrieval.documents.0.document.score"], 0.83);
+
+  // Tool calls and a tool result in the input; reasoning and text content items in the output.
+  assert.equal(anthropic?.provider, "anthropic");
+  assert.deepEqual([anthropic?.inputTokens, anthropic?.outputTokens], [1540, 40], "the prompt count already holds the cache parts");
+  assert.deepEqual(anthropic?.input, [
+    { role: "system", content: "You are a weather assistant. Use the tools." },
+    { role: "user", content: "What is the weather in Paris?" },
+    {
+      role: "assistant",
+      tool_calls: [{ id: "call_9f2", type: "function", function: { name: "get_weather", arguments: '{"city": "Paris"}' } }],
+    },
+    { role: "tool", name: "get_weather", tool_call_id: "call_9f2", content: "18°C, sunny" },
+  ]);
+  assert.deepEqual(anthropic?.output, [
+    {
+      role: "assistant",
+      content: [
+        { type: "thinking", thinking: "The tool says 18°C and sunny.", signature: "EuYBCkQYAiJA" },
+        { type: "text", text: "It is 18°C and sunny in Paris." },
+      ],
+    },
+  ]);
+  assert.equal(anthropic?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 1000);
+  assert.equal(anthropic?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 300);
+  assert.equal(anthropic?.attributes?.["llm.token_count.prompt_details.cache_write"], 300, "the original stays");
+});
+
+/** One span per entry, with only the attributes given, in one scope. */
+function spansExport(spans: Array<Record<string, Record<string, unknown>>>) {
+  return {
+    resourceSpans: [
+      {
+        scopeSpans: [
+          {
+            scope: { name: "openinference.instrumentation.test" },
+            spans: spans.map((attributes, index) => ({
+              traceId: "6c8efff798038103d269b633813fc60c",
+              spanId: `d0000000000000${String(index + 1).padStart(2, "0")}`,
+              name: `span ${index + 1}`,
+              kind: 1,
+              startTimeUnixNano: "1772359200000000000",
+              endTimeUnixNano: "1772359201000000000",
+              attributes: Object.entries(attributes).map(([key, value]) => ({ key, value })),
+              status: {},
+            })),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+const str = (value: string) => ({ stringValue: value });
+
+test("openinference.span.kind: LLM, TOOL, AGENT, the three retrieval kinds, and function for the rest", async (t) => {
+  const { batches, post } = await startApp(t);
+  const kinds = ["LLM", "TOOL", "AGENT", "RETRIEVER", "EMBEDDING", "RERANKER", "CHAIN", "GUARDRAIL", "EVALUATOR", "UNKNOWN", "SOMETHING_NEW", "llm"];
+  const response = await post(JSON.stringify(spansExport(kinds.map((kind) => ({ "openinference.span.kind": str(kind) })))));
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (batches[0] ?? []).map((span) => span.kind),
+    ["llm", "tool", "agent", "retrieval", "retrieval", "retrieval", "function", "function", "function", "function", "function", "llm"],
+  );
+  assert.equal(batches[0]?.[0]?.attributes?.["openinference.span.kind"], "LLM", "it stays, as gen_ai.operation.name does");
+});
+
+test("OpenInference input.value and output.value: application/json is parsed whatever it holds, other text as other attributes are", async (t) => {
+  const { batches, post } = await startApp(t);
+  const chain = { "openinference.span.kind": str("CHAIN") };
+  const response = await post(
+    JSON.stringify(
+      spansExport([
+        { ...chain, "input.value": str("42"), "input.mime_type": str("application/json"), "output.value": str('"done"'), "output.mime_type": str("application/json; charset=utf-8") },
+        { ...chain, "input.value": str("{not json"), "input.mime_type": str("application/json") },
+        // Text that looks like JSON is parsed, as gen_ai.* and ai.* text is; other text stays text.
+        { ...chain, "input.value": str('{"city": "Paris"}'), "input.mime_type": str("text/plain"), "output.value": str("42"), "output.mime_type": str("text/plain") },
+        { ...chain, "input.value": str('["a", "b"]') },
+        { ...chain, "input.value": str("hello") },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual([spans[0]?.input, spans[0]?.output], [42, "done"]);
+  assert.equal(spans[1]?.input, "{not json");
+  assert.deepEqual([spans[2]?.input, spans[2]?.output], [{ city: "Paris" }, "42"]);
+  assert.deepEqual(spans[3]?.input, ["a", "b"]);
+  assert.equal(spans[4]?.input, "hello");
+  assert.deepEqual(spans[0]?.attributes, {
+    "openinference.span.kind": "CHAIN",
+    "input.mime_type": "application/json",
+    "output.mime_type": "application/json; charset=utf-8",
+  });
+});
+
+test("OpenInference messages: content items, ordered tool_use items, indices in order with gaps closed; other leaves stay", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(
+    JSON.stringify(
+      spansExport([
+        {
+          "openinference.span.kind": str("LLM"),
+          "llm.input_messages.10.message.role": str("user"),
+          "llm.input_messages.10.message.content": str("And this one?"),
+          "llm.input_messages.2.message.role": str("user"),
+          "llm.input_messages.2.message.contents.1.message_content.type": str("image"),
+          "llm.input_messages.2.message.contents.1.message_content.image.image.url": str("https://example.com/photo.jpg"),
+          "llm.input_messages.2.message.contents.0.message_content.type": str("text"),
+          "llm.input_messages.2.message.contents.0.message_content.text": str("What is in this image?"),
+          // Not rebuilt: the deprecated function call leaves, and an index of more than 9 digits.
+          "llm.input_messages.2.message.function_call_name": str("lookup"),
+          "llm.input_messages.1234567890.message.role": str("user"),
+          "llm.output_messages.0.message.role": str("assistant"),
+          "llm.output_messages.0.message.content": str("A cat."),
+          "llm.output_messages.0.message.contents.0.message_content.type": str("tool_use"),
+          "llm.output_messages.0.message.contents.0.tool_call.id": str("toolu_1"),
+          "llm.output_messages.0.message.contents.0.tool_call.function.name": str("zoom"),
+          "llm.output_messages.0.message.contents.0.tool_call.function.arguments": str('{"x": 1}'),
+          "input.value": str("raw"),
+        },
+        // No messages: input.value and output.value.
+        { "openinference.span.kind": str("LLM"), "input.value": str("Say hi"), "output.value": str("hi") },
+        // Messages on a span that is not an LLM span are left as they are.
+        { "openinference.span.kind": str("CHAIN"), "llm.input_messages.0.message.role": str("user") },
+        // Only leaves that are not rebuilt: no message, so input.value.
+        { "openinference.span.kind": str("LLM"), "llm.input_messages.0.message.function_call_name": str("lookup"), "input.value": str("raw") },
+        // A gen_ai.* message attribute with no value is still the input, as before.
+        { "gen_ai.operation.name": str("chat"), "gen_ai.input.messages": {}, "input.value": str("raw") },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const [llm, plain, chain, unmapped, nullInput] = batches[0] ?? [];
+  assert.deepEqual(llm?.input, [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "What is in this image?" },
+        { type: "image", url: "https://example.com/photo.jpg" },
+      ],
+    },
+    { role: "user", content: "And this one?" },
+  ]);
+  assert.deepEqual(llm?.output, [
+    {
+      role: "assistant",
+      content: "A cat.",
+      contents: [{ type: "tool_use", id: "toolu_1", name: "zoom", input: { x: 1 } }],
+    },
+  ]);
+  assert.deepEqual(llm?.attributes, {
+    "openinference.span.kind": "LLM",
+    "llm.input_messages.2.message.function_call_name": "lookup",
+    "llm.input_messages.1234567890.message.role": "user",
+    "input.value": "raw",
+  });
+  assert.deepEqual([plain?.input, plain?.output], ["Say hi", "hi"]);
+  assert.equal(chain?.input, undefined);
+  assert.equal(chain?.attributes?.["llm.input_messages.0.message.role"], "user");
+  assert.equal(unmapped?.input, "raw");
+  assert.equal(unmapped?.attributes?.["llm.input_messages.0.message.function_call_name"], "lookup");
+  assert.equal(nullInput?.input, null);
+  assert.equal(nullInput?.attributes?.["input.value"], "raw");
+});
+
+test("gen_ai.* and ai.* come before OpenInference, field by field; OpenInference attributes not used stay", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(
+    JSON.stringify(
+      spansExport([
+        // OpenInference with OPENINFERENCE_ENABLE_GENAI_SEMCONV: both sets.
+        {
+          "gen_ai.operation.name": str("chat"),
+          "openinference.span.kind": str("AGENT"),
+          "gen_ai.request.model": str("gpt-4o"),
+          "llm.model_name": str("gpt-4o-2024-08-06"),
+          "gen_ai.provider.name": str("openai"),
+          "llm.provider": str("azure"),
+          "gen_ai.usage.input_tokens": int(500),
+          "llm.token_count.prompt": int(500),
+          "llm.token_count.prompt_details.cache_read": int(400),
+          "gen_ai.input.messages": str('[{"role":"user","parts":[{"type":"text","content":"hi"}]}]'),
+          "llm.input_messages.0.message.role": str("user"),
+          "llm.input_messages.0.message.content": str("hi"),
+        },
+        // Only some fields from gen_ai.*: the others from OpenInference.
+        {
+          "openinference.span.kind": str("LLM"),
+          "gen_ai.request.model": str("gpt-4o"),
+          "llm.model_name": str("gpt-4o-2024-08-06"),
+          "llm.system": str("openai"),
+          "llm.token_count.prompt": int(300),
+          "llm.token_count.completion": int(20),
+          "llm.token_count.prompt_details.cache_read": int(200),
+          "llm.token_count.prompt_details.cache_write": int(50),
+        },
+        // The openinference-vercel processor: the AI SDK's counts win, and its
+        // cache_read (the AI SDK 5's cachedInputTokens) is not copied.
+        {
+          "ai.operationId": str("ai.generateText.doGenerate"),
+          "openinference.span.kind": str("LLM"),
+          "ai.usage.promptTokens": int(100),
+          "llm.token_count.prompt": int(100),
+          "llm.token_count.prompt_details.cache_read": int(600),
+        },
+        // An ai.operationId that is not mapped leaves the kind to OpenInference.
+        { "ai.operationId": str("ai.embed"), "openinference.span.kind": str("EMBEDDING") },
+        // Our cache names win over OpenInference's.
+        {
+          "openinference.span.kind": str("LLM"),
+          "llm.token_count.prompt": int(300),
+          "gen_ai.usage.cache_read.input_tokens": int(100),
+          "llm.token_count.prompt_details.cache_read": int(200),
+        },
+        // llm.model_name, else the response model, else the request model.
+        { "openinference.span.kind": str("LLM"), "llm.request.model_name": str("claude-opus-5"), "llm.response.model_name": str("claude-opus-4-8") },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const [both, mixed, vercel, embed, ours, routed] = batches[0] ?? [];
+
+  assert.equal(both?.kind, "llm");
+  assert.deepEqual([both?.model, both?.provider, both?.inputTokens], ["gpt-4o", "openai", 500]);
+  assert.deepEqual(both?.input, [{ role: "user", parts: [{ type: "text", content: "hi" }] }]);
+  assert.deepEqual(both?.attributes, {
+    "gen_ai.operation.name": "chat",
+    "openinference.span.kind": "AGENT",
+    "llm.model_name": "gpt-4o-2024-08-06",
+    "llm.provider": "azure",
+    "llm.token_count.prompt": 500,
+    "llm.token_count.prompt_details.cache_read": 400,
+    "llm.input_messages.0.message.role": "user",
+    "llm.input_messages.0.message.content": "hi",
+  });
+
+  assert.deepEqual([mixed?.model, mixed?.provider, mixed?.inputTokens, mixed?.outputTokens], ["gpt-4o", "openai", 300, 20]);
+  assert.equal(mixed?.attributes?.["llm.model_name"], "gpt-4o-2024-08-06");
+  assert.equal(mixed?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 200);
+  assert.equal(mixed?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 50);
+
+  assert.deepEqual([vercel?.kind, vercel?.inputTokens], ["llm", 100]);
+  assert.equal(vercel?.attributes?.["llm.token_count.prompt"], 100);
+  assert.equal(vercel?.attributes?.["gen_ai.usage.cache_read.input_tokens"], undefined);
+
+  assert.equal(embed?.kind, "retrieval");
+  assert.equal(ours?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
+  assert.equal(routed?.model, "claude-opus-4-8");
+  assert.equal(routed?.attributes?.["llm.request.model_name"], "claude-opus-5");
+});
+
+test("gen_ai.operation.name values of semantic-conventions-genai v0.1.0 map to kinds", async (t) => {
+  const { batches, post } = await startApp(t);
+  const expected: Array<[string, string]> = [
+    ["chat", "llm"],
+    ["text_completion", "llm"],
+    ["generate_content", "llm"],
+    ["realtime_inference", "llm"],
+    ["execute_tool", "tool"],
+    ["invoke_agent", "agent"],
+    ["create_agent", "agent"],
+    ["invoke_workflow", "agent"],
+    ["embeddings", "retrieval"],
+    ["retrieval", "retrieval"],
+    ["search_memory", "retrieval"],
+    ["plan", "function"],
+    ["invoke_runner", "function"],
+    ["fetch_response", "function"],
+    ["user_speech", "function"],
+    ["create_memory", "function"],
+    ["update_memory", "function"],
+    ["upsert_memory", "function"],
+    ["delete_memory", "function"],
+    ["create_memory_store", "function"],
+    ["delete_memory_store", "function"],
+    ["invoke_my_framework", "function"],
+  ];
+  const response = await post(JSON.stringify(genAiExport(expected.map(([operation]) => ({ "gen_ai.operation.name": str(operation) })))));
+  assert.equal(response.status, 200);
+  assert.deepEqual(
+    (batches[0] ?? []).map((span, index) => [expected[index]?.[0], span.kind]),
+    expected,
+  );
+});
+
+test("v0.1.0 structured values: messages with nested tool calls, system instructions first, tool definitions kept", async (t) => {
+  const { batches, post } = await startApp(t);
+  const response = await post(JSON.stringify(genAiExport([chatContent("structured"), chatContent("text")])));
+  assert.deepEqual([response.status, response.body], [200, {}]);
+  const [structured, text] = batches[0] ?? [];
+  assert.equal(structured?.kind, "llm");
+  assert.deepEqual(structured?.input, [{ role: "system", parts: SYSTEM_INSTRUCTIONS }, ...(INPUT_MESSAGES as unknown[])]);
+  assert.deepEqual(structured?.output, OUTPUT_MESSAGES);
+  assert.deepEqual(structured?.attributes, {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.tool.definitions": TOOL_DEFINITIONS,
+    "service.name": "weather-agent",
+  });
+  // The arguments stay an object, numbers numbers.
+  const assistant = (structured?.input as Array<{ parts: Array<{ arguments?: unknown }> }>)[2];
+  assert.deepEqual(assistant?.parts[0]?.arguments, { city: "Oslo", options: { units: "metric", days: 2, hourly: [6, 12, 18] } });
+  // JSON text, as instrumentations before v0.1.0 send it: the same span, apart from its id and name.
+  assert.deepEqual({ ...text, spanId: structured?.spanId, name: structured?.name }, structured);
+});
+
+test("gen_ai.system_instructions stays an attribute without gen_ai.input.messages; text that is not JSON is one text part", async (t) => {
+  const { batches, post } = await startApp(t);
+  const chat = { "gen_ai.operation.name": str("chat") };
+  const response = await post(
+    JSON.stringify(
+      genAiExport([
+        { ...chat, "gen_ai.system_instructions": anyOf(SYSTEM_INSTRUCTIONS) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "gen_ai.input.messages": anyOf([{ role: "user", parts: [] }]) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "ai.prompt.messages": str('[{"role":"user","content":"hi"}]') },
+        { ...chat, "gen_ai.system_instructions": anyOf({ type: "text" }), "gen_ai.input.messages": anyOf([]) },
+        { ...chat, "gen_ai.system_instructions": str("Be brief."), "gen_ai.input.messages": str("not JSON") },
+      ]),
+    ),
+  );
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual([spans[0]?.input, spans[0]?.attributes?.["gen_ai.system_instructions"]], [undefined, SYSTEM_INSTRUCTIONS]);
+  assert.deepEqual(spans[1]?.input, [{ role: "system", parts: [{ type: "text", content: "Be brief." }] }, { role: "user", parts: [] }]);
+  assert.equal(spans[1]?.attributes?.["gen_ai.system_instructions"], undefined);
+  // Another source of the input, or instructions that are not parts, or messages that are not an array: kept apart.
+  assert.deepEqual(
+    spans.slice(2).map((span) => [span.input, span.attributes?.["gen_ai.system_instructions"]]),
+    [
+      [[{ role: "user", content: "hi" }], "Be brief."],
+      [[], { type: "text" }],
+      ["not JSON", "Be brief."],
+    ],
+  );
+});
+
+test("gen_ai.system_instructions too deep to fit under the input stays an attribute", async (t) => {
+  const { batches, post } = await startApp(t);
+  // Parts nested MAX_JSON_DEPTH - 1 levels fit as an attribute (the attributes object is a level),
+  // but not under the input array and its message.
+  let deep: Parameters<typeof anyOf>[0] = "x";
+  for (let level = 0; level < MAX_JSON_DEPTH - 1; level += 1) deep = [deep];
+  const response = await post(
+    JSON.stringify(
+      genAiExport([{ "gen_ai.operation.name": str("chat"), "gen_ai.system_instructions": anyOf(deep), "gen_ai.input.messages": anyOf([]) }]),
+    ),
+  );
+  assert.deepEqual([response.status, response.body], [200, {}]);
+  assert.deepEqual(batches[0]?.[0]?.input, []);
+  assert.ok(exceedsJsonDepth(batches[0]?.[0]?.attributes?.["gen_ai.system_instructions"], MAX_JSON_DEPTH - 2));
+});

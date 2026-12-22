@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 
 import { compareSpans } from "../../src/modules/tracing/trace-tree";
-import { mostCommonCostNote, type TracingRepository } from "../../src/modules/tracing/tracing.repo";
+import { toolCallsOf } from "../../src/modules/tracing/divergence";
+import { signalFacts } from "../../src/modules/tracing/signals";
+import { mostCommonCostNote, type StoredSpanOutline, type TracingRepository } from "../../src/modules/tracing/tracing.repo";
 import type {
   DiffSource,
   DiffSpan,
@@ -144,6 +146,7 @@ function toDiffSpan(span: IngestSpan): DiffSpan {
     costSource: span.costSource,
     inputHash: md5(span.input),
     outputHash: md5(span.output),
+    toolCalls: span.kind === "llm" ? toolCallsOf(span.output) : null,
     replaySourceSpanId: stringAttribute(span, "reincarn8.replay.source_span_id"),
     replayMode: stringAttribute(span, "reincarn8.replay.mode"),
   };
@@ -171,7 +174,7 @@ function jsonBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), "utf8");
 }
 
-function toOutline(span: IngestSpan): SpanOutline {
+function toOutline(span: IngestSpan): StoredSpanOutline {
   const { input, output, attributes, ...rest } = structuredClone(span);
   const hasInput = Object.prototype.hasOwnProperty.call(span, "input");
   const hasOutput = Object.prototype.hasOwnProperty.call(span, "output");
@@ -182,6 +185,7 @@ function toOutline(span: IngestSpan): SpanOutline {
     payloadBytes:
       (hasInput ? jsonBytes(input) : 0) + (hasOutput ? jsonBytes(output) : 0) + jsonBytes(attributes),
     replayMode: textAttribute(span, "reincarn8.replay.mode"),
+    signalFacts: signalFacts(span),
   };
 }
 

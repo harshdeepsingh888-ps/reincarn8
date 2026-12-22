@@ -925,6 +925,48 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(await getTraceOutline(await newProject(), traceId, { repository: tracing }), null);
   });
 
+  test("failure signals: the outline's SQL facts give the same signals as the full spans", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const rootId = newSpanId();
+    const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+    let next = 0;
+    const child = (fields: Record<string, unknown>) => {
+      next += 1;
+      return { traceId, spanId: newSpanId(), parentSpanId: rootId, status: "ok", startTime: at(next * 2), endTime: at(next * 2 + 1), ...fields };
+    };
+    const marker = { "reincarn8.truncated": true, limitBytes: 100, preview: "[{\"role\"…" };
+    const spans = [
+      { traceId, spanId: rootId, name: "agent", kind: "agent", status: "ok", startTime: at(0), endTime: at(100) },
+      // JSONB orders keys: the same input written two ways is one input.
+      child({ name: "get_weather", kind: "tool", input: { city: "Oslo", days: 2 } }),
+      child({ name: "get_weather", kind: "tool", input: { days: 2, city: "Oslo" } }),
+      child({ name: "get_weather", kind: "tool", input: { city: "Oslo", days: 2 } }),
+      // Truncated without the whole input's hash: never compared.
+      child({ name: "chat", kind: "llm", input: marker }),
+      child({ name: "chat", kind: "llm", input: marker }),
+      child({ name: "chat", kind: "llm", input: marker }),
+      child({ name: "search", kind: "tool", input: "rain in Oslo" }),
+      child({ name: "lookup", kind: "tool", input: "{\"city\": \"Os" }),
+      child({ name: "chat", kind: "llm", input: [{ role: "user", content: "a" }], output: [{ type: "function_call", call_id: "c", name: "f", arguments: "{oops" }] }),
+      child({ name: "chat", kind: "llm", input: [{ role: "user", content: "b" }], output: { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "f", arguments: "{\"ok\": 1}" } }] } }),
+    ];
+    await tracing.ingestSpans(projectId, validated(spans));
+
+    const outline = await getTraceOutline(projectId, traceId, { repository: tracing });
+    const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+    assert.ok(outline !== null && detail !== null);
+    const ids = spans.map((span) => span.spanId);
+    assert.deepEqual(
+      detail.signals.map((signal) => [signal.kind, signal.spanIds]),
+      [
+        ["repeated_tool_call", ids.slice(1, 4)],
+        ["malformed_tool_arguments", [ids[8], ids[9]]],
+      ],
+    );
+    assert.deepEqual(outline.signals, detail.signals);
+  });
+
   test("getSpan reads one span by id, only within its trace and project", async () => {
     const projectId = await newProject();
     const other = await newProject();
@@ -1275,6 +1317,56 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     const nullVsAbsent = result.diff.rows.find((row) => row.base?.name === "null-vs-absent");
     assert.equal(nullVsAbsent?.base?.hasOutput, true);
     assert.equal(nullVsAbsent?.head?.hasOutput, false);
+  });
+
+  test("the diff classes divergences from the llm outputs' tool calls it reads", async () => {
+    const projectId = await newProject();
+    const [base, head] = [newTraceId(), newTraceId()];
+    const chat = (traceId: TraceId, spanId: string, second: number, output: unknown) => ({
+      traceId,
+      spanId,
+      parentSpanId: "d000000000000001",
+      name: "chat",
+      kind: "llm",
+      status: "ok",
+      startTime: `2026-06-01T00:00:0${second}.000Z`,
+      endTime: `2026-06-01T00:00:0${second}.500Z`,
+      input: [{ role: "user", content: "rain?" }],
+      output,
+    });
+    const call = (text: string, name: string, args: string) => ({
+      role: "assistant",
+      content: text,
+      tool_calls: [{ id: "c", type: "function", function: { name, arguments: args } }],
+    });
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        rootSpan(base, {}),
+        chat(base, "d000000000000002", 1, call("Checking.", "get_weather", '{"city":"Oslo","days":2}')),
+        chat(base, "d000000000000003", 2, call("Again.", "get_weather", '{"city":"Oslo"}')),
+        chat(base, "d000000000000004", 3, call("Once more.", "get_weather", "{}")),
+        chat(base, "d000000000000005", 4, "Sunny."),
+        rootSpan(head, {}),
+        chat(head, "d000000000000002", 1, call("Let me look.", "get_weather", '{ "days": 2, "city": "Oslo" }')),
+        chat(head, "d000000000000003", 2, call("Again.", "get_weather", '{"city":"Bergen"}')),
+        chat(head, "d000000000000004", 3, call("Once more.", "search", "{}")),
+        chat(head, "d000000000000005", 4, "It is sunny."),
+      ]),
+    );
+
+    const result = await getDiff(projectId, base, head, { repository: tracing });
+    assert.ok(result.ok);
+    assert.deepEqual(
+      result.diff.rows.slice(1).map((row) => [row.state, row.divergence]),
+      [
+        ["changed", "wording"],
+        ["changed", "arguments"],
+        ["changed", "path"],
+        ["changed", "wording"],
+      ],
+    );
+    assert.equal(result.diff.summary.firstNonWordingDivergence, "d000000000000003:d000000000000003");
   });
 
   test("getDiff is not found for another project's trace", async () => {

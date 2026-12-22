@@ -191,6 +191,28 @@ function Attributes({ attributes }: { attributes: SpanDetail["attributes"] }) {
   );
 }
 
+/** docs/OTLP.md, "Capturing prompts and responses". */
+export const CAPTURING_CONTENT_DOCS =
+  "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md#capturing-prompts-and-responses";
+
+/**
+ * An llm span from an OTLP trace (no sequence) with neither input nor output:
+ * many instrumentations record no message content unless told to.
+ */
+function NoContentHint({ span }: { span: SpanDetail }) {
+  if (span.kind !== "llm" || span.sequence !== null || "input" in span || "output" in span) {
+    return null;
+  }
+  return (
+    <p role="note" className="mb-1 text-xs text-gray-500 dark:text-gray-400">
+      No prompt or response was recorded: the instrumentation didn&apos;t capture message content.{" "}
+      <a href={CAPTURING_CONTENT_DOCS} target="_blank" rel="noreferrer" className="underline">
+        Capturing prompts and responses
+      </a>
+    </p>
+  );
+}
+
 function TruncationNotice({ attributes }: { attributes: SpanDetail["attributes"] }) {
   const fields = attributes[TRUNCATED_FIELDS_ATTRIBUTE];
   if (!Array.isArray(fields) || fields.length === 0) {
@@ -307,6 +329,7 @@ export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
       ) : (
         <div className="mt-3">
           <TruncationNotice attributes={detail.data.attributes} />
+          <NoContentHint span={detail.data} />
           <Payload key={`${span.spanId}-input`} span={detail.data} field="input" />
           <Payload key={`${span.spanId}-output`} span={detail.data} field="output" />
           <Attributes attributes={detail.data.attributes} />

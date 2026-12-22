@@ -1,5 +1,7 @@
 import { NotFoundError } from "../../shared/errors";
 import type { JsonObject, JsonValue } from "../../shared/json";
+import type { DivergenceClass, ToolCall } from "./divergence";
+import type { Signal } from "./signals";
 
 export type ProjectId = string;
 /** 32 lowercase hex characters, the OpenTelemetry trace id format. */
@@ -242,6 +244,8 @@ export interface TraceDetail {
   spans: SpanNode[];
   /** Spans whose parent has not arrived (yet), each with its subtree. */
   orphans: SpanNode[];
+  /** Rule-based failure flags on the trace's spans (see signals.ts). */
+  signals: Signal[];
 }
 
 /** GET /v1/traces/:traceId?payloads=false: the tree without payloads. */
@@ -249,6 +253,8 @@ export interface TraceOutline {
   trace: TraceSummary;
   spans: SpanOutlineNode[];
   orphans: SpanOutlineNode[];
+  /** As TraceDetail's, the same for both forms. */
+  signals: Signal[];
 }
 
 /** One span of a cassette: a stored span with its usage grouped. */
@@ -319,6 +325,8 @@ export interface DiffSpan {
   inputHash: string | null;
   /** MD5 of the stored output; null when output was not recorded. */
   outputHash: string | null;
+  /** An llm span's tool calls (see divergence.ts); null for other kinds, or when unknown. */
+  toolCalls: ToolCall[] | null;
   /** reincarn8.replay.source_span_id: the recorded span a replayed span stands for. */
   replaySourceSpanId: string | null;
   /** reincarn8.replay.mode: cached, live or blocked. */
@@ -382,6 +390,12 @@ export interface DiffRow {
   head: SpanBrief | null;
   state: DiffState;
   changes: DiffChange[];
+  /**
+   * How much the difference matters, for changed, added and removed rows
+   * (see divergence.ts): status, path, arguments or wording. Null for the
+   * others.
+   */
+  divergence: DivergenceClass | null;
   /** head − base, for rows with both sides. */
   deltas: DiffNumbers;
 }
@@ -400,6 +414,14 @@ export interface DiffSummary {
    * removed and has no such row below it: where the runs first part.
    */
   firstDivergence: string | null;
+  /** Rows of each divergence class. */
+  divergences: Record<DivergenceClass, number>;
+  /**
+   * As firstDivergence, counting only rows whose class is not wording:
+   * where the runs first take another path, call a tool differently or
+   * fail differently.
+   */
+  firstNonWordingDivergence: string | null;
 }
 
 /** GET /v1/diff?base=&head=. */

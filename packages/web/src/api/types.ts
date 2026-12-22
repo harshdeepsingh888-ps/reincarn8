@@ -117,10 +117,28 @@ export interface SpanOutlineNode extends SpanBase {
   children: SpanOutlineNode[];
 }
 
+export type SignalKind =
+  | "repeated_tool_call"
+  | "repeated_llm_call"
+  | "provider_error"
+  | "turn_limit"
+  | "malformed_tool_arguments";
+
+/** A rule-based failure flag (docs/INGESTION_API.md, "Failure signals"). */
+export interface Signal {
+  /** One of SignalKind, or a kind added by a newer server. */
+  kind: SignalKind | (string & {});
+  /** The span to look at first, then the others it is about. */
+  spanIds: string[];
+  message: string;
+}
+
 export interface TraceOutline {
   trace: TraceSummary;
   spans: SpanOutlineNode[];
   orphans: SpanOutlineNode[];
+  /** Absent from a server before failure signals. */
+  signals?: Signal[];
 }
 
 /**
@@ -179,6 +197,9 @@ export interface DiffNumbers {
   costSource?: CostSource | null;
 }
 
+/** How much a divergence matters (docs/INGESTION_API.md, GET /v1/diff). */
+export type DivergenceClass = "status" | "path" | "arguments" | "wording";
+
 export interface DiffRow {
   key: string;
   depth: number;
@@ -186,6 +207,8 @@ export interface DiffRow {
   head: SpanBrief | null;
   state: DiffState;
   changes: DiffChange[];
+  /** Absent from a server before divergence classes. */
+  divergence?: DivergenceClass | null;
   deltas: DiffNumbers;
 }
 
@@ -198,6 +221,9 @@ export interface TraceDiff {
     totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
     saved: DiffNumbers | null;
     firstDivergence: string | null;
+    /** Absent from a server before divergence classes, as is the next field. */
+    divergences?: Record<DivergenceClass, number>;
+    firstNonWordingDivergence?: string | null;
   };
   rows: DiffRow[];
 }

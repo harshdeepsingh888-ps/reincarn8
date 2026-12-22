@@ -144,7 +144,8 @@ export function ConnectPage() {
             className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 font-mono text-sm dark:border-gray-700 dark:bg-gray-900"
           />
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-            Create one with <code>npm run keys:create -- --project &quot;my-agent&quot;</code>.
+            The server printed one in its log when it first started (&ldquo;your first API
+            key&rdquo;). Create more with <code>npm run keys:create -- --project &quot;my-agent&quot;</code>.
             It is kept in this browser&apos;s local storage until you disconnect.
           </p>
         </div>

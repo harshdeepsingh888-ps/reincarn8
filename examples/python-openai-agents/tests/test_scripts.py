@@ -65,3 +65,18 @@ def test_the_api_is_called_at_127_0_0_1_and_the_viewer_opened_at_localhost(monke
 def test_another_servers_address_is_used_as_it_is(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("REINCARN8_BASE_URL", f"{url}/")
     assert config.base_url() == config.viewer_url() == url
+
+
+def test_the_viewer_link_comes_first_then_the_replay_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REINCARN8_BASE_URL", raising=False)
+    monkeypatch.setattr(main, "interpreter", lambda: "python")
+    trace = "e1d55672316a44ac0881f7b9636d65bb"
+    assert main.run_summary(trace, 4, 0) == [
+        f"Trace ID: {trace} (4 spans sent, 0 dropped)",
+        "",
+        "Open it in the web UI:",
+        f"  http://localhost:4000/traces/{trace}",
+        "",
+        "Or replay it from the failed get_weather call, with the weather API fixed:",
+        f"  python replay.py {trace}",
+    ]

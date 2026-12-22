@@ -202,6 +202,9 @@ def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/te
   the test with `CassetteMismatch`.
 - **Reports:** with `REINCARN8_REPORT_DIR` set, each run writes a JSON report there.
 - **Async:** use `acassette_test`, or `await reincarn8_cassette.arun(fn)`.
+- **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
+  returned and which tools it called. There are also `output_equals`, `tool_not_called` and `satisfies`, all in
+  `reincarn8.testing`. Divergences still fail.
 
 ## OpenAI Agents SDK
 

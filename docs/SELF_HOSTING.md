@@ -33,17 +33,28 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
    docker compose -f docker-compose.full.yml up -d --build
    ```
 
-3. Create an API key for a project:
+3. Copy the first API key from the server's log:
 
    ```bash
-   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+   docker compose -f docker-compose.full.yml logs server
    ```
 
-Open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`.
+   On its first start, the server makes a key for the project `default` and prints it once:
+
+   ```text
+   Reincarn8: your first API key (shown once, save it now): at_...
+   Open the UI already connected: http://localhost:4000/connect#key=at_...
+   ```
+
+   Copy the key, or open the link: it saves the key in the viewer and opens the trace list. If you set `REINCARN8_PORT`, use that port in the link.
+
+Or open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`.
 
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
 - If they fail, it exits without starting, and Compose restarts it.
+- Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another with `npm run keys:create`.
+- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. Revoke it (see [Revoking a key](#revoking-a-key)) if others can read your logs.
 
 `npm run self-host:smoke` runs the whole path, the same as CI does:
 1. builds and starts the stack;
@@ -65,6 +76,7 @@ What happens on start:
 | `REINCARN8_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
+| `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [Quick start](#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
 
 `docker-compose.full.yml` reads two more variables:
@@ -227,4 +239,4 @@ These notes describe how the pieces map onto each platform. They have not been t
   - `fly launch` detects the `Dockerfile`. Set `internal_port = 4000` and a check on `/healthz` in `fly.toml`.
   - Create a Postgres database, attach it (`fly postgres attach`), which sets `DATABASE_URL`, and set `MIGRATE_ON_START=1` as a secret or env value.
 
-On each platform, create keys with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.
+On each platform, the first start prints an API key in the service's log. Its link names `localhost`, so use the key, or put your service's address in the link. Create more keys with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.
