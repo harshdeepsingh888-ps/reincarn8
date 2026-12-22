@@ -1,9 +1,11 @@
 # Reincarn8 and its database, for self-hosting (docs/SELF_HOSTING.md):
 #
 #   docker compose -f docker-compose.full.yml up -d --build
-#   docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project my-app
+#   docker compose -f docker-compose.full.yml logs server
 #
-# Then open http://localhost:4000. Set POSTGRES_PASSWORD (in the shell or an
+# The first start prints an API key and a link that opens the UI already
+# connected; npm run keys:create (with exec server) makes more. Or open
+# http://localhost:4000. Set POSTGRES_PASSWORD (in the shell or an
 # .env file next to this file) before the first start; the database keeps it.
 # docker-compose.yml, beside this file, is the development database only.
 name: reincarn8-selfhost

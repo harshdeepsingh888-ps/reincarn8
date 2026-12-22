@@ -41,6 +41,9 @@ Authorization: Bearer at_<43 characters>
 - **Key format:** `at_` followed by 32 random bytes in base64url, 46
   characters in all. The server stores only a SHA-256 hash and the first
   11 characters (for display).
+- **The first key:** when the database has never had a key, the server
+  makes one for the project `default` once it listens, and prints it once
+  (`REINCARN8_FIRST_KEY=off` turns this off).
 - **Creating a key:** `npm run keys:create -- --project "<name>"`. This
   creates the project if it does not exist yet. The key is printed once and
   cannot be shown again.
