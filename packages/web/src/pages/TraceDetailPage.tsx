@@ -8,6 +8,7 @@ import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
+import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
@@ -319,6 +320,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         )}
       </header>
 
+      <SignalsStrip signals={outline.signals} onSelect={reveal} />
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section
           aria-label="Span tree and timeline"

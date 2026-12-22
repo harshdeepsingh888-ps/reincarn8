@@ -117,10 +117,28 @@ export interface SpanOutlineNode extends SpanBase {
   children: SpanOutlineNode[];
 }
 
+export type SignalKind =
+  | "repeated_tool_call"
+  | "repeated_llm_call"
+  | "provider_error"
+  | "turn_limit"
+  | "malformed_tool_arguments";
+
+/** A rule-based failure flag (docs/INGESTION_API.md, "Failure signals"). */
+export interface Signal {
+  /** One of SignalKind, or a kind added by a newer server. */
+  kind: SignalKind | (string & {});
+  /** The span to look at first, then the others it is about. */
+  spanIds: string[];
+  message: string;
+}
+
 export interface TraceOutline {
   trace: TraceSummary;
   spans: SpanOutlineNode[];
   orphans: SpanOutlineNode[];
+  /** Absent from a server before failure signals. */
+  signals?: Signal[];
 }
 
 /**

@@ -531,7 +531,7 @@ The API never confirms that a trace exists outside the caller's project.
 **200 OK.**
 
 ```json
-{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ] }
+{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ], "signals": [ <signal>, ... ] }
 ```
 
 | Field | Meaning |
@@ -539,6 +539,7 @@ The API never confirms that a trace exists outside the caller's project.
 | `trace` | The [trace summary](#trace-summary) |
 | `spans` | Root spans (no `parentSpanId`), each with its subtree |
 | `orphans` | Spans whose parent has not arrived (yet), each with its subtree. Spans are never dropped: once the parent arrives, they move into the tree |
+| `signals` | [Failure signals](#failure-signals): rule-based flags on the trace's spans, often empty. The same with and without `payloads=false` |
 
 **Span nodes:**
 
@@ -573,6 +574,27 @@ The API never confirms that a trace exists outside the caller's project.
 **Size:** v1 returns the whole trace in one response, with no pagination
 of spans inside a trace. Add `?payloads=false` for a response without
 the prompts and responses, and fetch those one span at a time.
+
+#### Failure signals
+
+Cheap flags, computed by rules when the trace is read (no LLM, nothing
+stored), that point at the spans worth reading first. Each is
+`{ "kind": <string>, "spanIds": [ <span id>, ... ], "message": <string> }`:
+`spanIds` lists the span to look at first first, and `message` is a
+sentence for a person. The rules are conservative: a normal run, retries
+included, raises none. Signals are ordered by when their first span
+started.
+
+| `kind` | When |
+| --- | --- |
+| `repeated_tool_call` | One tool called 3 or more times in a row under one parent with identical input, each call succeeding and starting after the one before it ended. A retry after a failure, and calls that overlap, do not count |
+| `repeated_llm_call` | The same: an `llm` span's identical input sent 3 or more times in a row under one parent (a stuck loop) |
+| `provider_error` | `llm` spans that failed on the provider, not the agent: a rate limit (429), an overloaded provider (529), a 5xx, a timeout, a content filter or a refusal. Read from `error.type` (the provider SDKs' class names, such as `RateLimitError` and `OverloadedError`, module prefix ignored), else from `error.message`. One signal per kind of failure, listing every such span |
+| `turn_limit` | A run stopped by its framework's turn or step limit: `MaxTurnsExceeded` / `MaxTurnsExceededError` (OpenAI Agents SDK, "Max turns (N) exceeded"), `GraphRecursionError` (LangGraph, "Recursion limit of N reached"). The deepest span with the error comes first |
+| `malformed_tool_arguments` | Tool-call arguments that should be JSON and are not: a text `arguments` in an `llm` span's output (OpenAI Chat, Responses, GenAI `tool_call` parts), or a `tool` span's text input that starts with `{` or `[`. Empty arguments, free-text tool input and truncated payloads are not flagged |
+
+An input truncated by the SDK without the whole input's `sha256` is
+never compared, since two different inputs could share a preview.
 
 ### Cost notes
 

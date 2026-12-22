@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
+import { hasMalformedArguments, type SignalFacts } from "./signals";
 import { COST_NOTES } from "./types";
 import type {
   CostNote,
@@ -26,9 +27,12 @@ export interface StoredTrace {
   spans: StoredSpan[];
 }
 
+/** An outline span with what the failure signals need of its payloads. */
+export type StoredSpanOutline = SpanOutline & { signalFacts: SignalFacts };
+
 export interface StoredTraceOutline {
   trace: TraceSummary;
-  spans: SpanOutline[];
+  spans: StoredSpanOutline[];
 }
 
 /** Every method is scoped to one project: no query can read another's rows. */
@@ -381,6 +385,16 @@ const GET_SPANS_SQL = `
  * as its JSON text. A JSON null reads "null", not as no mode, because the
  * estimator and the unpriced count take any value but "live" as a replay
  * step.
+ *
+ * The last three columns are what the failure signals need of the payloads
+ * (see signals.ts), without reading them all: the MD5 of an llm or tool
+ * span's input (none for a truncated input without the whole one's
+ * sha256), a tool span's input when it is text, and an llm span's output
+ * only when it holds a text `arguments` (a tool call's). The payload
+ * columns are json, which keeps the text the client sent (migration 006),
+ * so they are read as jsonb here: its text form orders keys and spaces
+ * them one way, so equal inputs hash alike and the pattern matches however
+ * the JSON was written.
  */
 const GET_SPAN_OUTLINES_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
@@ -392,7 +406,13 @@ const GET_SPAN_OUTLINES_SQL = `
          CASE jsonb_typeof(attributes->'reincarn8.replay.mode')
            WHEN 'string' THEN attributes->>'reincarn8.replay.mode'
            ELSE (attributes->'reincarn8.replay.mode')::text
-         END AS replay_mode
+         END AS replay_mode,
+         CASE WHEN kind IN ('llm', 'tool') AND input IS NOT NULL
+                   AND NOT (json_typeof(input) = 'object' AND input::jsonb ? 'reincarn8.truncated' AND NOT input::jsonb ? 'sha256')
+              THEN md5(input::jsonb::text)
+         END AS input_hash,
+         CASE WHEN kind = 'tool' AND json_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
+         CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -496,6 +516,9 @@ interface SpanRow {
 type SpanOutlineRow = Omit<SpanRow, "input" | "output" | "attributes"> & {
   payload_bytes: string;
   replay_mode: string | null;
+  input_hash: string | null;
+  tool_input_text: string | null;
+  llm_output_with_arguments: JsonValue | null;
 };
 
 /**
@@ -623,7 +646,7 @@ function toStoredSpan(row: SpanRow): StoredSpan {
   return span;
 }
 
-function toSpanOutline(row: SpanOutlineRow): SpanOutline {
+function toSpanOutline(row: SpanOutlineRow): StoredSpanOutline {
   return {
     traceId: row.trace_id,
     spanId: row.span_id,
@@ -646,6 +669,10 @@ function toSpanOutline(row: SpanOutlineRow): SpanOutline {
     hasOutput: row.has_output,
     payloadBytes: Number(row.payload_bytes),
     replayMode: row.replay_mode,
+    signalFacts: {
+      inputKey: row.input_hash,
+      malformedArguments: hasMalformedArguments(row.kind, row.tool_input_text, row.llm_output_with_arguments ?? undefined),
+    },
   };
 }
 
