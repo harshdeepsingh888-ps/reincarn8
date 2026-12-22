@@ -249,3 +249,76 @@ describe("parseArguments", () => {
     expect(parseArguments(undefined)).toBeNull();
   });
 });
+
+describe("OpenTelemetry GenAI messages (semantic-conventions-genai v0.1.0)", () => {
+  // An OTLP chat span's input as the server stores it: gen_ai.system_instructions
+  // first, then gen_ai.input.messages, structured or parsed from JSON text.
+  const input: JsonValue = [
+    { role: "system", parts: [{ type: "text", content: "You are a weather assistant." }] },
+    { role: "user", parts: [{ type: "text", content: "Will it rain in Oslo?" }] },
+    {
+      role: "assistant",
+      parts: [
+        { type: "reasoning", content: "Check the forecast." },
+        {
+          type: "tool_call",
+          id: "call_1",
+          name: "get_weather",
+          arguments: { city: "Oslo", options: { units: "metric", days: 2 } },
+        },
+      ],
+    },
+    {
+      role: "tool",
+      parts: [{ type: "tool_call_response", id: "call_1", response: { rainMm: 3.5 } }],
+    },
+    {
+      role: "user",
+      parts: [
+        { type: "uri", modality: "image", uri: "https://example.com/radar.png" },
+        { type: "blob", modality: "audio", mime_type: "audio/wav" },
+        { type: "server_tool_call", id: "s1", name: "web_search", server_tool_call: { type: "web_search", query: "Oslo" } },
+        { type: "something_new", value: 1 },
+      ],
+    },
+  ];
+
+  it("reads the system message, text, reasoning, nested tool arguments and tool responses", () => {
+    const transcript = parseTranscript(input, "input");
+    expect(transcript?.format).toBe("otel-genai");
+    expect(roles(transcript)).toEqual(["system", "user", "assistant", "tool", "user"]);
+    expect(transcript?.messages[0]?.parts).toEqual([{ type: "text", text: "You are a weather assistant." }]);
+    expect(transcript?.messages[2]?.parts).toEqual([
+      { type: "thinking", text: "Check the forecast." },
+      { type: "tool_call", id: "call_1", name: "get_weather", arguments: { city: "Oslo", options: { units: "metric", days: 2 } } },
+    ]);
+    expect(transcript?.messages[3]?.parts).toEqual([
+      { type: "tool_result", toolCallId: "call_1", isError: false, parts: [{ type: "other", label: "response", value: { rainMm: 3.5 } }] },
+    ]);
+    expect(transcript?.messages[4]?.parts).toEqual([
+      { type: "image" },
+      { type: "other", label: "blob", value: { type: "blob", modality: "audio", mime_type: "audio/wav" } },
+      { type: "tool_call", id: "s1", name: "web_search", arguments: { type: "web_search", query: "Oslo" } },
+      { type: "other", label: "something_new", value: { type: "something_new", value: 1 } },
+    ]);
+  });
+
+  it("reads output messages, and tool arguments sent as JSON text", () => {
+    const output: JsonValue = [
+      {
+        role: "assistant",
+        parts: [
+          { type: "text", content: "Yes, take an umbrella." },
+          { type: "tool_call", id: "call_2", name: "notify", arguments: '{"channel":"sms"}' },
+        ],
+        finish_reason: "stop",
+      },
+    ];
+    const transcript = parseTranscript(output, "output");
+    expect(transcript?.format).toBe("otel-genai");
+    expect(transcript?.messages[0]?.parts).toEqual([
+      { type: "text", text: "Yes, take an umbrella." },
+      { type: "tool_call", id: "call_2", name: "notify", arguments: { channel: "sms" } },
+    ]);
+  });
+});

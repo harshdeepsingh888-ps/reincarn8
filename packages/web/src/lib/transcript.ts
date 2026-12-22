@@ -15,12 +15,18 @@ import type { JsonObject, JsonValue } from "../api/types";
  *   a string or items; output the response's output items (message,
  *   function_call, reasoning). A stream abandoned early records the text
  *   received so far as a plain string.
+ * - OpenTelemetry GenAI messages, as OTLP spans carry them
+ *   (gen_ai.input.messages, gen_ai.output.messages; semantic-conventions-genai
+ *   v0.1.0): an array of `{ role, parts }`. Parts are text, reasoning,
+ *   tool_call, tool_call_response, their server_ forms, transcription, and
+ *   blob, file and uri media. The server puts gen_ai.system_instructions
+ *   first, as a system message.
  *
  * Anything else returns null, and the viewer falls back to the JSON tree.
  * The result holds text only: nothing here is ever rendered as HTML.
  */
 
-export type TranscriptFormat = "openai-chat" | "anthropic" | "openai-responses" | "text";
+export type TranscriptFormat = "openai-chat" | "anthropic" | "openai-responses" | "otel-genai" | "text";
 
 export type TranscriptPart =
   | { type: "text"; text: string }
@@ -150,6 +156,55 @@ function parseBlock(block: JsonValue): TranscriptPart {
   }
 }
 
+/** One part of an OpenTelemetry GenAI message; a type not listed shows as it is. */
+function parseGenAiPart(part: JsonValue): TranscriptPart {
+  if (!isObject(part) || typeof part.type !== "string") {
+    return { type: "other", label: "part", value: part };
+  }
+  switch (part.type) {
+    case "text":
+    case "transcription":
+      return typeof part.content === "string"
+        ? { type: "text", text: part.content }
+        : { type: "other", label: part.type, value: part };
+    case "reasoning":
+      return { type: "thinking", text: stringOrNull(part.content) ?? "" };
+    case "tool_call":
+    case "server_tool_call":
+      return {
+        type: "tool_call",
+        id: stringOrNull(part.id),
+        name: stringOrNull(part.name) ?? "(unnamed tool)",
+        arguments: parseArguments(part.type === "tool_call" ? part.arguments : part.server_tool_call),
+      };
+    case "tool_call_response":
+    case "server_tool_call_response": {
+      const response = part.type === "tool_call_response" ? part.response : part.server_tool_call_response;
+      return {
+        type: "tool_result",
+        toolCallId: stringOrNull(part.id),
+        isError: false,
+        parts: [
+          typeof response === "string"
+            ? { type: "text", text: response }
+            : { type: "other", label: "response", value: response ?? null },
+        ],
+      };
+    }
+    case "blob":
+    case "file":
+    case "uri":
+      // Never fetched or displayed: payload URLs are untrusted.
+      return part.modality === "image" ? { type: "image" } : { type: "other", label: part.type, value: part };
+    default:
+      return { type: "other", label: part.type, value: part };
+  }
+}
+
+function isGenAiMessage(message: JsonValue): boolean {
+  return isObject(message) && Array.isArray(message.parts) && message.content === undefined;
+}
+
 function parseContent(content: JsonValue | undefined): TranscriptPart[] {
   if (content === undefined || content === null) {
     return [];
@@ -197,7 +252,10 @@ function parseMessage(value: JsonValue): TranscriptMessage {
   if (!isObject(value) || typeof value.role !== "string") {
     return fail();
   }
-  const parts = parseContent(value.content);
+  const parts =
+    isGenAiMessage(value) && Array.isArray(value.parts)
+      ? value.parts.map(parseGenAiPart)
+      : parseContent(value.content);
   if (typeof value.refusal === "string" && value.refusal !== "") {
     parts.push({ type: "refusal", text: value.refusal });
   }
@@ -276,6 +334,9 @@ function isResponsesItemList(items: readonly JsonValue[]): boolean {
 }
 
 function chatFormat(messages: readonly JsonValue[], hasSystemField: boolean): TranscriptFormat {
+  if (!hasSystemField && messages.length > 0 && messages.every(isGenAiMessage)) {
+    return "otel-genai";
+  }
   return hasSystemField || hasBlockTypes(messages, ANTHROPIC_BLOCKS) ? "anthropic" : "openai-chat";
 }
 
@@ -362,5 +423,6 @@ export const FORMAT_LABELS: Record<TranscriptFormat, string> = {
   "openai-chat": "Chat messages",
   anthropic: "Anthropic messages",
   "openai-responses": "OpenAI Responses",
+  "otel-genai": "OpenTelemetry GenAI messages",
   text: "Text",
 };

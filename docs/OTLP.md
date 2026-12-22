@@ -111,6 +111,23 @@ The attribute names were checked against the OpenInference specification and its
 
 When a span carries both GenAI (`gen_ai.*`) and OpenInference attributes, as with OpenInference's `OPENINFERENCE_ENABLE_GENAI_SEMCONV`, each field comes from `gen_ai.*` first. The OpenInference attributes that were not used stay in the attributes.
 
+## Capturing prompts and responses
+
+Most instrumentations record the calls, models and token counts by default, but some leave out the prompts and responses, because they can hold personal or sensitive data. Then an `llm` span has no input or output, and the viewer says so. Turn content capture on in the instrumentation; Reincarn8 has nothing to set. These settings were checked in each project's documentation on 2026-12-23, for the versions named.
+
+- **OpenTelemetry GenAI instrumentations for Python** (`opentelemetry-instrumentation-openai-v2` 2.4b0). Off by default. To record content on spans, opt in to the latest GenAI conventions and choose spans:
+
+  ```sh
+  export OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental
+  export OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=span_only
+  ```
+
+  `span_and_event` records it on events too. Without the opt-in, `true` records content on log events only, which Reincarn8 does not receive.
+- **OpenTelemetry GenAI instrumentations for JavaScript** (`@opentelemetry/instrumentation-openai` 0.25.0). Off by default (`no_content`). Pass `captureContent: 'span_only'` to the instrumentation, or set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT=SPAN_ONLY`. The older boolean values no longer turn it on.
+- **Vercel AI SDK** ([telemetry documentation](https://github.com/vercel/ai/blob/c8bde59/content/docs/03-ai-sdk-core/60-telemetry.mdx) at `c8bde59`, for `ai` 7.1.18). Inputs and outputs are recorded by default once telemetry is on for a call. `recordInputs: false` or `recordOutputs: false` in the call's telemetry settings turns them off, so check that neither is set.
+- **OpenInference** (specification at [`bbb1f6d`](https://github.com/Arize-ai/openinference/blob/bbb1f6d117977913c112287f0c0bf91dccd871ae/spec/configuration/trace-config.md)). Recorded by default. `OPENINFERENCE_HIDE_INPUTS`, `OPENINFERENCE_HIDE_OUTPUTS`, `OPENINFERENCE_HIDE_INPUT_MESSAGES`, `OPENINFERENCE_HIDE_OUTPUT_MESSAGES`, `OPENINFERENCE_HIDE_INPUT_TEXT` and `OPENINFERENCE_HIDE_OUTPUT_TEXT` hide them: unset them, or set them to `false`. A `TraceConfig` passed in code takes precedence over these variables.
+- **OpenLLMetry** (Traceloop's documentation, [`openllmetry/privacy/traces.mdx`](https://github.com/traceloop/docs/blob/abd8e4a/openllmetry/privacy/traces.mdx) at `abd8e4a`). Prompts, completions and embeddings are recorded by default. `TRACELOOP_TRACE_CONTENT=false` turns them off, as does `traceContent: false` in `Traceloop.initialize` or a workflow's options in JavaScript: unset the variable, or remove the option.
+
 ## What the server answers
 
 | Case | Status | Body |
@@ -145,11 +162,11 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `startTime`, `endTime` | `startTimeUnixNano`, `endTimeUnixNano`, stored to the millisecond |
 | `status` | `status.code` 2 (ERROR) → `error`; OK and UNSET → `ok` |
 | `error` | The `exception` event: `exception.type`, `exception.message` and `exception.stacktrace`. With no such event, a failed span's `status.message` |
-| `kind` | `gen_ai.operation.name`: `chat`, `text_completion` and `generate_content` → `llm`; `execute_tool` → `tool`; `invoke_agent` and `create_agent` → `agent`; `embeddings` → `retrieval`. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. With neither (or an `ai.operationId` not listed), OpenInference's `openinference.span.kind`: `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. Anything else, `CHAIN` included → `function` |
+| `kind` | `gen_ai.operation.name` ([semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai) v0.1.0): `chat`, `text_completion`, `generate_content` and `realtime_inference` → `llm`; `execute_tool` → `tool`; `invoke_agent`, `create_agent` and `invoke_workflow` → `agent`; `embeddings`, `retrieval` and `search_memory` → `retrieval`. The other values (`plan`, `invoke_runner`, `fetch_response`, `user_speech`, the memory operations such as `create_memory` and `delete_memory_store`, an `invoke_{framework_entrypoint}` name) → `function`, as does any value not listed. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. With neither (or an `ai.operationId` not listed), OpenInference's `openinference.span.kind`: `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. Anything else, `CHAIN` included → `function` |
 | `model` | `gen_ai.request.model`, else `gen_ai.response.model`, else `ai.model.id`, else OpenInference's `llm.model_name`, `llm.response.model_name` or `llm.request.model_name` |
 | `provider` | `gen_ai.provider.name`, else `gen_ai.system`, else `ai.model.provider`, else OpenInference's `llm.provider` (the host, such as `azure`), else `llm.system` |
 | `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`, else OpenInference's `llm.token_count.prompt` / `completion`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
-| `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`, else `input.value`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. Then OpenInference: an `llm` span's `llm.input_messages`, rebuilt into an array, else `input.value`. JSON text is parsed (see [OpenInference](#openinference-instrumentations)) |
+| `input` | Tools: `gen_ai.tool.call.arguments`, else `ai.toolCall.args`, else `input.value`. Other spans: `gen_ai.input.messages`, else `ai.prompt.messages`, else `ai.prompt`. With `gen_ai.input.messages`, a span's `gen_ai.system_instructions` comes first, as a message `{ "role": "system", "parts": [...] }`, and leaves the attributes; without it, the instructions stay an attribute. Then OpenInference: an `llm` span's `llm.input_messages`, rebuilt into an array, else `input.value`. JSON text is parsed (see [OpenInference](#openinference-instrumentations)) |
 | `output` | Tools: `gen_ai.tool.call.result`, else `ai.toolCall.result`, else `output.value`. Other spans: `gen_ai.output.messages`, else `ai.response.object`, `ai.response.text` or `ai.response.toolCalls`. Then OpenInference: an `llm` span's `llm.output_messages`, rebuilt into an array, else `output.value`. JSON text is parsed |
 | `attributes` | Every other span attribute, plus the resource's `service.name`. Other names for the cache counts and the served service tier, such as `gen_ai.usage.cache_write.input_tokens`, OpenInference's `llm.token_count.prompt_details.cache_read` and `openai.response.service_tier`, are also copied to the names Reincarn8 reads: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
 | `costUsd` | None: there is no standard attribute. For an `llm` span the server estimates it from the model's list price, counting the cache reads and writes, and the service tier, when present. See [COSTS.md](COSTS.md) |
@@ -157,7 +174,7 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 Attribute values are converted to JSON:
 - An `intValue` too large for a JSON number stays a string.
 - `bytesValue` stays base64.
-- Arrays and key-value lists become arrays and objects.
+- Arrays and key-value lists become arrays and objects. Since v0.1.0 the GenAI conventions send messages, system instructions and tool definitions this way; the JSON text that instrumentations sent before is parsed, so both store the same span.
 
 ## Limits and differences from the SDK
 
