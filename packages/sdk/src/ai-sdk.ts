@@ -12,6 +12,7 @@ import {
 } from "./llm/common";
 import type { RecordedLlmCall } from "./llm/replay";
 import { safeGet, toJsonValue } from "./serialize";
+import { tracedToolExecute } from "./tool-execute";
 import type { RecordingSpan, SpanContext, StartSpanRequest, Tracer } from "./tracer";
 import type { JsonObject } from "./types";
 
@@ -789,23 +790,9 @@ function tracedExecute(
   execute: Function,
   options: AiSdkOptions | undefined,
 ): (input: never, options: never) => unknown {
-  return function (this: unknown, ...args: unknown[]): unknown {
-    const tracer = resolveTracer(options);
-    if (!traced(tracer)) {
-      return Reflect.apply(execute, this, args);
-    }
-    const request: StartSpanRequest = {
-      name,
-      kind: "tool",
-      input: { value: args[0] },
-      newTrace: false,
-      returnsPromise: true,
-      canServe: true,
-    };
-    const run = () => tracer.run(request, () => Reflect.apply(execute, this, args));
-    // Where the model call that asked for this tool call was made: a
-    // streamed call's tools may run where that context is lost.
-    const parent = toolCallContext(tracer, read(args[1], "toolCallId"));
-    return parent === undefined ? run() : tracer.storage.run(parent, run);
-  };
+  // Where the model call that asked for this tool call was made: a
+  // streamed call's tools may run where that context is lost.
+  return tracedToolExecute(name, execute as (input: never, options: never) => unknown, options, (tracer, args) =>
+    toolCallContext(tracer, read(args[1], "toolCallId")),
+  );
 }
