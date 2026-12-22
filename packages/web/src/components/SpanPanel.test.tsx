@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, test } from "vitest";
 
@@ -44,7 +44,7 @@ describe("the span panel's hint when no content was captured", () => {
     for (const [overrides, payloads] of cases) {
       await showSpan(overrides, payloads);
       expect(screen.queryByText(HINT)).toBeNull();
-      document.body.innerHTML = "";
+      cleanup();
     }
   });
 });

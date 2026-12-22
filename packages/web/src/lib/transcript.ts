@@ -184,7 +184,11 @@ function parseGenAiPart(part: JsonValue): TranscriptPart {
         type: "tool_result",
         toolCallId: stringOrNull(part.id),
         isError: false,
-        parts: [typeof response === "string" ? { type: "text", text: response } : { type: "other", label: "response", value: response ?? null }],
+        parts: [
+          typeof response === "string"
+            ? { type: "text", text: response }
+            : { type: "other", label: "response", value: response ?? null },
+        ],
       };
     }
     case "blob":
@@ -248,7 +252,10 @@ function parseMessage(value: JsonValue): TranscriptMessage {
   if (!isObject(value) || typeof value.role !== "string") {
     return fail();
   }
-  const parts = isGenAiMessage(value) && Array.isArray(value.parts) ? value.parts.map(parseGenAiPart) : parseContent(value.content);
+  const parts =
+    isGenAiMessage(value) && Array.isArray(value.parts)
+      ? value.parts.map(parseGenAiPart)
+      : parseContent(value.content);
   if (typeof value.refusal === "string" && value.refusal !== "") {
     parts.push({ type: "refusal", text: value.refusal });
   }
@@ -327,7 +334,7 @@ function isResponsesItemList(items: readonly JsonValue[]): boolean {
 }
 
 function chatFormat(messages: readonly JsonValue[], hasSystemField: boolean): TranscriptFormat {
-  if (!hasSystemField && messages.every(isGenAiMessage)) {
+  if (!hasSystemField && messages.length > 0 && messages.every(isGenAiMessage)) {
     return "otel-genai";
   }
   return hasSystemField || hasBlockTypes(messages, ANTHROPIC_BLOCKS) ? "anthropic" : "openai-chat";
