@@ -14,8 +14,8 @@ import type { SpanOutlineNode } from "../api/types";
  * it (an orphan, or under a second root) cannot be replayed from, and nor
  * can a span with no sequence: it was recorded by an SDK from before
  * replay, or sent by another client, and its place in the run is unknown.
- * A trace with no sequence at all came over OTLP (or from such a client):
- * its reason says so.
+ * A trace with no sequence at all (an OTLP trace, or one sent to
+ * /v1/spans by an older SDK or another client) gets a reason of its own.
  */
 
 export const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
@@ -62,8 +62,8 @@ export function replayPlan(
       reason: hasAnySequence(roots)
         ? "This span has no sequence number, so its place in the run is unknown. Spans recorded by a " +
           "Reincarn8 SDK with replay support have one."
-        : "OpenTelemetry (OTLP) traces can't be replayed: they don't record the order of the run's steps. " +
-          "Record the run with the Reincarn8 SDK to replay it.",
+        : "This trace can't be replayed: its spans don't record their place in the run, as with " +
+          "OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it.",
     };
   }
 
