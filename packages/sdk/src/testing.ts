@@ -58,10 +58,46 @@ export interface CassetteTestOptions<T> {
 export interface RunOutcome<T> {
   /** What run returned. */
   value: T;
-  /** That value as JSON, the way the SDK records an output. */
+  /**
+   * That value as JSON, the way the SDK records an output. It is what run
+   * returned, not the root span's recorded output, which setOutput changes.
+   */
   output: JsonValue | undefined;
-  /** The tool calls the run made, served or live, by span name, in the order they started. */
+  /**
+   * The tool calls the run made, served or live, by span name, in the order
+   * they started. A tool called inside another tool, LLM or retrieval call
+   * is not counted: a replay serves that call whole and never runs what is
+   * inside it, so a recording and its replay count the same calls.
+   */
   toolCalls: readonly string[];
+}
+
+/** Kinds a replay serves whole: what runs inside them is not replayed. */
+const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
+
+/** The names of tool spans with no llm, tool or retrieval ancestor, in the order given. */
+function topLevelTools(spans: ReadonlyArray<{ spanId: string; parentSpanId: string | null; name: string; kind: string }>): string[] {
+  const byId = new Map(spans.map((span) => [span.spanId, span]));
+  return spans
+    .filter((span) => {
+      if (span.kind !== "tool") {
+        return false;
+      }
+      const seen = new Set<string>();
+      for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
+        seen.add(parent);
+        const ancestor = byId.get(parent);
+        if (ancestor === undefined) {
+          break;
+        }
+        if (SERVED_KINDS.has(ancestor.kind)) {
+          return false;
+        }
+        parent = ancestor.parentSpanId;
+      }
+      return true;
+    })
+    .map((span) => span.name);
 }
 
 /** One expectation about a run's outcome: see outputEquals, outputMatches, toolCalled, toolNotCalled and satisfies. */
@@ -142,8 +178,9 @@ export function toolNotCalled(name: string): OutcomeMatcher {
 /**
  * Your own check: `predicate` gets the run (value, output, toolCalls) and
  * returns true when it holds. It may be async; a throw fails the check.
+ * `value` is untyped unless you name its type: satisfies<MyResult>(...).
  */
-export function satisfies<T = unknown>(
+export function satisfies<T = any>(
   description: string,
   predicate: (run: RunOutcome<T>) => boolean | Promise<boolean>,
 ): OutcomeMatcher<T> {
@@ -373,7 +410,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     }
     if (options.expect !== undefined && options.expect.length > 0) {
       const value = recorded.outcome.value;
-      const toolCalls = recorded.cassette.spans.filter((span) => span.kind === "tool").map((span) => span.name);
+      const toolCalls = topLevelTools(recorded.cassette.spans);
       const failures = await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls });
       if (failures.length > 0) {
         const message = [
@@ -437,7 +474,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
 
   if (failures.length === 0 && replay.outcome.ok && options.expect !== undefined && options.expect.length > 0) {
     const value = replay.outcome.value;
-    const toolCalls = replay.steps.filter((step) => step.kind === "tool" && step.mode !== "blocked").map((step) => step.name);
+    const toolCalls = topLevelTools(replay.steps.filter((step) => step.mode !== "blocked"));
     failures.push(...(await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls })));
   }
 

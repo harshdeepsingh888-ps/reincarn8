@@ -425,4 +425,31 @@ describe("cassetteTest with expect: outcome checks instead of the exact output",
     assert.equal(report.status, "failed");
     assert.match(report.failure, /^expect: the tool "get_weather" is not called/);
   });
+
+  test("a tool inside another tool counts in neither mode: a replay never runs it", async () => {
+    const file = cassettePath();
+    const at = keyless();
+    const inner = at.wrap(async (city: string) => `${city}: rain`, { name: "fetch_forecast", kind: "tool" });
+    const outer = at.wrap(async (city: string) => inner(city), { name: "get_weather", kind: "tool" });
+    const run = () => at.trace("agent", async () => ({ answer: await outer("Oslo") }));
+    const seen: Array<readonly string[]> = [];
+    for (const record of ["all", "none"] as const) {
+      await cassetteTest({
+        reincarn8: at,
+        cassette: file,
+        run,
+        record,
+        // As in docs/TESTING.md: satisfies' value is untyped unless named.
+        expect: [
+          toolCalled("get_weather", { times: 1 }),
+          toolNotCalled("fetch_forecast"),
+          satisfies("sees the tools", ({ value, toolCalls }) => {
+            seen.push(toolCalls);
+            return value.answer.startsWith("Oslo");
+          }),
+        ],
+      });
+    }
+    assert.deepEqual(seen, [["get_weather"], ["get_weather"]]);
+  });
 });

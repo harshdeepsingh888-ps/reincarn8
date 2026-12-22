@@ -57,9 +57,12 @@ class RunOutcome:
 
     #: What the function returned.
     value: Any
-    #: That value as JSON, the way the SDK records an output (None when it has none).
+    #: That value as JSON, the way the SDK records an output (None when it has none). It is what the function
+    #: returned, not the root span's recorded output, which set_output changes.
     output: Any
-    #: The tool calls the run made, served or live, by span name, in the order they started.
+    #: The tool calls the run made, served or live, by span name, in the order they started. A tool called inside
+    #: another tool, LLM or retrieval call is not counted: a replay serves that call whole and never runs what is
+    #: inside it, so a recording and its replay count the same calls.
     tool_calls: list[str] = field(default_factory=list)
 
 
@@ -217,14 +220,39 @@ async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutco
     return failures
 
 
+#: Kinds a replay serves whole: what runs inside them is not replayed.
+_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
+
+
+def _top_level_tools(spans: list[tuple[str, str | None, str, str]]) -> list[str]:
+    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor."""
+    by_id = {span_id: (parent, kind) for span_id, parent, _, kind in spans}
+    names: list[str] = []
+    for _, parent, name, kind in spans:
+        if kind != "tool":
+            continue
+        seen: set[str] = set()
+        inside_served = False
+        while parent is not None and parent in by_id and parent not in seen:
+            seen.add(parent)
+            parent, parent_kind = by_id[parent]
+            if parent_kind in _SERVED_KINDS:
+                inside_served = True
+                break
+        if not inside_served:
+            names.append(name)
+    return names
+
+
 def _recorded_outcome(result: RecordResult) -> RunOutcome:
     spans = (result.cassette or {}).get("spans", [])
-    tools = [span["name"] for span in spans if span.get("kind") == "tool"]
+    tools = _top_level_tools([(s["spanId"], s.get("parentSpanId"), s["name"], s.get("kind", "")) for s in spans])
     return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
 
 
 def _replayed_outcome(result: ReplayResult) -> RunOutcome:
-    tools = [step.name for step in result.steps if step.kind == "tool" and step.mode != "blocked"]
+    steps = [step for step in result.steps if step.mode != "blocked"]
+    tools = _top_level_tools([(step.span_id, step.parent_span_id, step.name, step.kind) for step in steps])
     return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
 
 

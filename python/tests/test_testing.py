@@ -270,3 +270,35 @@ async def test_async_expectations(tmp_path) -> None:
             sync_agent, tmp_path / "sync.json", reincarn8=r8, record="all", expect=[satisfies("judged", judged)]
         )
     assert raised.value.failures == ["expect: judged: the check is async: use acassette_test"]
+
+
+def test_a_tool_inside_another_tool_counts_in_neither_mode(tmp_path) -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def fetch_forecast(city: str) -> str:
+        return f"{city}: rain"
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        return fetch_forecast(city)
+
+    @r8.trace("agent")
+    def agent() -> str:
+        return get_weather("Oslo")
+
+    path = tmp_path / "nested.json"
+    seen: list[list[str]] = []
+    for record in ("all", "none"):
+        cassette_test(
+            agent,
+            path,
+            reincarn8=r8,
+            record=record,
+            expect=[
+                tool_called("get_weather", times=1),
+                tool_not_called("fetch_forecast"),
+                satisfies("sees the tools", lambda outcome: seen.append(outcome.tool_calls) is None),
+            ],
+        )
+    assert seen == [["get_weather"], ["get_weather"]]
