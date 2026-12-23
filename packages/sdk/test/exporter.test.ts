@@ -251,7 +251,10 @@ test("a server that never answers: the message asks whether it is running", asyn
   await flushed;
 
   assert.deepEqual(problems, ["export_failed"]);
-  assert.match(messages[0] ?? "", /they were dropped\. Is the server running\? Is REINCARN8_BASE_URL right\?$/);
+  assert.match(
+    messages[0] ?? "",
+    /they were dropped\. The next send tries one request before it retries again\. Is the server running\? Is REINCARN8_BASE_URL right\?$/,
+  );
 });
 
 test("400 is not retried: the batch is dropped with the server's message, later spans still go", async () => {
@@ -356,17 +359,20 @@ test("queue_full is reported once while the queue keeps filling, and again only 
   assert.deepEqual(exporter.stats(), { queuedSpans: 5, exportedSpans: 0, droppedSpans: 990 });
   assert.equal(queueFull(), 1);
 
-  // The batch fails for good (attempts at 0, 750 and 2250 ms) and is
-  // dropped. The drain ends with the queue still full, so the next one
-  // takes it out at once, and spans overflow behind that batch too: the
-  // same episode, not reported again.
-  await clock.advance(2250);
-  assert.equal(transport.requests.length, 4, "3 attempts of the first batch, the first of the second");
+  // More spans overflow while that batch is still retrying: the same
+  // episode, not reported again.
   for (let index = 0; index < 100; index += 1) {
     exporter.enqueue(span(`b${index}`));
   }
+  assert.equal(queueFull(), 1);
+  // The batch fails for good (attempts at 0, 750 and 2250 ms) and is
+  // dropped. The drain ends with the queue still full, so the next one
+  // takes it out at once, with a single attempt since the send before it
+  // gave up, and drops it.
+  await clock.advance(2250);
   await clock.advance(10_000);
-  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 990 + 5 + 95 + 5 + 5 });
+  assert.equal(transport.requests.length, 4, "3 attempts of the first batch, 1 of the second");
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 990 + 100 + 5 + 5 });
   assert.equal(queueFull(), 1);
 
   // The last drain left the queue below its limit: overflowing again is a
@@ -376,7 +382,7 @@ test("queue_full is reported once while the queue keeps filling, and again only 
   }
   assert.equal(exporter.stats().droppedSpans, 1100 + 10);
   assert.equal(queueFull(), 2);
-  assert.match(problems.join(","), /^queue_full,(export_failed,){3}queue_full$/);
+  assert.match(problems.join(","), /^queue_full,(export_failed,){2}queue_full$/);
   await clock.advance(10_000);
 });
 
@@ -590,4 +596,65 @@ test("shutdown(timeoutMs) resolves false when the time passes first, and still s
   assert.equal(exporter.stats().droppedSpans, 1, "the late span");
   await clock.advance(10_000);
   assert.equal(await exporter.shutdown(), true);
+});
+
+test("after a send gave up, the next one tries once; full retries resume when the server answers", async () => {
+  const one = bytesOf(sized("s00"));
+  const { exporter, clock, transport, problems, messages } = setup({
+    maxBatchSize: 200,
+    // 10 spans a batch, by bytes.
+    maxBatchBytes: 12 + 10 * one + 9 + Math.floor(one / 2),
+  });
+  const accepted = transport.fallback;
+  /** The request, by count, that gets a 503. */
+  const state = { up: false, failAt: 0 };
+  transport.fallback = (request) => {
+    if (transport.requests.length === 1) {
+      // Spans that arrive while the first send runs: after its snapshot, so the next send takes them.
+      for (let index = 0; index < 15; index += 1) {
+        exporter.enqueue(sized(`l${String(index).padStart(2, "0")}`));
+      }
+    }
+    if (!state.up) {
+      return noAnswer();
+    }
+    if (transport.requests.length === state.failAt) {
+      return reply(503);
+    }
+    return typeof accepted === "function" ? accepted(request) : accepted;
+  };
+  for (let index = 0; index < 40; index += 1) {
+    exporter.enqueue(sized(`s${String(index).padStart(2, "0")}`));
+  }
+  const flushed = exporter.flush();
+  await clock.advance(10_000);
+  assert.equal(await flushed, true);
+  assert.equal(await exporter.flush(), true);
+  assert.equal(transport.requests.length, 3 + 1, "one batch's 3 attempts, then a single request");
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 55 });
+  assert.deepEqual(problems, ["export_failed", "export_failed"]);
+  assert.match(messages[0] ?? "", /after 3 attempts .*the 30 more span\(s\)/);
+  assert.match(messages[1] ?? "", /in one attempt, as the send before it also failed .*the 5 more span\(s\)/);
+
+  // The server is back: the first batch's single attempt succeeds, and the
+  // next batch gets its retries again: a 503, then accepted.
+  state.up = true;
+  for (let index = 0; index < 20; index += 1) {
+    exporter.enqueue(sized(`b${String(index).padStart(2, "0")}`));
+  }
+  const before = transport.requests.length;
+  const sent = transport.spans.length;
+  // The second batch's first try.
+  state.failAt = before + 2;
+  const back = exporter.flush();
+  await clock.advance(10_000);
+  assert.equal(await back, true);
+  assert.equal(transport.requests.length - before, 1 + 2, "one try for batch 1; batch 2 retried after a 503");
+  assert.equal(exporter.stats().exportedSpans, 20);
+  assert.equal(problems.length, 2);
+  // Each span once, in order (the 503'd request is recorded too).
+  assert.deepEqual(
+    [...new Set(transport.spans.slice(sent).map((sentSpan) => sentSpan.name).filter((name) => name.startsWith("b")))],
+    Array.from({ length: 20 }, (_, index) => `b${String(index).padStart(2, "0")}`),
+  );
 });

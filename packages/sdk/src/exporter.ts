@@ -133,9 +133,11 @@ function describeFailure(error: unknown): string {
  * Sends ended spans to POST /v1/spans in the background: a queue bounded in
  * spans and in bytes, flushed when a batch fills or after flushIntervalMs,
  * one request at a time. When a batch has used up its retries, the rest of
- * that drain is dropped without being tried, so a server that cannot be
- * reached holds a flush for one batch's retries, not one per batch. Nothing
- * here throws into the caller; every failure is reported.
+ * that drain is dropped without being tried, and the next drain tries a
+ * single request before it retries again: a server that cannot be reached
+ * holds a flush for one batch's retries plus one request, not one batch's
+ * retries per batch. Nothing here throws into the caller; every failure is
+ * reported.
  */
 export function createExporter(config: ExporterConfig, deps: ExporterDeps): Exporter {
   const { clock, report } = deps;
@@ -151,7 +153,13 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
    * how many spans that batch had, and how many more of the drain were
    * dropped without being tried. Reported once, when the drain ends.
    */
-  let gaveUp: { problem: string; failed: number; skipped: number } | undefined;
+  let gaveUp: { problem: string; failed: number; skipped: number; attempts: number } | undefined;
+  /**
+   * Set when a drain gave up, cleared by any answer from the server: until
+   * then, a batch gets one attempt, so a server that is still down costs
+   * one request, not another batch's retries.
+   */
+  let unreachable = false;
   let exported = 0;
   let dropped = 0;
   let timer: TimerHandle | undefined;
@@ -282,7 +290,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
     return Math.min(MAX_RETRY_DELAY_MS, exponential / 2 + random() * (exponential / 2));
   }
 
-  async function send(batch: readonly QueuedSpan[]): Promise<SendOutcome> {
+  async function send(batch: readonly QueuedSpan[], attempts: number): Promise<SendOutcome> {
     const text = BODY_PREFIX + batch.map((span) => span.json).join(",") + BODY_SUFFIX;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${config.apiKey}`,
@@ -328,7 +336,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         problem = describeFailure(error);
       }
 
-      if (attempt >= (exiting ? 1 : MAX_ATTEMPTS)) {
+      if (attempt >= (exiting ? 1 : attempts)) {
         return { kind: "failed", problem };
       }
       await sleep(retryAfterMs ?? backoffMs(attempt));
@@ -347,7 +355,12 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       return;
     }
 
-    const outcome = await send(batch);
+    const attempts = unreachable ? 1 : MAX_ATTEMPTS;
+    const outcome = await send(batch, attempts);
+    if (outcome.kind !== "failed") {
+      // The server answered.
+      unreachable = false;
+    }
     switch (outcome.kind) {
       case "ok":
         exported += batch.length;
@@ -393,13 +406,14 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
           report(
             "export_failed",
             `Could not send spans to ${config.endpoint} as the process exited (${outcome.problem}); ` +
-              `the ${count} span(s) still queued were dropped.${unreachable(outcome.problem)}`,
+              `the ${count} span(s) still queued were dropped.${unreachableHint(outcome.problem)}`,
           );
           return;
         }
         // Reported once, when the drain ends, with the spans it then skips.
         drop(batch.length);
-        gaveUp = { problem: outcome.problem, failed: batch.length, skipped: 0 };
+        gaveUp = { problem: outcome.problem, failed: batch.length, skipped: 0, attempts };
+        unreachable = true;
         return;
     }
   }
@@ -420,17 +434,15 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       }
     } finally {
       if (gaveUp !== undefined) {
-        const { problem, failed, skipped } = gaveUp;
+        const { problem, failed, skipped, attempts } = gaveUp;
         gaveUp = undefined;
-        const more =
-          skipped > 0
-            ? `; the ${skipped} more span(s) of this send were dropped without being tried, so an unreachable ` +
-              "server holds a flush for one batch's retries only"
-            : "";
+        // The same words as the Python SDK's, then the hint for a server that never answered.
+        const tried = attempts > 1 ? `after ${attempts} attempts` : "in one attempt, as the send before it also failed";
+        const more = skipped > 0 ? `; the ${skipped} more span(s) of this send were dropped without being tried` : "";
         report(
           "export_failed",
-          `Could not send ${failed} span(s) to ${config.endpoint} after ${MAX_ATTEMPTS} attempts ` +
-            `(${problem}); they were dropped${more}.${unreachable(problem)}`,
+          `Could not send ${failed} span(s) to ${config.endpoint} ${tried} (${problem}); they were dropped${more}. ` +
+            `The next send tries one request before it retries again.${unreachableHint(problem)}`,
         );
       }
     }
@@ -581,6 +593,6 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
  * The hint for a send that got no HTTP answer at all (the server is down,
  * or REINCARN8_BASE_URL points elsewhere); nothing for an HTTP error.
  */
-function unreachable(problem: string): string {
+function unreachableHint(problem: string): string {
   return problem.startsWith("HTTP ") ? "" : " Is the server running? Is REINCARN8_BASE_URL right?";
 }

@@ -310,8 +310,8 @@ all sent or given up on, or to `false` if `timeoutMs` passed first, while
 sending goes on in the background. It never rejects.
 
 Without `timeoutMs` it waits until they are sent or given up on. That is
-bounded: against a server that cannot be reached, a send gives up after one
-batch's retries (about 33 s) and drops the rest of that send (see
+bounded: against a server that cannot be reached, it waits for one batch's
+retries plus one request (about 33 + 10 s), and the rest is dropped (see
 [How spans are sent](#how-spans-are-sent)).
 
 ### `r8.shutdown(timeoutMs?)`
@@ -740,9 +740,11 @@ counted in `stats().droppedSpans`, with one warning, and the process exits.
 - **A server that cannot be reached.** Once a batch has used up its 3
   attempts (no answer, a network error, `408`, `429` or `5xx`), the rest
   of that send is dropped without being tried, with one `export_failed`
-  warning giving both counts. So the server holds `r8.flush()` for one
-  batch's retries (about 33 s), not one per batch. Spans queued after that
-  send are tried again.
+  warning giving both counts, and the next send tries a single request
+  before it retries again. So a server that cannot be reached holds
+  `r8.flush()` for one batch's retries plus one request (about 33 + 10 s),
+  not one batch's retries per batch. Spans queued after the send that gave
+  up are still tried, and once the server answers, full retries resume.
 - **A bounded queue.** When the queue holds `maxQueueSize` spans or
   `maxQueueBytes` bytes of their JSON, the oldest spans are dropped to make
   room, reported once as `queue_full`.

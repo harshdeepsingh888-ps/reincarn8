@@ -177,7 +177,8 @@ export interface Reincarn8 {
    * or dropped, or to false if `timeoutMs` passed first; sending then goes
    * on in the background. Without a timeout it waits until they are sent or
    * given up on: against a server that cannot be reached, one batch's
-   * retries (about 33 s), after which the rest of that send is dropped.
+   * retries plus one request (about 33 + 10 s), after which the rest is
+   * dropped.
    * Never rejects.
    */
   flush(timeoutMs?: number): Promise<boolean>;
