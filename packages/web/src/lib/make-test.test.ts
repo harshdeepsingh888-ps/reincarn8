@@ -6,7 +6,17 @@ import { exampleOutline, outlineSpan } from "../test/spans";
 // The helpers' source, to check the generated imports against its exports.
 import testingSource from "../../../sdk/src/testing.ts?raw";
 import { pythonReplaySnippet } from "./replay";
-import { cliBaseUrl, failedStep, makeTest, outputCheck, pythonLiteral, slug, testAvailability, toolNames } from "./make-test";
+import {
+  cliBaseUrl,
+  failedStep,
+  makeTest,
+  outputCheck,
+  pythonLiteral,
+  sdkBaseUrl,
+  slug,
+  testAvailability,
+  toolNames,
+} from "./make-test";
 
 /**
  * The generated test files are never run here, so each is held to what can
@@ -87,6 +97,14 @@ test("cliBaseUrl: nothing for the CLI's default server, localhost given as 127.0
   expect(cliBaseUrl("http://localhost:4000/")).toBeNull();
   expect(cliBaseUrl("http://localhost:4612")).toBe("http://127.0.0.1:4612");
   expect(cliBaseUrl("https://reincarn8.internal")).toBe("https://reincarn8.internal");
+});
+
+test("sdkBaseUrl: always a URL, localhost given as 127.0.0.1", () => {
+  expect(sdkBaseUrl("http://localhost:4000")).toBe("http://127.0.0.1:4000");
+  expect(sdkBaseUrl("http://localhost:4000/")).toBe("http://127.0.0.1:4000");
+  expect(sdkBaseUrl("http://127.0.0.1:4000")).toBe("http://127.0.0.1:4000");
+  expect(sdkBaseUrl("http://localhost:4612")).toBe("http://127.0.0.1:4612");
+  expect(sdkBaseUrl("https://reincarn8.internal")).toBe("https://reincarn8.internal");
 });
 
 test("slug: the CLI's file names", () => {

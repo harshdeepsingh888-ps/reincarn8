@@ -1,3 +1,5 @@
+import { sdkBaseUrl } from "../lib/make-test";
+
 const SDK_SNIPPET = `import { createReincarn8 } from "@reincarn8/sdk";
 
 // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
@@ -36,7 +38,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
         <li>
           Put the API key you connected with in the repository&apos;s <code>.env</code>:
-          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${baseUrl}`}</CodeBlock>
+          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${sdkBaseUrl(baseUrl)}`}</CodeBlock>
         </li>
         <li>
           Run the example agent. It makes two LLM calls and a tool call that times out, then
