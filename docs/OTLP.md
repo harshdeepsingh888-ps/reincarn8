@@ -31,6 +31,9 @@ OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer%20<your Reincarn8 API key>
 - **The header value.** It is percent-encoded, as the specification says, so the space after `Bearer` is `%20`.
 - **The protocol.** `http/protobuf` and `http/json` both work. gRPC is not served, so set this when your exporter's default is `grpc`.
 
+Each example below is complete: it sends one GenAI `chat` span, waits for the export, and prints the trace's link.
+Set `REINCARN8_API_KEY` in your shell first.
+
 In Python, install `opentelemetry-sdk` and `opentelemetry-exporter-otlp-proto-http`, which sends protobuf:
 
 ```python
@@ -51,23 +54,90 @@ provider.add_span_processor(
         )
     )
 )
-trace.set_tracer_provider(provider)
+trace.set_tracer_provider(provider)  # instrumentations use the global provider
+
+with trace.get_tracer("my-agent").start_as_current_span("chat gpt-4o-mini") as span:
+    span.set_attribute("gen_ai.operation.name", "chat")
+    span.set_attribute("gen_ai.provider.name", "openai")
+    span.set_attribute("gen_ai.request.model", "gpt-4o-mini")
+    span.set_attribute("gen_ai.usage.input_tokens", 12)
+    span.set_attribute("gen_ai.usage.output_tokens", 8)
+    trace_id = format(span.get_span_context().trace_id, "032x")
+
+provider.shutdown()  # sends what is still queued; without it a short script exits first and sends nothing
+print(f"Trace {trace_id}: http://localhost:4000/traces/{trace_id}")
 ```
 
-In JavaScript, `@opentelemetry/exporter-trace-otlp-proto` sends protobuf and `@opentelemetry/exporter-trace-otlp-http` sends JSON. Both work; the `-grpc` exporter does not.
+In JavaScript, `@opentelemetry/exporter-trace-otlp-proto` sends protobuf and `@opentelemetry/exporter-trace-otlp-http` sends JSON. Both work; the `-grpc` exporter does not. Install `@opentelemetry/api`, `@opentelemetry/sdk-node` and one of them:
 
 ```ts
+import { trace } from "@opentelemetry/api";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 
-new NodeSDK({
+const sdk = new NodeSDK({
   serviceName: "my-agent",
   traceExporter: new OTLPTraceExporter({
     url: "http://127.0.0.1:4000/otlp/v1/traces",
     headers: { Authorization: `Bearer ${process.env.REINCARN8_API_KEY}` },
   }),
-}).start();
+});
+sdk.start();
+
+const span = trace.getTracer("my-agent").startSpan("chat gpt-4o-mini", {
+  attributes: {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.provider.name": "openai",
+    "gen_ai.request.model": "gpt-4o-mini",
+    "gen_ai.usage.input_tokens": 12,
+    "gen_ai.usage.output_tokens": 8,
+  },
+});
+const traceId = span.spanContext().traceId;
+span.end();
+
+// shutdown() sends what is still queued; without it a short script exits first and sends nothing.
+sdk.shutdown().then(() => console.log(`Trace ${traceId}: http://localhost:4000/traces/${traceId}`));
 ```
+
+Open the printed link with the server's viewer: the trace has one `llm` span, `chat gpt-4o-mini`, with its model,
+provider and token counts.
+
+### With curl
+
+The same span as OTLP/JSON, with no SDK. The ids are hex, and the times are nanoseconds since 1970 as strings, as
+the OTLP/JSON encoding has them:
+
+```bash
+NOW=$(date +%s)
+curl -s -X POST http://127.0.0.1:4000/otlp/v1/traces \
+  -H "Authorization: Bearer $REINCARN8_API_KEY" \
+  -H "Content-Type: application/json" \
+  --data-binary @- <<EOF
+{"resourceSpans": [{
+  "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "curl"}}]},
+  "scopeSpans": [{"spans": [{
+    "traceId": "5b8efff798038103d269b633813fc60c",
+    "spanId": "eee19b7ec3c1b174",
+    "name": "chat gpt-4o-mini",
+    "startTimeUnixNano": "${NOW}000000000",
+    "endTimeUnixNano": "$((NOW + 1))000000000",
+    "attributes": [
+      {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+      {"key": "gen_ai.provider.name", "value": {"stringValue": "openai"}},
+      {"key": "gen_ai.request.model", "value": {"stringValue": "gpt-4o-mini"}},
+      {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "12"}},
+      {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "8"}}
+    ]
+  }]}]
+}]}
+EOF
+# {}
+```
+
+`{}` means every span was stored. Open http://localhost:4000/traces/5b8efff798038103d269b633813fc60c. Sending
+the same span again stores nothing twice; change `traceId` (32 hex characters) and `spanId` (16) for a new trace.
+What else the server can answer is in [What the server answers](#what-the-server-answers).
 
 ### Vercel AI SDK telemetry
 
