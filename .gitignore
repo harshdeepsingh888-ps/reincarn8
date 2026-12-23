@@ -9,6 +9,7 @@ examples/study-agent/out/
 .reincarn8/cassettes/
 
 # Python SDK virtual environments
+/.venv/
 python/.venv/
 python/.venv314/
 examples/python-weather-agent/.venv/

@@ -12,17 +12,32 @@ from any step, without paying again for the steps before it.
 ## Install
 
 The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
-from a clone of this repository, from the repository root:
+from a clone of this repository into a virtual environment, from the repository root.
 
-```bash
-pip install ./python
+PowerShell:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install ./python
 ```
 
-Add `-e` (`pip install -e ./python`) to install it in editable mode. [Development](#development) installs
-`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub:
+bash (Linux, macOS, Git Bash):
 
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
+python3 -m venv .venv && .venv/bin/python -m pip install ./python
+```
+
+The commands name the environment's Python rather than a bare `python` or `pip`: on Windows, `python` may be the
+Microsoft Store's placeholder ("Python was not found") even where `py` and `pip` work, and calling
+`.venv\Scripts\python.exe` needs no `Activate.ps1`, which PowerShell's default execution policy blocks. In this README,
+`python` means that Python: `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere.
+
+Add `-e` (`-m pip install -e ./python`) to install it in editable mode. [Development](#development) installs
+`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub, into an
+environment made the same way:
+
+```bash
+python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
 `reincarn8.__version__` is the SDK's version (also exported as `SDK_VERSION`, the same value, as in the TypeScript
@@ -32,7 +47,24 @@ SDK).
 
 This needs a running server and its API key (see the
 [main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
-`openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
+`openai` package (`python -m pip install openai`) and an OpenAI API key.
+
+The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
+in the main README's quickstart is read only by the example scripts. Set both keys in the shell that runs your code.
+
+PowerShell:
+
+```powershell
+$env:REINCARN8_API_KEY = "at_..."
+$env:OPENAI_API_KEY = "sk-..."
+```
+
+bash:
+
+```bash
+export REINCARN8_API_KEY=at_...
+export OPENAI_API_KEY=sk-...
+```
 
 ```python
 import os
@@ -619,11 +651,22 @@ Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](http
 is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
 flags, output and exit codes.
 
+PowerShell, with the environment from [Install](#install):
+
+```powershell
+.venv\Scripts\python.exe -m reincarn8 pull <traceId> [-o <file>]
+.venv\Scripts\python.exe -m reincarn8 inspect <file>
+.venv\Scripts\python.exe -m reincarn8 --help
+.venv\Scripts\python.exe -m reincarn8 --version
+```
+
+bash:
+
 ```bash
-python -m reincarn8 pull <traceId> [-o <file>]
-python -m reincarn8 inspect <file>
-python -m reincarn8 --help
-python -m reincarn8 --version
+.venv/bin/python -m reincarn8 pull <traceId> [-o <file>]
+.venv/bin/python -m reincarn8 inspect <file>
+.venv/bin/python -m reincarn8 --help
+.venv/bin/python -m reincarn8 --version
 ```
 
 - **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
