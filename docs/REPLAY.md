@@ -180,7 +180,7 @@ first divergence** then goes to the first row that is not wording. See
 ## Find where it broke
 
 You have a failed trace and a fix, but which step should the replay start
-from? `r8.findBreak` (TypeScript SDK) tries for you: it replays the trace
+from? `r8.findBreak` (TypeScript) or `r8.find_break` (Python) tries for you: it replays the trace
 with your fixed agent from one candidate step after another, and reports
 the latest step from which the run now succeeds.
 
@@ -198,6 +198,30 @@ if (result.found) {
   console.log(`the fixed run is trace ${result.found.replayTraceId}`);
 }
 ```
+
+```python
+import re
+
+from reincarn8.testing import output_matches, tool_not_called
+
+result = r8.find_break(
+    lambda: agent.run("Book a trip to Paris"),
+    source_trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+    live_tools=["book_hotel"],
+    expect=[output_matches(re.compile("Booked")), tool_not_called("refund")],  # optional
+)
+if result.found:
+    print(f"It broke at {result.found.name} ({result.found.span_id});")
+    print(f"the fixed run is trace {result.found.replay_trace_id}")
+```
+
+`await r8.afind_break(...)` runs an async agent and awaits async checks. The
+Python result is the same, in snake case (`FindBreakResult`,
+`FindBreakAttempt`, ...): `stopped_by`, `replay_trace_id`,
+`expect_failures`, `blocked_tools`, and `usage` as `input_tokens`,
+`output_tokens` and `cost_usd`. Options are keyword arguments:
+`source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`,
+`strategy` and `max_attempts`.
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
 order they started, up to where the run failed: the first failed span with
@@ -247,10 +271,10 @@ trace.
 | `candidates`, `skipped` | The steps considered, in recorded order; the tools left out, with why |
 | `attempts` | One per replay, in the order run: the step, `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
 
-It rejects only with `ReplaySetupError`, before any replay: bad options,
+It rejects (raises, in Python) only with `ReplaySetupError`, before any replay: bad options,
 a candidate not in the trace, or a trace that cannot be downloaded.
 There is no CLI command yet: the search runs your agent, so it lives in
-your code. The Python SDK does not have it yet.
+your code.
 
 ## What can be replayed
 
