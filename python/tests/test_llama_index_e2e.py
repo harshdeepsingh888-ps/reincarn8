@@ -151,6 +151,46 @@ def test_a_context_tool_records_the_model_s_arguments_only() -> None:
     assert offline.requests == [] and RAN == [] and replay.outcome.value == "Noted."
 
 
+@pytest.mark.parametrize("rerun", [True, False], ids=["rerun", "served"])
+def test_a_rerun_context_tool_writes_the_real_context_in_a_full_replay(rerun: bool) -> None:
+    r8, _ = make_trace()
+    tools = trace_llama_index_tools([remember_city, get_weather], reincarn8=r8,
+                                    rerun=["remember_city"] if rerun else ())
+
+    def ask_with_context(agent: Any) -> Any:
+        @r8.trace("ask")
+        async def run() -> tuple[str, Any]:
+            ctx = Context(agent)
+            answer = str(await agent.run(user_msg="Do I need an umbrella in Oslo?", ctx=ctx))
+            return answer, await ctx.store.get("city", default=None)
+
+        return lambda: asyncio.run(run())
+
+    mock = MockLlm("openai").json(tool_call("remember_city", {"city": "Oslo"})).json(
+        tool_call("get_weather", {"city": "Oslo"}, "call_2")).json(chat_completion("Yes, take an umbrella."))
+    agent = FunctionAgent(tools=tools, llm=llm_for(r8, mock), streaming=False)
+    recorded = r8.record(ask_with_context(agent))
+    assert recorded.outcome.ok, recorded.outcome.error
+    assert recorded.outcome.value == ("Yes, take an umbrella.", "Oslo")
+    assert [(span["name"], span["input"]) for span in tool_spans(recorded.cassette)] == [
+        ("remember_city", {"city": "Oslo"}), ("get_weather", {"city": "Oslo"})
+    ]
+
+    offline = MockLlm("openai")
+    RAN.clear()
+    agent = FunctionAgent(tools=tools, llm=llm_for(r8, offline), streaming=False)
+    replay = r8.replay(ask_with_context(agent), cassette=recorded.cassette)
+    assert offline.requests == [] and replay.divergences == []
+    if rerun:
+        # remember_city ran and wrote ctx.store; the model calls and get_weather were served.
+        assert replay.outcome.value == ("Yes, take an umbrella.", "Oslo") and RAN == ["remember Oslo"]
+        assert replay.calls["cached"] == 4
+    else:
+        # Served: the same answer, but the function did not run, so ctx.store has no city.
+        assert replay.outcome.value == ("Yes, take an umbrella.", None) and RAN == []
+        assert replay.calls["cached"] == 5
+
+
 def test_a_tool_error_is_served_so_the_model_sees_the_same_error() -> None:
     r8, _ = make_trace()
     tools = trace_llama_index_tools([broken_weather], reincarn8=r8)

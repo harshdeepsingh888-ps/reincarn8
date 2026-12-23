@@ -276,6 +276,50 @@ def test_a_handoff_tool_is_never_traced_and_a_user_tool_named_handoff_to_is() ->
     assert [span["name"] for span in tool_spans(transport)] == ["handoff_to_desk"]
 
 
+def test_rerun_runs_a_context_tool_in_every_replay_so_its_state_is_written() -> None:
+    r8, _ = make_trace()
+    agent = Agent([FunctionTool(remember, name="save_city"), get_weather])
+    trace_agent_framework_tools(agent, reincarn8=r8, rerun=["save_city"])
+    calls = [(agent.tools[0], {"city": "Oslo"}), (agent.tools[1], {"city": "Bergen"})]
+    recorded = r8.record(run_tools(r8, calls))
+    assert RAN == ["remember Oslo", "Bergen"]
+    save_span = next(span for span in recorded.cassette["spans"] if span["name"] == "save_city")
+    assert save_span["input"] == {"city": "Oslo"}  # the context is left out
+
+    RAN.clear()
+    context = FunctionInvocationContext()
+    replay = r8.replay(run_tools(r8, calls, context=context), cassette=recorded.cassette)
+    # A full replay: save_city runs and writes the state; get_weather is served.
+    assert replay.outcome.value == recorded.outcome.value
+    assert context.metadata == {"city": "Oslo"} and RAN == ["remember Oslo"]
+    assert replay.divergences == [] and replay.calls["cached"] == 1
+
+
+def test_rerun_names_are_checked_before_anything_is_traced() -> None:
+    r8, _ = make_trace()
+    agent = Agent([remember, get_weather])
+    before = agent.tools[0].func
+    with pytest.raises(ValueError, match=r"'remembr', which matches none of its tools.*'remember', 'get_weather'"):
+        trace_agent_framework_tools(agent, reincarn8=r8, rerun=["remembr"])
+    assert agent.tools[0].func is before
+    with pytest.raises(TypeError, match="not a string"):
+        trace_agent_framework_tools(agent, reincarn8=r8, rerun="remember")
+    with pytest.raises(ValueError, match=r"traced already.*replay='rerun'"):
+        trace_agent_framework_tools([r8.wrap(kind="tool")(get_weather)], reincarn8=r8, rerun=["get_weather"])
+
+    def _handoff_tool() -> None:
+        """HandoffBuilder's."""
+
+    _handoff_tool.__module__ = "agent_framework_orchestrations._handoff"
+    with pytest.raises(ValueError, match="handoff tools are never traced"):
+        trace_agent_framework_tools([FunctionTool(_handoff_tool, name="handoff_to_x")], reincarn8=r8,
+                                    rerun=["handoff_to_x"])
+    trace_agent_framework_tools(agent, reincarn8=r8, rerun=["remember"])
+    traced = agent.tools[0].func
+    trace_agent_framework_tools(agent, reincarn8=r8, rerun=["remember"])
+    assert agent.tools[0].func is traced
+
+
 def test_anything_else_is_returned_unchanged() -> None:
     marker, hosted = object(), {"type": "web_search"}
     assert trace_agent_framework_tools([marker, hosted]) == [marker, hosted]

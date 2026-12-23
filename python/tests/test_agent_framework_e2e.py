@@ -268,6 +268,31 @@ def test_a_context_tool_records_the_model_s_arguments_only() -> None:
     assert replay.outcome.value[0] == "Noted."
 
 
+def test_a_rerun_context_tool_runs_in_a_full_replay_with_no_request() -> None:
+    r8, _ = make_trace()
+    tools = trace_agent_framework_tools([remember_city, get_weather], reincarn8=r8, rerun=["remember_city"])
+    live = responses_mock(False, [responses_tool_call("remember_city", {"city": "Oslo"}, "call_r"),
+                                  responses_tool_call("get_weather", {"city": "Oslo"}, "call_w"), responses_answer()])
+
+    def build(mock: MockLlm) -> Agent:
+        return Agent(responses_client(r8, mock), "Use the tools.", tools=tools)
+
+    recorded = r8.record(ask(r8, build(live), False))
+    assert recorded.outcome.ok, recorded.outcome.error
+    assert RAN == ["remember Oslo", "Oslo"]
+    assert [(span["name"], span["input"]) for span in tool_spans(recorded.cassette)] == [
+        ("remember_city", {"city": "Oslo"}), ("get_weather", {"city": "Oslo"})
+    ]
+
+    RAN.clear()
+    offline = MockLlm("openai")
+    replay = r8.replay(ask(r8, build(offline), False), cassette=recorded.cassette)
+    # remember_city ran again; the model calls and get_weather were served.
+    assert offline.requests == [] and RAN == ["remember Oslo"]
+    assert replay.divergences == [] and replay.outcome.value[0] == recorded.outcome.value[0]
+    assert replay.calls["cached"] == 4
+
+
 @pytest.mark.parametrize("detailed", [False, True], ids=["plain errors", "detailed errors"])
 def test_a_tool_error_is_served_so_the_model_sees_the_same_result(detailed: bool) -> None:
     r8, _ = make_trace()

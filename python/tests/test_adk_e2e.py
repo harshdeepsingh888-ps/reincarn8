@@ -100,3 +100,46 @@ def test_an_adk_agent_records_and_replays_with_no_request(fn: Any) -> None:
     assert offline.requests == [] and RAN == []
     assert result.outcome.value == "Yes."
     assert result.divergences == [] and result.calls["cached"] == 3
+
+
+@pytest.mark.parametrize("rerun", [True, False], ids=["rerun", "served"])
+def test_a_rerun_tool_writes_the_real_session_state_in_a_full_replay(rerun: bool) -> None:
+    RAN.clear()
+    r8, _ = make_trace()
+    tools = trace_adk_tools([remember_city], reincarn8=r8, rerun=["remember_city"] if rerun else ())
+
+    def ask_for_state(mock: MockLlm) -> Any:
+        model = OpenAILlm(model="gpt-4.1", client=wrap_openai(mock.client(is_async=True), reincarn8=r8))
+        agent = LlmAgent(name="forecaster", model=model, instruction="Answer weather questions.", tools=tools)
+
+        @r8.trace("ask")
+        async def ask() -> tuple[str, Any]:
+            runner = InMemoryRunner(agent=agent, app_name="weather")
+            session = await runner.session_service.create_session(app_name="weather", user_id="u")
+            message = types.Content(role="user", parts=[types.Part(text="Umbrella in Oslo?")])
+            text = ""
+            async for event in runner.run_async(user_id="u", session_id=session.id, new_message=message):
+                if event.is_final_response() and event.content and event.content.parts:
+                    text = "".join(part.text or "" for part in event.content.parts)
+            after = await runner.session_service.get_session(app_name="weather", user_id="u", session_id=session.id)
+            return text, after.state.get("city") if after is not None else None
+
+        return lambda: asyncio.run(ask())
+
+    rec = r8.record(ask_for_state(MockLlm("openai").json(tool_call("remember_city")).json(chat_completion("Yes."))))
+    assert rec.outcome.ok and rec.outcome.value == ("Yes.", "Oslo"), rec.outcome.error
+    [tool] = [span for span in rec.cassette["spans"] if span["kind"] == "tool"]
+    assert (tool["name"], tool["input"]) == ("remember_city", {"city": "Oslo"})  # no tool_context
+
+    offline = MockLlm("openai")
+    RAN.clear()
+    result = r8.replay(ask_for_state(offline), cassette=rec.cassette)
+    assert offline.requests == [] and result.divergences == []
+    if rerun:
+        # remember_city ran and wrote the session state; both model calls were served.
+        assert result.outcome.value == ("Yes.", "Oslo") and RAN == ["remember Oslo"]
+        assert result.calls["cached"] == 2
+    else:
+        # Served: the same answer, but the function did not run, so the state has no city.
+        assert result.outcome.value == ("Yes.", None) and RAN == []
+        assert result.calls["cached"] == 3
