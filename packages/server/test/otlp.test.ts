@@ -131,7 +131,8 @@ test("Vercel AI SDK telemetry: generateText, doGenerate and toolCall spans", asy
     [
       ["ai.generateText", "agent", "gpt-4o-mini", "openai.chat", 260, 42],
       ["ai.generateText.doGenerate", "llm", "gpt-4o-mini", "openai.chat", 120, 20],
-      ["ai.toolCall", "tool", null, null, null, null],
+      // A tool span's name gets the tool's name, when it does not have it.
+      ["ai.toolCall weather", "tool", null, null, null, null],
       ["ai.generateText.doGenerate", "llm", "gpt-4o-mini", "openai.chat", 140, 22],
     ],
   );
@@ -143,6 +144,8 @@ test("Vercel AI SDK telemetry: generateText, doGenerate and toolCall spans", asy
   assert.deepEqual(toolCall?.input, { city: "Oslo" });
   assert.deepEqual(toolCall?.output, { city: "Oslo", forecast: "rain" });
   assert.equal(toolCall?.attributes["ai.toolCall.name"], "weather");
+  assert.equal(toolCall?.attributes["reincarn8.otlp.span_name"], "ai.toolCall");
+  assert.equal(firstCall?.attributes["reincarn8.otlp.span_name"], undefined, "only tool spans are renamed");
   assert.equal(secondCall?.output, "Rain in Oslo; take an umbrella.");
   // The doGenerate span's provider came from gen_ai.system; ai.model.provider stays an attribute.
   assert.equal(firstCall?.attributes["ai.model.provider"], "openai.chat");
@@ -1012,4 +1015,52 @@ test("gen_ai.system_instructions too deep to fit under the input stays an attrib
   assert.deepEqual([response.status, response.body], [200, {}]);
   assert.deepEqual(batches[0]?.[0]?.input, []);
   assert.ok(exceedsJsonDepth(batches[0]?.[0]?.attributes?.["gen_ai.system_instructions"], MAX_JSON_DEPTH - 2));
+});
+
+/** One span per [name, attributes] entry, in one scope. */
+function namedExport(spans: ReadonlyArray<readonly [name: string, attributes: Record<string, Record<string, unknown>>]>) {
+  const named = spansExport(spans.map(([, attributes]) => attributes));
+  const scopeSpans = (named.resourceSpans[0]?.scopeSpans[0]?.spans ?? []) as Array<{ name: string }>;
+  spans.forEach(([name], index) => {
+    const span = scopeSpans[index];
+    if (span !== undefined) span.name = name;
+  });
+  return named;
+}
+
+test("a tool span whose name does not have its tool's name gets it appended; the original is kept", async (t) => {
+  const { batches, post } = await startApp(t);
+  const tool = (name: string | number) => ({
+    "gen_ai.operation.name": str("execute_tool"),
+    "gen_ai.tool.name": typeof name === "number" ? { intValue: String(name) } : str(name),
+    "gen_ai.tool.type": str("function"),
+    "gen_ai.tool.call.arguments": str('{"city": "Oslo"}'),
+  });
+  const cases: Array<[sent: string, attributes: Record<string, Record<string, unknown>>, stored: string, original: string | undefined]> = [
+    // CrewAI 1.15.54 (telemetry/tracing/handlers.py): fixed names.
+    ["call tool", tool("get_weather"), "call tool get_weather", "call tool"],
+    ["tool failure", tool("get_weather"), "tool failure get_weather", "tool failure"],
+    // Mastra and Pydantic AI name tool spans after the tool already.
+    ["execute_tool get_weather", tool("get_weather"), "execute_tool get_weather", undefined],
+    // OpenInference: a TOOL span named after the tool, with tool.name.
+    ["get_weather", { "openinference.span.kind": str("TOOL"), "tool.name": str("get_weather") }, "get_weather", undefined],
+    // Only tool spans: an llm span with a tool name, should an exporter set one, keeps its name.
+    ["call llm", { "gen_ai.operation.name": str("chat"), "gen_ai.tool.name": str("get_weather") }, "call llm", undefined],
+    // No usable tool name: an empty one, or a number.
+    ["call tool", tool(""), "call tool", undefined],
+    ["call tool", tool(7), "call tool", undefined],
+    // A tool span without any tool name.
+    ["call tool", { "gen_ai.operation.name": str("execute_tool") }, "call tool", undefined],
+  ];
+  const response = await post(JSON.stringify(namedExport(cases.map(([sent, attributes]) => [sent, attributes] as const))));
+  assert.equal(response.status, 200);
+  const spans = batches[0] ?? [];
+  assert.deepEqual(
+    spans.map((span) => [span.name, span.attributes?.["reincarn8.otlp.span_name"]]),
+    cases.map(([, , stored, original]) => [stored, original]),
+  );
+  // The rest of the mapping is as before: a tool span's input is its arguments, its tool name stays.
+  assert.equal(spans[0]?.kind, "tool");
+  assert.deepEqual(spans[0]?.input, { city: "Oslo" });
+  assert.equal(spans[0]?.attributes?.["gen_ai.tool.name"], "get_weather");
 });

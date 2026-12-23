@@ -7,6 +7,10 @@ import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE 
  * POST /v1/spans, so OTLP spans go through the same validation, limits,
  * idempotency and locks. The mapping is the one migration 002 documents:
  *
+ *   name                            the span's name; a tool span whose name does not
+ *                                   contain its tool's name (gen_ai.tool.name, else
+ *                                   ai.toolCall.name) gets it appended, the original
+ *                                   kept in reincarn8.otlp.span_name (see spanName)
  *   traceId, spanId, parentSpanId   the OTLP hex ids, as they are
  *   startTime, endTime              start/endTimeUnixNano, to RFC 3339; stored to the
  *                                   millisecond, as every span is
@@ -582,6 +586,38 @@ function firstSet(...sources: (() => JsonValue | undefined)[]): JsonValue | unde
   return undefined;
 }
 
+/** Where the stored name of a renamed tool span keeps the name it was sent with. */
+export const OTLP_SPAN_NAME_ATTRIBUTE = "reincarn8.otlp.span_name";
+
+/**
+ * The stored name of a span. A tool span whose name does not contain its
+ * tool's name gets the tool's name appended, so tool calls can be told
+ * apart: CrewAI (1.15.54, telemetry/tracing/handlers.py) names every tool
+ * span "call tool" (or "tool failure"), the Vercel AI SDK "ai.toolCall".
+ * "call tool get_weather" keeps the source recognizable, unlike the
+ * conventions' "execute_tool get_weather", which a name that already has
+ * the tool's name (Mastra's, Pydantic AI's, OpenInference's) keeps as it
+ * is. The original name goes to OTLP_SPAN_NAME_ATTRIBUTE, set only when
+ * the name changes. Other kinds keep their names: the model has a column
+ * of its own.
+ */
+function spanName(name: unknown, kind: SpanKind, attributes: Attributes): unknown {
+  if (kind !== "tool" || typeof name !== "string" || name === "") {
+    return name;
+  }
+  for (const key of ["gen_ai.tool.name", "ai.toolCall.name"]) {
+    const tool = attributes.get(key);
+    if (typeof tool === "string" && tool !== "") {
+      if (name.includes(tool)) {
+        return name;
+      }
+      attributes.set(OTLP_SPAN_NAME_ATTRIBUTE, name);
+      return `${name} ${tool}`;
+    }
+  }
+  return name;
+}
+
 function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: Scope): WireSpan {
   if (!isRecord(span)) {
     // Passed on as it is: the validator says what is wrong with it.
@@ -595,7 +631,7 @@ function convertSpan(span: unknown, serviceName: JsonValue | undefined, scope: S
   const wire: WireSpan = {
     traceId: hexId(span.traceId),
     spanId: hexId(span.spanId),
-    name: span.name,
+    name: spanName(span.name, kind, attributes),
     kind,
     status: failed ? "error" : "ok",
     startTime: nanosToTimestamp(span.startTimeUnixNano),
