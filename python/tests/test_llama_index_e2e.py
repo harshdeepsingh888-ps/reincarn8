@@ -23,8 +23,14 @@ from llama_index.core.workflow import Context
 from llama_index.llms.openai import OpenAI as LlamaOpenAI
 
 from helpers import make_trace
-from llm_helpers import MockLlm, chat_completion
+from llm_helpers import MockLlm, anthropic_message, chat_completion
 from reincarn8 import trace_llama_index_llm, trace_llama_index_tools, wrap_openai
+
+# Building an agent, LlamaIndex lists its steps with inspect.getmembers over the pydantic agent
+# (workflows/utils.py get_steps_from_instance), which reads attributes pydantic deprecates on an instance
+# (__fields__, __fields_set__, model_computed_fields, model_fields): DeprecationWarnings reported from inspect.py,
+# which -W error would turn into failures. Not ours to fix.
+pytestmark = pytest.mark.filterwarnings("ignore::DeprecationWarning:inspect")
 
 RAN: list[str] = []
 
@@ -249,3 +255,88 @@ def test_an_anthropic_llm_s_clients_are_wrapped_in_place() -> None:
     assert trace_llama_index_llm(llm, reincarn8=r8) is llm
     assert getattr(llm._aclient.messages.create, "__reincarn8_wrapped__", False)
     assert getattr(llm._client.messages.create, "__reincarn8_wrapped__", False)
+
+
+# -- Claude through llama_index.llms.anthropic -------------------------------------------------------------------
+
+
+def claude_tool_use(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    return anthropic_message(
+        content=[{"type": "tool_use", "id": "toolu_1", "name": name, "input": arguments}], stop_reason="tool_use"
+    )
+
+
+def claude_events(blocks: list[dict[str, Any]], stop_reason: str) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = [{"type": "message_start", "message": {
+        "id": "msg_s", "type": "message", "role": "assistant", "model": "claude-sonnet-4-5", "content": [],
+        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 15, "output_tokens": 1}}}]
+    for index, block in enumerate(blocks):
+        if block["type"] == "text":
+            events += [
+                {"type": "content_block_start", "index": index, "content_block": {"type": "text", "text": ""}},
+                {"type": "content_block_delta", "index": index,
+                 "delta": {"type": "text_delta", "text": block["text"]}},
+            ]
+        else:
+            events += [
+                {"type": "content_block_start", "index": index,
+                 "content_block": {"type": "tool_use", "id": block["id"], "name": block["name"], "input": {}}},
+                {"type": "content_block_delta", "index": index,
+                 "delta": {"type": "input_json_delta", "partial_json": json.dumps(block["input"])}},
+            ]
+        events.append({"type": "content_block_stop", "index": index})
+    events += [
+        {"type": "message_delta", "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+         "usage": {"output_tokens": 20}},
+        {"type": "message_stop"},
+    ]
+    return events
+
+
+def claude_llm(r8: Any, mock: MockLlm) -> Any:
+    """LlamaIndex's Anthropic LLM, its own clients swapped for ones on the mock transport, then wrapped in place."""
+    llms_anthropic = pytest.importorskip("llama_index.llms.anthropic")
+    llm = llms_anthropic.Anthropic(model="claude-sonnet-4-5", api_key="sk-test")
+    llm._client = mock.client()
+    llm._aclient = mock.client(is_async=True)
+    return trace_llama_index_llm(llm, reincarn8=r8)
+
+
+@pytest.mark.parametrize("streaming", [False, True], ids=["chat", "streamed"])
+def test_a_function_agent_on_claude_records_and_replays_with_no_request(streaming: bool) -> None:
+    anthropic = pytest.importorskip("anthropic")
+    pytest.importorskip("llama_index.llms.anthropic")
+    if int(anthropic.__version__.split(".")[0]) >= 1:
+        pytest.skip(f"llama-index-llms-anthropic 0.13.2 passes temperature to messages.create, which anthropic "
+                    f"{anthropic.__version__} no longer takes: it fails in LlamaIndex itself (anthropic<1 works)")
+    r8, _ = make_trace()
+    tools = trace_llama_index_tools([get_weather], reincarn8=r8)
+    tool_use = {"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Oslo"}}
+    answer = "Yes, take an umbrella."
+
+    def mock() -> MockLlm:
+        if streaming:
+            return MockLlm("anthropic").sse(claude_events([tool_use], "tool_use")).sse(
+                claude_events([{"type": "text", "text": answer}], "end_turn"))
+        return MockLlm("anthropic").json(claude_tool_use("get_weather", {"city": "Oslo"})).json(
+            anthropic_message(content=[{"type": "text", "text": answer}]))
+
+    live = mock()
+    agent = FunctionAgent(tools=tools, llm=claude_llm(r8, live), streaming=streaming)
+    try:
+        recorded = r8.record(ask(r8, agent))
+    except TypeError as error:  # in case a version check above is not enough
+        if "temperature" in str(error):
+            pytest.skip(f"LlamaIndex's Anthropic LLM fails with this anthropic: {error}")
+        raise
+    assert recorded.outcome.ok, recorded.outcome.error
+    assert "umbrella" in recorded.outcome.value and RAN == ["Oslo"] and len(live.requests) == 2
+    assert [span["kind"] for span in recorded.cassette["spans"]].count("llm") == 2
+
+    offline = MockLlm("anthropic")
+    RAN.clear()
+    agent = FunctionAgent(tools=tools, llm=claude_llm(r8, offline), streaming=streaming)
+    replay = r8.replay(ask(r8, agent), cassette=recorded.cassette)
+    assert offline.requests == [] and RAN == []
+    assert replay.outcome.value == recorded.outcome.value
+    assert replay.divergences == [] and replay.calls["cached"] == 3
