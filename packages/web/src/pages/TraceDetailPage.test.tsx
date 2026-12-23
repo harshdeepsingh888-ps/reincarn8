@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import type { JsonObject, JsonValue, SpanDetail, SpanOutlineNode, TraceOutline } from "../api/types";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp } from "../test/helpers";
-import { at, exampleOutline, outlineSpan, TRACE_ID } from "../test/spans";
+import { at, exampleOutline, outlineSpan, TRACE_ID, usageTotalsOutline } from "../test/spans";
 
 interface Payloads {
   input?: JsonValue;
@@ -621,6 +621,21 @@ describe("LLM calls the trace's cost leaves out, in the tree", () => {
     expect(tree).toHaveAttribute("aria-activedescendant", "span-row-a000000000000002");
     expect(document.activeElement).toBe(tree);
     expect(within(tree).getByRole("treeitem", { selected: true })).toHaveAttribute("id", "span-row-a000000000000002");
+  });
+
+  test("an LLM span whose usage is a total over the spans below it has no marker, as the server counts", async () => {
+    const outline = usageTotalsOutline();
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    const tree = await screen.findByRole("tree", { name: "Spans" });
+    const marked = within(tree)
+      .getAllByRole("treeitem")
+      .filter((row) => within(row).queryByText("no $") !== null)
+      .map((row) => row.id);
+    expect(marked).toEqual(["span-row-a00000000000000a", "span-row-a00000000000000c"]);
+    // The header's count is the server's, and agrees with the markers.
+    expect(screen.getByRole("button", { name: "2 of 8 LLM calls unpriced" })).toBeInTheDocument();
+    expect(marked).toHaveLength(outline.trace.unpricedLlmSpanCount ?? -1);
   });
 
   test("with a count but no span the outline can point to, the count is text, not a button", async () => {

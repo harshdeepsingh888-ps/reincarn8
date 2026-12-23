@@ -178,6 +178,46 @@ def test_a_recorded_call_is_served_in_a_replay_and_the_tool_does_not_run() -> No
     assert RAN == [] and context.state == {}
 
 
+def test_rerun_runs_a_context_tool_in_every_replay_so_its_state_is_written() -> None:
+    r8, _ = make_trace()
+    remember_tool, weather = trace_adk_tools([remember, get_weather], reincarn8=r8, rerun=["remember"])
+
+    def run(context: ToolContext) -> Any:
+        @r8.trace("agent")
+        async def agent() -> Any:
+            saved = await FunctionTool(remember_tool).run_async({"city": "Oslo"}, context)
+            return saved, await FunctionTool(weather).run_async({"city": "Bergen"}, context)
+
+        return lambda: asyncio.run(agent())
+
+    rec = r8.record(run(ToolContext()))
+    assert RAN == ["Oslo", "Bergen"]
+    remember_span = next(span for span in rec.cassette["spans"] if span["name"] == "remember")
+    assert remember_span["input"] == {"city": "Oslo"}  # tool_context is left out
+
+    RAN.clear()
+    context = ToolContext()
+    result = r8.replay(run(context), cassette=rec.cassette)
+    # A full replay: remember runs and writes the state; get_weather is served.
+    assert result.outcome.value == ("saved", "Bergen: 14°C")
+    assert context.state == {"city": "Oslo"} and RAN == ["Oslo"]
+    assert result.divergences == [] and result.calls["cached"] == 1
+
+
+def test_rerun_names_are_checked_before_anything_is_wrapped() -> None:
+    r8, _ = make_trace()
+    with pytest.raises(ValueError, match=r"'remembr', which matches none of its tools.*'remember', 'get_weather'"):
+        trace_adk_tools([remember, get_weather], reincarn8=r8, rerun=["remembr"])
+    with pytest.raises(TypeError, match="not a string"):
+        trace_adk_tools([remember], reincarn8=r8, rerun="remember")
+    with pytest.raises(ValueError, match="wrap the function before building a FunctionTool"):
+        trace_adk_tools([FunctionTool(remember)], reincarn8=r8, rerun=["remember"])
+    with pytest.raises(ValueError, match=r"traced already.*replay='rerun'"):
+        trace_adk_tools([r8.wrap(kind="tool")(remember)], reincarn8=r8, rerun=["remember"])
+    once = trace_adk_tools([remember], reincarn8=r8, rerun=["remember"])
+    assert trace_adk_tools(once, reincarn8=r8, rerun=["remember"]) == once
+
+
 def test_other_tools_pass_through_and_wrapping_twice_changes_nothing() -> None:
     r8, _ = make_trace()
     built = FunctionTool(get_weather)
@@ -191,3 +231,13 @@ def test_it_returns_a_new_list() -> None:
     tools = [get_weather]
     traced = trace_adk_tools(tools)
     assert traced is not tools and tools == [get_weather]
+
+
+def test_a_function_wrapped_with_r8_wrap_as_a_tool_is_traced_once() -> None:
+    r8, transport = make_trace()
+    wrapped = r8.wrap(kind="tool")(get_weather)
+    [tool] = trace_adk_tools([wrapped], reincarn8=r8)
+    assert tool is wrapped
+    assert call(r8, tool, {"city": "Oslo"}) == "Oslo: 14°C"
+    r8.flush()
+    assert [span["name"] for span in tool_spans(transport)] == ["get_weather"]

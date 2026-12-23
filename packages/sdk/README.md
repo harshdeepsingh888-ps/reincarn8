@@ -36,6 +36,8 @@ Once it is published:
 npm install @reincarn8/sdk
 ```
 
+`SDK_VERSION` is the SDK's version, as in its `package.json` (the Python SDK exports the same name).
+
 ## Quickstart
 
 Start the server and create an API key (see the
@@ -104,7 +106,7 @@ example` from the root).
 
 ### `createReincarn8(options?)`
 
-Returns a `Reincarn8`. It never throws. A bad option is reported and
+Returns a `Reincarn8`; `options` is a `Reincarn8Options`. It never throws. A bad option is reported and
 replaced by its default. Without an API key the SDK is disabled: every call
 below still runs your code, records nothing, and you get one `disabled`
 message. Options are listed under [Configuration](#configuration).
@@ -136,7 +138,8 @@ as a span:
 - **Output:** the return value, or what the returned promise resolves to.
 
 The wrapped function returns exactly what `fn` returns. A synchronous `fn`
-stays synchronous, and an async one returns the same promise object.
+stays synchronous, and an async one returns the same promise object. The
+options are a `WrapOptions`:
 
 | Option | Default |
 | --- | --- |
@@ -151,11 +154,11 @@ point, and blocks a tool call with a new input after it unless allowed.
 
 ### Span options
 
-`trace()` and `span()` accept an options object as their second argument.
+`trace()` and `span()` accept an options object, a `SpanOptions`, as their second argument.
 
 | Option | Meaning |
 | --- | --- |
-| `kind` | `"agent"`, `"llm"`, `"tool"`, `"retrieval"` or `"function"` |
+| `kind` | A `SpanKind`: `"agent"`, `"llm"`, `"tool"`, `"retrieval"` or `"function"` |
 | `input` | What the step received. Any value |
 | `attributes` | Extra key/value data, ideally with [OpenTelemetry GenAI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) names |
 | `replay` | As for `wrap()` |
@@ -171,7 +174,7 @@ throw. Calls after the span ends are ignored, and reported once as
 | `traceId`, `spanId` | The span's ids, as hex strings. All zeros when the SDK is disabled |
 | `setAttributes(attributes)` | Merges more attributes into the span |
 | `setModel(model, provider?)` | Records the model, and optionally the provider |
-| `setUsage({ inputTokens?, outputTokens?, costUsd? })` | Records usage. Fields you leave out keep their earlier values |
+| `setUsage({ inputTokens?, outputTokens?, costUsd? })` | Records usage, a `Usage`. Fields you leave out keep their earlier values |
 | `setOutput(value)` | Records `value` as the output, in place of the return value |
 
 ### `wrapOpenAI(client, options?)` and `wrapAnthropic(client, options?)`
@@ -187,7 +190,10 @@ active span.
 | `wrapAnthropic` | `client.beta.messages.create`, if the client has it |
 
 A copy made with `client.withOptions(...)` is wrapped too, with the same
-options, so a request sent through one is recorded and served.
+options, so a request sent through one is recorded and served. The options
+are an `LlmWrapperOptions`. `OpenAIClientLike` and `AnthropicClientLike` are
+structural stand-ins for the providers' client types, so the SDK depends on
+neither package; you do not import them.
 
 | Field | Value |
 | --- | --- |
@@ -309,7 +315,7 @@ but your functions still run.
 
 ### `r8.stats()`
 
-Returns counters:
+Returns a `Reincarn8Stats`, with counters:
 
 - `queuedSpans`: spans waiting to be sent;
 - `exportedSpans`: spans the server accepted;
@@ -332,22 +338,79 @@ await r8.flush();
 console.log(result.traceId, result.outcome, result.divergences);
 ```
 
-It rejects only with `ReplaySetupError`, before `fn` runs. In a replay, and
-only there, a call can throw `ReplayDivergenceError` (it differs from the
-recording before the replay point) or `ReplayBlockedError` (a tool not in
-`liveTools` would run with a new input after it). Options, results, what
+It rejects only with `ReplaySetupError`, before `fn` runs; its `code` is a
+`ReplaySetupErrorCode`: `no_server`, `cassette_not_found`, `unauthorized`,
+`invalid_cassette`, `invalid_options`, `span_not_found`, `not_replayable` or
+`nested_replay`. In a replay, and only there, a call can throw
+`ReplayDivergenceError` (it differs from the recording before the replay
+point) or `ReplayBlockedError` (a tool not in `liveTools` would run with a
+new input after it). A call that failed in the recording throws again;
+`isReplayedError(error)` tells such an error (a plain replayed `Error`, or a
+provider SDK's error class rebuilt for a served `llm` call) apart from your
+code's own and from the replay's. Options, results, what
 can be replayed and the limitations are in
 [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md).
 
 Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
 `tool` and `retrieval` call is served, and your own code runs again.
 
+`options` is a `ReplayOptions`, and the result a `ReplayResult`:
+
+- **`steps`:** a `ReplayStep` per span of the replay, in the order they
+  started: `spanId`, `parentSpanId`, `sourceSpanId`, `name`, `kind`, `mode`
+  (a `ReplayMode`: `"cached"`, `"live"` or `"blocked"`), `status` (a
+  `SpanStatus`, `"ok"` or `"error"`, or `null`) and `durationMs`.
+- **`divergences`:** `ReplayDivergence`s: `kind` (a `ReplayDivergenceKind`:
+  `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`,
+  `missing_call` or `replay_point_not_reached`), `region` (a
+  `ReplayDivergenceRegion`: `"before"`, `"point"` or `"after"`), `name`,
+  `spanKind`, `spanId?`, `sourceSpanId?` and `message`.
+
 ### `r8.record(fn)`
 
-Runs `fn` live. It resolves to `{ cassette, traceId, outcome }` once every
-span of the first trace `fn` started has ended. The cassette is the one the
+Runs `fn` live. It resolves to a `RecordResult`, `{ cassette, traceId, outcome }`, once every
+span of the first trace `fn` started has ended. The cassette is a `Cassette`, its spans `CassetteSpan`s. The cassette is the one the
 server would return for that trace (`GET /v1/traces/:traceId/cassette`),
 built in memory, so no API key or server is needed.
+
+### `r8.findBreak(options)`
+
+Finds where a failed run broke: it replays the run with `run`, your fixed
+agent, from one candidate step after another, and stops at the first replay
+that succeeds (and passes `expect`):
+
+```ts
+const result = await r8.findBreak({
+  sourceTraceId: "<trace id>",
+  run: () => runMyAgent(question),
+  liveTools: ["search"],
+});
+if (result.found) {
+  console.log(`It broke at ${result.found.name}; the fixed run is trace ${result.found.replayTraceId}`);
+}
+console.log(result.stoppedBy, result.attempts.map((attempt) => [attempt.name, attempt.status]));
+```
+
+- **Options**, a `FindBreakOptions`: `sourceTraceId` or `cassette`, `run`,
+  `candidates`, `expect`, `liveTools`, `strategy` (`"linear"`, the default,
+  or `"bisect"`) and `maxAttempts` (default 8). `expect` takes
+  `FindBreakCheck`s and they see a `FindBreakRun`: the same types as
+  `@reincarn8/sdk/testing`'s `OutcomeMatcher` and `RunOutcome`.
+- **The result**, a `FindBreakResult`: `sourceTraceId`, `strategy`, `found`
+  (the step with its replay's `replayTraceId`, or `null`), `candidates`,
+  `skipped` (each with a `reason`), `attempts` and `stoppedBy` (`"found"`,
+  `"exhausted"` or `"max_attempts"`).
+- **A step**, a `FindBreakStep`: `spanId`, `name`, `kind` and `fullReplay`.
+- **An attempt**, a `FindBreakAttempt`: the step, then `status`, a
+  `FindBreakStatus` (`succeeded`, `failed`, `expect_failed`, `blocked`,
+  `diverged` or `not_reached`), `replayTraceId`, `error`, `expectFailures`,
+  `blockedTools`, `divergences`, `calls`, `usage` and `durationMs`.
+- It rejects only with `ReplaySetupError`, before any replay.
+
+The default candidates are the steps before the run's failure point, which
+`failurePoint(spans)` finds; it is exported for your own use, and takes
+spans with the fields of a `FailurePointSpan`. How both work:
+[docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#find-where-it-broke).
 
 ## Vercel AI SDK
 
@@ -364,7 +427,11 @@ const result = await generateText({
 
 The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
-replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
+replay. `reincarn8Middleware(options?)` returns a `Reincarn8Middleware`, and
+both take an `AiSdkOptions`. `AiSdkModelLike`, `AiSdkCallOptionsLike`,
+`AiSdkWrapOptions`, `AiSdkGenerateResultLike`, `AiSdkStreamResultLike` and
+`AiSdkToolLike` are structural stand-ins for the AI SDK's own types, so the
+SDK does not depend on its package; you do not import them. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
 
 ## OpenAI Agents SDK
 
@@ -410,7 +477,7 @@ const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in 
   they reach `execute` unchanged but are not recorded, so a replay matches the call by its input. Do
   not use `r8.wrap` here: it records every argument, the run context included, so no replay would
   match. The name is required, and nothing in `traceToolExecute` is specific to the Agents SDK: it
-  fits any framework that calls `execute(input, ...context)`.
+  fits any framework that calls `execute(input, ...context)`. Its options are a `TraceToolExecuteOptions`.
 - **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's
   platform with your OpenAI key. Reincarn8 neither needs nor changes it; turn it off with
   `setTracingDisabled(true)` if you do not want it. Its agent, handoff and guardrail spans are not
@@ -552,7 +619,10 @@ through `traceClaudeAgent` to your server.
   add. An error from the stream is recorded on the open spans and thrown as usual.
 - **Messages are read by their shape.** Reincarn8 does not import or require
   `@anthropic-ai/claude-agent-sdk`: messages are told apart by `type` (`assistant`, `user`, `result`);
-  others (system, stream events, task progress) pass through without a span.
+  others (system, stream events, task progress) pass through without a span. `traceClaudeAgent`'s
+  options are a `TraceClaudeAgentOptions`. `ClaudeAgentAssistantMessageLike`, `ClaudeAgentUserMessageLike`,
+  `ClaudeAgentResultMessageLike` and `ClaudeAgentContentBlockLike` are structural stand-ins for the Claude
+  Agent SDK's own types; you do not import them.
 - **No replay.** The model and tool calls happen inside the CLI, where a replay cannot serve them. Inside
   `r8.replay` or `cassetteTest`, `traceClaudeAgent` throws `ClaudeAgentReplayError` instead of running
   the agent live. To go back to a step of a real run, use the SDK's own `resume: <session id>` with
@@ -598,9 +668,9 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | `maxBatchSize` | | `200` | Spans per request, from 1 to 1000 (the server's limit) |
 | `maxBatchBytes` | | `4194304` (4 MiB) | Uncompressed request body. Larger batches are split. At least 1024 |
 | `flushIntervalMs` | | `1000` | How long a span may wait before it is sent |
-| `logger` | | `console.warn`, once per problem type | Receives every problem as `{ type, message, error? }` |
-| `fetch` | | the global `fetch` | The transport. For tests and custom transports |
-| `clock` | | system timers | For tests |
+| `logger` | | `console.warn`, once per problem type | A `Reincarn8Logger`: receives every problem as a `Reincarn8Problem`, `{ type, message, error? }` |
+| `fetch` | | the global `fetch` | The transport, a `FetchLike` resolving to a `FetchResponseLike`. For tests and custom transports. The JSON body it receives is `{ "spans": ExportedSpan[] }`, the shape `POST /v1/spans` takes, gzipped (with `Content-Encoding: gzip`) above 16 KiB |
+| `clock` | | system timers | A `Clock`, whose timers return a `TimerHandle`. For tests |
 
 An option given in code wins over its environment variable. A number that
 is not an integer, or is out of range, is reported as `invalid_option` and
@@ -660,7 +730,7 @@ counted in `stats().droppedSpans`, with one warning, and the process exits.
 ## Values and limits
 
 Any value can be an input, output or attribute. The SDK converts it to JSON
-without throwing:
+(a `JsonValue`: a `JsonPrimitive`, an array, or a `JsonObject`) without throwing:
 
 | Value | Becomes |
 | --- | --- |
@@ -678,6 +748,11 @@ without throwing:
 PostgreSQL cannot store NUL characters or unpaired UTF-16 surrogates, so
 they become `U+FFFD`.
 
+A span's input is serialized when the call starts, so a function that
+mutates its arguments records them as they were when it was called. A
+`setOutput` value is serialized when it is set, a return value when the span
+ends. Attributes are read when the span ends.
+
 A value over `maxPayloadBytes` is replaced by
 `{ "reincarn8.truncated": true, limitBytes, preview }`. The span then lists
 the field in its `reincarn8.truncated_fields` attribute.
@@ -693,7 +768,7 @@ while its span runs, the span records the changed object.
 
 ## Problems
 
-Problems go to `logger`, never to your code. Each has one of these types:
+Problems go to `logger`, never to your code. Each has one of these types (`ProblemType`):
 
 | Type | Meaning |
 | --- | --- |

@@ -50,7 +50,8 @@ RUN npm pkg set "scripts.keys:create=node dist/scripts/create-key.js" \
                 "scripts.keys:revoke=node dist/scripts/revoke-key.js" \
                 "scripts.traces:prune=node dist/scripts/prune-traces.js" \
                 "scripts.db:migrate=node dist/config/migrate.js" \
-                "scripts.start=node dist/server.js"
+                "scripts.start=node dist/server.js" \
+ && npm pkg delete scripts.prestart
 
 USER node
 EXPOSE 4000

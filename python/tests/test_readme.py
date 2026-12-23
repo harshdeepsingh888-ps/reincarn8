@@ -46,13 +46,16 @@ ANSWER = "Yes: light rain in Oslo, take an umbrella."
 
 
 def python_blocks() -> dict[str, list[str]]:
-    """The README's python code blocks, by the heading of the section they are in."""
+    """The README's python code blocks, by the heading of the section they are in: "Section", or "Section /
+    Subsection" for a block under a ### heading."""
     blocks: dict[str, list[str]] = {}
-    heading = ""
+    section = heading = ""
     lines = iter(README.read_text(encoding="utf-8").splitlines())
     for line in lines:
         if line.startswith("## "):
-            heading = line[3:].strip()
+            section = heading = line[3:].strip()
+        elif line.startswith("### "):
+            heading = f"{section} / {line[4:].strip()}"
         elif line.strip() == "```python":
             body = []
             for inner in lines:
@@ -160,8 +163,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
     return env
 
 
-def weather_agent(r8: Reincarn8, providers: FakeProviders) -> Callable[[str], str]:
-    """The agent the later blocks assume: a tool, then a model call."""
+def weather_agent(r8: Reincarn8, providers: FakeProviders, fail: bool = False) -> Callable[[str], str]:
+    """The agent the later blocks assume: a tool, then a model call. With fail, its own code raises after them."""
     from reincarn8 import wrap_openai
 
     client = wrap_openai(providers.openai(), reincarn8=r8)
@@ -176,6 +179,8 @@ def weather_agent(r8: Reincarn8, providers: FakeProviders) -> Callable[[str], st
         reply = client.chat.completions.create(
             model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
         )
+        if fail:
+            raise ValueError("could not read the reply")
         return reply.choices[0].message.content
 
     return agent
@@ -258,6 +263,25 @@ def check_replay(code: str, env: Env) -> None:
     assert result.calls == {"cached": 2, "live": 1, "blocked": 0}
     # Of the three replays, only the one from the model call called the model.
     assert len(env.providers.requests) == before + 1
+
+
+def check_find_break(code: str, env: Env) -> None:
+    r8 = env.reincarn8()
+    broken = weather_agent(r8, env.providers, fail=True)
+    recorded = r8.record(lambda: broken("Umbrella?"))
+    assert not recorded.outcome.ok
+    env.cassettes[recorded.trace_id] = recorded.cassette
+    fixed = weather_agent(r8, env.providers)
+    printed: list[str] = []
+    namespace = run_block(code, {
+        "r8": r8, "fixed_agent": lambda: fixed("Umbrella?"), "trace_id": recorded.trace_id,
+        "print": lambda *args: printed.append(" ".join(map(str, args))),
+    })
+    result = namespace["result"]
+    assert result.stopped_by == "found" and result.found is not None
+    assert type(result.found).__name__ == "FindBreakFound" and result.found.replay_trace_id
+    assert printed[0].startswith(f"It broke at {result.found.name}; the fixed run is trace ")
+    assert all(type(attempt).__name__ == "FindBreakAttempt" for attempt in result.attempts)
 
 
 def check_record_and_cassette_tests(
@@ -492,17 +516,156 @@ def check_langchain(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.Mon
     assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
 
 
+def check_llama_index(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """LlamaIndex is not installed here: stand-in modules as small as the block needs. FunctionAgent.run calls the
+    LLM's async client (which the block wrapped), then the traced tool function with the model's arguments in a
+    thread (as FunctionTool runs a sync function), then the LLM again."""
+    async_openai = openai.AsyncOpenAI
+
+    def fake_async_openai(*_args: Any, **_kwargs: Any) -> Any:
+        http = http_library("openai")
+        transport = http.MockTransport(env.providers._openai)
+        return async_openai(api_key="sk-fake", base_url="http://fake-openai.invalid/v1", max_retries=0,
+                            http_client=http.AsyncClient(transport=transport))
+
+    class LlamaOpenAI:
+        def __init__(self, *, model: str, async_openai_client: Any) -> None:
+            self.model = model
+            self._aclient = async_openai_client
+
+    class FunctionAgent:
+        def __init__(self, *, tools: list[Any], llm: LlamaOpenAI) -> None:
+            self.tools = {tool.__name__: tool for tool in tools}
+            self.llm = llm
+
+        async def run(self, *, user_msg: str) -> str:
+            messages = [{"role": "user", "content": user_msg}]
+            await self.llm._aclient.chat.completions.create(model=self.llm.model, messages=messages)
+            result = await asyncio.to_thread(self.tools["get_weather"], city="Oslo")
+            messages.append({"role": "tool", "content": result})
+            reply = await self.llm._aclient.chat.completions.create(model=self.llm.model, messages=messages)
+            return reply.choices[0].message.content
+
+    modules = {
+        "llama_index": types.ModuleType("llama_index"),
+        "llama_index.core": types.ModuleType("llama_index.core"),
+        "llama_index.core.agent": types.ModuleType("llama_index.core.agent"),
+        "llama_index.core.agent.workflow": types.ModuleType("llama_index.core.agent.workflow"),
+        "llama_index.llms": types.ModuleType("llama_index.llms"),
+        "llama_index.llms.openai": types.ModuleType("llama_index.llms.openai"),
+    }
+    modules["llama_index.core.agent.workflow"].FunctionAgent = FunctionAgent  # type: ignore[attr-defined]
+    modules["llama_index.llms.openai"].OpenAI = LlamaOpenAI  # type: ignore[attr-defined]
+    for name, module in modules.items():
+        monkeypatch.setitem(sys.modules, name, module)
+    monkeypatch.setattr(openai, "AsyncOpenAI", fake_async_openai)
+
+    printed: list[Any] = []
+    r8 = env.reincarn8()
+    run_block(code, {"r8": r8, "print": printed.append})
+    assert printed == [ANSWER]
+    assert r8.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: span["sequence"])
+    assert [span["kind"] for span in spans] == ["agent", "llm", "tool", "llm"]
+    assert (spans[2]["name"], spans[2]["input"], spans[2]["output"]) == ("get_weather", {"city": "Oslo"},
+                                                                         "14°C, light rain")
+    assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
+
+
+def check_agent_framework(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agent Framework is not installed here: stand-in modules as small as the block needs. Agent.run calls the
+    chat client's async client (which the block wrapped), then the traced tool function with the model's arguments in
+    a thread (as FunctionTool runs a sync function), then the client again."""
+    async_openai = openai.AsyncOpenAI
+
+    def fake_async_openai(*_args: Any, **_kwargs: Any) -> Any:
+        http = http_library("openai")
+        transport = http.MockTransport(env.providers._openai)
+        return async_openai(api_key="sk-fake", base_url="http://fake-openai.invalid/v1", max_retries=0,
+                            http_client=http.AsyncClient(transport=transport))
+
+    class OpenAIChatClient:
+        def __init__(self, *, model: str, async_client: Any) -> None:
+            self.model = model
+            self.client = async_client
+
+    class Response:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+    class Agent:
+        def __init__(self, client: OpenAIChatClient, instructions: str, *, tools: list[Any]) -> None:
+            self.client = client
+            self.tools = {tool.__name__: tool for tool in tools}
+
+        async def run(self, question: str) -> Response:
+            messages = [{"role": "user", "content": question}]
+            await self.client.client.chat.completions.create(model=self.client.model, messages=messages)
+            result = await asyncio.to_thread(self.tools["get_weather"], city="Oslo")
+            messages.append({"role": "tool", "content": result})
+            reply = await self.client.client.chat.completions.create(model=self.client.model, messages=messages)
+            return Response(reply.choices[0].message.content)
+
+    framework, framework_openai = types.ModuleType("agent_framework"), types.ModuleType("agent_framework_openai")
+    framework.Agent = Agent  # type: ignore[attr-defined]
+    framework_openai.OpenAIChatClient = OpenAIChatClient  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent_framework", framework)
+    monkeypatch.setitem(sys.modules, "agent_framework_openai", framework_openai)
+    monkeypatch.setattr(openai, "AsyncOpenAI", fake_async_openai)
+
+    printed: list[Any] = []
+    r8 = env.reincarn8()
+    run_block(code, {"r8": r8, "print": printed.append})
+    assert printed == [ANSWER]
+    assert r8.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: span["sequence"])
+    assert [span["kind"] for span in spans] == ["agent", "llm", "tool", "llm"]
+    assert (spans[2]["name"], spans[2]["input"], spans[2]["output"]) == ("get_weather", {"city": "Oslo"},
+                                                                         "14°C, light rain")
+    assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
     "Spans": check_spans,
     "LLM wrappers": check_llm_wrappers,
     "Replay": check_replay,
+    "Replay / Find where it broke": check_find_break,
     "Record and cassette tests": check_record_and_cassette_tests,
     "OpenAI Agents SDK": check_openai_agents_sdk,
     "LangChain and LangGraph": check_langchain,
+    "LlamaIndex": check_llama_index,
+    "Microsoft Agent Framework": check_agent_framework,
     "Claude Agent SDK": check_claude_agent_sdk,
 }
+
+
+#: Names in reincarn8.__all__ deliberately left out of python/README.md.
+UNDOCUMENTED: frozenset[str] = frozenset()
+
+
+def test_every_exported_name_is_in_the_readme() -> None:
+    text = README.read_text(encoding="utf-8")
+    missing = [name for name in reincarn8.__all__
+               if name not in UNDOCUMENTED and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert missing == [], f"exported, but not in python/README.md (document it, or list it in UNDOCUMENTED): {missing}"
+
+
+#: Names in reincarn8.testing.__all__ deliberately left out of docs/TESTING.md.
+UNDOCUMENTED_TESTING: frozenset[str] = frozenset()
+
+
+def test_every_testing_name_is_in_testing_md() -> None:
+    """docs/TESTING.md is the reference for both SDKs' testing APIs. The check is per name, not per section: a name
+    both SDKs export (OutcomeMatcher, RunOutcome) is satisfied by either language's mention, so each language names
+    it at its own spot."""
+    import reincarn8.testing
+
+    text = (README.parents[1] / "docs" / "TESTING.md").read_text(encoding="utf-8")
+    missing = [name for name in reincarn8.testing.__all__
+               if name not in UNDOCUMENTED_TESTING and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert missing == [], f"in reincarn8.testing, but not in docs/TESTING.md (document it, or list it): {missing}"
 
 
 def test_every_python_block_has_a_test() -> None:
@@ -515,7 +678,8 @@ def test_every_python_block_has_a_test() -> None:
 def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
-    if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk, check_langchain):
+    if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk, check_langchain,
+                 check_llama_index, check_agent_framework):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)

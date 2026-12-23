@@ -102,6 +102,12 @@ export interface SpanBase {
    */
   costNote?: string | null;
   durationMs: number;
+  /**
+   * The span's tokens (cost) include usage reported below it, so the
+   * trace's totals leave them out. Absent from a server before these flags.
+   */
+  tokensIncludeChildren?: boolean;
+  costIncludesChildren?: boolean;
 }
 
 /** A span from GET /v1/traces/:traceId?payloads=false. */
@@ -230,6 +236,9 @@ export interface SpanBrief {
   hasInput: boolean;
   hasOutput: boolean;
   replayMode: string | null;
+  /** As on SpanBase. */
+  tokensIncludeChildren?: boolean;
+  costIncludesChildren?: boolean;
 }
 
 export interface DiffNumbers {

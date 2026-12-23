@@ -53,6 +53,40 @@ describe("replayPlan", () => {
     });
   });
 
+  test("usage that is a total over the spans below a served span is counted once", () => {
+    const spans = [
+      outlineSpan({ spanId: "b000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        // A served tool whose usage the source reports as the sum of the two calls under it.
+        outlineSpan(
+          {
+            spanId: "b000000000000002",
+            name: "research",
+            kind: "tool",
+            sequence: 2,
+            inputTokens: 100,
+            outputTokens: 20,
+            costUsd: 0.0004,
+            tokensIncludeChildren: true,
+            costIncludesChildren: true,
+          },
+          [
+            outlineSpan({ spanId: "b000000000000003", name: "chat", kind: "llm", sequence: 3, inputTokens: 50, outputTokens: 10, costUsd: 0.0002 }),
+            outlineSpan({ spanId: "b000000000000004", name: "chat", kind: "llm", sequence: 4, inputTokens: 50, outputTokens: 10, costUsd: 0.0002 }),
+          ],
+        ),
+        outlineSpan({ spanId: "b000000000000005", name: "answer", kind: "tool", sequence: 5 }),
+      ]),
+    ];
+    expect(replayPlan(spans, "b000000000000005")).toEqual({
+      available: true,
+      steps: 1,
+      inputTokens: 100,
+      outputTokens: 20,
+      costUsd: 0.0004,
+      costEstimated: false,
+    });
+  });
+
   test("the cost is the sum only when every served span recorded one", () => {
     const spans = [
       outlineSpan({ spanId: "d000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
@@ -122,9 +156,16 @@ test("replaySnippet fills in the ids as string literals", () => {
       '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
       '    fromSpanId: "a000000000000003",',
       "  },",
-      "  () => /* call your agent's entry point */,",
+      "  // TODO: your agent's entry point, called as the recorded run was.",
+      "  () => runAgent(),",
       ");",
       "console.log(result.traceId, result.divergences);",
     ].join("\n"),
   );
+});
+
+test("replaySnippet parses as pasted", () => {
+  const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+  // Compiled, not run: inside an async function, as the user's program would have it.
+  expect(() => new Function("r8", "runAgent", `return (async () => {\n${snippet}\n})`)).not.toThrow();
 });

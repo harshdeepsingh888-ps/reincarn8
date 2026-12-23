@@ -118,18 +118,26 @@ function addUsage(
   const stack = [top];
   while (stack.length > 0) {
     const span = stack.pop() as SpanOutlineNode;
-    plan.inputTokens += span.inputTokens ?? 0;
-    plan.outputTokens += span.outputTokens ?? 0;
-    // One span without a cost makes the total unknown.
-    plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
-    plan.costEstimated ||= span.costSource === "estimated";
+    // Usage that is a total over the spans below is left out, as the
+    // server leaves it out of the trace's totals: those spans count instead.
+    if (span.tokensIncludeChildren !== true) {
+      plan.inputTokens += span.inputTokens ?? 0;
+      plan.outputTokens += span.outputTokens ?? 0;
+    }
+    if (span.costIncludesChildren !== true) {
+      // One span without a cost makes the total unknown.
+      plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
+      plan.costEstimated ||= span.costSource === "estimated";
+    }
     stack.push(...span.children);
   }
 }
 
 /**
  * The code to paste into the user's program, ids filled in. One option
- * per line, so the dialog shows every line whole, with no scrolling.
+ * per line, so the dialog shows every line whole, with no scrolling. It
+ * parses as pasted; runAgent stands for the user's entry point, as in the
+ * Python snippet and the cassette test (make-test.ts).
  */
 export function replaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
@@ -138,7 +146,8 @@ export function replaySnippet(sourceTraceId: string, fromSpanId: string): string
     `    sourceTraceId: ${JSON.stringify(sourceTraceId)},`,
     `    fromSpanId: ${JSON.stringify(fromSpanId)},`,
     "  },",
-    "  () => /* call your agent's entry point */,",
+    "  // TODO: your agent's entry point, called as the recorded run was.",
+    "  () => runAgent(),",
     ");",
     "console.log(result.traceId, result.divergences);",
   ].join("\n");

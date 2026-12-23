@@ -9,11 +9,13 @@ import { after, before, describe, test } from "node:test";
 import { Pool } from "pg";
 
 import { createApp } from "../src/app";
+import { connectionSettings } from "../src/config/connection-settings";
 import { MIGRATIONS_DIR, runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
+import { usageTotals, type UsageTotals } from "../src/modules/tracing/usage-totals";
 import { decodeCursor, traceFilterKey } from "../src/modules/tracing/cursor";
 import {
   buildListTracesQuery,
@@ -87,7 +89,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
   before(async () => {
     await runMigrations(TEST_DATABASE_URL);
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 12 });
+    // As the server's own pool, so the timings below are the server's.
+    pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 12, onConnect: connectionSettings() });
     tracing = createTracingRepository(pool);
     apiKeys = createApiKeysRepository(pool);
   });
@@ -1538,5 +1541,241 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
     assert.equal(rows, COUNT);
     assert.ok(median < boundMs, message);
+  });
+  // Trace totals by the rule in usage-totals.ts: a span's tokens (cost) count
+  // unless a span below it reports tokens (a cost).
+  describe("usage totals count each model call once", () => {
+    type Usage = { input?: number; output?: number; cost?: number };
+    const at = (ms: number) => new Date(Date.UTC(2026, 6, 1) + ms).toISOString();
+    function usageSpan(traceId: TraceId, spanId: string, parentSpanId: string | null, kind: string, usage: Usage = {}) {
+      return {
+        traceId,
+        spanId,
+        parentSpanId,
+        name: `${kind} ${spanId.slice(-2)}`,
+        kind,
+        status: "ok",
+        startTime: at(Number.parseInt(spanId.slice(-2), 16)),
+        endTime: at(1000),
+        ...(usage.input === undefined ? {} : { inputTokens: usage.input }),
+        ...(usage.output === undefined ? {} : { outputTokens: usage.output }),
+        ...(usage.cost === undefined ? {} : { costUsd: usage.cost }),
+      };
+    }
+    const id = (suffix: string) => `d0000000000000${suffix}`;
+
+    async function totalsOf(projectId: ProjectId, traceId: TraceId) {
+      const row = await readTrace(projectId, traceId);
+      assert.ok(row !== null);
+      const number = (value: string | null) => (value === null ? null : Number(value));
+      return { inputTokens: number(row.input_tokens), outputTokens: number(row.output_tokens), costUsd: number(row.cost_usd) };
+    }
+
+    const CASES: Array<{ name: string; spans: (traceId: TraceId) => Array<Record<string, unknown>>; totals: UsageTotals }> = [
+      {
+        // Microsoft Agent Framework: invoke_agent reports the sum of its chat calls.
+        name: "an agent span's usage summed over its model calls",
+        spans: (t) => [
+          usageSpan(t, id("01"), null, "agent", { input: 100, output: 20 }),
+          usageSpan(t, id("02"), id("01"), "llm", { input: 50, output: 10 }),
+          usageSpan(t, id("03"), id("01"), "tool"),
+          usageSpan(t, id("04"), id("01"), "llm", { input: 50, output: 10 }),
+        ],
+        totals: { inputTokens: 100, outputTokens: 20, costUsd: null },
+      },
+      {
+        name: "usage only on the agent span",
+        spans: (t) => [usageSpan(t, id("01"), null, "agent", { input: 100, output: 20, cost: 0.002 }), usageSpan(t, id("02"), id("01"), "tool")],
+        totals: { inputTokens: 100, outputTokens: 20, costUsd: 0.002 },
+      },
+      {
+        name: "a cost reported on the agent span over model calls with reported costs",
+        spans: (t) => [
+          usageSpan(t, id("01"), null, "agent", { input: 100, output: 20, cost: 0.00036 }),
+          usageSpan(t, id("02"), id("01"), "llm", { input: 50, output: 10, cost: 0.00018 }),
+          usageSpan(t, id("03"), id("01"), "llm", { input: 50, output: 10, cost: 0.00018 }),
+        ],
+        totals: { inputTokens: 100, outputTokens: 20, costUsd: 0.00036 },
+      },
+      {
+        name: "tokens and cost each by their own rule",
+        spans: (t) => [
+          usageSpan(t, id("01"), null, "agent", { input: 100, output: 20, cost: 0.00036 }),
+          usageSpan(t, id("02"), id("01"), "llm", { input: 50, output: 10 }),
+          usageSpan(t, id("03"), id("01"), "llm", { input: 50, output: 10 }),
+        ],
+        totals: { inputTokens: 100, outputTokens: 20, costUsd: 0.00036 },
+      },
+      {
+        name: "nested totals at several depths",
+        spans: (t) => [
+          usageSpan(t, id("01"), null, "agent", { input: 999, output: 999 }),
+          usageSpan(t, id("02"), id("01"), "function", { input: 30, output: 3 }),
+          usageSpan(t, id("03"), id("02"), "llm", { input: 10, output: 1 }),
+          usageSpan(t, id("04"), id("02"), "llm", { input: 20, output: 2 }),
+          usageSpan(t, id("05"), id("01"), "function"),
+          usageSpan(t, id("06"), id("05"), "function"),
+          usageSpan(t, id("07"), id("06"), "llm", { input: 5, output: 1 }),
+          usageSpan(t, id("08"), id("01"), "function", { input: 7, output: 0 }),
+        ],
+        totals: { inputTokens: 42, outputTokens: 4, costUsd: null },
+      },
+    ];
+
+    for (const { name, spans, totals } of CASES) {
+      test(`${name}: SQL totals equal usageTotals`, async () => {
+        const projectId = await newProject();
+        const traceId = newTraceId();
+        const batch = validated(spans(traceId));
+        await tracing.ingestSpans(projectId, batch);
+        assert.deepEqual(await totalsOf(projectId, traceId), totals);
+        assert.deepEqual(usageTotals(batch), totals);
+      });
+    }
+
+    test("a child in a later batch than its parent brings the totals right, and so does a parent after its child", async () => {
+      const projectId = await newProject();
+      const traceId = newTraceId();
+      const [agent, chat1, chat2] = [
+        usageSpan(traceId, id("01"), null, "agent", { input: 100, output: 20, cost: 0.00036 }),
+        usageSpan(traceId, id("02"), id("01"), "llm", { input: 50, output: 10, cost: 0.00018 }),
+        usageSpan(traceId, id("03"), id("01"), "llm", { input: 50, output: 10, cost: 0.00018 }),
+      ];
+      await tracing.ingestSpans(projectId, validated([agent, chat1]));
+      // Only chat1 is below the agent so far: it counts, the agent does not.
+      assert.deepEqual(await totalsOf(projectId, traceId), { inputTokens: 50, outputTokens: 10, costUsd: 0.00018 });
+      await tracing.ingestSpans(projectId, validated([chat2]));
+      assert.deepEqual(await totalsOf(projectId, traceId), { inputTokens: 100, outputTokens: 20, costUsd: 0.00036 });
+
+      const reversed = newTraceId();
+      await tracing.ingestSpans(projectId, validated([{ ...chat1, traceId: reversed }, { ...chat2, traceId: reversed }]));
+      assert.deepEqual(await totalsOf(projectId, reversed), { inputTokens: 100, outputTokens: 20, costUsd: 0.00036 });
+      await tracing.ingestSpans(projectId, validated([{ ...agent, traceId: reversed }]));
+      assert.deepEqual(await totalsOf(projectId, reversed), { inputTokens: 100, outputTokens: 20, costUsd: 0.00036 });
+    });
+
+    test("the trace detail marks the agent span as a total and the model calls as counted", async () => {
+      const projectId = await newProject();
+      const traceId = newTraceId();
+      await tracing.ingestSpans(projectId, validated(CASES[0]?.spans(traceId) ?? []));
+      const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+      assert.ok(detail !== null);
+      const [root] = detail.spans;
+      assert.equal(root?.tokensIncludeChildren, true);
+      assert.deepEqual(
+        root?.children.map((child) => child.tokensIncludeChildren),
+        [false, false, false],
+      );
+    });
+
+    // As the diff test above: a strict bound for a quiet machine, a loose one by default.
+    const listBoundMs = strictPerf ? 150 : 1500;
+    const ingestBoundMs = strictPerf ? 600 : 5000;
+    test(`1,000 traces of 50 spans: a list page of 50 reads in under ${listBoundMs} ms, a 1,000-span batch ingests in under ${ingestBoundMs} ms`, async (t) => {
+      const projectId = await newProject();
+      const TRACES = 1000;
+      const SPANS = 50;
+      // Each trace: an agent reporting the sum of its 25 model calls, most under a step of their own.
+      const traceSpans = (traceId: TraceId) =>
+        Array.from({ length: SPANS }, (_, index) => {
+          const spanId = `e${index.toString(16).padStart(15, "0")}`;
+          const step = `e${(index - (index % 2)).toString(16).padStart(15, "0")}`;
+          const isLlm = index > 0 && index % 2 === 1;
+          return {
+            traceId,
+            spanId,
+            parentSpanId: index === 0 ? null : index % 2 === 0 ? `e${"0".repeat(15)}` : step,
+            name: index === 0 ? "agent" : isLlm ? "chat" : `step-${index}`,
+            kind: index === 0 ? "agent" : isLlm ? "llm" : "function",
+            status: "ok",
+            startTime: at(index),
+            endTime: at(1000 + index),
+            ...(index === 0 ? { inputTokens: 25 * 50, outputTokens: 25 * 10 } : isLlm ? { inputTokens: 50, outputTokens: 10 } : {}),
+          };
+        });
+      const ingestTimings: number[] = [];
+      const perBatch = 1000 / SPANS;
+      for (let first = 0; first < TRACES; first += perBatch) {
+        const batch = Array.from({ length: perBatch }, () => traceSpans(newTraceId())).flat();
+        const started = performance.now();
+        await tracing.ingestSpans(projectId, validated(batch));
+        ingestTimings.push(performance.now() - started);
+      }
+
+      await listTraces(projectId, { limit: 50, after: null, filter: NO_TRACE_FILTER }, { repository: tracing });
+      const listTimings: number[] = [];
+      for (let run = 0; run < 5; run += 1) {
+        const started = performance.now();
+        const page = await listTraces(projectId, { limit: 50, after: null, filter: NO_TRACE_FILTER }, { repository: tracing });
+        listTimings.push(performance.now() - started);
+        assert.equal(page.traces.length, 50);
+        for (const trace of page.traces) {
+          // 25 model calls of 50 / 10, counted once; the agent's sum is not added.
+          assert.equal(trace.inputTokens, 25 * 50);
+          assert.equal(trace.outputTokens, 25 * 10);
+        }
+      }
+      const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? Infinity;
+      const list = median(listTimings);
+      const ingest = median(ingestTimings);
+      const message = `list page of 50 (median of 5): ${list.toFixed(1)} ms against ${listBoundMs} ms; 1,000-span batch ingest (median of ${ingestTimings.length}): ${ingest.toFixed(1)} ms against ${ingestBoundMs} ms`;
+      t.diagnostic(message);
+      console.log(message);
+      assert.ok(list < listBoundMs, message);
+      assert.ok(ingest < ingestBoundMs, message);
+    });
+
+    // Only with REINCARN8_PERF=1: the ingest alone is 100,000 spans.
+    test("50 traces of 2,000 spans, every LLM call unpriced: a list page reads in under 300 ms (REINCARN8_PERF=1)", { skip: strictPerf ? false : "set REINCARN8_PERF=1 to run" }, async (t) => {
+      const projectId = await newProject();
+      const TRACES = 50;
+      const SPANS = 2000;
+      // Each trace: an agent with the sum of its 500 model calls, each under
+      // a step of its own, among other steps. No cost anywhere: every call
+      // is unpriced, so covered is worked out for every trace.
+      const traceSpans = (traceId: TraceId) =>
+        Array.from({ length: SPANS }, (_, index) => {
+          const isLlm = index % 4 === 1;
+          return {
+            traceId,
+            spanId: `f${index.toString(16).padStart(15, "0")}`,
+            parentSpanId:
+              index === 0 ? null : isLlm ? `f${(index - 1).toString(16).padStart(15, "0")}` : `f${"0".repeat(15)}`,
+            name: index === 0 ? "agent" : isLlm ? "chat" : `step-${index}`,
+            kind: index === 0 ? "agent" : isLlm ? "llm" : "function",
+            status: "ok",
+            startTime: at(index),
+            endTime: at(3000 + index),
+            ...(index === 0 ? { inputTokens: 500 * 50, outputTokens: 500 * 10 } : isLlm ? { inputTokens: 50, outputTokens: 10 } : {}),
+          };
+        });
+      for (let trace = 0; trace < TRACES; trace += 1) {
+        const spans = traceSpans(newTraceId());
+        for (let first = 0; first < SPANS; first += 1000) {
+          await tracing.ingestSpans(projectId, validated(spans.slice(first, first + 1000)));
+        }
+      }
+      await pool.query("ANALYZE spans");
+      await pool.query("ANALYZE traces");
+
+      const listPage = () => listTraces(projectId, { limit: 50, after: null, filter: NO_TRACE_FILTER }, { repository: tracing });
+      await listPage();
+      const timings: number[] = [];
+      for (let run = 0; run < 5; run += 1) {
+        const started = performance.now();
+        const page = await listPage();
+        timings.push(performance.now() - started);
+        assert.equal(page.traces.length, TRACES);
+        for (const trace of page.traces) {
+          assert.deepEqual([trace.llmSpanCount, trace.unpricedLlmSpanCount], [500, 500]);
+          assert.deepEqual([trace.inputTokens, trace.outputTokens], [500 * 50, 500 * 10]);
+        }
+      }
+      const median = [...timings].sort((a, b) => a - b)[2] ?? Infinity;
+      const message = `list page of 50 traces of 2,000 spans, every call unpriced (median of 5): ${median.toFixed(1)} ms against 300 ms`;
+      t.diagnostic(message);
+      console.log(message);
+      assert.ok(median < 300, message);
+    });
   });
 });

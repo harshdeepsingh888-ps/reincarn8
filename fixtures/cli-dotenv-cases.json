@@ -1,0 +1,200 @@
+[
+  {
+    "name": "plain KEY=value",
+    "dotenv": "REINCARN8_API_KEY=at_plain\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_plain"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "an export prefix",
+    "dotenv": "export REINCARN8_API_KEY=at_export\nexport  PORT=4300\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_export",
+      "PORT": "4300"
+    },
+    "baseUrl": "http://127.0.0.1:4300"
+  },
+  {
+    "name": "single quotes keep spaces and #",
+    "dotenv": "REINCARN8_API_KEY='at a#b'\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at a#b"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "double quotes keep spaces and #",
+    "dotenv": "REINCARN8_API_KEY=\"at a#b\"\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at a#b"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "\\n in double quotes is a newline",
+    "dotenv": "REINCARN8_API_KEY=\"at\\nb\"\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at\nb"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "backtick quotes",
+    "dotenv": "REINCARN8_API_KEY=`at a b`\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at a b"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "a comment after a quoted value",
+    "dotenv": "REINCARN8_BASE_URL='http://127.0.0.1:5000' # local\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_BASE_URL": "http://127.0.0.1:5000"
+    },
+    "baseUrl": "http://127.0.0.1:5000"
+  },
+  {
+    "name": "a # comment line",
+    "dotenv": "# REINCARN8_API_KEY=at_commented\nREINCARN8_API_KEY=at_real\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_real"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "an inline comment after an unquoted value",
+    "dotenv": "REINCARN8_API_KEY=at_inline # the key\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_inline"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "spaces around = and the line",
+    "dotenv": "  REINCARN8_API_KEY  =  at_spaced  \n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_spaced"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "CRLF line endings",
+    "dotenv": "REINCARN8_API_KEY=at_crlf\r\nPORT=4300\r\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_crlf",
+      "PORT": "4300"
+    },
+    "baseUrl": "http://127.0.0.1:4300"
+  },
+  {
+    "name": "an empty value",
+    "dotenv": "REINCARN8_API_KEY=\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": ""
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "a later line wins",
+    "dotenv": "PORT=4300\nPORT=4400\n",
+    "env": {},
+    "expect": {
+      "PORT": "4400"
+    },
+    "baseUrl": "http://127.0.0.1:4400"
+  },
+  {
+    "name": "only the CLI's three keys are taken",
+    "dotenv": "DATABASE_URL=postgres://nope\nREINCARN8_API_KEY=at_only\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "at_only"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "the shell wins, even when it is empty",
+    "dotenv": "REINCARN8_API_KEY=at_file\nREINCARN8_BASE_URL=http://127.0.0.1:9\n",
+    "env": {
+      "REINCARN8_API_KEY": "at_shell",
+      "REINCARN8_BASE_URL": ""
+    },
+    "expect": {
+      "REINCARN8_API_KEY": "at_shell",
+      "REINCARN8_BASE_URL": ""
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "REINCARN8_BASE_URL wins over PORT, without its trailing slash",
+    "dotenv": "REINCARN8_BASE_URL=http://127.0.0.1:5000/\nPORT=4300\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_BASE_URL": "http://127.0.0.1:5000/",
+      "PORT": "4300"
+    },
+    "baseUrl": "http://127.0.0.1:5000"
+  },
+  {
+    "name": "PORT out of range falls back to 4000",
+    "dotenv": "PORT=70000\n",
+    "env": {},
+    "expect": {
+      "PORT": "70000"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "PORT 0 falls back to 4000",
+    "dotenv": "PORT=0\n",
+    "env": {},
+    "expect": {
+      "PORT": "0"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "PORT that is not a number falls back to 4000",
+    "dotenv": "PORT=abc\n",
+    "env": {},
+    "expect": {
+      "PORT": "abc"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  },
+  {
+    "name": "a line without = is skipped",
+    "dotenv": "REINCARN8_API_KEY\nPORT=4300\n",
+    "env": {},
+    "expect": {
+      "PORT": "4300"
+    },
+    "baseUrl": "http://127.0.0.1:4300"
+  },
+  {
+    "name": "no .env file",
+    "dotenv": null,
+    "env": {
+      "REINCARN8_API_KEY": "at_shell"
+    },
+    "expect": {
+      "REINCARN8_API_KEY": "at_shell"
+    },
+    "baseUrl": "http://127.0.0.1:4000"
+  }
+]

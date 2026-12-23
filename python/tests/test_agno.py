@@ -185,7 +185,7 @@ class Event:
 def test_raise_agno_error_raises_for_a_failed_run_and_returns_any_other() -> None:
     done = RunOutput(RunStatus.completed, "Take an umbrella.")
     assert raise_agno_error(done) is done
-    failed = RunOutput(RunStatus.error, "llm 'chat gpt-4.1' has another input than the recorded one")
+    failed = RunOutput(RunStatus.error, "llm \"chat gpt-4.1\" has another input than the recorded one")
     with pytest.raises(AgnoRunError, match="another input") as caught:
         raise_agno_error(failed)
     assert caught.value.run is failed

@@ -106,6 +106,16 @@ export interface IngestResult {
   duplicates: number;
 }
 
+/**
+ * Whether a span's usage is a total over usage reported below it, so trace
+ * totals leave it out (see usage-totals.ts). The span still shows its own
+ * numbers.
+ */
+export interface UsageTotalFlags {
+  tokensIncludeChildren: boolean;
+  costIncludesChildren: boolean;
+}
+
 /** A stored span as the query API returns it: the ingested fields, read back. */
 export type StoredSpan = IngestSpan;
 
@@ -113,7 +123,7 @@ export type StoredSpan = IngestSpan;
  * A span in a trace tree. Children are sorted by startTime, then sequence
  * (spans without one last), then spanId.
  */
-export interface SpanNode extends StoredSpan {
+export interface SpanNode extends StoredSpan, UsageTotalFlags {
   durationMs: number;
   children: SpanNode[];
 }
@@ -143,7 +153,7 @@ export interface SpanOutline extends Omit<StoredSpan, "input" | "output" | "attr
 }
 
 /** A SpanOutline in a trace tree, ordered like SpanNode. */
-export interface SpanOutlineNode extends SpanOutline {
+export interface SpanOutlineNode extends SpanOutline, UsageTotalFlags {
   durationMs: number;
   children: SpanOutlineNode[];
 }
@@ -392,6 +402,9 @@ export interface SpanBrief {
   hasInput: boolean;
   hasOutput: boolean;
   replayMode: string | null;
+  /** As UsageTotalFlags: whether this span's usage is a total over usage below it. */
+  tokensIncludeChildren: boolean;
+  costIncludesChildren: boolean;
 }
 
 /** Duration and usage. Null when not recorded (on either side, for a delta). */

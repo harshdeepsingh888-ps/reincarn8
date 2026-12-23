@@ -128,9 +128,11 @@ class Run:
 
 @pytest.fixture
 def run(server: Server, tmp_path: Path):
-    def run(*args: str, cwd: Path = tmp_path, **env: str) -> Run:
-        environment = {**os.environ, "REINCARN8_BASE_URL": server.url, "REINCARN8_API_KEY": KEY,
-                       "PYTHONIOENCODING": "utf-8", **env}
+    def run(*args: str, cwd: Path = tmp_path, **env: str | None) -> Run:
+        # A None value unsets the variable.
+        merged = {**os.environ, "REINCARN8_BASE_URL": server.url, "REINCARN8_API_KEY": KEY,
+                  "PYTHONIOENCODING": "utf-8", **env}
+        environment = {key: value for key, value in merged.items() if value is not None}
         return Run(subprocess.run([sys.executable, "-m", "reincarn8", *args], cwd=cwd, env=environment,
                                   capture_output=True, timeout=60, check=False))
 
@@ -238,7 +240,42 @@ def test_wrong_arguments_exit_2(run, args: list[str], message: str) -> None:
 def test_a_missing_key_exits_2(run) -> None:
     result = run("pull", TRACE_ID, REINCARN8_API_KEY="  ")
     assert (result.code, result.stderr) == (
-        2, "reincarn8: REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it.\n"
+        2, "reincarn8: REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it in the shell or "
+           "in .env here.\n"
+    )
+
+
+def test_pull_reads_the_key_and_url_from_the_env_file_here_and_the_shell_wins(
+    run, server: Server, tmp_path: Path
+) -> None:
+    # export prefix, quotes, a comment, CRLF, and a key the CLI must not take.
+    (tmp_path / ".env").write_bytes(
+        f"# the clone's .env\r\nexport REINCARN8_API_KEY=\"{KEY}\"\r\nREINCARN8_BASE_URL='{server.url}' # local\r\n"
+        "DATABASE_URL=postgres://nope\r\n".encode()
+    )
+    from_file = run("pull", TRACE_ID, "-o", "a.json", REINCARN8_API_KEY=None, REINCARN8_BASE_URL=None)
+    assert (from_file.code, from_file.stderr) == (0, "")
+    assert (tmp_path / "a.json").exists()
+
+    # The shell's values win over the file's.
+    (tmp_path / ".env").write_text("REINCARN8_API_KEY=at_from_file\nREINCARN8_BASE_URL=http://127.0.0.1:9\n")
+    shell = run("pull", TRACE_ID, "-o", "b.json")
+    assert shell.code == 0, shell.stderr
+
+
+def test_pull_without_a_base_url_goes_to_127_0_0_1_on_the_env_files_port_else_4000(
+    run, server: Server, tmp_path: Path
+) -> None:
+    port = server.url.rsplit(":", 1)[1]
+    (tmp_path / ".env").write_text(f"PORT={port}\nREINCARN8_API_KEY={KEY}\n")
+    on_port = run("pull", TRACE_ID, "-o", "a.json", REINCARN8_API_KEY=None, REINCARN8_BASE_URL=None, PORT=None)
+    assert on_port.code == 0, on_port.stderr
+
+    (tmp_path / ".env").write_text("PORT=70000\n")
+    fallback = run("pull", TRACE_ID, REINCARN8_BASE_URL=None, PORT=None)
+    assert fallback.code == 1
+    assert fallback.stderr.startswith("reincarn8: Could not reach the Reincarn8 server at http://127.0.0.1:4000"), (
+        fallback.stderr
     )
 
 

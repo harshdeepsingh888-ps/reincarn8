@@ -504,15 +504,30 @@ traces stored before them have them too.
 | `durationMs` | integer | `endTime − startTime` |
 | `spanCount` | integer | Spans stored |
 | `errorCount` | integer | Spans with status `"error"` |
-| `inputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
-| `outputTokens` | number or null | Sum over the spans. `null` if no span recorded it |
-| `costUsd` | number or null | Sum over the spans. `null` if no span recorded it |
-| `costSource` | string or null | `"estimated"` if any span's cost is an estimate, else `"reported"` if any span has a cost, else `null` |
+| `inputTokens` | number or null | Sum over the spans that [count](#usage-totals). `null` if none recorded it |
+| `outputTokens` | number or null | Sum over the spans that [count](#usage-totals). `null` if none recorded it |
+| `costUsd` | number or null | Sum over the spans that [count](#usage-totals). `null` if none recorded it |
+| `costSource` | string or null | `"estimated"` if any counted span's cost is an estimate, else `"reported"` if any counted span has a cost, else `null` |
 | `llmSpanCount` | integer | Spans of kind `"llm"` |
-| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
+| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off. An LLM span with a span below it that reports tokens or a cost is not counted: its usage is a [total](#usage-totals) over the calls below it, whose own usage the totals count |
 | `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `r8.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
+
+### Usage totals
+
+Some sources report usage on an agent span as the sum of the model calls
+under it as well as on each call: Microsoft Agent Framework's
+`invoke_agent`, the AI SDK's `invoke_agent` (with `@ai-sdk/otel`) or
+`ai.generateText` (its `ai.*` telemetry). Adding every span would count
+each call twice. So a span's tokens count toward the totals unless a span
+below it reports tokens, and its cost unless a span below it reports a
+cost: the lowest usage on each path counts. Usage reported only on an
+agent span, with nothing below it, still counts. Spans whose parent has
+not arrived count by the same rule among the spans present, and the
+totals come right once the rest of the trace arrives. Span nodes mark
+usage left out this way with `tokensIncludeChildren` and
+`costIncludesChildren`; the span keeps its own numbers.
 
 ## GET /v1/traces/{traceId}
 
@@ -566,6 +581,11 @@ The API never confirms that a trace exists outside the caller's project.
     while estimation was off. Set by the server only, when it stores the
     span, like an estimate: a `costNote` in a request is ignored, and
     spans stored before cost notes existed have none.
+  - `tokensIncludeChildren`, `costIncludesChildren` (booleans): the
+    span reports tokens (a cost) and a span below it does too, so its
+    numbers are a total over those spans and the trace's totals leave
+    them out (see [usage totals](#usage-totals)). The span's own numbers
+    are as recorded.
   - `children` (array of span nodes).
 - Children, roots and orphans are each sorted by `startTime`, then
   `sequence` (spans without one come after those with one), then
@@ -662,6 +682,8 @@ order, but every span node:
 | `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
 | `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
 | `replayMode` | string or null | The span's [`reincarn8.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
+
+Outline nodes carry `tokensIncludeChildren` and `costIncludesChildren` too.
 
 The 404 rules are the same as without the parameter.
 
@@ -878,6 +900,9 @@ The calls are read on the server only: a diff never carries payloads.
   `cached` rows, and the recorded tokens and cost of `cached` and
   `skipped` rows, each `null` when none of them recorded it (a model with
   no price has tokens but no cost), with a `costSource` like the totals'.
+  A recorded span's usage that is a total over the spans below it is left
+  out, as in the totals. Each side's span in a row carries
+  `tokensIncludeChildren` and `costIncludesChildren`.
   `null` for unrelated traces. A served
   span records no usage itself, so the head's totals are what the replay
   spent.

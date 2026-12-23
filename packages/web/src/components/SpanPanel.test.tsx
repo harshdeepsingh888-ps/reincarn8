@@ -48,3 +48,25 @@ describe("the span panel's hint when no content was captured", () => {
     }
   });
 });
+
+describe("usage that is a total over the spans below", () => {
+  test("is marked Σ, with its own numbers kept", async () => {
+    await showSpan({
+      name: "invoke_agent weather",
+      kind: "agent",
+      inputTokens: 100,
+      outputTokens: 20,
+      tokensIncludeChildren: true,
+    });
+    const mark = screen.getByLabelText("Total over the spans below (tokens)");
+    expect(mark).toHaveTextContent("Σ");
+    expect(mark.parentElement).toHaveTextContent("Σ100 in / 20 out");
+    cleanup();
+  });
+
+  test("is not marked on a span whose usage counts", async () => {
+    await showSpan({ inputTokens: 50, outputTokens: 10, tokensIncludeChildren: false });
+    expect(screen.queryByLabelText(/Total over the spans below/)).toBeNull();
+    cleanup();
+  });
+});

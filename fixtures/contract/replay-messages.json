@@ -1,0 +1,380 @@
+{
+  "description": "The replay's messages, byte for byte the same in both SDKs: packages/sdk/test/replay-messages.test.ts and python/tests/test_replay_messages.py call the function `message` names with `args` and expect `expected`. Names are quoted as JSON.stringify writes them.",
+  "cases": [
+    {
+      "name": "quoted: plain",
+      "message": "quoted",
+      "args": [
+        "get_weather"
+      ],
+      "expected": "\"get_weather\""
+    },
+    {
+      "name": "quoted: spaces and dots",
+      "message": "quoted",
+      "args": [
+        "chat gpt-4.1-mini"
+      ],
+      "expected": "\"chat gpt-4.1-mini\""
+    },
+    {
+      "name": "quoted: double quote",
+      "message": "quoted",
+      "args": [
+        "say \"hi\""
+      ],
+      "expected": "\"say \\\"hi\\\"\""
+    },
+    {
+      "name": "quoted: apostrophe",
+      "message": "quoted",
+      "args": [
+        "it's"
+      ],
+      "expected": "\"it's\""
+    },
+    {
+      "name": "quoted: backslash",
+      "message": "quoted",
+      "args": [
+        "back\\slash"
+      ],
+      "expected": "\"back\\\\slash\""
+    },
+    {
+      "name": "quoted: tab and newline",
+      "message": "quoted",
+      "args": [
+        "tab\there\nnext"
+      ],
+      "expected": "\"tab\\there\\nnext\""
+    },
+    {
+      "name": "quoted: non-ASCII",
+      "message": "quoted",
+      "args": [
+        "ünïcødé 天気"
+      ],
+      "expected": "\"ünïcødé 天気\""
+    },
+    {
+      "name": "quoted: astral",
+      "message": "quoted",
+      "args": [
+        "rain 🌧"
+      ],
+      "expected": "\"rain 🌧\""
+    },
+    {
+      "name": "quoted: control character",
+      "message": "quoted",
+      "args": [
+        "bell\u0007"
+      ],
+      "expected": "\"bell\\u0007\""
+    },
+    {
+      "name": "quoted: delete character",
+      "message": "quoted",
+      "args": [
+        "del\u007f"
+      ],
+      "expected": "\"del\u007f\""
+    },
+    {
+      "name": "quoted: line separator",
+      "message": "quoted",
+      "args": [
+        "a\u2028b"
+      ],
+      "expected": "\"a\u2028b\""
+    },
+    {
+      "name": "quoted: lone surrogate",
+      "message": "quoted",
+      "args": [
+        "half\ud800"
+      ],
+      "expected": "\"half\\ud800\""
+    },
+    {
+      "name": "quoted: empty",
+      "message": "quoted",
+      "args": [
+        ""
+      ],
+      "expected": "\"\""
+    },
+    {
+      "name": "describe_span",
+      "message": "describe_span",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc"
+      ],
+      "expected": "tool \"get_weather\" (f0acff8f87a6b1cc)"
+    },
+    {
+      "name": "unexpected_trace",
+      "message": "unexpected_trace",
+      "args": [
+        "second run"
+      ],
+      "expected": "A second trace, \"second run\", started inside the replayed function; it is recorded as a normal trace"
+    },
+    {
+      "name": "name_mismatch",
+      "message": "name_mismatch",
+      "args": [
+        "renamed",
+        "weather-agent"
+      ],
+      "expected": "The replay's root is \"renamed\", the recording's is \"weather-agent\""
+    },
+    {
+      "name": "unexpected_call",
+      "message": "unexpected_call",
+      "args": [
+        "tool",
+        "send_email",
+        "llm \"chat\" (a964000000000001)"
+      ],
+      "expected": "tool \"send_email\" has no recorded counterpart under llm \"chat\" (a964000000000001)"
+    },
+    {
+      "name": "input_mismatch",
+      "message": "input_mismatch",
+      "args": [
+        "llm",
+        "chat gpt-4.1-mini",
+        "llm \"chat\" (a964000000000001)"
+      ],
+      "expected": "llm \"chat gpt-4.1-mini\" has another input than the recorded llm \"chat\" (a964000000000001)"
+    },
+    {
+      "name": "not_run",
+      "message": "not_run",
+      "args": [
+        "llm",
+        "chat",
+        "llm \"chat\" (a964000000000001)"
+      ],
+      "expected": "llm \"chat\" was not run: the replay already diverged at llm \"chat\" (a964000000000001)"
+    },
+    {
+      "name": "missing_call: the only call",
+      "message": "missing_call",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc",
+        1,
+        false
+      ],
+      "expected": "The recorded tool \"get_weather\" (f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "missing_call: a 2nd call",
+      "message": "missing_call",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc",
+        2,
+        false
+      ],
+      "expected": "The recording's 2nd tool \"get_weather\" call (f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "missing_call: a retry",
+      "message": "missing_call",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc",
+        2,
+        true
+      ],
+      "expected": "The recording's 2nd tool \"get_weather\" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "missing_call: the 3rd llm call",
+      "message": "missing_call",
+      "args": [
+        "llm",
+        "chat gpt-4.1-mini",
+        "f0acff8f87a6b1cc",
+        3,
+        false
+      ],
+      "expected": "The recording's 3rd llm \"chat gpt-4.1-mini\" call (f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "missing_call: the 12th, a retry",
+      "message": "missing_call",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc",
+        12,
+        true
+      ],
+      "expected": "The recording's 12th tool \"get_weather\" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "missing_call: a name to quote",
+      "message": "missing_call",
+      "args": [
+        "tool",
+        "say \"hi\"",
+        "f0acff8f87a6b1cc",
+        1,
+        false
+      ],
+      "expected": "The recorded tool \"say \\\"hi\\\"\" (f0acff8f87a6b1cc) has no counterpart in the replay"
+    },
+    {
+      "name": "replay_point_not_reached",
+      "message": "replay_point_not_reached",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc"
+      ],
+      "expected": "The replay never reached tool \"get_weather\" (f0acff8f87a6b1cc)"
+    },
+    {
+      "name": "no_span_to_replay_from",
+      "message": "no_span_to_replay_from",
+      "args": [
+        "e38b03f481a90be7afca1039d1a27b8a",
+        "nope"
+      ],
+      "expected": "The recording of trace e38b03f481a90be7afca1039d1a27b8a has no span \"nope\" to replay from"
+    },
+    {
+      "name": "unservable_line",
+      "message": "unservable_line",
+      "args": [
+        "tool",
+        "get_weather",
+        "f0acff8f87a6b1cc",
+        "it has no recorded output"
+      ],
+      "expected": "tool \"get_weather\" (f0acff8f87a6b1cc): it has no recorded output"
+    },
+    {
+      "name": "ordinal 1",
+      "message": "ordinal",
+      "args": [
+        1
+      ],
+      "expected": "1st"
+    },
+    {
+      "name": "ordinal 2",
+      "message": "ordinal",
+      "args": [
+        2
+      ],
+      "expected": "2nd"
+    },
+    {
+      "name": "ordinal 3",
+      "message": "ordinal",
+      "args": [
+        3
+      ],
+      "expected": "3rd"
+    },
+    {
+      "name": "ordinal 4",
+      "message": "ordinal",
+      "args": [
+        4
+      ],
+      "expected": "4th"
+    },
+    {
+      "name": "ordinal 11",
+      "message": "ordinal",
+      "args": [
+        11
+      ],
+      "expected": "11th"
+    },
+    {
+      "name": "ordinal 12",
+      "message": "ordinal",
+      "args": [
+        12
+      ],
+      "expected": "12th"
+    },
+    {
+      "name": "ordinal 13",
+      "message": "ordinal",
+      "args": [
+        13
+      ],
+      "expected": "13th"
+    },
+    {
+      "name": "ordinal 21",
+      "message": "ordinal",
+      "args": [
+        21
+      ],
+      "expected": "21st"
+    },
+    {
+      "name": "ordinal 22",
+      "message": "ordinal",
+      "args": [
+        22
+      ],
+      "expected": "22nd"
+    },
+    {
+      "name": "ordinal 23",
+      "message": "ordinal",
+      "args": [
+        23
+      ],
+      "expected": "23rd"
+    },
+    {
+      "name": "ordinal 101",
+      "message": "ordinal",
+      "args": [
+        101
+      ],
+      "expected": "101st"
+    },
+    {
+      "name": "ordinal 111",
+      "message": "ordinal",
+      "args": [
+        111
+      ],
+      "expected": "111th"
+    },
+    {
+      "name": "ordinal 112",
+      "message": "ordinal",
+      "args": [
+        112
+      ],
+      "expected": "112th"
+    },
+    {
+      "name": "ordinal 113",
+      "message": "ordinal",
+      "args": [
+        113
+      ],
+      "expected": "113th"
+    }
+  ]
+}

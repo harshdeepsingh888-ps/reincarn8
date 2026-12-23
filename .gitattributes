@@ -9,3 +9,7 @@ fixtures/** text eol=lf
 
 # Generated test samples, compared byte for byte by the web tests.
 packages/web/src/lib/__fixtures__/** text eol=lf
+
+# Markdown: an editor on Windows with core.autocrlf can commit CRLF into a
+# doc (docs/COSTS.md in #123). Every .md in the index is LF already.
+*.md text eol=lf

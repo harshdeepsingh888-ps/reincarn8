@@ -20,7 +20,7 @@ from ._cassette import urllib_cassette_fetch
 from ._version import SDK_VERSION
 
 PROG = "python -m reincarn8"
-DEFAULT_BASE_URL = "http://127.0.0.1:4000"  # not localhost: see _tracer.py
+DEFAULT_PORT = 4000
 TRACE_ID = re.compile(r"^[0-9a-f]{32}$")
 
 #: Exit codes: 0 done, 1 the command failed, 2 it was called wrongly.
@@ -36,8 +36,10 @@ Usage:
   {PROG} --help | --version
 
 pull writes .reincarn8/cassettes/<name>-<first 8 of the trace id>.cassette.json
-unless -o names another file. It reads:
-  REINCARN8_BASE_URL   the server (default {DEFAULT_BASE_URL})
+unless -o names another file. It reads, from the shell or else from the
+.env in the current folder:
+  REINCARN8_BASE_URL   the server (default http://127.0.0.1:4000, or the
+                       port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
 
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
@@ -50,6 +52,65 @@ class CliError(Exception):
     def __init__(self, message: str, exit_code: int) -> None:
         super().__init__(message)
         self.exit_code = exit_code
+
+
+# -- the environment (packages/cli/src/env.ts) ----------------------------------------------------------------------
+
+#: The keys the CLI takes from a .env file; the rest is the server's.
+DOTENV_KEYS = ("REINCARN8_API_KEY", "REINCARN8_BASE_URL", "PORT")
+
+_EXPORT = re.compile(r"^export\s+")
+_PORT = re.compile(r"^\d{1,5}$")
+
+
+def parse_dotenv(text: str) -> dict[str, str]:
+    """A .env file's KEY=value lines, read as Node's util.parseEnv reads single-line entries: blank lines and
+    # comments skipped, an `export ` prefix dropped, spaces around the key and value trimmed, a value in matching
+    single, double or backtick quotes taken as is (\\n in double quotes is a newline), and an unquoted value
+    ending at a #. A later line wins. A quoted value that spans lines is not read."""
+    found: dict[str, str] = {}
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        line = _EXPORT.sub("", line.strip())
+        key, equals, value = line.partition("=")
+        key = key.strip()
+        if not equals or not key or key.startswith("#"):
+            continue
+        value = value.strip()
+        quote = value[:1]
+        end = value.find(quote, 1) if quote in ("'", '"', "`") else -1
+        if end > 0:
+            value = value[1:end]
+            if quote == '"':
+                value = value.replace("\\n", "\n")
+        else:
+            value = value.partition("#")[0].strip()
+        found[key] = value
+    return found
+
+
+def with_dot_env(env: Mapping[str, str], cwd: str) -> dict[str, str]:
+    """The environment the CLI works with: the shell's, plus REINCARN8_API_KEY, REINCARN8_BASE_URL and PORT from
+    the .env in the current folder (the clone's root, or your own project), where the shell does not set them. A
+    missing or unreadable file adds nothing."""
+    merged = dict(env)
+    try:
+        with open(os.path.join(cwd, ".env"), encoding="utf-8", errors="replace") as handle:
+            parsed = parse_dotenv(handle.read())
+    except (OSError, ValueError):
+        return merged
+    for key in DOTENV_KEYS:
+        if key not in merged and key in parsed:
+            merged[key] = parsed[key]
+    return merged
+
+
+def server_url(env: Mapping[str, str]) -> str:
+    """The server: REINCARN8_BASE_URL, else where a server started from this repository listens: 127.0.0.1 on
+    PORT when it is a port, else 4000. Not localhost: see _tracer.py."""
+    port = (env.get("PORT") or "").strip()
+    valid = bool(_PORT.match(port)) and 0 < int(port) < 65536
+    fallback = f"http://127.0.0.1:{int(port) if valid else DEFAULT_PORT}"
+    return ((env.get("REINCARN8_BASE_URL") or "").strip() or fallback).rstrip("/")
 
 
 # -- JavaScript's JSON ---------------------------------------------------------------------------------------------
@@ -318,8 +379,12 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         raise CliError(f"{_js_string(positionals[0])} is not a trace id (32 hex characters)", USAGE)
     api_key = (env.get("REINCARN8_API_KEY") or "").strip()
     if not api_key:
-        raise CliError("REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE)
-    base_url = ((env.get("REINCARN8_BASE_URL") or "").strip() or DEFAULT_BASE_URL).rstrip("/")
+        raise CliError(
+            "REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it in the shell or in .env "
+            "here.",
+            USAGE,
+        )
+    base_url = server_url(env)
 
     try:
         status, text = fetch(
@@ -402,7 +467,7 @@ def main(
     fetch: Fetch | None = None,
 ) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    env = os.environ if env is None else env
+    env = with_dot_env(os.environ, os.getcwd()) if env is None else env
     command, rest = (argv[0], argv[1:]) if argv else (None, [])
     try:
         if command in (None, "--help", "-h", "help"):

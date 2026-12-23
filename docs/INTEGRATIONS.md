@@ -20,7 +20,7 @@ OTLP endpoint, but those traces are inspect-only.
 | --- | --- | --- | --- | --- | --- | --- |
 | OpenAI / Anthropic clients | TS | `wrapOpenAI(client)`, `wrapAnthropic(client)` | yes | Chat Completions, Responses, `messages` and `beta.messages` only | [SDK README](../packages/sdk/README.md#wrapopenaiclient-options-and-wrapanthropicclient-options) | — |
 | OpenAI / Anthropic clients | Python | `wrap_openai(client)`, `wrap_anthropic(client)` | yes | Chat Completions, Responses, `messages` and `beta.messages` only | [Python README](../python/README.md#llm-wrappers) | — |
-| Vercel AI SDK | TS | `reincarn8Middleware()` in `wrapLanguageModel`, `traceTools({...})`; or OTLP via `experimental_telemetry` | yes | `ai` 6 isn't supported; streamed tool results can't be served | [AI_SDK.md](AI_SDK.md) | `ai` 7 (supported version) |
+| Vercel AI SDK | TS | `reincarn8Middleware()` in `wrapLanguageModel`, `traceTools({...})`; or OTLP via its telemetry (`registerTelemetry` with `@ai-sdk/otel` on AI SDK 7) | yes | `ai` 6 isn't supported; streamed tool results can't be served | [AI_SDK.md](AI_SDK.md) | `ai` 7 (supported version) |
 | OpenAI Agents SDK | TS | `setDefaultOpenAIClient(wrapOpenAI(...))`, tools built on `traceToolExecute` | yes | Not yet run against the Agents SDK's own `Runner` | [SDK README](../packages/sdk/README.md#openai-agents-sdk) | `@openai/agents` 0.25.0 (source read, plus a test of its calls) |
 | OpenAI Agents SDK | Python | `set_default_openai_client(wrap_openai(AsyncOpenAI()))`, `@r8.wrap(kind="tool")` under `@function_tool` | yes | Only the Responses API is tested; Realtime and voice aren't seen | [Python README](../python/README.md#openai-agents-sdk), [example](../examples/python-openai-agents/README.md) | openai-agents 0.27.0, openai 3.69.0 (example) |
 | Claude Agent SDK | TS | `traceClaudeAgent(query(...))` | inspect-only | Calls run inside the CLI, so a replay throws `ClaudeAgentReplayError` | [SDK README](../packages/sdk/README.md#claude-agent-sdk) | — |
@@ -31,6 +31,8 @@ OTLP endpoint, but those traces are inspect-only.
 | CrewAI | Python | `wrap_crewai_llm(llm)`, `trace_crewai_tools(tools)`; or CrewAI's OTLP export | yes | Set `max_retry_limit=0` in replays; LLMs that only go through LiteLLM are refused | [CREWAI.md](CREWAI.md) | crewai 1.15.54, openai 2.54.0, anthropic 0.73.0 |
 | Agno | Python | A model client wrapped by `wrap_openai` / `wrap_anthropic`, `agno_tool_hook()` in `tool_hooks`; or OTLP via OpenInference's `AgnoInstrumentor` | yes | Agno returns failed runs instead of raising: see `raise_agno_error` | [AGNO.md](AGNO.md) | agno 3.3.5, openai 3.76.1, anthropic 2.25.0 |
 | Pydantic AI | Python | A wrapped client given to the provider (`OpenAIProvider(openai_client=...)`, `AnthropicProvider(anthropic_client=...)`), `trace_pydantic_ai_tools()` in `capabilities`; or OTLP via `Agent.instrument_all()` | yes | Calls other than `messages`, `chat.completions` and `responses` aren't recorded | [PYDANTIC_AI.md](PYDANTIC_AI.md) | pydantic-ai-slim 2.84.0 (read against), openai 3.76.0, anthropic 2.25.0 |
+| LlamaIndex | Python | `OpenAI(async_openai_client=wrap_openai(...))` or `trace_llama_index_llm(llm)` (Anthropic), `trace_llama_index_tools(tools or agent)`; or OTLP via OpenInference's `LlamaIndexInstrumentor` | yes | A served tool doesn't write to the workflow `Context`; Anthropic's `beta.messages.parse` (structured output) isn't recorded | [LLAMA_INDEX.md](LLAMA_INDEX.md) | llama-index-core 0.14.26, llama-index-llms-openai 0.9.1, llama-index-llms-anthropic 0.13.2 (read against; real-package tests skipped unless installed) |
+| Microsoft Agent Framework | Python | `OpenAIChatClient` / `OpenAIChatCompletionClient` (`async_client=`) or `AnthropicClient` (`anthropic_client=`) given a wrapped client, `trace_agent_framework_tools(tools or agent)`; or its own OTLP export | yes | Background responses (`background=True`) aren't recorded; a served tool doesn't write to the session | [AGENT_FRAMEWORK.md](AGENT_FRAMEWORK.md) | agent-framework-core 1.29.0, agent-framework-openai 1.19.1, agent-framework-orchestrations 1.4.2, agent-framework-anthropic 1.0.0b261215 (beta) (read against; real-package tests skipped unless installed) |
 | Google ADK | Python | `OpenAILlm` / `AnthropicLlm` with a client wrapped by `wrap_openai` / `wrap_anthropic`, `trace_adk_tools(...)`; or ADK's OTLP export | partial | Gemini models (ADK's default) and LiteLLM models aren't recorded | [ADK.md](ADK.md) | google-adk 2.17.1, openai 3.76.1, anthropic 2.25.0 |
 | Any OpenTelemetry exporter | any | `POST /otlp/v1/traces` (GenAI and OpenInference conventions) | inspect-only | Can't be replayed | [OTLP.md](OTLP.md) | OpenInference conventions 0.1.48 (attribute names) |
 
@@ -41,12 +43,15 @@ OTLP endpoint, but those traces are inspect-only.
   `wrap_anthropic` (Python). Its model calls are recorded and replay.
 - **A framework runs your tools:** add its helper too (`traceTools`,
   `traceToolExecute`, `trace_langchain_tools`, `trace_crewai_tools`,
-  `agno_tool_hook()`, `trace_pydantic_ai_tools()`, `trace_adk_tools`). Then
+  `agno_tool_hook()`, `trace_pydantic_ai_tools()`, `trace_adk_tools`,
+  `trace_llama_index_tools`, `trace_agent_framework_tools`). Then
   a replay can serve the tools before the replay point and block or allow
   them after it.
 - **The framework owns the model:** use the hook it offers, such as the AI
   SDK middleware for the Vercel AI SDK and Mastra, `wrap_crewai_llm` for
-  CrewAI, or the provider's client option for Pydantic AI and ADK.
+  CrewAI, or the provider's client option for Pydantic AI, ADK,
+  LlamaIndex (`trace_llama_index_llm` for its Anthropic LLM) and
+  Microsoft Agent Framework.
 - **You can't change the code:** point its OpenTelemetry exporter at the
   OTLP endpoint. You can inspect those traces in the viewer, but not
   replay them.
@@ -57,7 +62,5 @@ OTLP endpoint, but those traces are inspect-only.
   Its calls can be viewed over OTLP only.
 - **LiteLLM:** it takes no client to wrap. Its calls can be viewed over
   OTLP only.
-- **LlamaIndex:** no record-and-replay helper. Its OpenInference
-  instrumentation can export over OTLP.
 - **smolagents:** no helper.
 - **AutoGen:** no helper.

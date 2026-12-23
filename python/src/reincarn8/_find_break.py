@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from ._failure_point import failure_point
+from ._replay_messages import quoted
 from ._replay_session import Divergence, ReplayResult, ReplaySetupError, ReplayStep
 
 if TYPE_CHECKING:
@@ -258,7 +259,7 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
             span["spanId"],
             span["name"],
             span["kind"],
-            reason=f"the tool {span['name']!r} is not in live_tools, and a replay from it would run it live",
+            reason=f"the tool {quoted(span['name'])} is not in live_tools, and a replay from it would run it live",
         )
         for span in chosen
         if not allowed(span)

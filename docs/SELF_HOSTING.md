@@ -96,7 +96,7 @@ first API key as above. Run it under a process manager (systemd, pm2, a service)
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?` |
+| `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?`. The server turns JIT off for its own connections (`SET jit = off` on each new one): its queries are short, and compiling them costs more than it saves. A connection where that fails, behind a pooler that refuses it say, still works with the database's default |
 | `PORT` | `4000` | The port the server listens on: inside the container with Docker (the compose file publishes it as `REINCARN8_PORT`), or on this machine without it |
 | `HOST` | `0.0.0.0` in the image; `127.0.0.1` when run from source | The address the server listens on. Inside a container it has to be `0.0.0.0`; the compose file then publishes the port on `127.0.0.1` only. **Outside a container, `0.0.0.0` exposes the server to your network**, over plain HTTP |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
@@ -158,7 +158,7 @@ docker compose -f docker-compose.full.yml cp ./reincarn8.dump postgres:/tmp/rein
 docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d reincarn8 --clean --if-exists /tmp/reincarn8.dump
 ```
 
-Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_restore --clean --if-exists -d "$DATABASE_URL" reincarn8.dump` against your database instead.
+Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_restore --clean --if-exists -d "$DATABASE_URL" reincarn8.dump` against your database instead. In PowerShell, write `$env:DATABASE_URL` for `$DATABASE_URL`.
 
 If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
@@ -214,8 +214,8 @@ What deletion means for the rest of Reincarn8:
    ```
 
 Without Docker, in the clone: back up, stop the server, then run `git pull`, `npm install` and
-`npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (or run `npm run db:migrate`
-first, then `npm start`). The migrations' result is in the server's output.
+`npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (in PowerShell,
+`$env:MIGRATE_ON_START = "1"; npm start`), or run `npm run db:migrate` first, then `npm start`. The migrations' result is in the server's output.
 
 To go back to an older version:
 - Restore the backup taken before the upgrade.

@@ -10,6 +10,11 @@ import {
   type KeyValueStorage,
 } from "../connection/storage";
 import { routes } from "../routes";
+// The routes load these pages lazily. Loaded here, the import resolves from
+// the module cache, so a test's first findBy does not wait on a cold
+// transform of the whole page.
+import "../pages/DiffPage";
+import "../pages/TraceDetailPage";
 
 export const TEST_BASE_URL = "http://reincarn8.test";
 export const TEST_KEY = "at_test_0123456789abcdef";

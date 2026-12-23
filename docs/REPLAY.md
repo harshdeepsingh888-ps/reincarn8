@@ -28,7 +28,20 @@ console.log(result.traceId, result.divergences);
 
 The trace viewer gives you this snippet, with both IDs filled in, under
 **Replay from here** on any span. It also says how many steps, tokens and
-dollars will be served from the recording.
+dollars will be served from the recording. The viewer does not run the
+replay itself: it can't run your agent. Paste the snippet into your code,
+put your agent's entry point where it says `runAgent()`, and run it; the
+replay then shows up in the viewer, linked to its source. (The example
+agent has a script for this: see below.)
+
+## Which replay do I want?
+
+| You want to | Use | See |
+| --- | --- | --- |
+| Rerun a recorded run offline, every call served, to check your code around it | A full replay: `r8.replay` without `fromSpanId` | [Full replay](#full-replay) |
+| Fix a step and run the rest live, the steps before it served | A replay from a span: `fromSpanId` | [Try it with the example agent](#try-it-with-the-example-agent), [Concepts](#concepts) |
+| Keep a run as a test that CI replays with no server and no key | A cassette test: `npx reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
+| Find the step where a failed run went wrong | `r8.findBreak` (`r8.find_break` in Python): replays from one step after another until the fixed agent passes | [Find where it broke](#find-where-it-broke) |
 
 ## Try it with the example agent
 
@@ -39,6 +52,10 @@ then replay it from the failed `get_weather` call with the API fixed:
 npm run example                                   # prints the trace ID
 npm run replay -w examples/basic-agent -- <traceId>
 ```
+
+(If the script can't replay, it says why, and npm adds `npm error Lifecycle
+script` lines of its own after the message; `npm run -s replay ...` leaves
+them out.)
 
 ```text
 Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.
@@ -94,6 +111,31 @@ parent was matched to. Among those, the first one not yet used whose input
 is equal wins; if none has an equal input, the first one not yet used, and
 that is an `input_mismatch`. Calls run in parallel with the same name are
 told apart by their inputs.
+
+An input is taken when the call starts, before the function runs: a
+function that changes its arguments (appends to a messages list, writes into
+a state object) records them as it was called with them, and its replay call
+compares equal. The same holds for a wrapped LLM call whose messages list the
+caller appends to before reading the stream.
+
+A served call does not run, so it does not make those changes again: a
+later call that reads them gets another input than in the recording. You
+see it as an `input_mismatch` on that later call, not on the one that
+made the changes:
+
+```text
+input_mismatch: tool "plain" has another input than the recorded tool "plain" (4c56feb587e52bbe)
+```
+
+To fix it, in this order:
+
+1. A function that only changes in-process state (it calls nothing
+   outside) needs no caching. Give it a kind that always runs in a replay,
+   `function` or `agent`, or do not trace it. Only `llm`, `tool` and
+   `retrieval` calls are served.
+2. Otherwise, mark it `replay: "rerun"` (TypeScript `wrap`/`span`
+   option, Python `replay="rerun"`): it runs again in a replay, makes its
+   changes, and is still matched against its recorded input.
 
 Inputs are equal when the SHA-256 of their canonical JSON is: the value as
 the recorder serializes it (the same conversion of Dates, Maps, cycles and
@@ -311,7 +353,9 @@ checks](TESTING.md) of cassette tests: `outputEquals`, `outputMatches`,
 attempt reports it in `blockedTools` with status `blocked`. A replay runs
 its starting step live, so a tool not in `liveTools` is never a
 candidate: it is listed in `skipped` instead. A tool you did not allow
-never runs.
+never runs, except one marked `replay: "rerun"` (in Python, also one named
+in a framework helper's `rerun=` list), which runs in every attempt, as in
+every replay: state it writes is there each time.
 
 **Cost.** At most `maxAttempts` replays (default 8), one at a time; the
 search stops there with `stoppedBy: "max_attempts"`. A bisect stopped

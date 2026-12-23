@@ -217,13 +217,14 @@ test("saved counts cached spans and the skipped spans under them, for a replay o
     costSource: null,
   });
 
-  // chat (100/20/$0.0012, 500 ms) + search (5, $0.0001, 500 ms) + fetch
-  // (7, $0.0002; skipped, so its time is inside search's).
+  // chat (100/20/$0.0012, 500 ms) + fetch (7, $0.0002; skipped, so its time
+  // is inside search's) + search's 500 ms. search's own usage (5, $0.0001)
+  // is over fetch's, so it counts as a total of it, as in the trace totals.
   assert.deepEqual(diff.summary.saved, {
     durationMs: 1000,
-    inputTokens: 112,
+    inputTokens: 107,
     outputTokens: 20,
-    costUsd: 0.0015,
+    costUsd: 0.0014,
     costSource: "reported",
   });
 
@@ -244,7 +245,7 @@ test("saved usage that no served span recorded is null, not zero", () => {
 
   assert.deepEqual(diff.summary.saved, {
     durationMs: 1000,
-    inputTokens: 112,
+    inputTokens: 107,
     outputTokens: 20,
     costUsd: null,
     costSource: null,
@@ -261,7 +262,7 @@ test("a saved cost or delta that counts an estimate is marked estimated", () => 
     ),
   };
   const diff = diffTraces(estimatedChat, weatherReplay());
-  assert.equal(diff.summary.saved?.costUsd, 0.0015);
+  assert.equal(diff.summary.saved?.costUsd, 0.0014);
   assert.equal(diff.summary.saved?.costSource, "estimated");
 
   // One estimated side makes the row's delta an estimate too.

@@ -15,6 +15,7 @@ import { LongText } from "./LongText";
 import { ReplayDialog } from "./ReplayDialog";
 import { RecoveredBadge } from "./RecoveredBadge";
 import { StatusBadge } from "./StatusBadge";
+import { TotalMark } from "./TotalMark";
 import { TranscriptView } from "./TranscriptView";
 
 export const TRUNCATED_FIELDS_ATTRIBUTE = "reincarn8.truncated_fields";
@@ -302,11 +303,13 @@ export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPane
         )}
         {(span.inputTokens !== null || span.outputTokens !== null) && (
           <Fact label="Tokens">
+            {span.tokensIncludeChildren === true && <TotalMark what="tokens" />}
             {formatTokens(span.inputTokens)} in / {formatTokens(span.outputTokens)} out
           </Fact>
         )}
         {(span.costUsd !== null || (span.costNote ?? null) !== null) && (
           <Fact label="Cost">
+            {span.costIncludesChildren === true && <TotalMark what="cost" />}
             <SpanCost span={span} attributes={detail.data?.attributes} />
             {detail.data !== undefined && <CostBreakdownDetails detail={detail.data} />}
           </Fact>

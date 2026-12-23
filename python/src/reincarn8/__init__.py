@@ -9,11 +9,13 @@
 """
 
 from ._adk import trace_adk_tools
+from ._agent_framework import trace_agent_framework_tools
 from ._agno import AgnoRunError, agno_tool_hook, raise_agno_error
 from ._crewai import trace_crewai_tools, wrap_crewai_llm
 from ._exporter import Response, Stats
 from ._find_break import FindBreakAttempt, FindBreakFound, FindBreakResult, FindBreakSkipped, FindBreakStep
 from ._langchain import trace_langchain_tools
+from ._llama_index import trace_llama_index_llm, trace_llama_index_tools
 from ._pydantic_ai import trace_pydantic_ai_tools
 from ._replay_session import (
     Divergence,
@@ -63,9 +65,12 @@ __all__ = [
     "is_replayed_error",
     "raise_agno_error",
     "trace_adk_tools",
+    "trace_agent_framework_tools",
     "trace_claude_agent",
     "trace_crewai_tools",
     "trace_langchain_tools",
+    "trace_llama_index_llm",
+    "trace_llama_index_tools",
     "trace_pydantic_ai_tools",
     "wrap_anthropic",
     "wrap_crewai_llm",
