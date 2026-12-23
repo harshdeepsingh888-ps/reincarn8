@@ -20,6 +20,13 @@ exporter can be viewed.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
+## Try it
+
+<!-- demo-link: pages -->
+- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
+- **Offline in two minutes, no server and no key:** [Python](python/README.md#try-it-offline) or [TypeScript](packages/sdk/README.md#try-it-offline).
+- **The full stack in 10 minutes:** [the quickstart](#quickstart-the-first-10-minutes).
+
 | Traces | A failed tool call, and why | A replay compared with its recording |
 | --- | --- | --- |
 | ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) | ![The diff page: the first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence](docs/screenshots/diff.png) |
