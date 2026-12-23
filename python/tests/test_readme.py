@@ -46,13 +46,16 @@ ANSWER = "Yes: light rain in Oslo, take an umbrella."
 
 
 def python_blocks() -> dict[str, list[str]]:
-    """The README's python code blocks, by the heading of the section they are in."""
+    """The README's python code blocks, by the heading of the section they are in: "Section", or "Section /
+    Subsection" for a block under a ### heading."""
     blocks: dict[str, list[str]] = {}
-    heading = ""
+    section = heading = ""
     lines = iter(README.read_text(encoding="utf-8").splitlines())
     for line in lines:
         if line.startswith("## "):
-            heading = line[3:].strip()
+            section = heading = line[3:].strip()
+        elif line.startswith("### "):
+            heading = f"{section} / {line[4:].strip()}"
         elif line.strip() == "```python":
             body = []
             for inner in lines:
@@ -160,8 +163,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> Env:
     return env
 
 
-def weather_agent(r8: Reincarn8, providers: FakeProviders) -> Callable[[str], str]:
-    """The agent the later blocks assume: a tool, then a model call."""
+def weather_agent(r8: Reincarn8, providers: FakeProviders, fail: bool = False) -> Callable[[str], str]:
+    """The agent the later blocks assume: a tool, then a model call. With fail, its own code raises after them."""
     from reincarn8 import wrap_openai
 
     client = wrap_openai(providers.openai(), reincarn8=r8)
@@ -176,6 +179,8 @@ def weather_agent(r8: Reincarn8, providers: FakeProviders) -> Callable[[str], st
         reply = client.chat.completions.create(
             model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
         )
+        if fail:
+            raise ValueError("could not read the reply")
         return reply.choices[0].message.content
 
     return agent
@@ -258,6 +263,25 @@ def check_replay(code: str, env: Env) -> None:
     assert result.calls == {"cached": 2, "live": 1, "blocked": 0}
     # Of the three replays, only the one from the model call called the model.
     assert len(env.providers.requests) == before + 1
+
+
+def check_find_break(code: str, env: Env) -> None:
+    r8 = env.reincarn8()
+    broken = weather_agent(r8, env.providers, fail=True)
+    recorded = r8.record(lambda: broken("Umbrella?"))
+    assert not recorded.outcome.ok
+    env.cassettes[recorded.trace_id] = recorded.cassette
+    fixed = weather_agent(r8, env.providers)
+    printed: list[str] = []
+    namespace = run_block(code, {
+        "r8": r8, "fixed_agent": lambda: fixed("Umbrella?"), "trace_id": recorded.trace_id,
+        "print": lambda *args: printed.append(" ".join(map(str, args))),
+    })
+    result = namespace["result"]
+    assert result.stopped_by == "found" and result.found is not None
+    assert type(result.found).__name__ == "FindBreakFound" and result.found.replay_trace_id
+    assert printed[0].startswith(f"It broke at {result.found.name}; the fixed run is trace ")
+    assert all(type(attempt).__name__ == "FindBreakAttempt" for attempt in result.attempts)
 
 
 def check_record_and_cassette_tests(
@@ -607,6 +631,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Spans": check_spans,
     "LLM wrappers": check_llm_wrappers,
     "Replay": check_replay,
+    "Replay / Find where it broke": check_find_break,
     "Record and cassette tests": check_record_and_cassette_tests,
     "OpenAI Agents SDK": check_openai_agents_sdk,
     "LangChain and LangGraph": check_langchain,
@@ -614,6 +639,17 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Microsoft Agent Framework": check_agent_framework,
     "Claude Agent SDK": check_claude_agent_sdk,
 }
+
+
+#: Names in reincarn8.__all__ deliberately left out of python/README.md.
+UNDOCUMENTED: frozenset[str] = frozenset()
+
+
+def test_every_exported_name_is_in_the_readme() -> None:
+    text = README.read_text(encoding="utf-8")
+    missing = [name for name in reincarn8.__all__
+               if name not in UNDOCUMENTED and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert missing == [], f"exported, but not in python/README.md (document it, or list it in UNDOCUMENTED): {missing}"
 
 
 def test_every_python_block_has_a_test() -> None:
