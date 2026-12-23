@@ -179,6 +179,10 @@ The 3rd llm "chat" call (step 5 of 200, recorded span ad5d47209986c30c) has anot
   means a key or element only the other side has. Each side is the value's canonical JSON, the text the input hash
   is taken of, cut to 120 code points with `…` appended when cut. `(+N more differences)` counts the other places
   the inputs differ.
+- **A long string that differs late,** such as an edited system prompt: when both values are strings that first
+  differ at code point 60 or later (counted from 0), each side is shown from 20 code points before the difference,
+  with `…` outside its quote, and the path says where that is, counting code points from 1:
+  `at [0][0].content (from character 481), recorded …"Be brief. Always say so." vs now …"Be brief. Never say so."`.
 - When the recorded input was cut by `max_payload_bytes`, or a side has no input, the message ends after
   "the recording".
 
@@ -627,7 +631,7 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | --- | --- |
 | `ReplaySetupError` | `r8.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
 | `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`, and then at every later model, tool or retrieval call of the replay, which does not run. `divergence` describes the first |
-| `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it |
+| `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it. Its message: `The tool "lookup" would run live with a new input; add "lookup" to liveTools to allow it` (`live_tools` in Python) |
 
 The three have `isRetryable: false`, and LangChain.js's
 `Symbol.for("langchain.errors.retryable")` set to false, so the frameworks
