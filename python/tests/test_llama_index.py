@@ -297,6 +297,63 @@ def test_tracing_the_agent_after_its_functions_records_each_call_once() -> None:
     assert [span["name"] for span in tool_spans(transport)] == ["get_weather", "get_weather_async"]
 
 
+@pytest.mark.parametrize("form", ["function", "FunctionTool"])
+def test_a_function_wrapped_with_r8_wrap_as_a_tool_is_traced_once(form: str) -> None:
+    r8, transport = make_trace()
+    wrapped = r8.wrap(kind="tool")(get_weather)
+    tool = (trace_llama_index_tools([wrapped], reincarn8=r8)[0] if form == "function"
+            else FunctionTool.from_defaults(wrapped))
+    if form == "function":
+        assert tool is wrapped
+        tool = FunctionTool.from_defaults(tool)
+    else:
+        trace_llama_index_tools([tool], reincarn8=r8)
+    assert run_tools(r8, [(tool, {"city": "Oslo"})])() == [("Oslo: 14°C", False)]
+    r8.flush()
+    assert [span["name"] for span in tool_spans(transport)] == ["get_weather"]
+
+
+def test_replay_rerun_survives_trace_llama_index_tools() -> None:
+    r8, _ = make_trace()
+    rerun = r8.wrap(kind="tool", replay="rerun")(get_weather)
+    agent = Agent(trace_llama_index_tools([rerun], reincarn8=r8))
+    trace_llama_index_tools(agent, reincarn8=r8)
+    run = run_tools(r8, [(agent.tools[0], {"city": "Oslo"})])
+    recorded = r8.record(run)
+    assert recorded.outcome.value == [("Oslo: 14°C", False)] and RAN == ["Oslo"]
+
+    RAN.clear()
+    replay = r8.replay(run, cassette=recorded.cassette)
+    # A full replay: the call is before the replay point and runs anyway, as replay="rerun" asks.
+    assert replay.outcome.value == [("Oslo: 14°C", False)] and RAN == ["Oslo"]
+    assert replay.divergences == []
+
+
+def test_an_untraced_context_tool_runs_in_every_replay_and_its_traced_lookup_is_served() -> None:
+    """What docs/LLAMA_INDEX.md gives for a tool that writes to the Context: leave the tool itself untraced, so it
+    runs (and writes) in every replay, and trace the outside call it makes, so that is served."""
+    r8, transport = make_trace()
+    look_up = r8.wrap(kind="tool", name="look_up_station")(lambda city: RAN.append(f"look up {city}") or "OSL-1")
+
+    def remember_station(ctx: Context, city: str) -> str:
+        ctx.store["station"] = look_up(city)
+        return "saved"
+
+    agent = Agent([remember_station])
+    ctx = Context()
+    run = run_tools(r8, [(agent.tools[0], {"city": "Oslo"})], ctx)
+    recorded = r8.record(run)
+    assert recorded.outcome.value == [("saved", False)] and ctx.store == {"station": "OSL-1"}
+    assert RAN == ["look up Oslo"]
+
+    RAN.clear()
+    replay_ctx = Context()
+    replay = r8.replay(run_tools(r8, [(agent.tools[0], {"city": "Oslo"})], replay_ctx), cassette=recorded.cassette)
+    assert replay.outcome.value == [("saved", False)] and replay.divergences == []
+    assert replay_ctx.store == {"station": "OSL-1"} and RAN == []  # written, and the lookup served
+    del transport
+
+
 def test_an_agent_with_no_tools_comes_back_as_it_is() -> None:
     agent = Agent(None)
     assert trace_llama_index_tools(agent) is agent and agent.tools is None

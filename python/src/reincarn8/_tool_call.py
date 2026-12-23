@@ -10,10 +10,9 @@ import inspect
 from collections.abc import Callable
 from typing import Any
 
-from ._tracer import StartSpanRequest, Tracer, get_default_tracer
+from ._tracer import TRACED_MARK, StartSpanRequest, Tracer, get_default_tracer
 
-#: Set on a traced function, so it is never traced twice.
-TRACED_MARK = "__reincarn8_tool__"
+__all__ = ["TRACED_MARK", "InputOf", "traced_tool_call"]
 
 #: What a call's arguments are recorded as: (args, kwargs) -> the span's input.
 InputOf = Callable[[tuple[Any, ...], dict[str, Any]], Any]

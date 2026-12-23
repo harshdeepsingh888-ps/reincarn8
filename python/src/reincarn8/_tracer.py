@@ -757,6 +757,11 @@ def _call_input(args: tuple[Any, ...], kwargs: dict[str, Any]) -> list[Any]:
     return [*args, kwargs] if kwargs else list(args)
 
 
+#: Set on a function traced as a tool (r8.wrap(kind="tool"), @r8.span(kind="tool"), the framework helpers), so the
+#: helpers never trace it twice: a second, outer tool span would also serve a replay="rerun" tool it should run.
+TRACED_MARK = "__reincarn8_tool__"
+
+
 class SpanScope:
     """What trace(), span() and wrap() return: a context manager and a decorator in one.
 
@@ -831,14 +836,19 @@ class SpanScope:
                 request = self._request(name, given or (_call_input(args, kwargs),), True)
                 return await tracer.run_async(request, fn, *args, **kwargs)
 
-            return async_wrapper  # type: ignore[return-value]
+            return self._mark(async_wrapper)  # type: ignore[return-value]
 
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             request = self._request(name, given or (_call_input(args, kwargs),), True)
             return tracer.run(request, fn, *args, **kwargs)
 
-        return wrapper  # type: ignore[return-value]
+        return self._mark(wrapper)  # type: ignore[return-value]
+
+    def _mark(self, wrapper: Any) -> Any:
+        if self._options.get("kind") == "tool":
+            setattr(wrapper, TRACED_MARK, True)
+        return wrapper
 
 
 _instances: weakref.WeakSet[Reincarn8] = weakref.WeakSet()
