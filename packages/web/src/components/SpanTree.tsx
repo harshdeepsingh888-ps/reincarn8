@@ -34,6 +34,8 @@ interface SpanTreeProps {
   onActiveChange(spanId: string): void;
   onSelect(spanId: string): void;
   onToggle(spanId: string, expanded: boolean): void;
+  /** Failed spans the run recovered from: shown as recovered, not as failures. */
+  recoveredIds?: ReadonlySet<string>;
 }
 
 /**
@@ -51,6 +53,7 @@ export function SpanTree({
   onActiveChange,
   onSelect,
   onToggle,
+  recoveredIds,
 }: SpanTreeProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -215,6 +218,7 @@ export function SpanTree({
                 style={style}
                 selected={row.span.spanId === selectedId}
                 active={row.span.spanId === activeId}
+                recovered={recoveredIds?.has(row.span.spanId) ?? false}
                 onClick={() => {
                   onActiveChange(row.span.spanId);
                   onSelect(row.span.spanId);
@@ -235,13 +239,18 @@ interface SpanTreeRowProps {
   style: { height: number; transform: string };
   selected: boolean;
   active: boolean;
+  /** A failed span the run recovered from. */
+  recovered: boolean;
   onClick(): void;
   onToggle(): void;
 }
 
-function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle }: SpanTreeRowProps) {
+const RECOVERED_TITLE = "Failed, then the run continued";
+
+function SpanTreeRow({ row, timeline, style, selected, active, recovered: recoveredFrom, onClick, onToggle }: SpanTreeRowProps) {
   const { span, depth } = row;
-  const failed = span.status === "error";
+  const recovered = span.status === "error" && recoveredFrom;
+  const failed = span.status === "error" && !recovered;
   const bar = barLayout(span, timeline);
   const outside = isOutsideParent(span, row.parent);
   const unpriced = isUnpricedCall(span) ? unpricedReason(span) : null;
@@ -250,7 +259,9 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
     ? "bg-indigo-100 dark:bg-indigo-950"
     : failed
       ? "bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-950/60"
-      : "hover:bg-gray-50 dark:hover:bg-gray-900";
+      : recovered
+        ? "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-950/60"
+        : "hover:bg-gray-50 dark:hover:bg-gray-900";
 
   return (
     <div
@@ -261,7 +272,7 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
       aria-selected={selected}
       aria-setsize={row.siblings}
       aria-posinset={row.position}
-      aria-label={`${span.name}, ${span.kind}${failed ? ", failed" : ""}${
+      aria-label={`${span.name}, ${span.kind}${failed ? ", failed" : ""}${recovered ? ", failed, recovered" : ""}${
         unpriced === null ? "" : `, unpriced: ${unpriced}`
       }, ${formatDuration(span.durationMs)}`}
       data-span-id={span.spanId}
@@ -293,7 +304,9 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
         )}
         <KindIcon kind={span.kind} />
         <span
-          className={`truncate ${failed ? "font-semibold text-red-700 dark:text-red-400" : ""}`}
+          className={`truncate ${
+            failed ? "font-semibold text-red-700 dark:text-red-400" : recovered ? "text-amber-800 dark:text-amber-300" : ""
+          }`}
           title={span.name}
         >
           {span.name}
@@ -301,6 +314,16 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
         {failed && (
           <span aria-hidden="true" className="shrink-0 text-xs font-bold text-red-600 dark:text-red-400" title="Failed">
             ✕
+          </span>
+        )}
+        {recovered && (
+          <span
+            aria-hidden="true"
+            data-recovered=""
+            className="shrink-0 rounded border border-amber-400 px-1 text-[10px] leading-4 text-amber-800 dark:border-amber-600 dark:text-amber-300"
+            title={RECOVERED_TITLE}
+          >
+            ↻ recovered
           </span>
         )}
         {outside && (
@@ -329,7 +352,7 @@ function SpanTreeRow({ row, timeline, style, selected, active, onClick, onToggle
       <div className="relative h-full flex-1 border-l border-gray-100 dark:border-gray-800" aria-hidden="true">
         <div
           className={`absolute top-1/2 h-2.5 -translate-y-1/2 rounded-sm ${
-            failed ? "bg-red-500" : kindStyle(span.kind).bar
+            failed ? "bg-red-500" : recovered ? "bg-amber-400" : kindStyle(span.kind).bar
           }`}
           style={{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%` }}
         />

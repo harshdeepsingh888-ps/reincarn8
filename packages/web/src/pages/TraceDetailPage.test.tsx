@@ -125,6 +125,50 @@ describe("the trace detail page", () => {
     expect(screen.getByRole("tree")).toHaveAttribute("aria-activedescendant", "span-row-a000000000000003");
   });
 
+  test("a failed run: Jump to failure goes to the server's failure point, past a failed call the run recovered from", async () => {
+    const user = userEvent.setup();
+    // The example run, failing at its last call: the failed get_weather was
+    // retried, so the server names the last llm call as where it failed.
+    const outline = exampleOutline();
+    const root = outline.spans[0] as SpanOutlineNode;
+    const last = root.children[root.children.length - 1] as SpanOutlineNode;
+    outline.spans = [
+      {
+        ...root,
+        status: "error",
+        error: { message: "rate limited" },
+        children: [...root.children.slice(0, -1), { ...last, status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }],
+      },
+    ];
+    outline.trace = { ...outline.trace, status: "error", errorCount: 3 };
+    outline.failureSpanId = last.spanId;
+    outline.recoveredSpanIds = ["a000000000000003"];
+    const { router } = renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Jump to failure" }));
+
+    expect(screen.queryByRole("button", { name: "Jump to first error" })).toBeNull();
+    expect(router.state.location.search).toBe(`?span=${last.spanId}`);
+    // The recovered call: amber, with a visible label and a tooltip, not colour alone.
+    const recovered = treeRow(/get_weather, tool, failed, recovered/);
+    const label = within(recovered).getByText("↻ recovered");
+    expect(label).toHaveAttribute("title", "Failed, then the run continued");
+    expect(recovered.className).toContain("bg-amber-50");
+    // The call that ended the run is still a failure.
+    expect(treeRow(new RegExp(`^openai.chat.completions.create, llm, failed,`))).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("a run that finished keeps Jump to first error, and marks the failed span it recovered from", async () => {
+    const outline = exampleOutline();
+    outline.failureSpanId = null;
+    outline.recoveredSpanIds = ["a000000000000003"];
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    expect(await screen.findByRole("button", { name: "Jump to first error" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Jump to failure" })).toBeNull();
+    expect(within(treeRow(/get_weather, tool, failed, recovered/)).getByText("↻ recovered")).toBeInTheDocument();
+  });
+
   test("Jump to first error moves focus to the tree, so the arrow keys go on from the failed span", async () => {
     const user = userEvent.setup();
     renderApp(`/traces/${TRACE_ID}`, {

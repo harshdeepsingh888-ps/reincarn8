@@ -66,6 +66,7 @@ If you ran it before the rename:
 
 - Per-project API keys, created with `npm run keys:create`. Every `/v1` route takes `Authorization: Bearer <key>`. (#1)
 - `POST /v1/spans`: idempotent ingestion of 1–1000 spans per batch, all or nothing. (#1)
+- `GET /v1/traces/:traceId`, both forms: `failureSpanId`, where the run failed, past failed calls it recovered from (null when it did not fail), and `recoveredSpanIds`, the failed spans it recovered from. The rule is the SDKs' failure point, checked against the same `fixtures/contract/failure-point.json`; spans with no `sequence` (OTLP) are ordered by time. See docs/INGESTION_API.md, "Failure point". (#85)
   - A 400 lists `{index, field, message}` for every problem; a retried batch returns `{accepted: 0, duplicates: n}`.
   - `INGEST_MAX_BODY_BYTES` (default 5 MiB, measured after decompression) limits the body; over it is a 413.
 - `GET /v1/traces`, with keyset pagination and opaque cursors, and `GET /v1/traces/:traceId`, which returns the span tree plus orphans. Queries are scoped to the key's project: another project's trace and a malformed ID both get the same 404. (#1)
@@ -123,6 +124,7 @@ If you ran it before the rename:
 
 - Deeply nested JSON in a span (for example 100,000 nested arrays) caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#9)
 - OTLP spans that name their cache counts or served tier differently were priced as if every prompt token were uncached input. OTLP ingest now copies these to the canonical names when the canonical one is absent (`/v1/spans` stays canonical-only): (#20)
+- `provider_error` flagged every failed LLM call, so a run that retried a 429 and succeeded was told "a provider failure", against the signals' own rule that a normal run, retries included, raises nothing. It now counts only calls the run did not recover from (no later call under the same parent started after it ended), and says how many recovered attempts of the same kind came before them ("…after 2 retries"). (#85)
   - `gen_ai.usage.cache_write.input_tokens` and `ai.usage.inputTokenDetails.cacheWriteTokens` → `gen_ai.usage.cache_creation.input_tokens`;
   - `ai.usage.inputTokenDetails.cacheReadTokens` → `gen_ai.usage.cache_read.input_tokens`;
   - `openai.response.service_tier` and `gen_ai.openai.response.service_tier` → `reincarn8.llm.service_tier`.
@@ -162,6 +164,7 @@ If you ran it before the rename:
 - The replay dialog's code snippet fits without a horizontal scroll. (#6)
 - The diff page's span-pair panel wraps text at word boundaries: an identifier such as `WeatherTimeoutError:` moves to the next line whole, or splits only at its own boundaries, instead of mid-word. (#18)
 - On the trace list, a status clicked right after a search no longer drops the search. (#34)
+- Trace detail: in a failed run, **Jump to failure** goes to the server's failure point instead of the first failed span, which could be a call the run recovered from (a retried 429, a tool error the model was shown). A run that finished keeps **Jump to first error**. A failed span the run recovered from is amber with a visible **↻ recovered** label and a "Failed, then the run continued" tooltip, not red. (#85)
 
 ### TypeScript SDK, CLI and GitHub Action
 
