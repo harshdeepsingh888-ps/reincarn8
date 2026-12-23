@@ -634,7 +634,8 @@ python -m reincarn8 --version
   It reads both from the shell, or else from the `.env` in the current folder (only these keys and `PORT`; a value
   set in the shell wins). Without `REINCARN8_BASE_URL`, the server is `http://127.0.0.1:<PORT>`, or port 4000 when
   `PORT` is unset or not a port. It reads single-line `KEY=value` entries, with an optional `export `, quotes and
-  `#` comments; unlike the TypeScript CLI (Node's parser), it does not read a quoted value that spans lines. It
+  `#` comments, exactly as the TypeScript CLI reads them (a quoted value that spans lines keeps its opening quote,
+  and its other lines are skipped). It
   writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit

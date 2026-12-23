@@ -227,7 +227,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- CI tests the published packages on the lowest Node versions they declare: 20.0 for the SDK, 20.12 for the CLI. It also runs the SDK and CLI tests on Node 20. (#151)
+- CI tests the published packages on Node 20.0, the lowest version they declare, and runs their tests on the latest Node 20. (#151)
 - `reincarn8 pull` writes the cassette as it encodes it, about 1 MB at a time, as the Python CLI does, and keeps the response text only until it is parsed: the whole file's text is never held in memory. The bytes are the same as before. A 10,000-span cassette (a 23 MB response) peaked at 172 MB and now at 146 MB. (#147)
 - `reincarn8 pull --help` and `inspect -h` print the help and exit 0, as `--help` does, instead of an "Unknown option" error with exit code 2. A `--help` after `--` is still an argument. Both CLIs run the cases in `fixtures/cli-help-cases.json`. (#148)
 - `reincarn8 inspect` draws at most 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind, as the Python CLI does. It draws with a stack, so a 10,000-deep recording no longer overflows the call stack, and a flat trace no longer takes quadratic time. A cassette whose spans share an id (`span id "<id>" appears twice (spans <i> and <j>)`) or whose parents form a cycle (`… never reaches a root …`) is rejected by `inspect` and `pull`, with exit 1. (#142)
@@ -257,7 +257,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- On Node before 20.12, which has no `util.parseEnv`, `reincarn8` ignored the `.env` in the current folder without a word. It now says so on stderr when there is a `.env`: `reincarn8: .env was not read: reading it needs Node 20.12 or later (this is Node v20.x.y); set the variables in the shell instead`. (#151)
+- The CLI reads `.env` with its own parser, the Python CLI's, on every Node version, so both CLIs read a file the same way. Node's `util.parseEnv` ignored `.env` before Node 20.12 and, on Node 20.20, read `export` lines with extra spaces and lines without `=` differently. (#151)
 - A cassette or report write that fails part-way (a full disk, an error, Ctrl-C) no longer leaves a truncated file, or destroys the cassette that was there when `reincarn8 pull -o` or a re-record overwrites one. `cassetteTest`, its reports and `pull` write each file beside it as `.<name>.<pid>.tmp`, flush it to disk and rename it over the file, and remove the temporary file on any failure. Ctrl-C or SIGTERM while `pull` writes stops it the same way, with exit 130 or 143. Only SIGKILL, which cannot be caught, can leave the `.tmp`, never a partial file. (#149)
 - `r8.findBreak` no longer fails with `RangeError: Maximum call stack size exceeded` on a recording nested more than about 8,000 spans deep: it walks the tree iteratively, as the Python SDK does, with no depth limit. (#141)
 - When a server doesn't answer, `r8.flush()` waits for one batch's retries plus one request, not for every batch's retries. Once a batch has used up its 3 attempts (no answer, a network error, `408`, `429` or a `5xx`), the rest of that send is dropped without being tried, with one `export_failed` warning giving both counts, and the next send tries a single request before it retries again. Once the server answers, full retries resume. A flush to a server that accepted connections and never answered took 194 s for 1,000 spans; it is now bounded at about 33 + 10 s. (#135)

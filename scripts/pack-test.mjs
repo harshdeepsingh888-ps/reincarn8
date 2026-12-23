@@ -8,12 +8,11 @@
 // - the reincarn8 bin runs: --help, --version, inspect on a cassette and
 //   pull from a stub server.
 //
-//   node scripts/pack-test.mjs [--sdk-node <node>] [--cli-node <node>]
+//   node scripts/pack-test.mjs [--node <path to another node>]
 //
-// The packages are packed, installed and type-checked with this Node. The
-// SDK's checks run with --sdk-node and the CLI's with --cli-node, when
-// given: CI runs them on the lowest versions their engines fields declare
-// (20.0.0 for the SDK, 20.12.0 for the CLI).
+// With --node, the packages are packed, installed and type-checked with this
+// Node, and everything that runs them runs with the other one: CI uses it to
+// try them on Node 20.0.0, the lowest version their engines fields declare.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -24,18 +23,14 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WINDOWS = process.platform === "win32";
 const dir = mkdtempSync(path.join(tmpdir(), "reincarn8-pack-"));
-function nodeOption(flag) {
-  const at = process.argv.indexOf(flag);
-  return at === -1 ? process.execPath : path.resolve(process.argv[at + 1] ?? "");
-}
-/** The Nodes that run the installed SDK and CLI. */
-const SDK_NODE = nodeOption("--sdk-node");
-const CLI_NODE = nodeOption("--cli-node");
+const nodeFlag = process.argv.indexOf("--node");
+/** The Node that runs the installed packages. */
+const NODE = nodeFlag === -1 ? process.execPath : path.resolve(process.argv[nodeFlag + 1] ?? "");
 
 function run(command, args, cwd = dir) {
   // A shell on Windows for npm and npx only, to find npm.cmd and the .cmd
   // bin shims; node itself runs without one (its path has a space).
-  const shell = WINDOWS && ![process.execPath, SDK_NODE, CLI_NODE].includes(command);
+  const shell = WINDOWS && command !== process.execPath && command !== NODE;
   return execFileSync(command, args, { cwd, encoding: "utf8", shell, stdio: ["ignore", "pipe", "inherit"] });
 }
 
@@ -45,12 +40,12 @@ async function step(name, fn) {
   console.log(result ?? "ok");
 }
 
-/** Runs the installed CLI with CLI_NODE, without blocking this process (the stub server answers meanwhile). */
+/** Runs the installed CLI with NODE, without blocking this process (the stub server answers meanwhile). */
 function cli(args) {
   const env = { ...process.env };
   for (const key of ["REINCARN8_API_KEY", "REINCARN8_BASE_URL", "PORT"]) delete env[key];
   return new Promise((resolve, reject) => {
-    const child = spawn(CLI_NODE, [path.join(dir, "node_modules", "@reincarn8", "cli", "bin", "reincarn8.js"), ...args], {
+    const child = spawn(NODE, [path.join(dir, "node_modules", "@reincarn8", "cli", "bin", "reincarn8.js"), ...args], {
       cwd: dir,
       env,
     });
@@ -64,7 +59,7 @@ function cli(args) {
 }
 
 try {
-  console.log(`The SDK runs on Node ${run(SDK_NODE, ["--version"]).trim()}, the CLI on Node ${run(CLI_NODE, ["--version"]).trim()}`);
+  console.log(`Running the packages with Node ${run(NODE, ["--version"]).trim()}`);
   const tarballs = [];
   await step("npm pack", () => {
     for (const pkg of ["packages/sdk", "packages/cli"]) {
@@ -99,14 +94,14 @@ try {
   `;
   await step("ESM import", () => {
     writeFileSync(path.join(dir, "esm.mjs"), `import * as sdk from "@reincarn8/sdk";\nimport * as testing from "@reincarn8/sdk/testing";\n${check}`);
-    return run(SDK_NODE, ["esm.mjs"]).trim();
+    return run(NODE, ["esm.mjs"]).trim();
   });
   await step("CJS require", () => {
     writeFileSync(
       path.join(dir, "cjs.cjs"),
       `const sdk = require("@reincarn8/sdk");\nconst testing = require("@reincarn8/sdk/testing");\n(async () => {${check}})().catch((e) => { console.error(e); process.exit(1); });`,
     );
-    return run(SDK_NODE, ["cjs.cjs"]).trim();
+    return run(NODE, ["cjs.cjs"]).trim();
   });
 
   await step("every subpath of the SDK's exports, imported and required", () => {
@@ -124,8 +119,8 @@ try {
       path.join(dir, "subpaths.cjs"),
       subpaths.map((specifier) => `(${load(specifier)})(require(${JSON.stringify(specifier)}));`).join("\n"),
     );
-    run(SDK_NODE, ["subpaths.mjs"]);
-    run(SDK_NODE, ["subpaths.cjs"]);
+    run(NODE, ["subpaths.mjs"]);
+    run(NODE, ["subpaths.cjs"]);
     return subpaths.join(", ");
   });
 

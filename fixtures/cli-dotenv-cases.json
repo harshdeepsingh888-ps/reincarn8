@@ -187,6 +187,16 @@
     "baseUrl": "http://127.0.0.1:4300"
   },
   {
+    "name": "a quoted value that spans lines keeps its opening quote, and its other lines are skipped",
+    "dotenv": "REINCARN8_API_KEY=\"at_first\nsecond line\"\nPORT=4300\n",
+    "env": {},
+    "expect": {
+      "REINCARN8_API_KEY": "\"at_first",
+      "PORT": "4300"
+    },
+    "baseUrl": "http://127.0.0.1:4300"
+  },
+  {
     "name": "no .env file",
     "dotenv": null,
     "env": {

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-import { readDotEnv, serverUrl, withDotEnv } from "../src/env";
+import { serverUrl, withDotEnv } from "../src/env";
 
 interface DotEnvCase {
   name: string;
@@ -46,41 +46,3 @@ for (const entry of cases) {
   });
 }
 
-test("without util.parseEnv (Node before 20.12), a .env that is there is not read, and it says so", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "reincarn8-noparse-"));
-  try {
-    writeFileSync(path.join(dir, ".env"), "REINCARN8_API_KEY=at_from_file\n");
-    const warnings: string[] = [];
-    const merged = readDotEnv({ PATH: "x" }, dir, undefined, (line) => warnings.push(line));
-    assert.deepEqual(merged, { PATH: "x" });
-    assert.deepEqual(warnings, [
-      `reincarn8: .env was not read: reading it needs Node 20.12 or later (this is Node ${process.version}); set the variables in the shell instead\n`,
-    ]);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("without util.parseEnv and without a .env, nothing is said", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "reincarn8-noparse-"));
-  try {
-    const warnings: string[] = [];
-    assert.deepEqual(readDotEnv({ PATH: "x" }, dir, undefined, (line) => warnings.push(line)), { PATH: "x" });
-    assert.deepEqual(warnings, []);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("with a parser, a .env is read and nothing is said", () => {
-  const dir = mkdtempSync(path.join(os.tmpdir(), "reincarn8-parse-"));
-  try {
-    writeFileSync(path.join(dir, ".env"), "REINCARN8_API_KEY=at_from_file\n");
-    const warnings: string[] = [];
-    const parse = (text: string) => Object.fromEntries([text.trim().split("=") as [string, string]]);
-    assert.equal(readDotEnv({}, dir, parse, (line) => warnings.push(line)).REINCARN8_API_KEY, "at_from_file");
-    assert.deepEqual(warnings, []);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
