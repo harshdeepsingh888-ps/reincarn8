@@ -20,9 +20,8 @@ Checked end to end against crewai 1.15.54, openai 2.54.0 and anthropic
 - a divergence, with the default retry limit and with `max_retry_limit=0`;
 - OTLP.
 
-OpenAI was checked with call and stream, Anthropic with call. Anthropic
-streaming goes through the Anthropic SDK's `messages.stream()`, which
-`wrap_anthropic` records and serves since #78. CI does not install CrewAI.
+OpenAI and Anthropic were checked with call and stream. CI does not
+install CrewAI.
 
 ## 1. Record and replay
 
