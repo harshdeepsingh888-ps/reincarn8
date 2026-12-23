@@ -548,6 +548,59 @@ def check_llama_index(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.M
     assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
 
 
+def check_agent_framework(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agent Framework is not installed here: stand-in modules as small as the block needs. Agent.run calls the
+    chat client's async client (which the block wrapped), then the traced tool function with the model's arguments in
+    a thread (as FunctionTool runs a sync function), then the client again."""
+    async_openai = openai.AsyncOpenAI
+
+    def fake_async_openai(*_args: Any, **_kwargs: Any) -> Any:
+        http = http_library("openai")
+        transport = http.MockTransport(env.providers._openai)
+        return async_openai(api_key="sk-fake", base_url="http://fake-openai.invalid/v1", max_retries=0,
+                            http_client=http.AsyncClient(transport=transport))
+
+    class OpenAIChatClient:
+        def __init__(self, *, model: str, async_client: Any) -> None:
+            self.model = model
+            self.client = async_client
+
+    class Response:
+        def __init__(self, text: str) -> None:
+            self.text = text
+
+    class Agent:
+        def __init__(self, client: OpenAIChatClient, instructions: str, *, tools: list[Any]) -> None:
+            self.client = client
+            self.tools = {tool.__name__: tool for tool in tools}
+
+        async def run(self, question: str) -> Response:
+            messages = [{"role": "user", "content": question}]
+            await self.client.client.chat.completions.create(model=self.client.model, messages=messages)
+            result = await asyncio.to_thread(self.tools["get_weather"], city="Oslo")
+            messages.append({"role": "tool", "content": result})
+            reply = await self.client.client.chat.completions.create(model=self.client.model, messages=messages)
+            return Response(reply.choices[0].message.content)
+
+    framework, framework_openai = types.ModuleType("agent_framework"), types.ModuleType("agent_framework_openai")
+    framework.Agent = Agent  # type: ignore[attr-defined]
+    framework_openai.OpenAIChatClient = OpenAIChatClient  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "agent_framework", framework)
+    monkeypatch.setitem(sys.modules, "agent_framework_openai", framework_openai)
+    monkeypatch.setattr(openai, "AsyncOpenAI", fake_async_openai)
+
+    printed: list[Any] = []
+    r8 = env.reincarn8()
+    run_block(code, {"r8": r8, "print": printed.append})
+    assert printed == [ANSWER]
+    assert r8.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: span["sequence"])
+    assert [span["kind"] for span in spans] == ["agent", "llm", "tool", "llm"]
+    assert (spans[2]["name"], spans[2]["input"], spans[2]["output"]) == ("get_weather", {"city": "Oslo"},
+                                                                         "14°C, light rain")
+    assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
@@ -558,6 +611,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "OpenAI Agents SDK": check_openai_agents_sdk,
     "LangChain and LangGraph": check_langchain,
     "LlamaIndex": check_llama_index,
+    "Microsoft Agent Framework": check_agent_framework,
     "Claude Agent SDK": check_claude_agent_sdk,
 }
 
@@ -573,7 +627,7 @@ def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytes
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
     if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk, check_langchain,
-                 check_llama_index):
+                 check_llama_index, check_agent_framework):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)
