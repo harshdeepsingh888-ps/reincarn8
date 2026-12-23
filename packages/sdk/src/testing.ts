@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { writeFileAtomic } from "./atomic-write";
 import { canonicalJson } from "./canonical";
 import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
@@ -235,11 +236,15 @@ export function loadCassette(file: string): Cassette {
   return validateCassette(parsed);
 }
 
-/** Writes a cassette file: pretty JSON, LF line endings, a final newline. Creates its directory. */
+/**
+ * Writes a cassette file: pretty JSON, LF line endings, a final newline.
+ * Creates its directory. Written beside the file and renamed over it, so a
+ * write that fails part-way leaves the cassette that was there whole.
+ */
 export function saveCassette(file: string, cassette: Cassette): void {
   validateCassette(cassette);
   mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(cassette, null, 2)}\n`, "utf8");
+  writeFileAtomic(file, (write) => write(`${JSON.stringify(cassette, null, 2)}\n`));
 }
 
 function recordMode(option: RecordMode | undefined): RecordMode {
@@ -296,7 +301,8 @@ function writeReport(report: Report): void {
     divergenceCount: divergences.length,
   };
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, `${cassetteFileName(report.name)}.json`), `${JSON.stringify(written, null, 2)}\n`, "utf8");
+  // Whole or not at all, as cassettes are: the Action reads these.
+  writeFileAtomic(path.join(dir, `${cassetteFileName(report.name)}.json`), (write) => write(`${JSON.stringify(written, null, 2)}\n`));
 }
 
 /** The names of the errors a replay raises, for one raised by the SDK's other build (see shared-state.ts). */

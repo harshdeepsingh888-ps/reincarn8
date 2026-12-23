@@ -13,16 +13,21 @@
  * A top-level value JSON.stringify returns undefined for writes nothing.
  */
 export function writeJson(value: unknown, write: (piece: string) => void, pieceSize = 1 << 20): void {
+  for (const piece of jsonPieces(value, pieceSize)) {
+    write(piece);
+  }
+}
+
+/**
+ * writeJson's pieces, one at a time: the caller can wait between them (pull
+ * does, so that Ctrl-C is handled part-way through a large write).
+ */
+export function* jsonPieces(value: unknown, pieceSize = 1 << 20): Generator<string, void, undefined> {
   const pieces: string[] = [];
   let size = 0;
   const put = (text: string): void => {
     pieces.push(text);
     size += text.length;
-    if (size >= pieceSize) {
-      write(pieces.join(""));
-      pieces.length = 0;
-      size = 0;
-    }
   };
 
   interface Frame {
@@ -93,6 +98,11 @@ export function writeJson(value: unknown, write: (piece: string) => void, pieceS
   }
   start(top, 0);
   while (stack.length > 0) {
+    if (size >= pieceSize) {
+      yield pieces.join("");
+      pieces.length = 0;
+      size = 0;
+    }
     const frame = stack[stack.length - 1] as Frame;
     const { keys, container, depth } = frame;
     if (keys === null) {
@@ -131,6 +141,6 @@ export function writeJson(value: unknown, write: (piece: string) => void, pieceS
     start(item, depth + 1);
   }
   if (pieces.length > 0) {
-    write(pieces.join(""));
+    yield pieces.join("");
   }
 }

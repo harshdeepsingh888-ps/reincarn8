@@ -67,6 +67,12 @@ Use `-o` to name another file. The file is pretty JSON with LF line
 endings, ready to commit and to replay with `cassetteTest` from
 `@reincarn8/sdk/testing`.
 
+The file is written whole or not at all: to `.<name>.<pid>.tmp` beside it,
+then renamed over it. A failed pull leaves the file that was there, and so
+does Ctrl-C or SIGTERM while it writes (exit 130 or 143). A process killed
+with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old
+file is intact, and the `.tmp` can be deleted.
+
 ### inspect
 
 ```text

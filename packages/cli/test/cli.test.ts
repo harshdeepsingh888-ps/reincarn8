@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -140,6 +140,74 @@ test("pull -o writes where it is told, creating the folders", async () => {
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), CASSETTE);
 });
+
+test("pull -o over a cassette replaces it whole, leaving only the file", async () => {
+  const dir = mkdtempSync(path.join(scratch, "replace-"));
+  const file = path.join(dir, "mine.cassette.json");
+  writeFileSync(file, "the old cassette\n");
+  const result = await run(["pull", TRACE_ID, "-o", file]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(readFileSync(file, "utf8"), `${JSON.stringify(CASSETTE, null, 2)}\n`);
+  assert.deepEqual(readdirSync(dir), ["mine.cassette.json"]);
+});
+
+test("pull: a write that fails leaves no temporary file behind", async () => {
+  // -o names a folder: the temporary file is written, and renaming it over the folder fails.
+  const dir = mkdtempSync(path.join(scratch, "fails-"));
+  mkdirSync(path.join(dir, "taken"));
+  const result = await run(["pull", TRACE_ID, "-o", path.join(dir, "taken")]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /^reincarn8: Could not write .*taken: /);
+  assert.deepEqual(readdirSync(dir), ["taken"]);
+  assert.deepEqual(readdirSync(path.join(dir, "taken")), []);
+});
+
+// A real signal mid-write: Node's default would exit at once and leave the
+// temporary file. Windows has no SIGINT to send to a child process.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  test(`pull: ${signal} while writing stops it with exit ${code}, the old cassette whole and no temporary file`, { skip: process.platform === "win32" }, async () => {
+    const big = "0000000000000000000000000000b16b";
+    const spans = Array.from({ length: 20_000 }, (_, index) => ({
+      ...CASSETTE.spans[1],
+      spanId: (index + 2).toString(16).padStart(16, "0"),
+      parentSpanId: index === 0 ? "a000000000000001" : "0000000000000002",
+      input: { text: "x".repeat(2000), index },
+    }));
+    answers.set(big, { status: 200, body: { ...CASSETTE, trace: { ...CASSETTE.trace, traceId: big }, spans: [CASSETTE.spans[0], ...spans] } });
+    const dir = mkdtempSync(path.join(scratch, `${signal}-`));
+    const file = path.join(dir, "big.cassette.json");
+    writeFileSync(file, "the good cassette\n");
+    const child = spawn(process.execPath, [BIN, "pull", big, "-o", file], {
+      env: { ...process.env, REINCARN8_BASE_URL: baseUrl, REINCARN8_API_KEY: KEY },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    const closed = new Promise<number | null>((resolve) => child.on("close", (exit) => resolve(exit)));
+    // Signalled once its temporary file is there: it is writing.
+    const sent = await new Promise<boolean>((resolve) => {
+      const timer = setInterval(() => {
+        if (readdirSync(dir).some((name) => name.endsWith(".tmp"))) {
+          clearInterval(timer);
+          resolve(child.kill(signal));
+        }
+      }, 2);
+      void closed.then(() => {
+        clearInterval(timer);
+        resolve(false);
+      });
+    });
+    const exit = await closed;
+    answers.delete(big);
+    assert.ok(sent, `the write ended before ${signal} could be sent: ${stderr}`);
+    assert.equal(exit, code, stderr);
+    assert.match(stderr, new RegExp(`^reincarn8: Stopped by ${signal}: .*big\\.cassette\\.json was not changed`));
+    assert.equal(readFileSync(file, "utf8"), "the good cassette\n");
+    assert.deepEqual(readdirSync(dir), ["big.cassette.json"]);
+  });
+}
 
 test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
   const unauthorized = await run(["pull", TRACE_ID], { REINCARN8_API_KEY: "wrong" });
