@@ -3,9 +3,9 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
-import { writeFileAtomic } from "./atomic-write";
+import { WriteInterrupted, writeFileAtomic } from "./atomic-write";
 import { serverUrl, withDotEnv } from "./env";
-import { writeJson } from "./json-writer";
+import { jsonPieces } from "./json-writer";
 
 declare const CLI_VERSION: string | undefined;
 const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
@@ -130,11 +130,15 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     // JSON.stringify(body, null, 2) and a newline, written about 1 MB at a
     // time: a large cassette's text is never held whole. Written beside the
     // file and renamed over it, so a failed write leaves the old one whole.
-    writeFileAtomic(file, (write) => {
-      writeJson(body, write);
-      write("\n");
-    });
+    await writeFileAtomic(file, (function* () {
+      yield* jsonPieces(body);
+      yield "\n";
+    })());
   } catch (error) {
+    if (error instanceof WriteInterrupted) {
+      // 128 + the signal's number, as a shell reports a process it stopped.
+      throw new CliError(`Stopped by ${error.signal}: ${file} was not changed`, error.signal === "SIGINT" ? 130 : 143);
+    }
     throw new CliError(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`, FAILED);
   }
   return `Saved trace ${traceId} (${cassette.spans.length} span${cassette.spans.length === 1 ? "" : "s"}) to ${file}`;

@@ -638,7 +638,10 @@ python -m reincarn8 --version
   writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
-  and to replay with `cassette_test`.
+  and to replay with `cassette_test`. It is written whole or not at all: to `.<name>.<pid>.tmp` beside the file,
+  then renamed over it, so a failed or interrupted pull (Ctrl-C included) leaves the file that was there. A process
+  killed with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old file is intact, and the `.tmp`
+  can be deleted.
 - **`inspect`** prints the tree:
 
   ```text

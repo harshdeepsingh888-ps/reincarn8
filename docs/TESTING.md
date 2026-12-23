@@ -278,6 +278,13 @@ not in CI. See [REPLAY.md](REPLAY.md).
 - In Python, `record_mode(env=None)` reads `REINCARN8_RECORD` (from
   `os.environ` by default), and `RECORD_MODES` is `("none", "missing", "all")`.
   Any other value raises `ValueError`.
+- A cassette, and a report in `REINCARN8_REPORT_DIR`, is written whole or not
+  at all, with LF line endings on every OS: to `.<name>.<pid>.tmp` beside the
+  file, then renamed over it. A re-record that fails part-way leaves the
+  cassette that was there. A test process stopped part-way (Ctrl-C in
+  TypeScript, or SIGKILL in either language, which cannot be caught) can
+  leave that `.tmp` file: the old cassette is intact, and the `.tmp` can be
+  deleted.
 - `fromSpanId` (TypeScript) replays from one span instead of the whole run.
   That span and what follows run live. Use `liveTools` to allow tools to run
   after it.

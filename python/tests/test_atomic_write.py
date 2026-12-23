@@ -124,3 +124,14 @@ def test_cassettes_and_reports_are_written_with_lf_on_every_os(tmp_path: Path, m
     assert report.name == "Weather_passes-e5ee17d5.json"
     assert b"\r" not in report.read_bytes()
     assert os.listdir(reports) == [report.name]
+
+
+def test_the_file_is_flushed_to_disk_before_the_rename(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """fsync before os.replace: a crash after the rename cannot leave an empty or partial file."""
+    events: list[str] = []
+    real_fsync, real_replace = os.fsync, os.replace
+    monkeypatch.setattr(os, "fsync", lambda fd: (events.append("fsync"), real_fsync(fd))[1])
+    monkeypatch.setattr(os, "replace", lambda src, dst: (events.append("replace"), real_replace(src, dst))[1])
+    write_atomic(tmp_path / "a.json", lambda handle: handle.write("{}\n"))
+    assert events == ["fsync", "replace"]
+    assert (tmp_path / "a.json").read_bytes() == b"{}\n"
