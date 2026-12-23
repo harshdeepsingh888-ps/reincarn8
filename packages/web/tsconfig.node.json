@@ -19,6 +19,8 @@
   "include": [
     "vite.config.ts",
     "playwright.config.ts",
+    "playwright.demo.config.ts",
+    "scripts/record-demo.ts",
     "e2e"
   ]
 }

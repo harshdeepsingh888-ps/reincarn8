@@ -1,35 +1,82 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import type { Plugin } from "vite";
 import { defineConfig } from "vitest/config";
 
 /** Where `npm run dev:web` sends API calls; the server's default port. */
 const apiTarget = process.env.REINCARN8_DEV_API_URL ?? "http://127.0.0.1:4000";
 
-export default defineConfig({
-  plugins: [react(), tailwindcss()],
-  server: {
-    port: 5173,
-    // The page and the API share an origin in development, as they do when
-    // the server serves the built UI, so no CORS setup is needed.
-    proxy: {
-      "/v1": { target: apiTarget, changeOrigin: true },
-      "/health": { target: apiTarget, changeOrigin: true },
+const SRC = fileURLToPath(new URL("./src/", import.meta.url));
+const DEMO_DIR = path.join(SRC, "demo");
+
+/** The modules the demo build replaces, and with what (all under src/). */
+const DEMO_SWAPS: Record<string, string> = {
+  "main.tsx": "demo/main.tsx",
+  "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
+  "components/Dialog.tsx": "demo/DemoDialog.tsx",
+  "pages/ConnectPage.tsx": "demo/DemoConnectPage.tsx",
+};
+
+/**
+ * `vite build --mode demo` (npm run build:demo): the viewer with no server,
+ * reading recorded runs. It swaps a few modules for the ones in src/demo/
+ * (which may still import the originals), so the normal build and the
+ * modules it bundles are not changed at all: a normal dist/ comes out the
+ * same, byte for byte.
+ */
+function demoSwaps(): Plugin {
+  const swaps = new Map(
+    Object.entries(DEMO_SWAPS).map(([from, to]) => [path.normalize(path.join(SRC, from)), path.join(SRC, to)]),
+  );
+  return {
+    name: "reincarn8-demo-swaps",
+    enforce: "pre",
+    async resolveId(source, importer, options) {
+      if (importer !== undefined && path.normalize(importer).startsWith(DEMO_DIR + path.sep)) {
+        return null;
+      }
+      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+      if (resolved === null) {
+        return null;
+      }
+      return swaps.get(path.normalize(resolved.id)) ?? resolved;
     },
-  },
-  build: {
-    outDir: "dist",
-    // Every asset is a file: the server's Content-Security-Policy allows
-    // only same-origin resources, so no data: URIs.
-    assetsInlineLimit: 0,
-  },
-  test: {
-    environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
-    exclude: ["e2e/**", "node_modules/**", "dist/**"],
-    env: { TZ: "UTC" },
-    // jsdom renders are slow on some machines when files run in parallel.
-    testTimeout: 15_000,
-    restoreMocks: true,
-  },
+  };
+}
+
+export default defineConfig(({ mode }) => {
+  const demo = mode === "demo";
+  return {
+    plugins: demo ? [demoSwaps(), react(), tailwindcss()] : [react(), tailwindcss()],
+    // The demo is served under a sub-path (GitHub Pages: /reincarn8/).
+    ...(demo ? { base: process.env.VITE_DEMO_BASE ?? "/reincarn8/" } : {}),
+    server: {
+      port: 5173,
+      // The page and the API share an origin in development, as they do when
+      // the server serves the built UI, so no CORS setup is needed.
+      proxy: {
+        "/v1": { target: apiTarget, changeOrigin: true },
+        "/health": { target: apiTarget, changeOrigin: true },
+      },
+    },
+    build: {
+      outDir: demo ? "dist-demo" : "dist",
+      // Every asset is a file: the server's Content-Security-Policy allows
+      // only same-origin resources, so no data: URIs.
+      assetsInlineLimit: 0,
+    },
+    test: {
+      environment: "jsdom",
+      setupFiles: ["./src/test/setup.ts"],
+      include: ["src/**/*.test.{ts,tsx}"],
+      exclude: ["e2e/**", "node_modules/**", "dist/**"],
+      env: { TZ: "UTC" },
+      // jsdom renders are slow on some machines when files run in parallel.
+      testTimeout: 15_000,
+      restoreMocks: true,
+    },
+  };
 });

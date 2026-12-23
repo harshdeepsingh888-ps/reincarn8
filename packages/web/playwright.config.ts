@@ -10,6 +10,8 @@ import { E2E_BASE_URL } from "./e2e/environment";
  */
 export default defineConfig({
   testDir: "./e2e",
+  // The demo build has its own config: playwright.demo.config.ts.
+  testIgnore: "demo.spec.ts",
   globalSetup: "./e2e/global-setup.ts",
   outputDir: "./test-results",
   workers: 1,
