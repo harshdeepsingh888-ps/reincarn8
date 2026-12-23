@@ -3,8 +3,8 @@
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
 `@reincarn8/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been published
-yet, so everything is under Unreleased; a release moves its entries into a section of its own (see
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No release has been
+published (npm holds empty placeholders; see docs/RELEASING.md), so everything is under Unreleased; a release moves its entries into a section of its own (see
 [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md)).
 
 ## [Unreleased]
