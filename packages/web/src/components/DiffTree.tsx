@@ -279,7 +279,8 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
       }`}
     >
-      <div className="relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
+      {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
+      <div className="@container relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
         {visible.hasChildren ? (
           <button
             type="button"
@@ -320,8 +321,14 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           )}
         </span>
         {firstDivergence && (
-          <span aria-hidden="true" className="shrink-0 rounded bg-indigo-600 px-1.5 text-xs font-semibold text-white">
-            first divergence
+          <span
+            aria-hidden="true"
+            data-first-divergence=""
+            title="first divergence"
+            className="shrink-0 rounded bg-indigo-600 px-1.5 text-xs font-semibold text-white"
+          >
+            <span className="hidden @min-[30rem]:inline">first divergence</span>
+            <span className="@min-[30rem]:hidden">⚑</span>
           </span>
         )}
       </div>

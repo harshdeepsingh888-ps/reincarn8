@@ -307,6 +307,13 @@ describe("the diff page", () => {
     expect(items[2]).toHaveAttribute("aria-posinset", "2");
     expect(items[2]).toHaveAttribute("aria-setsize", "5");
     expect(within(items[2] as HTMLElement).getByText("first divergence")).toBeInTheDocument();
+    // In a narrow name cell the badge shows only a flag (a container query); its title and the row's label keep the words.
+    const badge = (items[2] as HTMLElement).querySelector("[data-first-divergence]");
+    expect(badge).toHaveAttribute("title", "first divergence");
+    expect(badge).toHaveAttribute("aria-hidden", "true");
+    expect(within(badge as HTMLElement).getByText("⚑")).toHaveClass("@min-[30rem]:hidden");
+    expect(within(badge as HTMLElement).getByText("first divergence")).toHaveClass("hidden", "@min-[30rem]:inline");
+    expect(badge?.closest(".\\@container")).toBe((items[2] as HTMLElement).firstElementChild);
   });
 
   test("Jump to first divergence opens its branch, selects it and hands focus to the tree", async () => {
