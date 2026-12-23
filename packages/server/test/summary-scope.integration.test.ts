@@ -3,8 +3,9 @@ import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 
+import { TRANSACTION_SETTINGS } from "../src/config/connection-settings";
 import { runMigrations } from "../src/config/migrate";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
 import { createTracingRepository, UPSERT_TRACE_SUMMARIES_SQL } from "../src/modules/tracing/tracing.repo";
@@ -15,8 +16,11 @@ import { STRICT_PERF } from "./helpers/scaling";
  * only those: its cost must not grow with the rest of the spans table.
  * Before, the recursive step of `below` (the walk up from spans with usage)
  * was a join, and PostgreSQL planned it as a hash join over a sequential scan
- * of every stored span, of every project. These tests seed unrelated spans,
- * ANALYZE, and check the plan, the result and (REINCARN8_PERF=1) the time.
+ * of every stored span, of every project. And with fresh statistics, the
+ * plan's cost estimate (thousands of rows guessed for a walk of a few dozen)
+ * was far above jit_above_cost, so PostgreSQL JIT-compiled it on every batch.
+ * These tests seed unrelated spans, ANALYZE, and check the plan, that ingest
+ * turns JIT off, the result and (REINCARN8_PERF=1) the time.
  */
 
 const SKIP = process.env.TEST_DATABASE_URL?.trim() ? false : "TEST_DATABASE_URL is not set";
@@ -138,6 +142,43 @@ test("the summary query reads only the batch's traces: no sequential scan of spa
   // How the old step was planned here, for the record: the bug needs statistics like these to show.
   const old = await seqScansOnSpans(pool, UPSERT_TRACE_SUMMARIES_SQL.replace(NEW_STEP, OLD_STEP), [projectId, traceIds]);
   t.diagnostic(`the old step's plan has ${old} sequential scan(s) of spans`);
+
+  // Run as ingest runs it, in a transaction that starts with TRANSACTION_SETTINGS, after
+  // settings that make JIT certain without it (the test pool has no onConnect, so its
+  // connections have the database's default). A PostgreSQL built without LLVM never
+  // JIT-compiles, and there the "no JIT" check holds trivially: the diagnostic says which.
+  const jitIn = async (settings: string[]) => {
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL jit = on");
+      await client.query("SET LOCAL jit_above_cost = 0");
+      for (const setting of settings) await client.query(setting);
+      const { rows } = await client.query<{ "QUERY PLAN": Array<Record<string, unknown>> }>(
+        `EXPLAIN (ANALYZE, FORMAT JSON) ${UPSERT_TRACE_SUMMARIES_SQL}`,
+        [projectId, traceIds],
+      );
+      return rows[0]?.["QUERY PLAN"]?.[0]?.JIT !== undefined;
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  };
+  assert.equal(await jitIn([TRANSACTION_SETTINGS]), false, "JIT with ingest's transaction settings");
+  t.diagnostic(`without them, this PostgreSQL ${(await jitIn([])) ? "JIT-compiles the query" : "does not JIT-compile (built without LLVM?)"}`);
+});
+
+test("ingest sends TRANSACTION_SETTINGS first in its transaction", { skip: SKIP }, async (t) => {
+  const pool = await freshDatabase(t);
+  const projectId = await newProject(pool, "batch");
+  const validated = validateSpanBatch({ spans: batch().spans });
+  assert.ok(validated.ok);
+  const query = t.mock.method(Client.prototype, "query");
+  await createTracingRepository(pool).ingestSpans(projectId, validated.spans);
+  const sent = query.mock.calls.map((call) => call.arguments[0]).filter((text): text is string => typeof text === "string");
+  const begin = sent.indexOf("BEGIN");
+  assert.ok(begin >= 0, JSON.stringify(sent.map((text) => text.slice(0, 40))));
+  assert.equal(sent[begin + 1], TRANSACTION_SETTINGS);
 });
 
 test("the summaries are the same as the old step's, for the batch's traces and the seeded ones", { skip: SKIP }, async (t) => {

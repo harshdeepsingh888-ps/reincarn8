@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
+import { TRANSACTION_SETTINGS } from "../../config/connection-settings";
 import type { JsonObject, JsonValue } from "../../shared/json";
 import { toolCallsOf } from "./divergence";
 import { hasMalformedArguments, isTurnLimitSubtype, type SignalFacts } from "./signals";
@@ -816,6 +817,7 @@ export function createTracingRepository(pool: Pool): TracingRepository {
 
       try {
         await client.query("BEGIN");
+        await client.query(TRANSACTION_SETTINGS);
         await lockTraces(client, projectId, traceIds);
         const inserted = await client.query<{ trace_id: TraceId }>(INSERT_SPANS_SQL, [
           projectId,
@@ -888,6 +890,7 @@ async function inSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T
 
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query(TRANSACTION_SETTINGS);
     const result = await work(client);
     await client.query("COMMIT");
     return result;
