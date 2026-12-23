@@ -54,14 +54,12 @@ jobs:
             echo "::error::Tag $TAG does not match the version in python/pyproject.toml (expected python-v$VERSION)"
             exit 1
           fi
-      # It is part of the package, and a published version cannot be edited.
-      - name: The README must not say "not on PyPI yet"
+      # The README is part of the package, and a published version cannot be
+      # edited. Every note that holds only until this release, marked for
+      # pypi in any tracked file (scripts/release-guard.mjs), must be gone.
+      - name: No pre-release notes for PyPI remain
         if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          if grep -n "not on PyPI yet" README.md; then
-            echo "::error::Remove this note before releasing (python/RELEASING.md)"
-            exit 1
-          fi
+        run: node ../scripts/release-guard.mjs pypi
       - name: Build the sdist and the wheel
         run: python -m pip install --upgrade pip build twine && python -m build
       - name: Twine check
