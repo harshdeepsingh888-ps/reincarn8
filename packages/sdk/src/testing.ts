@@ -5,6 +5,7 @@ import { canonicalJson } from "./canonical";
 import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
+import { callLabel, stoppedLine } from "./replay/messages";
 import { outermostServedAncestors } from "./replay/served-ancestors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
 import { describeError, toJsonValue } from "./serialize";
@@ -267,7 +268,7 @@ interface Report {
   status: "passed" | "failed" | "recorded";
   durationMs: number;
   calls: { cached: number; live: number; blocked: number } | null;
-  divergences: Array<Pick<ReplayDivergence, "kind" | "region" | "name" | "message">>;
+  divergences: Array<Pick<ReplayDivergence, "kind" | "region" | "name" | "message" | "path" | "recorded" | "replayed">>;
   failure: string | null;
 }
 
@@ -408,7 +409,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
       if (failures.length > 0) {
         const message = [
           `cassetteTest ${JSON.stringify(name)}: the recorded run does not meet its expectations (${file} was written)`,
-          ...failures.map((failure) => `  ${failure}`),
+          ...listed(failures),
         ].join("\n");
         writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: failures[0] as string });
         throw new CassetteTestError(message, failures);
@@ -444,10 +445,9 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   }
 
   const failures: string[] = [];
-  for (const divergence of replay.divergences) {
-    if (divergence.region !== "after") {
-      failures.push(`${divergence.kind} (${divergence.region}): ${divergence.message}`);
-    }
+  const listedDivergences = replay.divergences.filter((divergence) => divergence.region !== "after");
+  for (const divergence of listedDivergences) {
+    failures.push(divergenceLine(divergence, options.fromSpanId !== undefined));
   }
 
   // The recorded root span against the replay's: how each ended, and what
@@ -496,11 +496,17 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     status: passed ? "passed" : "failed",
     durationMs: Date.now() - started,
     calls: replay.calls,
-    divergences: replay.divergences.map(({ kind, region, name: spanName, message }) => ({ kind, region, name: spanName, message })),
+    divergences: replay.divergences.map(reportDivergence),
     failure: passed ? null : (failures[0] as string),
   });
   if (!passed) {
     const intended = thrown === undefined && failures.some((failure) => !failure.startsWith("expect: "));
+    // What the message lists: the calls the run never reached folded into one line, then at most MAX_LISTED_FAILURES.
+    const body = failures.slice(thrown === undefined ? 0 : 1);
+    const shown = [
+      ...foldStopped(cassette, replay, listedDivergences, body.slice(0, listedDivergences.length)),
+      ...body.slice(listedDivergences.length),
+    ];
     const message = [
       ...(thrown === undefined ? [] : [failures[0] as string]),
       thrown !== undefined
@@ -508,7 +514,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
         : intended
         ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}`
         : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations`,
-      ...failures.slice(thrown === undefined ? 0 : 1).map((failure) => `  ${failure}`),
+      ...listed(shown),
       ...(intended ? ["If the change is intended, record the cassette again with REINCARN8_RECORD=all."] : []),
     ].join("\n");
     throw new CassetteTestError(message, failures, replay, thrown);
@@ -517,6 +523,92 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     throw replay.outcome.error;
   }
   return { value: replay.outcome.value, replay, recorded: false };
+}
+
+/** Failures listed in a CassetteTestError's message; `failures` and the report keep them all. */
+export const MAX_LISTED_FAILURES = 20;
+
+/**
+ * The lines as a message's indented list: the first MAX_LISTED_FAILURES,
+ * then how many more there are. The same rule as the Python SDK's.
+ */
+function listed(lines: readonly string[]): string[] {
+  const shown = lines.slice(0, MAX_LISTED_FAILURES).map((line) => `  ${line}`);
+  if (lines.length > MAX_LISTED_FAILURES) {
+    shown.push(`  \u2026 and ${lines.length - MAX_LISTED_FAILURES} more (all of them are in .failures)`);
+  }
+  return shown;
+}
+
+/**
+ * `kind: message`; with the region in parentheses only for a replay from a
+ * span, where it says which side of the replay point the divergence is on.
+ * A full replay has no replay point.
+ */
+function divergenceLine(divergence: ReplayDivergence, fromSpan: boolean): string {
+  return fromSpan
+    ? `${divergence.kind} (${divergence.region}): ${divergence.message}`
+    : `${divergence.kind}: ${divergence.message}`;
+}
+
+/** A divergence as the report has it: path, recorded and replayed only where they are set (an input_mismatch). */
+function reportDivergence(divergence: ReplayDivergence): Report["divergences"][number] {
+  const { kind, region, name, message, path: at, recorded, replayed } = divergence;
+  return at === undefined ? { kind, region, name, message } : { kind, region, name, message, path: at, recorded, replayed };
+}
+
+/**
+ * The divergence lines as the message lists them: the recorded calls a run
+ * never reached, because it stopped (threw) or ended first, folded into one
+ * stoppedLine. Those are the missing calls recorded after the last recorded
+ * call the replay made (served or run, not one blocked at a divergence). A
+ * missing call before that (one the run skipped, then went on) keeps its
+ * own line. The same rule as the Python SDK's.
+ */
+function foldStopped(
+  cassette: Cassette,
+  replay: ReplayResult<unknown>,
+  divergences: readonly ReplayDivergence[],
+  lines: readonly string[],
+): string[] {
+  const spans = new Map(cassette.spans.map((span) => [span.spanId, span]));
+  let last = -1;
+  for (const step of replay.steps) {
+    const made = step.mode === "blocked" || step.sourceSpanId === null ? undefined : spans.get(step.sourceSpanId);
+    if (made !== undefined) {
+      last = Math.max(last, made.sequence);
+    }
+  }
+  const trailing: number[] = [];
+  divergences.forEach((divergence, index) => {
+    const span = divergence.sourceSpanId === undefined ? undefined : spans.get(divergence.sourceSpanId);
+    if (divergence.kind === "missing_call" && span !== undefined && span.sequence > last) {
+      trailing.push(index);
+    }
+  });
+  const firstIndex = trailing[0];
+  const lastIndex = trailing.at(-1);
+  if (firstIndex === undefined || lastIndex === undefined) {
+    return [...lines];
+  }
+  // Each recorded span's place among its parent's spans of that kind and name.
+  const nth = new Map<string, number>();
+  const counts = new Map<string, number>();
+  for (const span of [...cassette.spans].sort((a, b) => a.sequence - b.sequence)) {
+    const key = `${span.parentSpanId ?? ""}\u0000${span.kind}\u0000${span.name}`;
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
+    nth.set(span.spanId, count);
+  }
+  const label = (index: number) => {
+    const span = spans.get(divergences[index]?.sourceSpanId ?? "") as CassetteSpan;
+    return callLabel(span.kind, span.name, nth.get(span.spanId) ?? 1);
+  };
+  const folded = new Set(trailing);
+  return [
+    ...lines.filter((_, index) => !folded.has(index)),
+    stoppedLine(trailing.length, label(firstIndex), label(lastIndex)),
+  ];
 }
 
 /** The exact-output check: the replayed root's output against the recorded one. */

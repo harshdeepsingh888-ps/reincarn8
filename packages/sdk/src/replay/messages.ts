@@ -6,6 +6,18 @@
  * Names are quoted as JSON.
  */
 
+import { canonicalJson } from "../canonical";
+import type { JsonValue } from "../types";
+
+/** How many code points of each value an input_mismatch shows. */
+export const MAX_DIFFERENCE_TEXT = 120;
+/** Two strings that first differ at this code point or later are shown from a little before it, not from the start. */
+export const STRING_WINDOW_AFTER = 60;
+/** How many equal code points such a window shows before the first difference. */
+export const STRING_WINDOW_LEAD = 20;
+
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
 /** A name as JSON: what JSON.stringify writes, which the Python side matches. */
 export function quoted(name: string): string {
   return JSON.stringify(name);
@@ -36,9 +48,170 @@ export function unexpectedCallMessage(kind: string, name: string, parent: string
   return `${kind} ${quoted(name)} has no recorded counterpart under ${parent}`;
 }
 
-/** `source` is the recorded span it was matched to, as describeSpan writes it. */
-export function inputMismatchMessage(kind: string, name: string, source: string): string {
-  return `${kind} ${quoted(name)} has another input than the recorded ${source}`;
+/**
+ * Where two inputs first differ: the JSON path ("" for the whole value),
+ * each side's canonical JSON cut to MAX_DIFFERENCE_TEXT code points
+ * ("(absent)" where one side has no such key or element), and how many more
+ * differences the same walk found. Two strings that first differ at code
+ * point STRING_WINDOW_AFTER or later are shown from STRING_WINDOW_LEAD code
+ * points before it: `start` is that first shown character, counted in code
+ * points from 1, and each side starts with "…" outside its quote; null
+ * when shown from the start.
+ */
+export interface Difference {
+  path: string;
+  recorded: string;
+  replayed: string;
+  more: number;
+  start: number | null;
+}
+
+/**
+ * A value as an input_mismatch shows it: its canonical JSON (the text the
+ * input hash is taken of), cut to MAX_DIFFERENCE_TEXT code points, with
+ * "…" appended when cut. Nothing is re-closed. Code points, not UTF-16
+ * units: an emoji is one, so a cut never splits it.
+ */
+export function differenceText(value: JsonValue): string {
+  const points = Array.from(canonicalJson(value));
+  return points.length <= MAX_DIFFERENCE_TEXT ? points.join("") : `${points.slice(0, MAX_DIFFERENCE_TEXT).join("")}…`;
+}
+
+function childPath(path: string, key: string | number): string {
+  if (typeof key === "number") {
+    return `${path}[${key}]`;
+  }
+  if (IDENTIFIER.test(key)) {
+    return path === "" ? key : `${path}.${key}`;
+  }
+  return `${path}[${quoted(key)}]`;
+}
+
+type JsonObjectValue = { [key: string]: JsonValue };
+const isObject = (value: JsonValue | undefined): value is JsonObjectValue =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * The first place two JSON values differ, walking object keys in canonical
+ * order (UTF-16 code units, the default sort) and array indices; null when
+ * they are equal. Values of two different types, or a key or element on one
+ * side only (undefined here), are one difference each, not walked into.
+ * Values compare as canonical JSON, so 1.0 equals 1.
+ */
+export function firstDifference(recorded: JsonValue, replayed: JsonValue): Difference | null {
+  let found: { path: string; left: JsonValue | undefined; right: JsonValue | undefined } | undefined;
+  let count = 0;
+  const stack: Array<{ path: string; left: JsonValue | undefined; right: JsonValue | undefined }> = [
+    { path: "", left: recorded, right: replayed },
+  ];
+  while (stack.length > 0) {
+    const { path, left, right } = stack.pop() as (typeof stack)[number];
+    if (isObject(left) && isObject(right)) {
+      const keys = [...new Set([...Object.keys(left), ...Object.keys(right)])].sort();
+      for (let index = keys.length - 1; index >= 0; index -= 1) {
+        const key = keys[index] as string;
+        stack.push({
+          path: childPath(path, key),
+          left: Object.hasOwn(left, key) ? left[key] : undefined,
+          right: Object.hasOwn(right, key) ? right[key] : undefined,
+        });
+      }
+    } else if (Array.isArray(left) && Array.isArray(right)) {
+      for (let index = Math.max(left.length, right.length) - 1; index >= 0; index -= 1) {
+        stack.push({ path: childPath(path, index), left: left[index], right: right[index] });
+      }
+    } else if (left === undefined || right === undefined || canonicalJson(left) !== canonicalJson(right)) {
+      count += 1;
+      found ??= { path, left, right };
+    }
+  }
+  if (found === undefined) {
+    return null;
+  }
+  const { path, left, right } = found;
+  if (typeof left === "string" && typeof right === "string") {
+    const a = Array.from(left);
+    const b = Array.from(right);
+    const shorter = Math.min(a.length, b.length);
+    let index = 0;
+    while (index < shorter && a[index] === b[index]) {
+      index += 1;
+    }
+    if (index >= STRING_WINDOW_AFTER) {
+      const begin = index - STRING_WINDOW_LEAD;
+      return {
+        path,
+        recorded: `…${differenceText(a.slice(begin).join(""))}`,
+        replayed: `…${differenceText(b.slice(begin).join(""))}`,
+        more: count - 1,
+        start: begin + 1,
+      };
+    }
+  }
+  const side = (value: JsonValue | undefined) => (value === undefined ? "(absent)" : differenceText(value));
+  return { path, recorded: side(left), replayed: side(right), more: count - 1, start: null };
+}
+
+/**
+ * A recorded call by its place among its parent's calls of that kind and
+ * name: `the 3rd tool "get_weather"`, or `the tool "get_weather"` for the
+ * first or only one.
+ */
+export function callLabel(kind: string, name: string, nth: number): string {
+  return nth >= 2 ? `the ${ordinal(nth)} ${kind} ${quoted(name)}` : `the ${kind} ${quoted(name)}`;
+}
+
+/**
+ * A call whose input differs from the recorded call it was matched to
+ * (spanId). `nth`: which of its parent's calls of that kind and name it is.
+ * `step`: its place among the recording's llm, tool and retrieval calls in
+ * sequence order, `total` of them (null for an agent or function span).
+ * `difference`: where the inputs first differ, or null when it cannot be
+ * shown (the recorded input was cut by maxPayloadBytes, or a side has none).
+ */
+export function inputMismatchMessage(
+  kind: string,
+  name: string,
+  spanId: string,
+  nth: number,
+  step: number | null,
+  total: number,
+  difference: Difference | null,
+): string {
+  const label = callLabel(kind, name, nth);
+  const where = step === null ? "" : `step ${step} of ${total}, `;
+  const text = `${label.charAt(0).toUpperCase()}${label.slice(1)} call (${where}recorded span ${spanId}) has another input than the recording`;
+  if (difference === null) {
+    return text;
+  }
+  let at = difference.path === "" ? "at the top level" : `at ${difference.path}`;
+  if (difference.start !== null) {
+    at += ` (from character ${difference.start})`;
+  }
+  const more =
+    difference.more > 0 ? ` (+${difference.more} more difference${difference.more === 1 ? "" : "s"})` : "";
+  return `${text}: ${at}, recorded ${difference.recorded} vs now ${difference.replayed}${more}`;
+}
+
+/**
+ * A tool call a replay refused to run: it would run live with a new input,
+ * and the tool is not in the option that allows it (liveTools here,
+ * live_tools in Python).
+ */
+export function blockedToolMessage(name: string, option: string): string {
+  return `The tool ${quoted(name)} would run live with a new input; add ${quoted(name)} to ${option} to allow it`;
+}
+
+/**
+ * The line a cassette test's message puts in place of the recorded calls a
+ * run never reached because it stopped (threw) or ended first: `first` and
+ * `last` as callLabel writes them.
+ */
+export function stoppedLine(count: number, first: string, last: string): string {
+  if (count === 1) {
+    return `then the run stopped: the recording's 1 later call was not made (${first}); it is in .failures`;
+  }
+  return `then the run stopped: the recording's ${count} later calls were not made (from ${first} to ${last}); all of them are in .failures`;
 }
 
 /** `at` is the span of the first divergence, as describeSpan writes it. */

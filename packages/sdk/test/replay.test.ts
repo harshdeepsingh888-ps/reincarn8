@@ -236,7 +236,7 @@ test("after the replay point, a tool with a new input is blocked unless it is in
   const error = result.outcome.ok ? undefined : result.outcome.error;
   assert.ok(error instanceof ReplayBlockedError);
   assert.equal(error.toolName, "send_email");
-  assert.equal(error.message, "tool send_email would run live with new input; add it to liveTools to allow");
+  assert.equal(error.message, 'The tool "send_email" would run live with a new input; add "send_email" to liveTools to allow it');
   assert.equal(agent.calls.email, 0);
   assert.deepEqual(result.calls, { cached: 1, live: 3, blocked: 1 });
   // The answer's prompt changed: a divergence after the replay point is

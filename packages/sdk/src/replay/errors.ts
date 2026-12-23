@@ -1,3 +1,4 @@
+import { blockedToolMessage } from "./messages";
 import type { ReplayDivergence, ReplaySetupErrorCode } from "./types";
 
 /**
@@ -78,7 +79,7 @@ export class ReplayBlockedError extends Error {
   readonly toolName: string;
 
   constructor(toolName: string) {
-    super(`tool ${toolName} would run live with new input; add it to liveTools to allow`);
+    super(blockedToolMessage(toolName, "liveTools"));
     this.toolName = toolName;
     markNotRetryable(this);
   }
