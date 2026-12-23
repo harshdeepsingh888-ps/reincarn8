@@ -690,6 +690,29 @@ The span has every [span field](#span-fields) as stored, plus
 `input` and `output` are omitted when not recorded. It has no
 `children`.
 
+A span whose `costSource` is `"estimated"` also has `costBreakdown`:
+how the estimate was made, worked out from the prices the server has
+when the span is read (see [COSTS.md](COSTS.md#in-the-api-and-the-viewer)).
+Only this endpoint has it; every other span, and every other endpoint,
+leaves it out.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `costBreakdown` | object or null | `null` when the server's prices no longer give the stored `costUsd` exactly |
+| `costBreakdownNote` | string | Only with `costBreakdown: null`: `"prices_changed"` |
+
+The object:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `costUsd` | number | The estimate, equal to the span's `costUsd` |
+| `provider`, `model` | string | The price entry as matched, for example `"gemini"` for a span's `"gcp.gemini"` |
+| `tier` | string or null | The tier or speed priced at (`"priority"`, `"fast"`); `null` for standard prices |
+| `longContextFromInputTokens` | integer or null | The threshold of the long-context prices applied; `null` when they were not |
+| `source` | string or null | The entry's `source`: a URL for the built-in prices, any text from a prices file. A client should link it only when it is an http(s) URL |
+| `verifiedOn` | string or null | The entry's `verifiedOn`, `YYYY-MM-DD` |
+| `lines` | array | One per part: `{ part, lifetime, tokens, usdPerMillion, usd }`. `part` is `"input"` (uncached), `"cache_read"`, `"cache_write"` or `"output"`; `lifetime` names a cache write's lifetime (`"5m"`, `"1h"`, `"30m"`, `"12h"`) when the estimate priced the writes apart, and is `null` otherwise. Input and output are always there, cache lines only with cache tokens. `usd` is `tokens × usdPerMillion / 1,000,000`, not rounded: the estimate is their exact sum rounded once to eight decimals |
+
 ## GET /v1/traces/{traceId}/cassette
 
 The whole trace in the form the SDK replays from (`r8.replay`, see

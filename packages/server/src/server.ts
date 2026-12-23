@@ -122,6 +122,7 @@ function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, f
   const tracing = {
     repository: createTracingRepository(pool),
     estimateCosts: pricing.estimateCosts,
+    priceIndex: pricing.index,
   };
   const ui = findUiDir();
   if (!ui.built) {
