@@ -137,6 +137,7 @@ If you ran it before the rename:
 - **Security:** a client with a valid API key could crash the server with one malformed gzip body on `/v1/spans` or `/otlp/v1/traces`. `body-parser` is updated to 2.4.0 ([GHSA-27r3-jxmh-p828](https://github.com/advisories/GHSA-27r3-jxmh-p828)). (#44)
 - Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
 - A browser that opens the server before the web UI is built gets a page saying so ("Run `npm run build` in the repository, then restart the server."), not a JSON 404; the startup hint says to restart too. The first-key hint names the real migration script, `npm run db:migrate`. (#108)
+- Trace token and cost totals count each model call once when a source also reports, on an agent span, the sum of the calls under it (Microsoft Agent Framework's and the AI SDK's `invoke_agent`, the AI SDK's `ai.generateText`), which counted them twice. A span's tokens count unless a span below it reports tokens, and its cost unless one below reports a cost; usage reported only on an agent span still counts. Replay savings in the diff follow the same rule, and span nodes and diff rows carry `tokensIncludeChildren` and `costIncludesChildren`. (#118)
 
 ### Web UI
 
@@ -161,6 +162,7 @@ If you ran it before the rename:
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
 - A replay whose source trace is gone says that it may have been deleted. (#31)
 - Trace detail: on a run that finished with failed spans along the way (all recovered), the jump button is neutral, not red, and reads **Jump to first failed span**; it selects the earliest failed span by start time, then sequence. A failed run keeps **Jump to failure**, and a trace with no failed span shows no jump. The span panel of a failed span the run recovered from shows the tree's amber **↻ recovered** marker beside its Error pill. (#90)
+- Usage that is a total over the spans below (an agent span summing its model calls) is marked Σ in the span panel and the diff, and the replay dialog counts it once. (#118)
 
 #### Fixed
 

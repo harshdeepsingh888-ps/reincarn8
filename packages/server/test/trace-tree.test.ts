@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildSpanTree } from "../src/modules/tracing/trace-tree";
-import type { SpanNode, StoredSpan } from "../src/modules/tracing/types";
+import { buildSpanTree, type TreeNode } from "../src/modules/tracing/trace-tree";
+import type { StoredSpan } from "../src/modules/tracing/types";
 
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
@@ -38,13 +38,13 @@ function span(
 }
 
 /** spanId of each node with its children, for comparing tree shapes. */
-function shape(nodes: SpanNode[]): unknown[] {
+function shape(nodes: Array<TreeNode<StoredSpan>>): unknown[] {
   return nodes.map((node) =>
     node.children.length === 0 ? node.spanId : { [node.spanId]: shape(node.children) },
   );
 }
 
-function countNodes(nodes: SpanNode[]): number {
+function countNodes(nodes: Array<TreeNode<StoredSpan>>): number {
   return nodes.reduce((total, node) => total + 1 + countNodes(node.children), 0);
 }
 
