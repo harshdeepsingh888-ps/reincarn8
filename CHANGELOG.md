@@ -122,6 +122,9 @@ If you ran it before the rename:
 - Every setting (`REINCARN8_PRICES_FILE`, `REINCARN8_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `Reincarn8 did not start: …`, and exits 1. (#17)
 - OTLP spans from `@traceloop/instrumentation-anthropic` 0.23.0–0.27.0 get `inputTokens` = `gen_ai.usage.input_tokens` + cache read + cache write, since that package reports Anthropic's count without the cache. (#20)
 - The server turns PostgreSQL's JIT off for its own connections. Its queries are short, and compiling the trace list's query took 350-400 ms per request for large traces. (#123)
+- A trace's outline and the diff read no payloads but the ones they return: what they need of each span's payloads (its size, the MD5 of its input and output, and a few facts about their shape) is stored with the span, as generated columns (migration 011). The outline of a 10,000-span trace with 20 KB model payloads went from about 1 s to about 20 ms in the database, and the diff's span query likewise. (#130)
+
+  > **Upgrade:** migration 011 rewrites the `spans` table once, holding a lock. Ingest waits meanwhile, so an SDK's batch can time out and be dropped if the migration takes longer than its retries. Measured: about a minute per 1.5 GB of `spans` table. It needs free disk about the size of that table. On a large database, stop your agents while the server upgrades, or accept the gap.
 
 #### Fixed
 
@@ -339,6 +342,7 @@ If you ran it before the rename:
 - `npm run claude-agent -w examples/basic-agent`: a recorded Claude Agent SDK run (the CLI's JSON, in `src/claude-agent-run.json`) streamed through `traceClaudeAgent` to the server, so a Claude Agent SDK trace can be viewed with no CLI, no SDK install and no Claude API key: a plan, a `Read`, a subagent whose `Grep` fails, and the answer. (#63)
 - `docs/INTEGRATIONS.md`: one table of every integration in both languages (how it connects, whether it records and replays or is inspect-only, its main limit, its guide and the versions checked), with "Which should I use?" and "Not supported yet". The README's per-framework paragraphs are shortened to a link to it. (#94)
 - `actions/replay-tests/README.md`: the action's inputs, complete TypeScript and Python workflows that install the SDK from the repository (it is not published yet), and what the job summary shows. `examples/basic-agent/README.md`: its files, and `start` (`npm run example`), `replay`, `test:replay` and `record`, with their output. (#109)
+- How to price Google ADK's LiteLLM calls, which ADK labels `gcp.gemini` whatever the model: a prices file row under `gemini` (ADK.md, with a test of the recipe). (#129)
 
 #### Changed
 
