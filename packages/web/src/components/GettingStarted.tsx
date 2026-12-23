@@ -1,14 +1,27 @@
-const SDK_SNIPPET = `import { createReincarn8 } from "@reincarn8/sdk";
+import { sdkBaseUrl } from "../lib/make-test";
+
+/**
+ * No top-level await: a .ts file in a default CommonJS project cannot use
+ * it, so the snippet runs in an async main().
+ */
+export const SDK_SNIPPET = `import { createReincarn8 } from "@reincarn8/sdk";
 
 // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
 const r8 = createReincarn8();
 
-const answer = await r8.trace("my-agent", { input: { question } }, async () => {
-  // Your agent's steps, LLM calls and tool calls.
-});
+async function main() {
+  const question = "Do I need an umbrella in Oslo today?";
+  const answer = await r8.trace("my-agent", { input: { question } }, async () => {
+    // Your agent's steps, LLM calls and tool calls.
+    return "…";
+  });
+  console.log(answer);
 
-// In a script: send what is still queued before the process exits.
-await r8.shutdown();`;
+  // In a script: send what is still queued before the process exits.
+  await r8.shutdown();
+}
+
+void main();`;
 
 function CodeBlock({ children }: { children: string }) {
   return (
@@ -36,7 +49,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
         <li>
           Put the API key you connected with in the repository&apos;s <code>.env</code>:
-          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${baseUrl}`}</CodeBlock>
+          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${sdkBaseUrl(baseUrl)}`}</CodeBlock>
         </li>
         <li>
           Run the example agent. It makes two LLM calls and a tool call that times out, then

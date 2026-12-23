@@ -1,6 +1,6 @@
 # Reincarn8 and its database, for self-hosting (docs/SELF_HOSTING.md):
 #
-#   docker compose -f docker-compose.full.yml up -d --build
+#   docker compose -f docker-compose.full.yml up -d --build --wait
 #   docker compose -f docker-compose.full.yml logs server
 #
 # The first start prints an API key and a link that opens the UI already

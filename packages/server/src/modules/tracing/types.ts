@@ -1,5 +1,6 @@
 import { NotFoundError } from "../../shared/errors";
 import type { JsonObject, JsonValue } from "../../shared/json";
+import type { CostBreakdown } from "../pricing/estimate";
 import type { DivergenceClass, ToolCall } from "./divergence";
 import type { Signal } from "./signals";
 
@@ -150,6 +151,15 @@ export interface SpanOutlineNode extends SpanOutline {
 /** One span with every stored field, for GET /v1/traces/:traceId/spans/:spanId. */
 export interface SpanDetail extends StoredSpan {
   durationMs: number;
+  /**
+   * For an estimated cost only, when the server has prices: how the
+   * estimate was made, worked out from the prices the server has now. Null
+   * when they no longer give the stored costUsd, with costBreakdownNote
+   * saying so; absent for every other span.
+   */
+  costBreakdown?: CostBreakdown | null;
+  /** Why costBreakdown is null: "prices_changed". Absent otherwise. */
+  costBreakdownNote?: "prices_changed";
 }
 
 /** Where a replay came from: the trace it replayed, and the span it replayed from. */

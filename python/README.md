@@ -11,21 +11,29 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
-The SDK is not on PyPI yet. Install it from this repository:
+The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
+from a clone of this repository, from the repository root:
+
+```bash
+pip install ./python
+```
+
+Add `-e` (`pip install -e ./python`) to install it in editable mode. [Development](#development) installs
+`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub:
 
 ```bash
 pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
-From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
-
 ## Quick start
 
 This needs a running server and its API key (see the
-[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#60-second-quickstart)), the
+[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
 `openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
 
 ```python
+import os
+
 from reincarn8 import Reincarn8, wrap_openai
 from openai import OpenAI
 
@@ -42,13 +50,21 @@ def agent(question: str) -> str:
     reply = client.chat.completions.create(
         model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
     )
+    trace_id = r8.current_span().trace_id
+    # The viewer at the server's address; a browser keeps its key for localhost, as the README opens it.
+    viewer = os.environ.get("REINCARN8_BASE_URL", "http://127.0.0.1:4000").replace("127.0.0.1", "localhost")
+    print(f"Trace {trace_id}: {viewer.rstrip('/')}/traces/{trace_id}")
     return reply.choices[0].message.content
 
 agent("Do I need an umbrella?")
 r8.flush()
 ```
 
-Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
+It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
+
+Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code. With
+`enabled=False`, the `disabled` message comes at the first traced call, and never inside `r8.record`, `r8.replay`
+or `cassette_test`.
 
 On Windows, write `127.0.0.1` rather than `localhost` in `REINCARN8_BASE_URL` when the server runs on your machine. It
 listens on IPv4 only by default, in Docker or from source, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.
@@ -119,6 +135,9 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages and bet
 - **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
   its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
   a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.
+  Its body is the served value as the API's JSON, read as the live response reads it: `read()`, `text()`, `json()`,
+  and `iter_bytes()`, `iter_text()` and `iter_lines()` (awaitable, and async iterators, from an async client). A
+  served stream has no body: reading or iterating it raises `TypeError`; iterate `parse()` instead.
 - **Structured outputs:** `chat.completions.parse`, `beta.chat.completions.parse` and `responses.parse`, sync, async
   and through `with_raw_response`, are recorded as `create` is. The input is the request body sent, with the
   `response_format` or `text_format` class as its JSON schema; the output is what `create` records for the same
@@ -189,7 +208,9 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
   When that type is a built-in exception (`ValueError`, `KeyError`, `TimeoutError`), the error is also an instance of
   it, so `except ValueError` catches it in a replay as it did live.
   A failed API call's HTTP status is recorded too, and set again as `status_code` and `status`, so a retry policy
-  that reads it (a 400 is not retried, a 429 is) decides as it did live.
+  that reads it (a 400 is not retried, a 429 is) decides as it did live. `is_replayed_error(error)` tells such an
+  error apart from your code's own errors and from the replay's (`ReplayDivergenceError`, `ReplayBlockedError`,
+  `ReplaySetupError`).
 - **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
   decorated functions or LLM wrappers.
 
@@ -218,7 +239,8 @@ def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/te
 | `all` | Always record, overwriting the cassette |
 
 - **A replay calls no provider.** Every recorded llm, tool and retrieval call is served, and any divergence fails
-  the test with `CassetteMismatch`.
+  the test with `CassetteMismatch`. If the run raised an error of its own, such as a `TypeError` in your code, the
+  message starts with `the run threw TypeError: ...`, and the error is chained as its cause.
 - **Reports:** with `REINCARN8_REPORT_DIR` set, each run writes a JSON report there.
 - **Async:** use `acassette_test`, or `await reincarn8_cassette.arun(fn)`.
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run

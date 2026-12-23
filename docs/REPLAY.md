@@ -53,7 +53,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (1):
-  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay
 
 Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:
@@ -119,7 +119,7 @@ its binaries are compared by length only.
 | `unexpected_call` | Before the point, a call with no recorded counterpart |
 | `name_mismatch` | The replay's root span has another name than the recorded root |
 | `unexpected_trace` | A second root span (trace) started inside the replayed function. It is recorded as a normal trace |
-| `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself) |
+| `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself). When the recording made that call more than once in the same place, the message says which one (`The recording's 2nd tool "get_weather" call`), and "its retry" when the call before it failed |
 | `replay_point_not_reached` | The replayed function finished without reaching the point |
 
 Every divergence has a `region`, which says whether it matters:
@@ -142,7 +142,8 @@ too, with the first divergence as its `divergence` and a message that says
 the call was not run (`llm "chat" was not run: the replay already
 diverged at llm "chat" (…)`). It is not served, not run, matched to no
 recording and adds no divergence; its span has `reincarn8.replay.mode`
-`"blocked"` and `reincarn8.replay.blocked_reason` `"after_divergence"`.
+`"blocked"` and `reincarn8.replay.blocked_reason` `"after_divergence"`,
+and counts in `calls.blocked`.
 `agent` and `function` spans still run. Without this, a retry of the call
 that diverged (a framework's, such as CrewAI's task retry, or your own)
 would be matched to the next recorded call, could start the replay point
@@ -247,13 +248,21 @@ before it throws. All of them when nothing failed.
 **The failure point** passes over failed calls the run recovered from, such
 as a 429 that was retried, a tool error the model was shown, or the
 Anthropic SDK's client-side refusal that Pydantic AI answers with a stream.
-A failed span is recovered when a later span with the same parent started
-at or after it ended: its caller went on to do more work. From the failed
-root (the one that ended last, if there are several), the search goes down
-through the failed children that were not recovered, taking the one that
-ended last, until none remain. That span is the failure point: a call that
-ended the run, or the agent's own code when it failed after only recovered
-failures. The TypeScript SDK exports it as `failurePoint(spans)`.
+A failed span is recovered when a later sibling (same parent, higher
+`sequence`) started at or after it ended: its caller went on to do more
+work. From the failed root (the one that ended last, if there are several;
+a span whose parent is not in the trace counts as a root), the search goes
+down through the failed children that were not recovered, taking the one
+that ended last (on a tie, the one that started later), until none remain.
+That span is the failure point: a call that ended the run, or the agent's
+own code when it failed after only recovered failures. Both SDKs
+compute it alike, checked against the same cases
+(`fixtures/contract/failure-point.json`); the TypeScript SDK exports it as
+`failurePoint(spans)`. The server computes it too: a trace's
+`failureSpanId` and `recoveredSpanIds` (see
+[INGESTION_API.md](INGESTION_API.md#failure-point)). The viewer's **Jump to
+failure** button goes to the first, and a **↻ recovered** badge marks the
+others.
 
 Times are compared in whole milliseconds, so a parallel call that started
 in the millisecond a failed call ended, though before it ended, makes that
@@ -339,7 +348,8 @@ your code.
   - its output was not cut by `maxPayloadBytes`;
   - content was captured (`captureContent` was not off).
 
-  A call that failed in the recording can always be served: it throws again.
+  A call that failed in the recording can always be served: it throws again
+  (see [recorded failures](#a-call-that-failed-in-the-recording)).
   Otherwise `r8.replay` rejects with `not_replayable` and lists the spans.
 
 ## Limitations
@@ -411,14 +421,49 @@ So code after a served call should treat its result as data. A served
 function that returned a Date or a class instance gives the program a string
 or a plain object, and the program may behave differently.
 
-A call that failed in the recording throws an `Error` whose `name`,
-`message` and `stack` are the recorded ones, with the recorded HTTP status as `status` when the
-failed call had one (as openai's and anthropic's `APIError` do), so a retry policy that reads it, such
-as LangChain.js's or the client's own, decides as it did live. It is not an instance of the
-original class: catch it by `error.name`, not `instanceof`. It has
-`reincarn8Replayed: true`.
+### A call that failed in the recording
 
-**LLM calls** traced with `wrapOpenAI` and `wrapAnthropic` are served as
+A served call that failed in the recording throws again, rebuilt from the
+recorded error: its type, message, stack and HTTP status. The status is
+recorded from the error's `status` (openai's and anthropic's `APIError`),
+else from its `statusCode` (the AI SDK's `APICallError`).
+
+- **By default** it is an `Error` whose `name`, `message` and `stack` are
+  the recorded ones, with the recorded status as `status`, so a retry
+  policy that reads it, such as LangChain.js's or the client's own, decides
+  as it did live. It is not an instance of the original class: catch it by
+  `error.name`, not `instanceof`. It has `reincarn8Replayed: true`.
+- **An LLM call traced with `wrapOpenAI` or `wrapAnthropic`** throws the
+  client's own error class instead (`RateLimitError`, `BadRequestError`
+  ...), so `instanceof` holds as it did live. The class is the one the
+  client has under the recorded type's name, when it is the client's
+  `APIError` or extends it; else, with a recorded status, the one the
+  client's `APIError.generate` picks for it. It has the recorded message
+  and stack, and no body or headers, which were not recorded. With no such
+  class and no status, it is the default `Error` above.
+- **A model call traced with `reincarn8Middleware`** whose recording failed
+  with an `APICallError` throws one the AI SDK takes for its own, so the
+  AI SDK retries it as it did live, and each retry is served from the next
+  recorded attempt. See [AI_SDK.md](AI_SDK.md#replay).
+- **In Python** it is a `RecordedCallError`, a class named after the
+  recorded type: catch it by that name, or as `RecordedCallError`. When the
+  type is a built-in exception (`ValueError`, `KeyError`,
+  `ConnectionError`), it is an instance of the built-in too. It has
+  `recorded_type`, `recorded_stack`, the status as both `status` and
+  `status_code`, and `reincarn8_replayed = True`. A served openai or
+  anthropic LLM call raises an instance of the SDK's own error class as
+  well, chosen as in TypeScript. `is_replayed_error(error)` (from
+  `reincarn8`) is true for all of these, and false for the replay's own
+  errors, your code's errors and anything that is not an exception.
+
+`isReplayedError(error)` (from `@reincarn8/sdk`) tells all of these apart
+from your code's own errors and from the replay's own errors
+(`ReplayDivergenceError`, `ReplayBlockedError`, `ReplaySetupError`),
+for which it is false.
+
+### LLM calls
+
+LLM calls traced with `wrapOpenAI` and `wrapAnthropic` are served as
 responses rebuilt from the recording:
 
 - OpenAI Chat Completions: a `chat.completion` with the recorded messages,
@@ -511,6 +556,13 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | `ReplaySetupError` | `r8.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
 | `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`, and then at every later model, tool or retrieval call of the replay, which does not run. `divergence` describes the first |
 | `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it |
+
+The three have `isRetryable: false`, and LangChain.js's
+`Symbol.for("langchain.errors.retryable")` set to false, so the frameworks
+that retry a failed model call (the AI SDK, Mastra, LangChain.js) never
+retry them: a retry would meet the next recorded call. Both are
+non-enumerable. A call the recording failed is not one of these: see
+[recorded failures](#a-call-that-failed-in-the-recording).
 
 | `ReplaySetupError.code` | Meaning |
 | --- | --- |

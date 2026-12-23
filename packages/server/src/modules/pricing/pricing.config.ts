@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { createCostEstimator, type CostEstimator } from "./estimate";
+import { createCostEstimator, createPriceIndex, type CostEstimator, type PriceIndex } from "./estimate";
 import { BUILT_IN_PRICES, mergePriceTables, parsePriceTable, type PriceTable } from "./price-table";
 
 /** GET /v1/pricing: how this server estimates costs. */
@@ -18,6 +18,12 @@ export interface Pricing {
   info: PricingInfo;
   /** Null when estimation is off. */
   estimateCosts: CostEstimator | null;
+  /**
+   * The prices estimateCosts uses, for explaining stored estimates on the
+   * span endpoint. Built even when estimation is off, so the estimates
+   * stored before it was turned off are still explained.
+   */
+  index: PriceIndex;
 }
 
 export interface PricingEnv {
@@ -80,6 +86,7 @@ export function loadPricing(
   const file = env.REINCARN8_PRICES_FILE?.trim() ?? "";
   const overrides = file === "" ? null : readPricesFile(file, readFile);
   const entries = overrides === null ? BUILT_IN_PRICES.models : mergePriceTables(BUILT_IN_PRICES, overrides);
+  const index = createPriceIndex(entries);
 
   return {
     info: {
@@ -87,7 +94,8 @@ export function loadPricing(
       tableDate: BUILT_IN_PRICES.tableDate,
       overridesTableDate: overrides?.tableDate ?? null,
     },
-    estimateCosts: estimating ? createCostEstimator(entries) : null,
+    estimateCosts: estimating ? createCostEstimator(index) : null,
+    index,
   };
 }
 

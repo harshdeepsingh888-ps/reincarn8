@@ -1,5 +1,5 @@
 {
-  "tableDate": "2026-12-14",
+  "tableDate": "2026-12-23",
   "models": [
     {
       "provider": "anthropic",
@@ -1562,6 +1562,199 @@
       "source": "https://developers.openai.com/api/docs/pricing",
       "verifiedOn": "2026-12-14",
       "note": "The pricing page lists no cache-write price for this model. The prompt-caching guide says GPT-5.5, GPT-5.5 Pro and earlier models have no additional cache-write charge, and that cache-write pricing is not an additive fee, so a cache write is priced at the input price of the tier the call ran on."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-4-carbon",
+      "input": 4,
+      "output": 20,
+      "cacheRead": 0.2,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Implicit caching only (explicit caching is not supported), per the page. Upcoming: the page says \"Starting January 12, 2027, cache writes on all Gemini 4 models cost 1.25x your service tier's base input rate\"; not in effect yet, so there is no cacheWrite price (and Gemini reports no cache-write tokens)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-4-neon",
+      "input": 3,
+      "output": 15,
+      "cacheRead": 0.15,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Implicit caching only (explicit caching is not supported), per the page. Upcoming: the page says \"Starting January 12, 2027, cache writes on all Gemini 4 models cost 1.25x your service tier's base input rate\"; not in effect yet, so there is no cacheWrite price (and Gemini reports no cache-write tokens)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-4-hydrogen",
+      "input": 1.5,
+      "output": 7.5,
+      "cacheRead": 0.075,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Implicit caching only (explicit caching is not supported), per the page. Upcoming: the page says \"Starting January 12, 2027, cache writes on all Gemini 4 models cost 1.25x your service tier's base input rate\"; not in effect yet, so there is no cacheWrite price (and Gemini reports no cache-write tokens)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-helium",
+      "input": 1.5,
+      "output": 7.5,
+      "cacheRead": 0.075,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Implicit caching only (explicit caching is not supported), per the page. Upcoming: the page says \"Starting January 12, 2027, cache writes on all Gemini 4 models cost 1.25x your service tier's base input rate\"; not in effect yet, so there is no cacheWrite price (and Gemini reports no cache-write tokens)."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.5-flash-lite",
+      "input": 0.3,
+      "output": 2.5,
+      "cacheRead": 0.03,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23"
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.1-flash-lite",
+      "input": 0.25,
+      "output": 1.5,
+      "cacheRead": 0.025,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Text, image and video input; audio input is $0.50 (cached $0.05), which a span does not tell apart."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.1-pro-preview",
+      "input": 2,
+      "output": 12,
+      "cacheRead": 0.2,
+      "longContext": {
+        "fromInputTokens": 200001,
+        "input": 4,
+        "output": 18,
+        "cacheRead": 0.4
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "The page prices prompts over 200K tokens higher; the whole request pays the higher prices, as the Vertex AI page says."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3.1-pro-preview-customtools",
+      "input": 2,
+      "output": 12,
+      "cacheRead": 0.2,
+      "longContext": {
+        "fromInputTokens": 200001,
+        "input": 4,
+        "output": 18,
+        "cacheRead": 0.4
+      },
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Priced as gemini-3.1-pro-preview, as the page lists it. The page prices prompts over 200K tokens higher; the whole request pays the higher prices, as the Vertex AI page says."
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-2.5-pro",
+      "input": 1.25,
+      "output": 10,
+      "cacheRead": 0.125,
+      "longContext": {
+        "fromInputTokens": 200001,
+        "input": 2.5,
+        "output": 15,
+        "cacheRead": 0.25
+      },
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "The page: \"If a query input context is longer than 200K tokens, all tokens (input and output) are charged at long context rates.\""
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-2.5-flash",
+      "input": 0.3,
+      "output": 2.5,
+      "cacheRead": 0.03,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Text, image and video input; audio input is $1.00 (cached $0.10), which a span does not tell apart."
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-2.5-flash-lite",
+      "input": 0.1,
+      "output": 0.4,
+      "cacheRead": 0.01,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Text, image and video input; audio input is $0.30 (cached $0.03), which a span does not tell apart."
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-3.1-pro-preview",
+      "input": 2,
+      "output": 12,
+      "cacheRead": 0.2,
+      "longContext": {
+        "fromInputTokens": 200001,
+        "input": 4,
+        "output": 18,
+        "cacheRead": 0.4
+      },
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Global endpoint prices; regional endpoints cost about 1.1x for Gemini 3 and later (since 2026-07-01), per the page, which a span does not tell apart. The page: \"If a query input context is longer than 200K tokens, all tokens (input and output) are charged at long context rates.\""
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-3.1-flash-lite",
+      "input": 0.25,
+      "output": 1.5,
+      "cacheRead": 0.025,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Global endpoint prices; regional endpoints cost about 1.1x for Gemini 3 and later (since 2026-07-01), per the page, which a span does not tell apart. Text, image and video input; audio input is $0.50 (cached $0.05), which a span does not tell apart."
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-3.5-flash",
+      "input": 1.5,
+      "output": 9,
+      "cacheRead": 0.15,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Global endpoint prices; regional endpoints cost about 1.1x for Gemini 3 and later (since 2026-07-01), per the page, which a span does not tell apart."
+    },
+    {
+      "provider": "vertex_ai",
+      "model": "gemini-3.5-flash-lite",
+      "input": 0.3,
+      "output": 2.5,
+      "cacheRead": 0.03,
+      "source": "https://cloud.google.com/vertex-ai/generative-ai/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Global endpoint prices; regional endpoints cost about 1.1x for Gemini 3 and later (since 2026-07-01), per the page, which a span does not tell apart."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-3-flash-preview",
+      "input": 0.5,
+      "output": 3,
+      "cacheRead": 0.05,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Text, image and video input; audio input is $1.00 (cached $0.10), which a span does not tell apart."
+    },
+    {
+      "provider": "gemini",
+      "model": "gemini-2.5-flash-lite",
+      "input": 0.1,
+      "output": 0.4,
+      "cacheRead": 0.01,
+      "source": "https://ai.google.dev/gemini-api/docs/pricing",
+      "verifiedOn": "2026-12-23",
+      "note": "Text, image and video input; audio input is $0.30 (cached $0.03), which a span does not tell apart."
     }
   ]
 }

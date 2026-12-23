@@ -13,31 +13,48 @@ server in the background.
 
 ## Install
 
-```bash
-npm install @reincarn8/sdk
-```
-
-> **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
+> **Note:** This package is not published yet. npm has an empty placeholder package under its name
+> (`0.0.1-bootstrap.0`), so `npm install @reincarn8/sdk` succeeds but the import then fails. Use it from a clone
+> of the repository, as below.
 
 Inside the Reincarn8 repository it is a workspace package, and `npm
-install` at the root links it. To use a build of your checkout from
-another project, build it and install the folder:
+install` at the root links it. To use it from another project, build it in
+the clone and install the folder:
 
 ```bash
+# in the clone
+npm install
 npm run build -w @reincarn8/sdk
-cd ../your-project
+
+# in your project
 npm install /path/to/reincarn8/packages/sdk
+```
+
+Once it is published:
+
+```bash
+npm install @reincarn8/sdk
 ```
 
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set:
 
 ```bash
 export REINCARN8_API_KEY="at_..."
 export REINCARN8_BASE_URL="http://127.0.0.1:4000"   # the default
 ```
+
+In your project, with the SDK installed as above, install the OpenAI SDK and `tsx`, and set your OpenAI key:
+
+```bash
+npm install openai
+npm install --save-dev tsx
+export OPENAI_API_KEY="sk-..."
+```
+
+Save this as `quickstart.ts` and run it with `npx tsx quickstart.ts`:
 
 ```ts
 import OpenAI from "openai";
@@ -52,21 +69,29 @@ const searchDocs = r8.wrap(
   { name: "search_docs", kind: "retrieval" },
 );
 
-const answer = await r8.trace("support-agent", { input: { question } }, async () => {
-  const docs = await searchDocs(question);
-  const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages: [
-      { role: "system", content: `Answer from these documents:\n${docs.join("\n")}` },
-      { role: "user", content: question },
-    ],
+async function main() {
+  const answer = await r8.trace("support-agent", { input: { question } }, async () => {
+    const docs = await searchDocs(question);
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: `Answer from these documents:\n${docs.join("\n")}` },
+        { role: "user", content: question },
+      ],
+    });
+    return completion.choices[0]?.message.content;
   });
-  return completion.choices[0]?.message.content;
-});
+  console.log(answer);
 
-// In a script: send what is still queued before the process exits.
-await r8.shutdown();
+  // In a script: send what is still queued before the process exits.
+  await r8.shutdown();
+}
+
+main();
 ```
+
+`npx tsx` runs it in a CommonJS or an ES module project. The other snippets below are fragments: run any
+`await` in them inside an async function like `main`, or in a `.mts` file.
 
 This records one trace: a `support-agent` span with two children,
 `search_docs` and `chat gpt-4o-mini`.
@@ -566,7 +591,7 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | --- | --- | --- | --- |
 | `apiKey` | `REINCARN8_API_KEY` | none | Your project's key. Without one the SDK is disabled |
 | `baseUrl` | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
-| `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
+| `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs. The `disabled` message comes at its first traced call, and never inside `r8.record`, `r8.replay` or `cassetteTest`, where `enabled: false` is the setup to use |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
 | `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
@@ -672,7 +697,7 @@ Problems go to `logger`, never to your code. Each has one of these types:
 
 | Type | Meaning |
 | --- | --- |
-| `disabled` | No API key, `enabled: false`, a bad `baseUrl`, or no `fetch` |
+| `disabled` | No API key, `enabled: false` (at the first traced call outside `r8.record` and `r8.replay`), a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
 | `span_already_ended` | A span handle was used after its span ended |
 | `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |

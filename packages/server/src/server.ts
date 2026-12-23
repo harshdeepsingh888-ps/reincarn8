@@ -122,11 +122,12 @@ function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, f
   const tracing = {
     repository: createTracingRepository(pool),
     estimateCosts: pricing.estimateCosts,
+    priceIndex: pricing.index,
   };
   const ui = findUiDir();
   if (!ui.built) {
     console.log(
-      `The web UI is not built (no index.html in ${ui.dir}), so only the API is served. Run npm run build to add it.`,
+      `The web UI is not built (no index.html in ${ui.dir}), so only the API is served. Run npm run build, then restart the server.`,
     );
   }
 
@@ -144,7 +145,7 @@ function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, f
       pricing: pricing.info,
       ingestMaxBodyBytes,
     },
-    ui: ui.built ? { dir: ui.dir } : undefined,
+    ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
   });
 

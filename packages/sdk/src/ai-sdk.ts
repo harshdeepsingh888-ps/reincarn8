@@ -11,7 +11,10 @@ import {
   type LlmWrapperOptions,
 } from "./llm/common";
 import type { RecordedLlmCall } from "./llm/replay";
+import { isReplayedError, markReplayed, type SpanReplay } from "./replay/session";
+import type { CassetteSpan } from "./replay/types";
 import { safeGet, toJsonValue } from "./serialize";
+import { sharedState } from "./shared-state";
 import { tracedToolExecute } from "./tool-execute";
 import type { RecordingSpan, SpanContext, StartSpanRequest, Tracer } from "./tracer";
 import type { JsonObject } from "./types";
@@ -103,6 +106,82 @@ export const AI_SDK_FINISH_REASON_ATTRIBUTE = "reincarn8.ai_sdk.finish_reason";
 export const AI_SDK_USAGE_ATTRIBUTE = "reincarn8.ai_sdk.usage";
 export const AI_SDK_RESPONSE_ATTRIBUTE = "reincarn8.ai_sdk.response";
 export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "reincarn8.ai_sdk.provider_metadata";
+/**
+ * A failed call's APICallError.isRetryable, which the AI SDK's retry loop
+ * reads: a replay retries the served error as the live run did. Kept apart
+ * from the status, since it is not always derived from it (a failed fetch
+ * has no status and is retryable; a provider can say either).
+ */
+export const AI_SDK_ERROR_RETRYABLE_ATTRIBUTE = "reincarn8.ai_sdk.error.retryable";
+
+const API_CALL_ERROR = "AI_APICallError";
+/** The global-registry markers APICallError.isInstance and AISDKError.isInstance check (@ai-sdk/provider 4). */
+const AI_SDK_ERROR_MARKER = Symbol.for("vercel.ai.error");
+const API_CALL_ERROR_MARKER = Symbol.for(`vercel.ai.error.${API_CALL_ERROR}`);
+
+function isApiCallError(error: unknown): error is Error {
+  return (
+    error instanceof Error && (safeGet(error, API_CALL_ERROR_MARKER) === true || safeGet(error, "name") === API_CALL_ERROR)
+  );
+}
+
+/** A live call failed: keep what the AI SDK's retry loop decides with (the status is in the span error). */
+function recordFailure(span: RecordingSpan, error: unknown): void {
+  if (isApiCallError(error)) {
+    const retryable = safeGet(error, "isRetryable");
+    if (typeof retryable === "boolean") {
+      span.setSdkAttribute(AI_SDK_ERROR_RETRYABLE_ATTRIBUTE, retryable);
+    }
+  }
+}
+
+/** As APICallError's constructor derives isRetryable from a status. */
+function retryableStatus(status: number): boolean {
+  return status === 408 || status === 409 || status === 429 || status >= 500;
+}
+
+/**
+ * A served call whose recording failed with an APICallError throws one the
+ * AI SDK takes for its own (APICallError.isInstance holds; instanceof does
+ * not): its retry loop then retries it as it did live, and each retry is
+ * served from the next recorded attempt. It has the recorded message, stack
+ * and status (statusCode), and isRetryable as recorded, else derived from
+ * the status, else false. The recording has no url, request or response
+ * body: they are empty. Its responseHeaders hold only retry-after-ms 0, so
+ * the AI SDK retries at once: the retry count, order and final error are
+ * the live run's, and only the wait is skipped. Any other served error is
+ * left as it is.
+ */
+function servedAiSdkError(span: RecordingSpan, replay: SpanReplay) {
+  return (error: unknown, recorded: CassetteSpan["error"]): unknown => {
+    if (!isReplayedError(error) || recorded?.type !== API_CALL_ERROR) {
+      return error;
+    }
+    const recordedRetryable = replay.source?.span.attributes[AI_SDK_ERROR_RETRYABLE_ATTRIBUTE];
+    const status = recorded.status;
+    const isRetryable =
+      typeof recordedRetryable === "boolean" ? recordedRetryable : status !== undefined && retryableStatus(status);
+    if (typeof recordedRetryable === "boolean") {
+      span.setSdkAttribute(AI_SDK_ERROR_RETRYABLE_ATTRIBUTE, recordedRetryable);
+    }
+    const built = new Error(error.message);
+    built.name = API_CALL_ERROR;
+    built.stack = error.stack;
+    Object.defineProperty(built, AI_SDK_ERROR_MARKER, { value: true, configurable: true });
+    Object.defineProperty(built, API_CALL_ERROR_MARKER, { value: true, configurable: true });
+    Object.assign(built, {
+      url: "",
+      requestBodyValues: {},
+      statusCode: status,
+      responseHeaders: { "retry-after-ms": "0" },
+      responseBody: undefined,
+      isRetryable,
+      data: undefined,
+    });
+    markReplayed(built, recorded, false);
+    return built;
+  };
+}
 
 /** The call options recorded as an llm span's input, in this order. */
 const INPUT_KEYS = [
@@ -248,8 +327,10 @@ function callInput(params: AiSdkCallOptionsLike): Fields {
  * next step, run while the stream is read, which may be outside that
  * context (the stream read after the trace returned it). They find their
  * place in the trace here, by toolCallId. Bounded: oldest entries go first.
+ * Shared by the SDK's two builds: the middleware of one may stream the call
+ * while traceTools of the other runs the tool.
  */
-const toolCallContexts = new Map<string, { tracer: Tracer; context: SpanContext }>();
+const toolCallContexts = sharedState().toolCallContexts;
 const MAX_TOOL_CALL_CONTEXTS = 1000;
 
 function rememberToolParent(tracer: Tracer, context: SpanContext | undefined, part: unknown): void {
@@ -712,7 +793,7 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
       }
       const replay = span.replay;
       if (replay !== undefined && replay.action !== "run") {
-        const served = serveLlmCall(span, replay, providerName(model));
+        const served = serveLlmCall(span, replay, providerName(model), servedAiSdkError(span, replay));
         if (!served.ok) {
           throw served.error;
         }
@@ -728,6 +809,7 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
       try {
         result = await tracer.storage.run(span.context, doGenerate);
       } catch (error) {
+        recordFailure(span, error);
         span.end({ ok: false, error });
         throw error;
       }
@@ -769,7 +851,7 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
       }
       const replay = span.replay;
       if (replay !== undefined && replay.action !== "run") {
-        const served = serveLlmCall(span, replay, providerName(model));
+        const served = serveLlmCall(span, replay, providerName(model), servedAiSdkError(span, replay));
         if (!served.ok) {
           throw served.error;
         }
@@ -785,6 +867,7 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
       try {
         result = await tracer.storage.run(span.context, doStream);
       } catch (error) {
+        recordFailure(span, error);
         span.end({ ok: false, error });
         throw error;
       }

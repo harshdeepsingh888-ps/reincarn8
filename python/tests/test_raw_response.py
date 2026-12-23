@@ -367,3 +367,121 @@ def test_a_served_stream_has_no_body_to_read() -> None:
         ServedLegacyRawResponse(iter([])).text  # noqa: B018
     with pytest.raises(TypeError, match="no body"):
         ServedRawResponse(iter([]), async_parse=False).read()
+
+
+# -- with_streaming_response's iterators --------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_a_served_raw_response_iterates_its_body_as_the_live_one(is_async: bool) -> None:
+    import asyncio
+    import inspect
+
+    from reincarn8.llm._common import ServedRawResponse
+
+    body = '{"id": "msg_1", "type": "message"}'
+    raw = ServedRawResponse(_Model({"id": "msg_1", "type": "message"}), async_parse=is_async)
+
+    def collect(iterator):
+        if is_async:
+            assert inspect.isasyncgen(iterator)
+
+            async def drain():
+                return [piece async for piece in iterator]
+
+            return asyncio.run(drain())
+        assert inspect.isgenerator(iterator)
+        return list(iterator)
+
+    assert collect(raw.iter_bytes()) == [body.encode("utf-8")]
+    assert collect(raw.iter_text()) == [body]
+    assert collect(raw.iter_lines()) == [body]
+    assert b"".join(collect(raw.iter_bytes(chunk_size=10))) == body.encode("utf-8")
+    assert [len(piece) for piece in collect(raw.iter_bytes(chunk_size=10))] == [10, 10, 10, 4]
+    assert "".join(collect(raw.iter_text(chunk_size=8))) == body
+    assert not hasattr(raw, "iter_raw")
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_a_served_stream_s_iterators_raise_as_read_does(is_async: bool) -> None:
+    import asyncio
+
+    from reincarn8.llm._common import ServedRawResponse
+
+    raw = ServedRawResponse(iter([]), async_parse=is_async)
+    for name in ("iter_bytes", "iter_text", "iter_lines"):
+        iterator = getattr(raw, name)()
+        with pytest.raises(TypeError, match="no body to read; iterate parse"):
+            if is_async:
+
+                async def first(it=iterator):
+                    return await it.__anext__()
+
+                asyncio.run(first())
+            else:
+                next(iterator)
+
+
+def test_the_iterators_match_the_live_response_classes() -> None:
+    """The served response has every iterator the installed SDKs' APIResponse has, sync and async alike."""
+    import inspect
+
+    from reincarn8.llm._common import ServedRawResponse
+
+    sync_served = ServedRawResponse("v", async_parse=False)
+    async_served = ServedRawResponse("v", async_parse=True)
+    for provider in ("openai", "anthropic"):
+        module = pytest.importorskip(f"{provider}._response")
+        for live, served, check in (
+            (module.APIResponse, sync_served, inspect.isgeneratorfunction),
+            (module.AsyncAPIResponse, async_served, inspect.isasyncgenfunction),
+        ):
+            for name in ("iter_bytes", "iter_text", "iter_lines"):
+                assert check(getattr(live, name)) and check(getattr(served, name)), (provider, name)
+                live_params = list(inspect.signature(getattr(live, name)).parameters)[1:]
+                assert list(inspect.signature(getattr(served, name)).parameters) == live_params, (provider, name)
+            assert hasattr(live, "iter_raw") == hasattr(served, "iter_raw")
+
+
+def test_a_served_with_streaming_response_iterates_its_body() -> None:
+    import json
+
+    def call(client):
+        with client.chat.completions.with_streaming_response.create(model="gpt-4o-mini", messages=MESSAGES) as raw:
+            body = json.loads(b"".join(raw.iter_bytes()))
+            lines = list(raw.iter_lines())
+            return body, lines, raw.parse()
+
+    r8, rec = record(call, [lambda m: m.json(chat_completion())])
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, lines, completion = result.outcome.value
+    assert body["choices"][0]["message"]["content"] == "Sunny, 21°C"
+    assert [json.loads(line) for line in lines] == [body]
+    assert completion.choices[0].message.content == "Sunny, 21°C"
+
+
+async def test_an_async_served_with_streaming_response_iterates_its_body() -> None:
+    import json
+
+    async def call(client):
+        async with client.chat.completions.with_streaming_response.create(
+            model="gpt-4o-mini", messages=MESSAGES
+        ) as raw:
+            text = "".join([piece async for piece in raw.iter_text()])
+            return json.loads(text), await raw.parse()
+
+    r8, rec = record(call, [lambda m: m.json(chat_completion())], is_async=True)
+    rec = await rec if hasattr(rec, "__await__") else rec
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(is_async=True), reincarn8=r8)
+    result = await r8.areplay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    body, completion = result.outcome.value
+    assert body["choices"][0]["message"]["content"] == "Sunny, 21°C"
+    assert completion.choices[0].message.content == "Sunny, 21°C"

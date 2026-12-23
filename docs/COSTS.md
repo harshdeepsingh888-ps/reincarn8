@@ -51,8 +51,13 @@ There is no prefix or fuzzy matching: `gpt-4o` never matches
 
 The `provider` must match when the span has one. It is compared
 lowercased and up to its first `.`, so the Vercel AI SDK's `openai.chat`
-counts as `openai`. Without a provider, the model id alone decides,
-unless two providers in the table share it.
+counts as `openai`. OpenTelemetry's names for Google's two APIs come
+first: `gcp.gemini` counts as `gemini` (the Gemini API) and
+`gcp.vertex_ai` as `vertex_ai` (Vertex AI), the names google-genai's own
+instrumentation uses; `gcp.gen_ai`, which does not say which, matches
+no price. Without a provider, the model id alone decides, unless two
+providers in the table share it: the Gemini API and Vertex AI list many
+of the same ids, so a Gemini span without a provider gets no estimate.
 
 ## How it is worked out
 
@@ -118,6 +123,10 @@ token, cache reads and writes included:
 - OpenAI models with a long-context price: prompts over 272,000 tokens.
   Where the pricing page shows no long-context price, such prompts get no
   estimate.
+- Gemini models with a long-context price (Gemini 3.1 Pro Preview on both
+  APIs, Gemini 2.5 Pro on Vertex AI): prompts over 200,000 tokens. The
+  Vertex AI page says "all tokens (input and output) are charged at long
+  context rates"; the Gemini API page gives the same two prices.
 - Claude Sonnet 4 and Sonnet 4.5: the pricing page gives no prices above
   their 200,000-token context window, so longer prompts get no estimate.
 
@@ -159,11 +168,15 @@ Anthropic's `"priority"` (the page gives no per-token price) and
 
 The built-in table is
 [`packages/server/src/modules/pricing/prices.json`](../packages/server/src/modules/pricing/prices.json).
-Its `tableDate` is **2026-12-14**. Every entry names its source and the
-date it was checked there. Only the providers' own pricing pages count:
+Its `tableDate` is **2026-12-23**, the latest date an entry was checked.
+Every entry names its source and the date it was checked there (OpenAI
+and Anthropic: 2026-12-14; Google: 2026-12-23). Only the providers' own
+pricing pages count:
 
 - OpenAI: <https://developers.openai.com/api/docs/pricing>
 - Anthropic: <https://platform.claude.com/docs/en/about-claude/pricing>
+- Gemini API (`gemini`): <https://ai.google.dev/gemini-api/docs/pricing>
+- Vertex AI (`vertex_ai`): <https://cloud.google.com/vertex-ai/generative-ai/pricing>
 
 The table holds the standard-tier price of every chat and text model on
 those pages, legacy models still listed included (`gpt-4o` and
@@ -182,6 +195,37 @@ lists `gpt-4o`, so `gpt-4o-2024-05-13` gets `gpt-4o`'s price. Where a
 provider prices an older snapshot differently, add it to the table or to
 [your own prices](#your-own-prices).
 
+For Google, the table holds the standard (on-demand) text-input and
+output prices and the cached-input price of the Gemini text models whose
+prices were read from the pages on 2026-12-23. Notes:
+
+- Audio input costs more than text on some models; a span does not tell
+  them apart, so it is priced as text. The entry's `note` gives the audio
+  price.
+- Vertex AI: the prices are the global endpoint's. The page lists
+  regional endpoints for Gemini 3 and later at about 1.1x, which a span
+  does not tell apart.
+- Gemini 4 models have implicit caching only. Upcoming: the page says
+  cache writes on them cost 1.25x the input price from 2027-01-12. It is
+  not in effect yet, so there is no cache-write price (and Gemini reports
+  no cache-write tokens).
+- On the Gemini API only, Gemini 3 Flash Preview and Gemini 2.5
+  Flash-Lite have a flat price, with no long-context tier.
+- No Flex, Priority or Batch tiers yet: Reincarn8 does not record a
+  Gemini call's service tier.
+
+Left out for Google:
+
+- Gemini 3.6 Flash and 3.8 Flash (both pages) and the Vertex AI 3.6 to
+  3.8 Flash models: their prices are introductory "through December 31,
+  2026", with higher prices from 2027-01-01;
+- Gemini 3 Flash Preview: the Vertex AI page has no standard output price;
+- Gemini 2.5 Pro and 2.5 Flash on the Gemini API, whose page has no
+  section for them (only for their image, speech and audio variants);
+- Gemini 2.0 Flash and Flash-Lite, whose prices could not be read from
+  the page itself;
+- image, video, audio, Live, speech, transcription and embedding models.
+
 Claude Opus 4, Opus 4.1 and Sonnet 4 are retired on the Claude API but
 still on its pricing page. They match by their dated ids and by their
 former aliases, `claude-opus-4-0`, `claude-opus-4-1` and
@@ -198,12 +242,12 @@ total, or a diff total or saving, that counts any estimate is
 prices:
 
 ```json
-{ "estimating": true, "tableDate": "2026-12-14", "overridesTableDate": null }
+{ "estimating": true, "tableDate": "2026-12-23", "overridesTableDate": null }
 ```
 
 The viewer shows an estimate with `≈`, for example `≈$0.000048`. Hover
 over it for the date of the prices: "Estimated from list prices dated
-2026-12-14". That is the date of the prices the server uses **now**. An
+2026-12-23". That is the date of the prices the server uses **now**. An
 estimate is made once, when the span is stored, and does not change when
 the table does, so an older estimate may come from an older table.
 
@@ -212,6 +256,28 @@ priced at, `≈$0.012 · fast`, and under it the cache writes by lifetime
 that the span reports, `writes: 600 × 5m, 400 × 1h`. A standard tier,
 and a split that does not add up to the writes (which the estimate then
 does not use), show nothing.
+
+Under an estimate, the span panel's "How this was estimated" breaks it
+down: one line per part of the usage, the tokens × the table's price =
+dollars (uncached input, cache reads, cache writes by lifetime when the
+estimate used the split, output), the total as stored, the price entry
+the span matched, the prices applied (standard, a tier or speed,
+long-context prices and their threshold), and the entry's source, a
+link when it is a web address, with the date it was checked. A reported
+cost and a span with no estimate have no breakdown.
+
+The breakdown comes from `GET /v1/traces/{traceId}/spans/{spanId}`'s
+`costBreakdown` (see
+[INGESTION_API.md](INGESTION_API.md#get-v1tracestraceidspansspanid)),
+worked out when the span is read, from the prices the server has then:
+the same ones it estimates new spans with, read even when estimation is
+off. Since an estimate is never redone, the server shows a breakdown
+only when those prices give exactly the stored estimate. When they do
+not (the table or your prices file has changed since), `costBreakdown`
+is `null` with `costBreakdownNote: "prices_changed"`, and the panel
+says: "The prices have changed since this estimate was made, so it is not
+broken down." A span does not keep the date of the prices that made it,
+so no date is named.
 
 When an LLM span reports token counts and gets no estimate, the server
 says why in the span's `costNote`, for example `"unknown_model"` or
@@ -371,11 +437,19 @@ It does not know about:
   is too low, or none when the cache parts are the larger. The Reincarn8
   SDKs count the whole prompt, and the server corrects the one such
   exporter it knows (see
-  [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp)).
+  [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp));
+- output an exporter leaves out: Google's OpenTelemetry instrumentation
+  for google-genai reports output tokens as `candidates_token_count`
+  only, without the thinking tokens (`thoughts_token_count`) that Gemini
+  bills as output, so a thinking model's estimate over OTLP is too low.
+  The server cannot add what the span does not carry. A Reincarn8 Gemini
+  wrapper, when there is one, will count both. It is the only exporter
+  we know of that does this: OpenAI's and Anthropic's output counts
+  include reasoning and thinking tokens.
 
 ## Updating the table
 
-1. Check every price against the two official pages. Leave a model, a
+1. Check every price against the official pages above. Leave a model, a
    tier or a price out rather than guess.
    - Cache writes: `cacheWrite` is the longest-lived write (Anthropic's
      "1h Cache Writes" column, OpenAI's "12h write") and `cacheWriteShort`
@@ -392,7 +466,7 @@ It does not know about:
      the multipliers the page states, and the entry's `note` says which.
    - Add a tier only when the page gives its per-token prices. Today that
      leaves out OpenAI's Scale Tier and Anthropic's Priority Tier.
-2. Edit `prices.json`: set each changed entry's `verifiedOn` and the
-   table's `tableDate` to the day you checked.
+2. Edit `prices.json`: set each changed entry's `verifiedOn` to the day
+   you checked, and the table's `tableDate` to the latest `verifiedOn`.
 3. Run the server tests: `npm test -w @reincarn8/server`. They check the
    schema, the sources and the dates.

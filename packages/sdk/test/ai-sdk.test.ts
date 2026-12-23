@@ -3,16 +3,18 @@ import test, { describe } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
-import type {
-  LanguageModelV4GenerateResult,
-  LanguageModelV4Middleware,
-  LanguageModelV4StreamPart,
-  LanguageModelV4Usage,
+import {
+  APICallError,
+  type LanguageModelV4GenerateResult,
+  type LanguageModelV4Middleware,
+  type LanguageModelV4StreamPart,
+  type LanguageModelV4Usage,
 } from "@ai-sdk/provider";
 import { generateText, jsonSchema, stepCountIs, streamText, tool, wrapLanguageModel, type ToolSet } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 
 import { REPLAY_MODE_ATTRIBUTE } from "../src/attributes";
+import { AI_SDK_ERROR_RETRYABLE_ATTRIBUTE } from "../src/ai-sdk";
 import { reincarn8Middleware, traceTools } from "../src/index";
 import type { Cassette, CassetteSpan } from "../src/replay/types";
 import type { Reincarn8, ExportedSpan } from "../src/types";
@@ -679,5 +681,264 @@ describe("Mastra's prompt metadata", () => {
     assert.deepEqual(result.outcome, { ok: true, value: [{ type: "text", text: "12C in Oslo." }] });
     assert.deepEqual(result.calls, { cached: 1, live: 1, blocked: 0 });
     assert.equal(model.doGenerateCalls.length, 0);
+  });
+});
+
+describe("a served APICallError is retried as the live run retried it", () => {
+  /**
+   * A provider error as the AI SDK's providers throw it. Live, its
+   * retry-after-ms of 0 keeps these tests fast; it is never recorded, so a
+   * replay's wait comes from the served error alone.
+   */
+  function apiError(statusCode: number | undefined, isRetryable?: boolean): APICallError {
+    return new APICallError({
+      message: statusCode === undefined ? "Cannot connect to API" : `HTTP ${statusCode}`,
+      url: "http://mock.test/v1/chat/completions",
+      requestBodyValues: {},
+      statusCode,
+      responseHeaders: { "retry-after-ms": "0" },
+      responseBody: "{}",
+      ...(isRetryable === undefined ? {} : { isRetryable }),
+    });
+  }
+
+  type Attempt = "ok" | APICallError;
+
+  function scriptedModel(attempts: Attempt[]): MockLanguageModelV4 {
+    const left = [...attempts];
+    const next = () => {
+      const attempt = left.shift();
+      if (attempt === undefined) {
+        throw new Error("no more attempts scripted");
+      }
+      if (attempt !== "ok") {
+        throw attempt;
+      }
+    };
+    return mockModel({
+      doGenerate: async () => {
+        next();
+        return answer("12C in Oslo.");
+      },
+      doStream: async () => {
+        next();
+        return { stream: convertArrayToReadableStream(answerParts("12C in Oslo.")) };
+      },
+    });
+  }
+
+  function describeFailure(error: unknown): Record<string, unknown> {
+    const fields = (value: unknown) => {
+      const e = value as Record<string, unknown>;
+      return {
+        name: e.name,
+        apiCallError: APICallError.isInstance(value),
+        statusCode: e.statusCode,
+        isRetryable: e.isRetryable,
+      };
+    };
+    const e = error as Record<string, unknown>;
+    const errors = Array.isArray(e.errors) ? e.errors.map(fields) : undefined;
+    return { ...fields(error), message: e.message, reason: e.reason, errors };
+  }
+
+  /** Returns, rather than records, what the call gave: the replay's own outcome, not a served one. */
+  function run(at: Reincarn8, model: MockLanguageModelV4, options: { stream?: boolean; maxRetries?: number } = {}) {
+    return at.trace("agent", async () => {
+      const call = { model: traced(model, at), prompt: "Weather in Oslo?", maxRetries: options.maxRetries };
+      try {
+        if (options.stream === true) {
+          let failure: unknown;
+          const result = streamText({ ...call, onError: ({ error }) => void (failure = error) });
+          const text = await result.text;
+          return failure === undefined ? { text } : { failed: describeFailure(failure) };
+        }
+        return { text: (await generateText(call)).text };
+      } catch (error) {
+        return { failed: describeFailure(error) };
+      }
+    });
+  }
+
+  async function recordRun(attempts: Attempt[], options: { stream?: boolean; maxRetries?: number } = {}) {
+    const recorder = createTestTrace();
+    const live = await run(recorder.at, scriptedModel(attempts), options);
+    const spans = await recorder.sent();
+    return { live, cassette: toCassette(spans), spans };
+  }
+
+  async function replayRun(cassette: Cassette, options: { stream?: boolean; maxRetries?: number } = {}) {
+    const replayer = createTestTrace();
+    const model = scriptedModel([]);
+    const started = Date.now();
+    const result = await replayer.at.replay({ cassette }, () => run(replayer.at, model, options));
+    const elapsed = Date.now() - started;
+    const spans = (await replayer.sent()).filter((span) => span.traceId === result.traceId);
+    const modes = result.steps.filter((step) => step.kind === "llm").map((step) => step.mode);
+    return { result, spans, modes, elapsed, modelCalls: model.doGenerateCalls.length + model.doStreamCalls.length };
+  }
+
+  /** What a span's error and retry attribute hold: a replay records them as the live run did. */
+  function failures(spans: readonly ExportedSpan[]) {
+    return ofKind(spans, "llm").map((span) => ({
+      status: span.status,
+      type: span.error?.type,
+      message: span.error?.message,
+      httpStatus: span.error?.status,
+      retryable: span.attributes?.[AI_SDK_ERROR_RETRYABLE_ATTRIBUTE],
+    }));
+  }
+
+  test("429, then an answer: the replay retries the served 429 at once and serves the answer", async () => {
+    const { live, cassette, spans } = await recordRun([apiError(429), "ok"]);
+    assert.deepEqual(live, { text: "12C in Oslo." });
+    assert.deepEqual(failures(spans), [
+      { status: "error", type: "AI_APICallError", message: "HTTP 429", httpStatus: 429, retryable: true },
+      { status: "ok", type: undefined, message: undefined, httpStatus: undefined, retryable: undefined },
+    ]);
+
+    const replay = await replayRun(cassette);
+    assert.deepEqual(replay.result.outcome, { ok: true, value: { text: "12C in Oslo." } });
+    assert.deepEqual(replay.modes, ["cached", "cached"]);
+    assert.deepEqual(replay.result.divergences, []);
+    assert.equal(replay.modelCalls, 0);
+    // The AI SDK would wait 2 s before its first retry: the served error's
+    // retry-after-ms of 0 skips the wait, and only the wait.
+    assert.ok(replay.elapsed < 1000, `the replay took ${replay.elapsed} ms`);
+    // The replay's spans record the error as the recording did.
+    assert.deepEqual(failures(replay.spans), failures(spans));
+  });
+
+  test("429 three times: the replay throws the AI SDK's own RetryError over three served APICallErrors", async () => {
+    const { live, cassette, spans } = await recordRun([apiError(429), apiError(429), apiError(429)]);
+    const expected = {
+      name: "AI_RetryError",
+      apiCallError: false,
+      statusCode: undefined,
+      isRetryable: undefined,
+      message: "Failed after 3 attempts. Last error: AI_APICallError: HTTP 429",
+      reason: "maxRetriesExceeded",
+      errors: Array.from({ length: 3 }, () => ({ name: "AI_APICallError", apiCallError: true, statusCode: 429, isRetryable: true })),
+    };
+    assert.deepEqual(live, { failed: expected });
+
+    const replay = await replayRun(cassette);
+    assert.deepEqual(replay.result.outcome, { ok: true, value: { failed: expected } });
+    assert.deepEqual(replay.modes, ["cached", "cached", "cached"]);
+    assert.deepEqual(replay.result.divergences, []);
+    assert.equal(replay.modelCalls, 0);
+    assert.ok(replay.elapsed < 1000, `the replay took ${replay.elapsed} ms`);
+    assert.deepEqual(failures(replay.spans), failures(spans));
+  });
+
+  test("400: not retried, live or served; the APICallError itself is thrown", async () => {
+    const { live, cassette, spans } = await recordRun([apiError(400)]);
+    const expected = {
+      name: "AI_APICallError",
+      apiCallError: true,
+      statusCode: 400,
+      isRetryable: false,
+      message: "HTTP 400",
+      reason: undefined,
+      errors: undefined,
+    };
+    assert.deepEqual(live, { failed: expected });
+    assert.equal(ofKind(spans, "llm").length, 1);
+
+    const replay = await replayRun(cassette);
+    assert.deepEqual(replay.result.outcome, { ok: true, value: { failed: expected } });
+    assert.deepEqual(replay.modes, ["cached"]);
+    assert.deepEqual(replay.result.divergences, []);
+    assert.deepEqual(failures(replay.spans), failures(spans));
+  });
+
+  test("a failed fetch, with no status but retryable: the recorded isRetryable decides", async () => {
+    const { live, cassette, spans } = await recordRun([apiError(undefined, true), "ok"]);
+    assert.deepEqual(live, { text: "12C in Oslo." });
+    assert.deepEqual(failures(spans)[0], {
+      status: "error",
+      type: "AI_APICallError",
+      message: "Cannot connect to API",
+      httpStatus: undefined,
+      retryable: true,
+    });
+
+    const replay = await replayRun(cassette);
+    assert.deepEqual(replay.result.outcome, { ok: true, value: { text: "12C in Oslo." } });
+    assert.deepEqual(replay.modes, ["cached", "cached"]);
+    assert.deepEqual(replay.result.divergences, []);
+  });
+
+  test("a retry the recording does not have diverges, and the divergence is not retried", async () => {
+    // Recorded without retries; replayed with the default two.
+    const { live, cassette } = await recordRun([apiError(429)], { maxRetries: 0 });
+    assert.equal((live as { failed: { name: string } }).failed.name, "AI_APICallError");
+
+    const replayer = createTestTrace();
+    const model = scriptedModel([]);
+    let thrown: unknown;
+    const result = await replayer.at.replay({ cassette }, () =>
+      replayer.at.trace("agent", async () => {
+        try {
+          await generateText({ model: traced(model, replayer.at), prompt: "Weather in Oslo?" });
+        } catch (error) {
+          thrown = error;
+        }
+      }),
+    );
+    assert.ok(result.outcome.ok);
+    assert.equal(model.doGenerateCalls.length, 0);
+    const failure = thrown as { name: string; reason: string; errors: unknown[] };
+    assert.equal(failure.name, "AI_RetryError");
+    assert.equal(failure.reason, "errorNotRetryable");
+    assert.equal(failure.errors.length, 2);
+    assert.ok(APICallError.isInstance(failure.errors[0]));
+    const divergence = failure.errors[1] as { name: string; isRetryable: unknown };
+    assert.equal(divergence.name, "ReplayDivergenceError");
+    assert.equal(divergence.isRetryable, false);
+    assert.equal(APICallError.isInstance(divergence), false);
+  });
+
+  test("streamText: a 429 before the stream starts is retried and the stream served", async () => {
+    const { live, cassette, spans } = await recordRun([apiError(429), "ok"], { stream: true });
+    assert.deepEqual(live, { text: "12C in Oslo." });
+
+    const replay = await replayRun(cassette, { stream: true });
+    assert.deepEqual(replay.result.outcome, { ok: true, value: { text: "12C in Oslo." } });
+    assert.deepEqual(replay.modes, ["cached", "cached"]);
+    assert.deepEqual(replay.result.divergences, []);
+    assert.equal(replay.modelCalls, 0);
+    assert.ok(replay.elapsed < 1000, `the replay took ${replay.elapsed} ms`);
+    assert.deepEqual(failures(replay.spans), failures(spans));
+  });
+
+  test("a recording with neither the status nor isRetryable: the served error is not retried", async () => {
+    const { cassette } = await recordRun([apiError(429), "ok"]);
+    const failed = cassette.spans.find((span) => span.kind === "llm" && span.status === "error") as CassetteSpan;
+    delete failed.attributes[AI_SDK_ERROR_RETRYABLE_ATTRIBUTE];
+    if (failed.error !== undefined) {
+      delete failed.error.status;
+    }
+
+    const replay = await replayRun(cassette);
+    assert.deepEqual(replay.result.outcome, {
+      ok: true,
+      value: {
+        failed: {
+          name: "AI_APICallError",
+          apiCallError: true,
+          statusCode: undefined,
+          isRetryable: false,
+          message: "HTTP 429",
+          reason: undefined,
+          errors: undefined,
+        },
+      },
+    });
+    assert.deepEqual(replay.modes, ["cached"]);
+    assert.deepEqual(
+      replay.result.divergences.map((divergence) => divergence.kind),
+      ["missing_call"],
+    );
   });
 });

@@ -393,3 +393,88 @@ def test_a_tool_inside_another_tool_counts_in_neither_mode(tmp_path) -> None:
             ],
         )
     assert seen == [["get_weather"], ["get_weather"]]
+
+
+def build_failing(r8, state):
+    """The weather agent, with a bug it can be given: an error before its first call, or after its last."""
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> dict:
+        return {"city": city, "temp": 20}
+
+    @r8.trace("agent")
+    def agent() -> str:
+        if state.get("bug") == "before":
+            raise TypeError("client is None")
+        temp = lookup(state["city"])["temp"]
+        if state.get("bug") == "after":
+            raise KeyError("answer")
+        return f"{temp} degrees"
+
+    return agent
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["cassette_test", "acassette_test"])
+def test_an_error_the_run_threw_comes_first_and_is_chained(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, is_async: bool
+) -> None:
+    r8, _ = make_trace()
+    state = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+
+    state["bug"] = "before"
+    with pytest.raises(CassetteMismatch) as raised:
+        if is_async:
+            async def agent() -> str:
+                return build_failing(r8, state)()
+
+            asyncio.run(acassette_test(agent, path, reincarn8=r8, name="bug", record="none"))
+        else:
+            cassette_test(build_failing(r8, state), path, reincarn8=r8, name="bug", record="none")
+    message = str(raised.value)
+    first, second, *rest = message.split("\n")
+    assert first == "the run threw TypeError: client is None"
+    assert second == f"replaying {path}, it led to:"
+    assert rest and all(line.startswith("- missing_call") for line in rest), rest
+    assert "REINCARN8_RECORD" not in message and "record the cassette" not in message
+    assert isinstance(raised.value.__cause__, TypeError) and str(raised.value.__cause__) == "client is None"
+    assert raised.value.failures[0] == first
+    report = json.loads((reports / "bug.json").read_text("utf-8"))
+    assert report["status"] == "failed" and report["failure"] == first
+
+
+def test_an_error_after_the_same_calls_fails_as_itself(tmp_path) -> None:
+    """No divergence to explain: the run's own error, unchanged, as a run that fails like its recording does."""
+    r8, _ = make_trace()
+    state = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    state["bug"] = "after"
+    with pytest.raises(KeyError, match="answer"):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+
+
+def test_a_changed_input_still_fails_as_a_divergence(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    state["city"] = "Berlin"
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch (before)")
+    assert raised.value.__cause__ is None
+
+
+def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    state["bug"] = "before"
+    with pytest.raises(CassetteMismatch, match=r"\Athe run threw TypeError: client is None\n") as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", allow_divergences=True)
+    assert isinstance(raised.value.__cause__, TypeError)

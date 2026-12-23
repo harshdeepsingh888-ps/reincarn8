@@ -158,6 +158,40 @@ export interface SpanDetail extends SpanBase {
   input?: JsonValue;
   output?: JsonValue;
   attributes: JsonObject;
+  /**
+   * How an estimated cost was made (docs/COSTS.md): null when the server's
+   * prices no longer give it (costBreakdownNote "prices_changed"). Absent
+   * for every other span, and from a server before breakdowns.
+   */
+  costBreakdown?: CostBreakdown | null;
+  costBreakdownNote?: string;
+}
+
+/** One part of an estimate: tokens × USD per million tokens. */
+export interface CostLine {
+  /** "input" (uncached), "cache_read", "cache_write" or "output"; a newer server may add others. */
+  part: string;
+  /** For cache writes split by lifetime ("5m", "1h"); null otherwise. */
+  lifetime: string | null;
+  tokens: number;
+  usdPerMillion: number;
+  /** Not rounded: only the estimate is. */
+  usd: number;
+}
+
+export interface CostBreakdown {
+  costUsd: number;
+  /** The price entry as matched. */
+  provider: string;
+  model: string;
+  /** The tier or speed priced at ("priority", "fast"); null for standard prices. */
+  tier: string | null;
+  /** The long-context threshold whose prices were applied; null when they were not. */
+  longContextFromInputTokens: number | null;
+  /** Where the prices come from: a URL for the built-in ones, any text in a prices file. */
+  source: string | null;
+  verifiedOn: string | null;
+  lines: CostLine[];
 }
 
 export interface ListTracesParams {

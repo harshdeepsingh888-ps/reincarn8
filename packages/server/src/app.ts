@@ -5,7 +5,7 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
-import { createUiRouter, securityHeaders } from "./web/web-ui";
+import { createUiNotBuiltRouter, createUiRouter, securityHeaders } from "./web/web-ui";
 
 /** Everything under /v1: API-key authentication plus the trace routes. */
 export type V1Deps = ApiKeyAuthDeps & TracingRouterDeps;
@@ -47,8 +47,11 @@ const noStore: RequestHandler = (_request, response, next) => {
 export interface AppDeps {
   v1?: V1Deps;
   health?: HealthDeps;
-  /** The built web UI (packages/web/dist), served at /. */
-  ui?: { dir: string };
+  /**
+   * The web UI's build (packages/web/dist), served at /. With built false,
+   * pages a browser asks for get a page saying how to build it instead.
+   */
+  ui?: { dir: string; built?: boolean };
 }
 
 /**
@@ -96,7 +99,7 @@ export function createApp(deps: AppDeps): Express {
 
   if (deps.ui !== undefined) {
     // After the API, so an API path never reaches it.
-    app.use(createUiRouter(deps.ui.dir));
+    app.use(deps.ui.built === false ? createUiNotBuiltRouter(deps.ui.dir) : createUiRouter(deps.ui.dir));
   }
 
   app.use(notFoundHandler);

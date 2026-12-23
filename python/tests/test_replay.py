@@ -165,6 +165,9 @@ def test_unexpected_missing_and_name_divergences() -> None:
     result = r8.replay(fewer, cassette=rec.cassette)
     assert result.outcome.ok
     assert [(d.kind, d.name, d.region) for d in result.divergences] == [("missing_call", "b", "before")]
+    assert result.divergences[0].message == (
+        f"The recorded tool \"b\" ({span_id(rec.cassette, 'b')}) has no counterpart in the replay"
+    )
 
     @r8.trace("agent")
     def more() -> int:
@@ -180,6 +183,50 @@ def test_unexpected_missing_and_name_divergences() -> None:
 
     named = r8.replay(renamed, cassette=rec.cassette)
     assert named.divergences[0].kind == "name_mismatch"
+
+
+def test_missing_call_names_which_recorded_call_has_no_counterpart_and_whether_it_was_a_retry() -> None:
+    # The same messages as the TypeScript SDK's, byte for byte.
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def lookup(city: str, fail: bool = False) -> str:
+        if fail:
+            raise TimeoutError("timeout")
+        return f"{city}: 12C"
+
+    @r8.trace("agent")
+    def agent() -> str:
+        lookup("Oslo")
+        try:
+            lookup("Bergen", fail=True)
+        except TimeoutError:
+            pass
+        return lookup("Bergen")
+
+    rec = r8.record(agent)
+    _, second, third = [span["spanId"] for span in rec.cassette["spans"] if span["name"] == "lookup"]
+
+    @r8.trace("agent")
+    def once() -> str:
+        return lookup("Oslo")
+
+    result = r8.replay(once, cassette=rec.cassette, live_tools="all")
+    assert [d.message for d in result.divergences] == [
+        f"The recording's 2nd tool \"lookup\" call ({second}) has no counterpart in the replay",
+        f"The recording's 3rd tool \"lookup\" call (its retry, {third}) has no counterpart in the replay",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("n", "expected"),
+    [(1, "1st"), (2, "2nd"), (3, "3rd"), (4, "4th"), (10, "10th"), (11, "11th"), (12, "12th"), (13, "13th"),
+     (21, "21st"), (22, "22nd"), (23, "23rd"), (101, "101st"), (111, "111th"), (112, "112th"), (113, "113th")],
+)
+def test_ordinal(n: int, expected: str) -> None:
+    from reincarn8._replay_session import ordinal
+
+    assert ordinal(n) == expected
 
 
 def test_recorded_errors_are_raised_again() -> None:

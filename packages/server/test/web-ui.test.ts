@@ -149,6 +149,28 @@ test("without a UI build, pages get the JSON 404 and the headers still apply", a
   assertSecurityHeaders(response);
 });
 
+test("with the UI not built, a page says how to build it; the API and other requests are unchanged", async (t) => {
+  const dir = path.join(tmpdir(), "reincarn8-no-ui-<b>");
+  const get = await start(t, { v1: v1Stub, ui: { dir, built: false } });
+  for (const page of ["/", "/traces/abc"]) {
+    const response = await get(page, { accept: HTML });
+    assert.equal(response.status, 404, page);
+    assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assertSecurityHeaders(response);
+    const text = await response.text();
+    assert.match(text, /The web UI isn't built/);
+    assert.match(text, /Run <code>npm run build<\/code> in the repository, then restart the server\./);
+    // The directory, escaped.
+    assert.ok(text.includes("reincarn8-no-ui-&#60;b&#62;"));
+  }
+  // Not a page request, or an API path: the JSON 404 as before.
+  const json = await get("/", { accept: "*/*" });
+  assert.match(json.headers.get("content-type") ?? "", /^application\/json/);
+  const api = await get("/v1/nope", { accept: HTML });
+  assert.match(api.headers.get("content-type") ?? "", /^application\/json/);
+});
+
 test("findUiDir reports whether a build is there", (t) => {
   const dir = makeUiDir(t);
   assert.deepEqual(findUiDir(dir), { dir, built: true });

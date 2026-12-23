@@ -80,7 +80,7 @@ describe("Make this a test, on the trace detail page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
     await within(dialog).findByRole("tab", { name: "TypeScript", selected: true });
 
-    const command = `npx reincarn8 pull ${TRACE_ID} -o test/cassettes/weather-agent-0af76519.cassette.json`;
+    const command = `node <reincarn8>/packages/cli/bin/reincarn8.js pull ${TRACE_ID} -o test/cassettes/weather-agent-0af76519.cassette.json`;
     expect(codeBlock(dialog, "TypeScript pull command")).toBe(command);
     const tsCode = codeBlock(dialog, "TypeScript test file");
     expect(tsCode).toContain('cassette: "test/cassettes/weather-agent-0af76519.cassette.json",');
@@ -90,6 +90,8 @@ describe("Make this a test, on the trace detail page", () => {
     expect(within(dialog).getByText("test/weather-agent-0af76519.cassette.test.ts")).toBeInTheDocument();
     // The server is not the CLI's default, so the panel names it.
     expect(dialog).toHaveTextContent("REINCARN8_BASE_URL=http://reincarn8.test");
+    // The packages are not on npm yet: the CLI comes from a clone.
+    expect(dialog).toHaveTextContent("The packages aren't on npm or PyPI yet. The command runs the CLI from a clone of Reincarn8");
 
     await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript pull command" }));
     expect(await navigator.clipboard.readText()).toBe(command);
@@ -105,6 +107,8 @@ describe("Make this a test, on the trace detail page", () => {
     expect(pyCode).toContain("def test_weather_agent_0af76519(reincarn8_cassette):");
     expect(pyCode).toContain('output_matches("Yes, take an umbrella in Oslo: 7°C and rain."),');
     expect(pyCode).toContain('tool_called("get_weather"),');
+    expect(pyCode).toContain("r8 = Reincarn8(enabled=False)");
+    expect(dialog).toHaveTextContent("python -m reincarn8 comes with the package installed from GitHub");
     await user.click(within(dialog).getByRole("button", { name: "Copy the Python test file" }));
     expect(await navigator.clipboard.readText()).toBe(pyCode);
 
@@ -260,7 +264,7 @@ describe("Make this a test, on the diff page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
     await waitFor(() =>
       expect(codeBlock(dialog, "TypeScript pull command")).toBe(
-        `npx reincarn8 pull ${HEAD} -o test/cassettes/weather-agent-bbbbbbbb.cassette.json`,
+        `node <reincarn8>/packages/cli/bin/reincarn8.js pull ${HEAD} -o test/cassettes/weather-agent-bbbbbbbb.cassette.json`,
       ),
     );
     // Only the head's outline was loaded for it, not the base's.

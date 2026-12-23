@@ -74,6 +74,7 @@ the most recently created one.
 - Its input is the tool's input, the first argument of `execute`.
 - A tool without `execute` is left as it is.
 - A tool runs where the model call that asked for it was made, even when the stream is read outside the trace that started it.
+- **A failed call:** the error's type, message, stack and HTTP status (an `APICallError`'s `statusCode`). For an `APICallError`, also its `isRetryable`, as `reincarn8.ai_sdk.error.retryable`: it is not always derived from the status (a failed fetch has no status and is retryable). The URL, request and response bodies, headers and `data` are not recorded.
 
 ## Replay
 
@@ -92,6 +93,12 @@ In a replay, a model call before the replay point is served from the recording a
   5. `finish`.
 - **A served span records no usage:** nothing was spent.
 - **A recorded error** is thrown again.
+- **A recorded `APICallError`** is thrown as one the AI SDK takes for its own: `APICallError.isInstance` holds, but `instanceof APICallError` does not.
+  - It has the recorded message, stack and `statusCode`, and `isRetryable` as recorded. In a recording without it, `isRetryable` is derived from the status as `APICallError` does (408, 409, 429, 5xx), and is false with no status either.
+  - Its `url` is empty, and it has no request or response body: they were not recorded.
+  - So the AI SDK's retry loop (`maxRetries`, 2 by default) retries it as it did live, and each retry is served from the next recorded attempt. A call that failed, then succeeded, is served as a success. Three failures end in the AI SDK's own `RetryError`, over the three served errors.
+  - **Without the wait.** Its `responseHeaders` hold only `retry-after-ms: 0`, so the AI SDK retries at once instead of waiting 2 s, then 4 s. The retry count, their order and the final error are the live run's; only the wait is skipped.
+  - A retry the recording does not have (say, recorded with `maxRetries: 0`) diverges with a `ReplayDivergenceError`. Like every replay error it has `isRetryable: false`, so it is never retried.
 
 Tools follow the usual [replay rules](REPLAY.md):
 - **Before the replay point:** a tool is served from the recording. Parallel calls of one tool are matched by their input, whatever order they start in.
@@ -106,4 +113,6 @@ Tools follow the usual [replay rules](REPLAY.md):
   - `traceTools()` returns the tool set with the type it was given.
 - **Provider metadata, usage and response details are SDK attributes.** Strings in them are cut to 256 characters, so a long one replays cut.
 - **Bytes are recorded only as their hash.** A served call that returned a file returns the hash in place of the bytes.
+- **Gateway errors are thrown again as plain errors.** The AI Gateway's `GatewayError` subclasses are not rebuilt, so the AI SDK does not retry a served one.
+- **An error inside a stream that has started** (an `error` part after output) is recorded on the span, but the AI SDK's stream retries (`StreamProviderError`) are not rebuilt in a replay.
 - **Streamed tool results are not supported.** If `execute` is an async generator, it is recorded without its output and cannot be served.

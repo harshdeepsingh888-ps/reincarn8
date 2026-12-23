@@ -90,7 +90,7 @@ REINCARN8_RECORD=all .venv/bin/python -m pytest
 
 ## 3. Record a run to the server
 
-Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart).
+Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart-the-first-10-minutes).
 The scripts read `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` (default `http://127.0.0.1:4000`) from the shell, or
 from the repository's root `.env`.
 
@@ -156,8 +156,8 @@ No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (3):
   input_mismatch: llm 'chat gpt-4.1-mini' has another input than the recorded llm 'chat gpt-4.1-mini' (b73b...)
-  missing_call: The recorded tool 'get_weather' (6584...) was not called in the replay
-  missing_call: The recorded llm 'chat gpt-4.1-mini' (a964...) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, 6584...) has no counterpart in the replay
+  missing_call: The recording's 3rd llm "chat gpt-4.1-mini" call (a964...) has no counterpart in the replay
 
 Replay trace ID: a2ba... (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:

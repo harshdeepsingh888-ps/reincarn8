@@ -34,7 +34,13 @@ from pathlib import Path
 from typing import Any
 
 from ._json import canonical_json
-from ._replay_session import RecordResult, ReplayResult
+from ._replay_session import (
+    RecordResult,
+    ReplayBlockedError,
+    ReplayDivergenceError,
+    ReplayResult,
+    ReplaySetupError,
+)
 from ._serialize import UNDEFINED, to_json_value
 from ._tracer import Reincarn8, get_default_reincarn8
 
@@ -318,6 +324,20 @@ def _error_text(error: BaseException | None) -> str:
     return "the run failed" if error is None else f"{type(error).__name__}: {error}"
 
 
+def _run_threw(result: ReplayResult) -> BaseException | None:
+    """The error the run threw itself, when the replay also diverged: not one the replay raised to stop it (a
+    divergence, a blocked tool, a setup problem), so most likely a bug in the code under test. The divergences are
+    then what it led to, not changes to record (allowed or not). None when there is no such error, or no divergence
+    to explain: a run that fails with no divergence fails as its own error, as it did when recorded."""
+    error = result.outcome.error
+    if result.outcome.ok or error is None or isinstance(error, _REPLAY_ERRORS):
+        return None
+    return error if result.divergences else None
+
+
+_REPLAY_ERRORS = (ReplayDivergenceError, ReplayBlockedError, ReplaySetupError)
+
+
 def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool) -> dict[str, Any]:
     """The fields the replay-tests action reads, as cassetteTest (@reincarn8/sdk/testing) writes them: the status
     ("passed", "failed" or "recorded"), the calls, the divergences and the first failure. A replay fails as _check
@@ -333,7 +353,10 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
         }
     replay = run.replay
     problems = [] if allow_divergences else [f"{d.kind} ({d.region}): {d.message}" for d in replay.divergences]
-    if not replay.outcome.ok:
+    thrown = _run_threw(replay)
+    if thrown is not None:
+        problems.insert(0, f"the run threw {_error_text(thrown)}")
+    elif not replay.outcome.ok:
         problems.append(_error_text(replay.outcome.error))
     problems.extend(failures)
     return {
@@ -392,12 +415,20 @@ def _report(
     _write_report(name, report)
 
 
-def _check(result: ReplayResult, allow_divergences: bool) -> None:
+def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
     lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
     if result.outcome.ok and (allow_divergences or not lines):
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
         raise result.outcome.error
+    thrown = _run_threw(result)
+    if thrown is not None:
+        first = f"the run threw {_error_text(thrown)}"
+        raise CassetteMismatch(
+            f"{first}\nreplaying {path}, it led to:\n" + "\n".join(f"- {line}" for line in lines),
+            result,
+            [first, *lines],
+        ) from thrown
     raise CassetteMismatch(
         "the replay did not follow the cassette:\n" + "\n".join(f"- {line}" for line in lines), result, lines
     )
@@ -442,7 +473,7 @@ def cassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences)
+    _check(result, allow_divergences, path)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
@@ -489,7 +520,7 @@ async def acassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences)
+    _check(result, allow_divergences, path)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run

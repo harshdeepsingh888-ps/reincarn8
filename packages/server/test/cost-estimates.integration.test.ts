@@ -126,7 +126,11 @@ describe(
     /** An API server with the pricing `env` configures, as server.ts builds it. */
     async function startServer(env: PricingEnv) {
       const pricing = loadPricing(env);
-      const tracing = { repository: createTracingRepository(pool), estimateCosts: pricing.estimateCosts };
+      const tracing = {
+        repository: createTracingRepository(pool),
+        estimateCosts: pricing.estimateCosts,
+        priceIndex: pricing.index,
+      };
       const apiKeys = { repository: createApiKeysRepository(pool) };
       const notUsed = () => Promise.reject(new Error("not used"));
       const server = createApp({
@@ -694,6 +698,26 @@ describe(
         tableDate: loadPricing({}).info.tableDate,
         overridesTableDate: "2027-01-05",
       });
+
+      type Explained = { span: { costUsd: number | null; costBreakdown?: { costUsd: number } | null; costBreakdownNote?: string } };
+      const explained = await api.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000002`);
+      assert.deepEqual([explained.span.costBreakdown?.costUsd, explained.span.costBreakdownNote], [0.000244, undefined]);
+
+      // Restarted with other prices for gpt-4o-mini: the stored estimate stays, but they no longer explain it.
+      const changed = path.join(tempDir, "prices-changed.json");
+      fs.writeFileSync(
+        changed,
+        JSON.stringify({ tableDate: "2027-02-01", models: [{ provider: "openai", model: "gpt-4o-mini", input: 1.5, output: 2 }] }),
+      );
+      const restarted = await startServer({ REINCARN8_PRICES_FILE: changed });
+      const after = await restarted.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000002`);
+      assert.deepEqual(
+        [after.span.costUsd, after.span.costBreakdown, after.span.costBreakdownNote],
+        [0.000244, null, "prices_changed"],
+      );
+      // An estimate from the list prices the new file leaves alone is still explained.
+      const listed = await restarted.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000004`);
+      assert.equal(listed.span.costBreakdown?.costUsd, 0.000805);
     });
 
     test("a trace counts its LLM calls and the ones its total leaves out, in the list, the detail and the outline", async () => {
@@ -867,6 +891,95 @@ describe(
       await pool.query("UPDATE spans SET cost_note = 'a_newer_reason' WHERE trace_id = $1 AND span_id = 'a000000000000003'", [traceId]);
       spans = flatten((await api.get<TraceJson>(`/v1/traces/${traceId}`)).spans);
       assert.equal(spans.get("a000000000000003")?.costNote, null);
+    });
+
+    test("OTLP: Gemini on the Gemini API and on Vertex AI, by OpenTelemetry's gcp.* provider names", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      const root = `gemini-costs-${randomUUID()}`;
+      const value = (item: string | number) => (typeof item === "number" ? { intValue: String(item) } : { stringValue: item });
+      const otlpSpan = (spanId: string, name: string, attributes: Record<string, string | number>) => ({
+        traceId,
+        spanId,
+        ...(spanId === "c000000000000001" ? {} : { parentSpanId: "c000000000000001" }),
+        name,
+        kind: spanId === "c000000000000001" ? 1 : 3,
+        startTimeUnixNano: "1772359200000000000",
+        endTimeUnixNano: "1772359201000000000",
+        attributes: Object.entries(attributes).map(([key, item]) => ({ key, value: value(item) })),
+        status: {},
+      });
+      // As google-genai's instrumentation names a model call: operation generate_content, the request model, and
+      // input tokens that include the cache reads.
+      const generate = (spanId: string, provider: string, model: string, input: number, read: number, output: number) =>
+        otlpSpan(spanId, `generate_content ${model}`, {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.provider.name": provider,
+          "gen_ai.request.model": model,
+          "gen_ai.usage.input_tokens": input,
+          "gen_ai.usage.cache_read.input_tokens": read,
+          "gen_ai.usage.output_tokens": output,
+        });
+      await api.postOtlp({
+        resourceSpans: [
+          {
+            scopeSpans: [
+              {
+                spans: [
+                  otlpSpan("c000000000000001", root, { "gen_ai.operation.name": "invoke_agent" }),
+                  // Over 200,000 prompt tokens: every token at the long-context prices. 200,000 × $4 + 50,000 read
+                  // × $0.40 + 2,000 × $18.
+                  generate("c000000000000002", "gcp.gemini", "gemini-3.1-pro-preview", 250_000, 50_000, 2_000),
+                  // 6,000 × $0.30 + 4,000 read × $0.03 + 500 × $2.50.
+                  generate("c000000000000003", "gcp.vertex_ai", "gemini-2.5-flash", 10_000, 4_000, 500),
+                  // gcp.gen_ai does not say which API: no price.
+                  generate("c000000000000004", "gcp.gen_ai", "gemini-2.5-flash", 10_000, 0, 500),
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      const detail = await api.get<TraceJson>(`/v1/traces/${traceId}`);
+      const spans = flatten(detail.spans);
+      assert.deepEqual(actual(spans.get("c000000000000002")), [0.856, "estimated", null]);
+      assert.deepEqual(actual(spans.get("c000000000000003")), [0.00317, "estimated", null]);
+      assert.deepEqual(actual(spans.get("c000000000000004")), [null, null, "unknown_model"]);
+      assert.deepEqual([detail.trace.costUsd, detail.trace.costSource], [0.85917, "estimated"]);
+
+      const one = await api.get<{ span: SpanJson & { costBreakdown?: unknown } }>(
+        `/v1/traces/${traceId}/spans/c000000000000002`,
+      );
+      assert.deepEqual([one.span.costUsd, one.span.costSource, one.span.costNote], [0.856, "estimated", null]);
+      // How it was made: the cost_usd read back from NUMERIC is the one the prices give.
+      assert.deepEqual(one.span.costBreakdown, {
+        costUsd: 0.856,
+        provider: "gemini",
+        model: "gemini-3.1-pro-preview",
+        tier: null,
+        longContextFromInputTokens: 200_001,
+        source: "https://ai.google.dev/gemini-api/docs/pricing",
+        verifiedOn: "2026-12-23",
+        lines: [
+          { part: "input", lifetime: null, tokens: 200_000, usdPerMillion: 4, usd: 0.8 },
+          { part: "cache_read", lifetime: null, tokens: 50_000, usdPerMillion: 0.4, usd: 0.02 },
+          { part: "output", lifetime: null, tokens: 2_000, usdPerMillion: 18, usd: 0.036 },
+        ],
+      });
+      const vertex = await api.get<{ span: { costBreakdown?: { costUsd: number; provider: string } } }>(
+        `/v1/traces/${traceId}/spans/c000000000000003`,
+      );
+      assert.deepEqual([vertex.span.costBreakdown?.costUsd, vertex.span.costBreakdown?.provider], [0.00317, "vertex_ai"]);
+      const unpriced = await api.get<{ span: Record<string, unknown> }>(`/v1/traces/${traceId}/spans/c000000000000004`);
+      assert.equal("costBreakdown" in unpriced.span, false);
+      const page = await api.get<{ traces: Array<{ traceId: string; costUsd: number | null; costSource: string | null }> }>(
+        `/v1/traces?q=${encodeURIComponent(root)}`,
+      );
+      assert.deepEqual(
+        page.traces.map((trace) => [trace.traceId, trace.costUsd, trace.costSource]),
+        [[traceId, 0.85917, "estimated"]],
+      );
     });
   },
 );

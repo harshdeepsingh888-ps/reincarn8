@@ -143,13 +143,77 @@ describe("cassetteTest", () => {
     assert.equal(agent.ran.chat, 0);
   });
 
+  test("with enabled: false, the recommended setup, a cassette test prints no disabled notice", async () => {
+    const problems: string[] = [];
+    const at = createReincarn8With(
+      { enabled: false, logger: (problem) => problems.push(problem.type) },
+      { env: {}, onBeforeExit: () => () => {} },
+    );
+    const file = cassettePath();
+    const recorded = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "all" });
+    assert.equal(recorded.recorded, true);
+    const replayed = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "none" });
+    assert.equal(replayed.recorded, false);
+    assert.equal(problems.length, 0);
+  });
+
   test("a removed tool call fails with missing_call", async () => {
     const file = cassettePath();
     await recordOnce(file);
     const at = keyless();
     const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run }));
     assert.deepEqual(error.failures.length, 1);
-    assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) was not called/);
+    assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) has no counterpart in the replay$/);
+  });
+
+  test("a run that throws: its error comes first, as the cause, before the divergences it led to", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const reports = path.join(dir, "reports-threw");
+    process.env.REINCARN8_REPORT_DIR = reports;
+    const at = keyless();
+    const thrown = new TypeError("client is undefined");
+    const run = () =>
+      at.trace("agent", async () => {
+        throw thrown;
+      });
+    const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run, name: "threw" }));
+    assert.match(error.message, /^the run threw TypeError: client is undefined\n/);
+    assert.equal(error.cause, thrown);
+    assert.equal(error.failures[0], "the run threw TypeError: client is undefined");
+    // The calls it never made still follow.
+    assert.match(error.message, /missing_call \(before\): The recorded llm "chat"/);
+    // A bug in the code under test, not a change to record.
+    assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
+    const report = JSON.parse(readFileSync(path.join(reports, "threw.json"), "utf8"));
+    assert.equal(report.failure, "the run threw TypeError: client is undefined");
+  });
+
+  test("a run that throws after the same calls: its error comes first too", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true }).run }));
+    assert.match(error.message, /^the run threw Error: boom\n/);
+    assert.ok(error.cause instanceof Error && error.cause.message === "boom");
+    assert.deepEqual(error.failures, [
+      "the run threw Error: boom",
+      "outcome: the recording succeeded, the replay failed with Error: boom",
+    ]);
+    assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("a divergence the replay raised is not reported as the run throwing", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { prompt: "plan: the weather in Rome?" }).run }),
+    );
+    assert.match(error.message, /^cassetteTest "/);
+    assert.doesNotMatch(error.message, /the run threw/);
+    assert.equal(error.cause, undefined);
+    assert.match(error.message, /REINCARN8_RECORD=all/);
   });
 
   test("a changed output fails with a line diff, unless compareOutput is false", async () => {

@@ -90,7 +90,7 @@ export function firstKeyMessage(key: string, host: string, port: number, uiServe
 export function describeFirstKeyError(error: unknown): string {
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
   if (code === "42P01") {
-    return "Reincarn8: no first API key: the database has no api_keys table yet. Run the migrations (npm run migrate, or MIGRATE_ON_START=1) and restart, or create a key with npm run keys:create.";
+    return "Reincarn8: no first API key: the database has no api_keys table yet. Run the migrations (npm run db:migrate, or MIGRATE_ON_START=1) and restart, or create a key with npm run keys:create.";
   }
   return `Reincarn8: could not check for a first API key: ${error instanceof Error ? error.message : String(error)}. Create one with npm run keys:create.`;
 }

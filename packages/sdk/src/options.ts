@@ -15,6 +15,12 @@ const MIN_PAYLOAD_BYTES = 1024;
 
 export interface ResolvedConfig {
   enabled: boolean;
+  /**
+   * With enabled: false, the notice that says so. The tracer reports it at
+   * the first use outside r8.record and r8.replay, not here: a cassette
+   * test, which runs inside them, is where enabled: false is recommended.
+   */
+  disabledNotice?: string;
   apiKey: string;
   /** baseUrl + /v1/spans. */
   endpoint: string;
@@ -148,8 +154,7 @@ export function resolveConfig(
   };
 
   if (!config.enabled) {
-    report("disabled", "Reincarn8 is disabled (enabled: false): nothing is recorded");
-    return config;
+    return { ...config, disabledNotice: "Reincarn8 is disabled (enabled: false): nothing is recorded" };
   }
   if (config.apiKey === "") {
     report(
