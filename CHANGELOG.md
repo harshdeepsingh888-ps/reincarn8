@@ -224,6 +224,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- Tests: the checks that a long replay, `r8.findBreak`'s candidates and the server's failure point and signals take linear time compare how the time grows from n to 4n (at most 10×, best of 3, alternating), instead of an absolute bound, so a loaded machine or CI runner does not fail them; they still catch a quadratic (ratios of 16 to 30 on the old code). The absolute bounds remain under `REINCARN8_PERF=1`. (#141)
 - A replay that diverges early in a long recording ends in time proportional to its length: each call it never made is placed among its recorded siblings in one pass, not by sorting them again per call. A 10,000-step run that diverged at step 3 took about 14 s to finish its replay; now 0.2 s, with the same divergences. `r8.findBreak` and `cassetteTest` find the calls inside a served call in one pass too, instead of walking each span's ancestors. (#137)
 - The SDK and the CLI use the server at `http://127.0.0.1:4000` by default, not `http://localhost:4000`, like the Python SDK. `localhost` can resolve to `::1` first, and the server listens on IPv4 only by default. (#47)
 - `ReplayOptions.fromSpanId` is optional. Leaving it out replays the whole run. (#6)
