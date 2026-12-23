@@ -205,6 +205,128 @@ def test_a_bug_in_the_agents_own_code_is_found_at_its_function_span_with_no_live
         assert summary(result)["attempts"] == [("forecast", "succeeded"), ("advice", "succeeded")]
 
 
+def root_body_agent(r8: Reincarn8, *, tool: bool = False, body: bool = False) -> tuple[Any, dict[str, int]]:
+    """plan (llm), get_weather (tool), answer (llm), then the root itself raises when the answer
+    reports an error (a tool bug) or on its own (a bug in its body)."""
+    calls = {"llm": 0, "weather": 0}
+
+    def llm(name: str, prompt: str, answer: str) -> str:
+        @r8.span(name, kind="llm")
+        def call(prompt: str) -> str:
+            calls["llm"] += 1
+            r8.current_span().set_usage(input_tokens=10, output_tokens=2, cost_usd=0.01)
+            return answer
+
+        return call(prompt)
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        calls["weather"] += 1
+        return "sunny" if tool else "ERROR 500"
+
+    @r8.trace("agent")
+    def agent() -> str:
+        llm("plan", "plan", "call get_weather")
+        weather = get_weather("Pune")
+        answer = llm("answer", f"weather: {weather}", f"It is {weather}")
+        if "ERROR" in answer:
+            raise RuntimeError(f"the weather API failed: {answer}")
+        if not body:
+            raise AttributeError("'str' object has no attribute 'upper_case'")
+        return answer
+
+    return agent, calls
+
+
+def record_root_body(**fix: bool) -> dict[str, Any]:
+    r8, _ = make_trace()
+    agent, _ = root_body_agent(r8, **fix)
+    recorded = r8.record(agent)
+    assert not recorded.outcome.ok and recorded.cassette is not None
+    return recorded.cassette
+
+
+@pytest.mark.parametrize("strategy", ["linear", "bisect"])
+def test_the_roots_own_body_raises_after_a_tool_bug_and_the_tool_is_found(strategy: str) -> None:
+    cassette = record_root_body(body=True)
+    r8, _ = make_trace()
+    agent, _ = root_body_agent(r8, tool=True, body=True)
+
+    result = r8.find_break(agent, cassette=cassette, live_tools=["get_weather"], strategy=strategy)
+
+    # The steps the root made before it raised are candidates; the root itself is the latest,
+    # replayed in full.
+    assert [(c.name, c.full_replay) for c in result.candidates] == [
+        ("plan", False), ("get_weather", False), ("answer", False), ("agent", True),
+    ]
+    assert result.found is not None and result.found.name == "get_weather" and not result.found.full_replay
+    if strategy == "linear":
+        # The root in full serves "ERROR 500" again; from answer, the served tool result still
+        # fails; from the tool, the fixed tool runs live.
+        assert summary(result)["attempts"] == [("agent", "failed"), ("answer", "failed"), ("get_weather", "succeeded")]
+        assert result.attempts[0].full_replay
+        assert result.attempts[0].calls == {"cached": 3, "live": 1, "blocked": 0}
+    else:
+        # The middle candidate (answer) fails, then the tool succeeds, and nothing lies between them.
+        assert summary(result)["attempts"] == [("answer", "failed"), ("get_weather", "succeeded")]
+
+
+def test_a_bug_in_the_roots_own_body_is_found_at_the_root_replayed_in_full_with_no_live_call() -> None:
+    cassette = record_root_body(tool=True)
+    r8, _ = make_trace()
+    agent, calls = root_body_agent(r8, tool=True, body=True)
+
+    result = r8.find_break(agent, cassette=cassette, live_tools=["get_weather"])
+
+    assert summary(result) == {"found": "agent", "stopped_by": "found", "attempts": [("agent", "succeeded")]}
+    assert result.found is not None and result.found.full_replay
+    attempt = result.attempts[0]
+    assert attempt.calls == {"cached": 3, "live": 1, "blocked": 0}
+    assert attempt.usage == {"input_tokens": None, "output_tokens": None, "cost_usd": None}
+    assert calls == {"llm": 0, "weather": 0}
+
+
+def test_a_sub_agent_that_calls_the_llm_then_raises_is_replayed_in_full() -> None:
+    def sub_agent(r8: Reincarn8, *, fixed: bool) -> tuple[Any, dict[str, int]]:
+        calls = {"llm": 0}
+
+        def llm(name: str, answer: str) -> str:
+            @r8.span(name, kind="llm")
+            def call(prompt: str) -> str:
+                calls["llm"] += 1
+                return answer
+
+            return call(name)
+
+        @r8.span(kind="agent")
+        def researcher() -> str:
+            notes = llm("research", "three sources")
+            if not fixed:
+                raise IndexError("list index out of range")
+            return f"Found {notes}."
+
+        @r8.trace("agent")
+        def agent() -> str:
+            llm("plan", "research it")
+            return researcher()
+
+        return agent, calls
+
+    recorder, _ = make_trace()
+    cassette = recorder.record(sub_agent(recorder, fixed=False)[0]).cassette
+    r8, _ = make_trace()
+    agent, calls = sub_agent(r8, fixed=True)
+
+    result = r8.find_break(agent, cassette=cassette)
+
+    assert [(c.name, c.full_replay) for c in result.candidates] == [
+        ("plan", False), ("research", False), ("researcher", True),
+    ]
+    assert summary(result) == {"found": "researcher", "stopped_by": "found", "attempts": [("researcher", "succeeded")]}
+    assert result.attempts[0].full_replay
+    assert calls["llm"] == 0
+
+
 def test_bisect_stopped_by_max_attempts_keeps_the_latest_success_it_found() -> None:
     source = record_failure(6)
     r8, _ = make_trace()

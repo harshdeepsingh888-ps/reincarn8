@@ -237,6 +237,148 @@ test("a bug in the agent's own code: found at its function span, with no live LL
   }
 });
 
+// ---------------------------------------------------------------------
+// The agent's own body fails: plan (llm), get_weather (tool), answer
+// (llm), then the root itself throws when the answer reports an error.
+// ---------------------------------------------------------------------
+
+function rootBodyAgent(at: Reincarn8, fix: { tool?: boolean; body?: boolean }) {
+  const calls = { llm: 0, weather: 0 };
+  const llm = (name: string, input: string, output: string) =>
+    at.span(name, { kind: "llm", input }, (span) => {
+      calls.llm += 1;
+      span.setUsage({ inputTokens: 10, outputTokens: 2, costUsd: 0.01 });
+      return output;
+    });
+  const run = () =>
+    at.trace("agent", async () => {
+      await llm("plan", "plan", "call get_weather");
+      const weather = await at.span("get_weather", { kind: "tool", input: "Pune" }, () => {
+        calls.weather += 1;
+        return fix.tool === true ? "sunny" : "ERROR 500";
+      });
+      const answer = await llm("answer", `weather: ${weather}`, `It is ${weather}`);
+      if (answer.includes("ERROR")) {
+        throw new Error(`the weather API failed: ${answer}`);
+      }
+      if (fix.body !== true) {
+        throw new TypeError("answer.toUpperCase is not a function");
+      }
+      return answer;
+    });
+  return { run, calls };
+}
+
+async function recordRootBody(fix: { tool?: boolean; body?: boolean }): Promise<Cassette> {
+  const { at, sent } = createTestTrace();
+  await rootBodyAgent(at, fix).run().catch(() => undefined);
+  const cassette = toCassette(await sent());
+  assert.equal(cassette.trace.status, "error");
+  return cassette;
+}
+
+for (const strategy of ["linear", "bisect"] as const) {
+  test(`the root's own body throws after a tool bug: ${strategy} finds the tool`, async () => {
+    const cassette = await recordRootBody({ body: true });
+    const { at } = createTestTrace();
+    const agent = rootBodyAgent(at, { tool: true, body: true });
+
+    const result = await at.findBreak({ cassette, run: agent.run, liveTools: ["get_weather"], strategy });
+
+    // The steps the root made before it threw are candidates; the root itself
+    // is the latest, replayed in full.
+    assert.deepEqual(
+      result.candidates.map((candidate) => [candidate.name, candidate.fullReplay]),
+      [
+        ["plan", false],
+        ["get_weather", false],
+        ["answer", false],
+        ["agent", true],
+      ],
+    );
+    assert.equal(result.found?.name, "get_weather");
+    assert.equal(result.found?.fullReplay, false);
+    // linear: the root in full serves "ERROR 500" again; from answer, the
+    // served tool result still fails; from the tool, the fixed tool runs live.
+    // bisect: the middle candidate (answer) fails, then the tool succeeds, and
+    // nothing lies between them.
+    assert.deepEqual(
+      summary(result).attempts,
+      strategy === "linear"
+        ? [
+            ["agent", "failed"],
+            ["answer", "failed"],
+            ["get_weather", "succeeded"],
+          ]
+        : [
+            ["answer", "failed"],
+            ["get_weather", "succeeded"],
+          ],
+    );
+    if (strategy === "linear") {
+      assert.equal(result.attempts[0]?.fullReplay, true);
+      assert.deepEqual(result.attempts[0]?.calls, { cached: 3, live: 1, blocked: 0 });
+    }
+  });
+}
+
+test("a bug in the root's own body: found at the root, replayed in full with no live LLM or tool call", async () => {
+  const cassette = await recordRootBody({ tool: true });
+  const { at } = createTestTrace();
+  const agent = rootBodyAgent(at, { tool: true, body: true });
+
+  const result = await at.findBreak({ cassette, run: agent.run, liveTools: ["get_weather"] });
+
+  assert.deepEqual(summary(result), { found: "agent", stoppedBy: "found", attempts: [["agent", "succeeded"]] });
+  assert.equal(result.found?.fullReplay, true);
+  const attempt = result.attempts[0];
+  assert.deepEqual(attempt?.calls, { cached: 3, live: 1, blocked: 0 });
+  assert.deepEqual(attempt?.usage, { inputTokens: null, outputTokens: null, costUsd: null });
+  assert.deepEqual(agent.calls, { llm: 0, weather: 0 });
+});
+
+test("a sub-agent that calls the LLM, then throws: its call is a candidate, and it is replayed in full", async () => {
+  const subAgent = (at: Reincarn8, fixed: boolean) => {
+    const calls = { llm: 0 };
+    const llm = (name: string, input: string, output: string) =>
+      at.span(name, { kind: "llm", input }, () => {
+        calls.llm += 1;
+        return output;
+      });
+    const run = () =>
+      at.trace("agent", async () => {
+        await llm("plan", "plan", "research it");
+        return at.span("researcher", { kind: "agent" }, async () => {
+          const notes = await llm("research", "research", "three sources");
+          if (!fixed) {
+            throw new RangeError("notes.split(...)[3] is undefined");
+          }
+          return `Found ${notes}.`;
+        });
+      });
+    return { run, calls };
+  };
+  const recording = createTestTrace();
+  await subAgent(recording.at, false).run().catch(() => undefined);
+  const cassette = toCassette(await recording.sent());
+
+  const { at } = createTestTrace();
+  const agent = subAgent(at, true);
+  const result = await at.findBreak({ cassette, run: agent.run });
+
+  assert.deepEqual(
+    result.candidates.map((candidate) => [candidate.name, candidate.fullReplay]),
+    [
+      ["plan", false],
+      ["research", false],
+      ["researcher", true],
+    ],
+  );
+  assert.deepEqual(summary(result), { found: "researcher", stoppedBy: "found", attempts: [["researcher", "succeeded"]] });
+  assert.equal(result.attempts[0]?.fullReplay, true);
+  assert.equal(agent.calls.llm, 0);
+});
+
 test("bisect stopped by maxAttempts keeps the latest success it found", async () => {
   const source = await recordFailure(6);
   const { at } = createTestTrace();
