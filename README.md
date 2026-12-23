@@ -232,7 +232,7 @@ server URL defaults to the page's own address.
   red. A failed call the run recovered from (retried, or followed by more
   work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
   failure** goes to where it failed, past the calls it recovered from; in a
-  run that finished, **Jump to first error** goes to the earliest failed
+  run that finished, **Jump to first failed span** goes to the earliest failed
   span. A **Signals**
   strip above the tree flags what is worth a look, with no LLM: a tool or
   model call repeated in a loop, provider failures the run did not recover
@@ -635,7 +635,7 @@ once more and replay it with `npm run replay`'s script.
 
 - The smoke test connects in Chromium, opens a trace, checks its 5 spans,
   selects the failed `get_weather` span and finds its `WeatherTimeoutError`,
-  then checks that **Jump to first error** moves keyboard focus to the tree.
+  then checks that **Jump to first failed span** moves keyboard focus to the tree.
 - The diff test, in light and in dark mode, opens the replay, follows
   **Compare with source**, checks the summary, and checks that **Jump to
   first divergence** moves focus to the failed `get_weather` call, which

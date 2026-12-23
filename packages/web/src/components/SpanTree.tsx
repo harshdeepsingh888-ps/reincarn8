@@ -6,6 +6,7 @@ import { formatDuration } from "../lib/format";
 import type { SpanRow, TreeRow } from "../lib/tree";
 import { axisTicks, barLayout, isOutsideParent, type TimeWindow } from "../lib/waterfall";
 import { KindIcon, kindStyle } from "./KindIcon";
+import { RecoveredBadge } from "./RecoveredBadge";
 
 export const ROW_HEIGHT = 28;
 const INDENT_PX = 14;
@@ -245,8 +246,6 @@ interface SpanTreeRowProps {
   onToggle(): void;
 }
 
-const RECOVERED_TITLE = "Failed, then the run continued";
-
 function SpanTreeRow({ row, timeline, style, selected, active, recovered: recoveredFrom, onClick, onToggle }: SpanTreeRowProps) {
   const { span, depth } = row;
   const recovered = span.status === "error" && recoveredFrom;
@@ -316,16 +315,8 @@ function SpanTreeRow({ row, timeline, style, selected, active, recovered: recove
             ✕
           </span>
         )}
-        {recovered && (
-          <span
-            aria-hidden="true"
-            data-recovered=""
-            className="shrink-0 rounded border border-amber-400 px-1 text-[10px] leading-4 text-amber-800 dark:border-amber-600 dark:text-amber-300"
-            title={RECOVERED_TITLE}
-          >
-            ↻ recovered
-          </span>
-        )}
+        {/* The row's accessible name already says "recovered". */}
+        {recovered && <RecoveredBadge hidden />}
         {outside && (
           <span
             aria-hidden="true"
