@@ -31,6 +31,7 @@ OTLP endpoint, but those traces are inspect-only.
 | CrewAI | Python | `wrap_crewai_llm(llm)`, `trace_crewai_tools(tools)`; or CrewAI's OTLP export | yes | Set `max_retry_limit=0` in replays; LLMs that only go through LiteLLM are refused | [CREWAI.md](CREWAI.md) | crewai 1.15.54, openai 2.54.0, anthropic 0.73.0 |
 | Agno | Python | A model client wrapped by `wrap_openai` / `wrap_anthropic`, `agno_tool_hook()` in `tool_hooks`; or OTLP via OpenInference's `AgnoInstrumentor` | yes | Agno returns failed runs instead of raising: see `raise_agno_error` | [AGNO.md](AGNO.md) | agno 3.3.5, openai 3.76.1, anthropic 2.25.0 |
 | Pydantic AI | Python | A wrapped client given to the provider (`OpenAIProvider(openai_client=...)`, `AnthropicProvider(anthropic_client=...)`), `trace_pydantic_ai_tools()` in `capabilities`; or OTLP via `Agent.instrument_all()` | yes | Calls other than `messages`, `chat.completions` and `responses` aren't recorded | [PYDANTIC_AI.md](PYDANTIC_AI.md) | pydantic-ai-slim 2.84.0 (read against), openai 3.76.0, anthropic 2.25.0 |
+| LlamaIndex | Python | `OpenAI(async_openai_client=wrap_openai(...))` or `trace_llama_index_llm(llm)` (Anthropic), `trace_llama_index_tools(tools or agent)`; or OTLP via OpenInference's `LlamaIndexInstrumentor` | yes | A served tool doesn't write to the workflow `Context`; Anthropic's `beta.messages.parse` (structured output) isn't recorded | [LLAMA_INDEX.md](LLAMA_INDEX.md) | llama-index-core 0.14.26, llama-index-llms-openai 0.9.1, llama-index-llms-anthropic 0.13.2 (read against; real-package tests skipped unless installed) |
 | Google ADK | Python | `OpenAILlm` / `AnthropicLlm` with a client wrapped by `wrap_openai` / `wrap_anthropic`, `trace_adk_tools(...)`; or ADK's OTLP export | partial | Gemini models (ADK's default) and LiteLLM models aren't recorded | [ADK.md](ADK.md) | google-adk 2.17.1, openai 3.76.1, anthropic 2.25.0 |
 | Any OpenTelemetry exporter | any | `POST /otlp/v1/traces` (GenAI and OpenInference conventions) | inspect-only | Can't be replayed | [OTLP.md](OTLP.md) | OpenInference conventions 0.1.48 (attribute names) |
 
@@ -41,12 +42,14 @@ OTLP endpoint, but those traces are inspect-only.
   `wrap_anthropic` (Python). Its model calls are recorded and replay.
 - **A framework runs your tools:** add its helper too (`traceTools`,
   `traceToolExecute`, `trace_langchain_tools`, `trace_crewai_tools`,
-  `agno_tool_hook()`, `trace_pydantic_ai_tools()`, `trace_adk_tools`). Then
+  `agno_tool_hook()`, `trace_pydantic_ai_tools()`, `trace_adk_tools`,
+  `trace_llama_index_tools`). Then
   a replay can serve the tools before the replay point and block or allow
   them after it.
 - **The framework owns the model:** use the hook it offers, such as the AI
   SDK middleware for the Vercel AI SDK and Mastra, `wrap_crewai_llm` for
-  CrewAI, or the provider's client option for Pydantic AI and ADK.
+  CrewAI, or the provider's client option for Pydantic AI, ADK and
+  LlamaIndex (`trace_llama_index_llm` for its Anthropic LLM).
 - **You can't change the code:** point its OpenTelemetry exporter at the
   OTLP endpoint. You can inspect those traces in the viewer, but not
   replay them.
@@ -57,7 +60,5 @@ OTLP endpoint, but those traces are inspect-only.
   Its calls can be viewed over OTLP only.
 - **LiteLLM:** it takes no client to wrap. Its calls can be viewed over
   OTLP only.
-- **LlamaIndex:** no record-and-replay helper. Its OpenInference
-  instrumentation can export over OTLP.
 - **smolagents:** no helper.
 - **AutoGen:** no helper.

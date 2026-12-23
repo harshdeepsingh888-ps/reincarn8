@@ -191,3 +191,13 @@ def test_it_returns_a_new_list() -> None:
     tools = [get_weather]
     traced = trace_adk_tools(tools)
     assert traced is not tools and tools == [get_weather]
+
+
+def test_a_function_wrapped_with_r8_wrap_as_a_tool_is_traced_once() -> None:
+    r8, transport = make_trace()
+    wrapped = r8.wrap(kind="tool")(get_weather)
+    [tool] = trace_adk_tools([wrapped], reincarn8=r8)
+    assert tool is wrapped
+    assert call(r8, tool, {"city": "Oslo"}) == "Oslo: 14°C"
+    r8.flush()
+    assert [span["name"] for span in tool_spans(transport)] == ["get_weather"]

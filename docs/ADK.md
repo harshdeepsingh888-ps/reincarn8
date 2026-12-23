@@ -115,8 +115,14 @@ ADK's context**. Writes to `tool_context.state`, its `actions` (such as
 artifacts do not happen. If the rest of the run depends on them, the
 replay can take another path than the recording did.
 
-Put a tool that changes its `tool_context` in `live_tools`, so it runs in
-the replay as well.
+`live_tools` does not change this: it only lets a tool run at or after the
+replay point. To have such a tool run in a replay, leave it out of
+`trace_adk_tools` and trace the outside calls it makes instead (with
+`r8.wrap(kind="tool")`, or a wrapped model client): an untraced tool runs
+in every replay, so its context changes happen, and the calls inside it are
+still served. Or replay from its span, or from an earlier one.
+`r8.wrap(kind="tool", replay="rerun")` does not help here: it records the
+`tool_context` in the call's input, so the replay's call diverges.
 
 ## 2. Over OTLP
 
