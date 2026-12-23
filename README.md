@@ -417,6 +417,9 @@ pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=
 [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
 with its function tool traced.
 
+[CrewAI](https://www.crewai.com) agents record and replay through `wrap_crewai_llm` and
+`trace_crewai_tools`, or export CrewAI's own traces over OTLP: see [docs/CREWAI.md](docs/CREWAI.md).
+
 Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
