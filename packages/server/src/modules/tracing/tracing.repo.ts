@@ -200,11 +200,13 @@ const INSERT_SPANS_SQL = `
  *
  * The step is a LATERAL with LIMIT 1 and the project as a constant, as in
  * LLM_COUNTS, so it is a primary-key lookup whatever the statistics say. As
- * a join, PostgreSQL estimated the recursion's work table at thousands of
- * rows (there were 80) and hash-joined it with a sequential scan of the
- * whole spans table: every project's spans, on every ingest batch, so
- * ingesting got slower as the database grew (1 s a batch at 437,000 stored
- * spans). test/summary-scope.integration.test.ts checks the plan.
+ * a join, with statistics from a smaller table (as between autoanalyze
+ * runs on a growing one), PostgreSQL estimated the recursion's work table
+ * at thousands of rows (there were 80) and hash-joined it with a sequential
+ * scan of the whole spans table: every project's spans, on every ingest
+ * batch, so ingesting got slower as the database grew (1 s a batch at
+ * 437,000 stored spans; through the server, 50 clients fell from about
+ * 16,000 spans/s to 1,400-2,100). test/summary-scope.integration.test.ts checks the plan.
  */
 export const UPSERT_TRACE_SUMMARIES_SQL = `
   WITH RECURSIVE below (project_id, trace_id, span_id, what) AS (

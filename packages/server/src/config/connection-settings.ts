@@ -20,9 +20,11 @@ export const CONNECTION_SETTINGS = "SET jit = off";
  * server connection of its own, or one whose SET failed. Those estimates are
  * far above jit_above_cost however small the trace (the planner guesses
  * thousands of rows for a recursion that walks a few dozen), and compiling
- * the summary query took about 0.65 s of every batch at a million stored
- * spans (PostgreSQL 16), for a query that runs in 6 ms without it. SET LOCAL
- * ends with the transaction, so nothing leaks to the next one.
+ * the summary query, where JIT is on, took about 0.65 s at a million stored
+ * spans (PostgreSQL 16, measured in psql with its default jit = on), for a
+ * query that runs in 6 ms without it. With the SET above in place, ingest
+ * never paid that; this guards the connections it misses. SET LOCAL ends
+ * with the transaction, so nothing leaks to the next one.
  */
 export const TRANSACTION_SETTINGS = "SET LOCAL jit = off";
 

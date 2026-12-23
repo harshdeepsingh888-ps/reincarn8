@@ -16,9 +16,12 @@ import { STRICT_PERF } from "./helpers/scaling";
  * only those: its cost must not grow with the rest of the spans table.
  * Before, the recursive step of `below` (the walk up from spans with usage)
  * was a join, and PostgreSQL planned it as a hash join over a sequential scan
- * of every stored span, of every project. And with fresh statistics, the
- * plan's cost estimate (thousands of rows guessed for a walk of a few dozen)
- * was far above jit_above_cost, so PostgreSQL JIT-compiled it on every batch.
+ * of every stored span, of every project, whenever the statistics were from
+ * a smaller table (as between autoanalyze runs on a growing one). Its cost
+ * estimate (thousands of rows guessed for a walk of a few dozen) is also far
+ * above jit_above_cost, so on a connection with JIT on (behind PgBouncer in
+ * transaction mode, or where the server's per-connection SET failed) it
+ * would be JIT-compiled on every batch; ingest's SET LOCAL covers that.
  * These tests seed unrelated spans, ANALYZE, and check the plan, that ingest
  * turns JIT off, the result and (REINCARN8_PERF=1) the time.
  */
@@ -221,8 +224,9 @@ test("the summaries are the same as the old step's, for the batch's traces and t
     assert.deepEqual(now, await summaries(oldSql, project, [...ids]), label);
   }
   // The batch's root reports the total of the calls below it: counted once, not twice.
+  // The token totals are BIGINT, which node-pg returns as strings: Number() them.
   const [first] = await summaries(UPSERT_TRACE_SUMMARIES_SQL, projectId, [traceIds[0] as string]);
-  assert.deepEqual([first?.span_count, first?.input_tokens, first?.output_tokens], [20, 180, 90]);
+  assert.deepEqual([first?.span_count, Number(first?.input_tokens), Number(first?.output_tokens)], [20, 180, 90]);
 });
 
 test(
