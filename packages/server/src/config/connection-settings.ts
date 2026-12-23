@@ -12,6 +12,22 @@
  */
 export const CONNECTION_SETTINGS = "SET jit = off";
 
+/**
+ * The same, again at the start of each transaction that runs the server's
+ * recursive queries (ingest, with its trace summaries; the snapshot reads,
+ * with their LLM counts), for a connection the SET above did not reach: one
+ * behind a PgBouncer in transaction mode, which hands each transaction a
+ * server connection of its own, or one whose SET failed. Those estimates are
+ * far above jit_above_cost however small the trace (the planner guesses
+ * thousands of rows for a recursion that walks a few dozen), and compiling
+ * the summary query, where JIT is on, took about 0.65 s at a million stored
+ * spans (PostgreSQL 16, measured in psql with its default jit = on), for a
+ * query that runs in 6 ms without it. With the SET above in place, ingest
+ * never paid that; this guards the connections it misses. SET LOCAL ends
+ * with the transaction, so nothing leaks to the next one.
+ */
+export const TRANSACTION_SETTINGS = "SET LOCAL jit = off";
+
 /** A connection, as this module uses one. */
 export interface SettingsClient {
   query(text: string): Promise<unknown>;
