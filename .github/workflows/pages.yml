@@ -62,7 +62,9 @@ jobs:
         with:
           path: packages/web/dist-demo
       - if: ${{ !github.event.repository.has_pages }}
-        run: echo "Pages is off: Settings → Pages → Source: GitHub Actions; then run this workflow." >> "$GITHUB_STEP_SUMMARY"
+        # A block scalar: in a plain one, the ": " after "off" would end the YAML key.
+        run: |
+          echo "Pages is off: Settings → Pages → Source: GitHub Actions; then run this workflow." >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy to GitHub Pages
