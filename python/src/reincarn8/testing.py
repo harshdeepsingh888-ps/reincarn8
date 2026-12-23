@@ -377,8 +377,10 @@ def _write_report(name: str, report: dict[str, Any]) -> None:
         return
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_") or "cassette"
-    (target / f"{safe}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    # cassette_file_name's rule, as for cassettes: names that differ only in replaced characters, or in the case of
+    # their params, would otherwise write one report.
+    text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    (target / f"{cassette_file_name(name)}.json").write_text(text, encoding="utf-8")
 
 
 def _duration_ms(started: float) -> int:

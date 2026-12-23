@@ -71,7 +71,9 @@ def test_record_modes(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(CassetteMismatch, match=r"- input_mismatch: The tool \"lookup\" call") as raised:
         cassette_test(agent, path, reincarn8=r8, name="changed input")
     assert raised.value.result.divergences[0].name == "lookup"
-    report = json.loads((reports / "changed_input.json").read_text("utf-8"))
+    # A report is named as a cassette is (cassette_file_name): the space is replaced, so the name is hashed.
+    report = json.loads((reports / f"{cassette_file_name('changed input')}.json").read_text("utf-8"))
+    assert cassette_file_name("changed input").startswith("changed_input-")
     assert report["replay"]["divergences"][0]["region"] == "before"
 
 
