@@ -9,7 +9,7 @@ import pytest
 
 pytest.importorskip("pydantic_ai")
 
-from pydantic_ai import Agent, ToolFailed
+from pydantic_ai import Agent, ModelRetry, ToolFailed
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -37,6 +37,8 @@ def weather_agent(r8: Any, cities: list[str], calls: list[str], on_blocked: str 
         calls.append(city)
         if city == "Atlantis":
             raise ToolFailed("no such city: Atlantis")
+        if city == "Nowhere":
+            raise ModelRetry("try another city")
         return f"{city}: 14°C"
 
     agent = Agent(scripted_model(cities), tools=[get_weather],
@@ -52,19 +54,21 @@ def weather_agent(r8: Any, cities: list[str], calls: list[str], on_blocked: str 
 async def test_tool_calls_are_recorded_and_served_by_a_real_agent() -> None:
     r8, _ = make_trace()
     calls: list[str] = []
-    run = weather_agent(r8, ["Paris", "Atlantis"], calls)
+    run = weather_agent(r8, ["Paris", "Atlantis", "Nowhere"], calls)
 
     rec = await r8.arecord(run)
     assert rec.outcome.ok, rec.outcome.error
-    assert "Paris: 14°C" in rec.outcome.value and "no such city: Atlantis" in rec.outcome.value
+    for seen in ("Paris: 14°C", "no such city: Atlantis", "try another city"):
+        assert seen in rec.outcome.value
     tools = [span for span in rec.cassette["spans"] if span["kind"] == "tool"]
-    assert [(span["name"], span["input"], span["status"]) for span in tools] == [
-        ("get_weather", {"city": "Paris"}, "ok"), ("get_weather", {"city": "Atlantis"}, "error")]
+    assert [(span["input"], span["status"], (span.get("error") or {}).get("type")) for span in tools] == [
+        ({"city": "Paris"}, "ok", None), ({"city": "Atlantis"}, "error", "ToolFailed"),
+        ({"city": "Nowhere"}, "error", "ModelRetry")]
 
     calls.clear()
     result = await r8.areplay(run, cassette=rec.cassette)
     assert result.outcome.ok, result.outcome.error
-    assert result.outcome.value == rec.outcome.value  # the model saw the same failed tool result
+    assert result.outcome.value == rec.outcome.value  # the model saw the same failed result and retry prompt
     assert calls == []
 
 
