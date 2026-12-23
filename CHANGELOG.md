@@ -339,6 +339,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `docs/OTLP.md`'s Vercel AI SDK telemetry section said the per-call `experimental_telemetry: { isEnabled: true }` was enough, which exports nothing on AI SDK 7. It now registers `@ai-sdk/otel`'s integration with `registerTelemetry`, says the per-call option (`telemetry` in AI SDK 7) now only opts a call out or leaves its content out, and lists AI SDK 7's GenAI-convention spans (`invoke_agent`, `step N`, `chat`, `execute_tool`), keeping the `ai.*` spans as AI SDK 5 and 6's. The README and INTEGRATIONS.md point to it. (#117)
 - `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)
 - Two Python blocks in `python/README.md` did not run: "LLM wrappers" did not import `OpenAI` and `Anthropic`, and "Replay" passed placeholder IDs that `r8.replay` rejects. (#14)
 - `main.py` in the Python example printed `python replay.py <id>`; it now prints the interpreter that ran it, so the hint uses the venv's Python. (#21)
