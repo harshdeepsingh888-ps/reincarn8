@@ -59,7 +59,10 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
    The recorded calls a run never reached, because it stopped or ended
    first, are one line (`then the run stopped: the recording's 195 later
    calls were not made (…)`), and the message lists at most 20 lines, then
-   how many more there are. The error's `failures` keeps every one.
+   how many more there are. The error's `failures` keeps every one. When
+   the run did not throw and something other than an `expect` check failed,
+   the message ends with `If the change is intended, record the cassette
+   again with REINCARN8_RECORD=all.`, in both SDKs.
    [When a replay or cassette test fails](REPLAY.md#when-a-replay-or-cassette-test-fails)
    says what each message means and what to do.
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
@@ -184,9 +187,10 @@ round), and `output: the run returned another value than it recorded`
 followed by the line diff. A run that fails as its recording did fails with
 its own error. Any divergence fails it with a `CassetteMismatch` listing
 them, unless `allow_divergences=True` (then the outcome and output are not
-compared: the run went another way). Its first line says the cause in
-parentheses (none for an outcome or output line, as in TypeScript), so
-pytest's one-line summary names it: `the replay did not follow the cassette
+compared: the run went another way). For an outcome or output line, the
+replay followed the cassette's calls, and the first line is `the replay
+differs from the cassette:`. For divergences, it says the cause in
+parentheses, so pytest's one-line summary names it: `the replay did not follow the cassette
 (input_mismatch at the 2nd llm "chat" call, step 3 of 200):`. The cause is
 what the first listed line is about: the call where the replay diverged (and
 its step among the recording's calls), `the run stopped before the 3rd tool
