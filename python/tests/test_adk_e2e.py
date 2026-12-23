@@ -7,18 +7,23 @@ run by InMemoryRunner: agent → llm → tool → llm, recorded, then replayed w
 from __future__ import annotations
 
 import asyncio
+import warnings
 from typing import Any
 
 import pytest
 
-pytest.importorskip("google.adk")
-pytest.importorskip("openai")
+# ADK's telemetry imports opentelemetry._logs, deprecated in opentelemetry 1.46: a DeprecationWarning on import,
+# which -W error would turn into a collection error.
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore", DeprecationWarning)
+    pytest.importorskip("google.adk")
+    pytest.importorskip("openai")
 
-from google.adk.agents import LlmAgent
-from google.adk.integrations.openai import OpenAILlm
-from google.adk.runners import InMemoryRunner
-from google.adk.tools import FunctionTool, ToolContext
-from google.genai import types
+    from google.adk.agents import LlmAgent
+    from google.adk.integrations.openai import OpenAILlm
+    from google.adk.runners import InMemoryRunner
+    from google.adk.tools import FunctionTool, ToolContext
+    from google.genai import types
 
 from helpers import make_trace
 from llm_helpers import MockLlm, chat_completion

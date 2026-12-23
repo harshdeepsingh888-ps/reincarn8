@@ -9,8 +9,10 @@ SDK client through their client= field and use it as given: a client wrapped wit
 Tools. LlmAgent(tools=[fn]) makes each plain function a FunctionTool (agents/llm_agent.py), which builds the
 function's declaration from inspect.signature and its type hints (both see through functools.wraps) and calls it
 with the model's arguments as keyword arguments, awaiting it if it is a coroutine function (tools/function_tool.py).
-ADK also passes its context to a parameter named tool_context, or one annotated with ToolContext or Context: that
-argument is left out of the recorded input, which is the model's arguments only.
+ADK also passes its context to a parameter named tool_context, or one annotated with ToolContext, CallbackContext
+or Context (one class in ADK), and in live mode its LiveRequestQueue to a parameter named input_stream
+(FunctionTool._ignore_params): those arguments are left out of the recorded input, which is the model's arguments
+only.
 """
 
 from __future__ import annotations
@@ -22,12 +24,15 @@ from typing import Any
 
 from ._tool_call import traced_tool_call
 
-# An annotation naming ADK's context: ToolContext or Context, as a class or as text (from __future__ annotations).
-_CONTEXT = re.compile(r"\b(?:Tool)?Context\b")
+# An annotation naming ADK's context: ToolContext, CallbackContext or Context (ADK's names for one class), as a class
+# or as text (from __future__ annotations).
+_CONTEXT = re.compile(r"\b(?:Tool|Callback)?Context\b")
+# Parameters ADK fills in itself, by name: its context, and the live request queue of a streaming tool.
+_INJECTED = ("tool_context", "input_stream")
 
 
 def _is_context(parameter: inspect.Parameter) -> bool:
-    if parameter.name == "tool_context":
+    if parameter.name in _INJECTED:
         return True
     annotation = parameter.annotation
     if annotation is inspect.Parameter.empty:
@@ -61,16 +66,16 @@ def _input_of(fn: Callable[..., Any]) -> Callable[[tuple[Any, ...], dict[str, An
                     arguments.update(value)
                 else:
                     arguments[name] = value
-        return {name: value for name, value in arguments.items() if name not in context and name != "tool_context"}
+        return {name: value for name, value in arguments.items() if name not in context and name not in _INJECTED}
 
     return input_of
 
 
 def trace_adk_tools(tools: Iterable[Any], reincarn8: Any = None) -> list[Any]:
     """Records each call of ADK function tools as a "tool" span named after the function, with the model's
-    arguments (by name, without ADK's tool_context) as its input. In a replay, a call before the replay point is
-    served from the recording, so the function does not run; after it, a call with new arguments runs only if the
-    tool is in live_tools.
+    arguments (by name, without what ADK passes itself: its context and input_stream) as its input. In a replay,
+    a call before the replay point is served from the recording, so the function does not run; after it, a call
+    with new arguments runs only if the tool is in live_tools.
 
         agent = LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))
 

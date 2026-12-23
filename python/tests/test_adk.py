@@ -42,7 +42,7 @@ class FunctionTool:
         for name, parameter in inspect.signature(self.func).parameters.items():
             annotation = parameter.annotation
             text = annotation if isinstance(annotation, str) else getattr(annotation, "__name__", "")
-            if name == "tool_context" or text in ("ToolContext", "Context"):
+            if name == "tool_context" or text in ("ToolContext", "CallbackContext", "Context"):
                 return name
         return None
 
@@ -77,6 +77,13 @@ def remember(city: str, tool_context: ToolContext) -> str:
 def remember_annotated(city: str, ctx: ToolContext) -> str:
     """ctx is ADK's context by its annotation, which is text here (from __future__ import annotations)."""
     ctx.state["city"] = city
+    RAN.append(city)
+    return "saved"
+
+
+def remember_callback(city: str, context: CallbackContext) -> str:  # noqa: F821
+    """ADK's CallbackContext is its ToolContext under another name: a string annotation here too."""
+    context.state["city"] = city
     RAN.append(city)
     return "saved"
 
@@ -123,7 +130,11 @@ def test_adk_reads_the_same_signature_name_and_docstring() -> None:
     assert list(inspect.signature(context_tool).parameters) == ["city", "tool_context"]
 
 
-@pytest.mark.parametrize("fn", [remember, remember_annotated], ids=["named tool_context", "annotated ToolContext"])
+@pytest.mark.parametrize(
+    "fn",
+    [remember, remember_annotated, remember_callback],
+    ids=["named tool_context", "annotated ToolContext", "annotated CallbackContext"],
+)
 def test_adk_s_context_is_passed_through_and_left_out_of_the_input(fn: Any) -> None:
     r8, transport = make_trace()
     [tool] = trace_adk_tools([fn], reincarn8=r8)
@@ -132,6 +143,20 @@ def test_adk_s_context_is_passed_through_and_left_out_of_the_input(fn: Any) -> N
     assert context.state == {"city": "Oslo"}
     r8.flush()
     assert tool_spans(transport)[0]["input"] == {"city": "Oslo"}
+
+
+def test_a_live_tool_s_input_stream_is_left_out_of_the_input() -> None:
+    """In live (bidi) mode ADK passes a LiveRequestQueue to a parameter named input_stream."""
+    r8, transport = make_trace()
+
+    async def monitor(symbol: str, input_stream: object) -> str:
+        return f"{symbol} watched"
+
+    [tool] = trace_adk_tools([monitor], reincarn8=r8)
+    queue = object()
+    assert asyncio.run(r8.trace("agent")(lambda: tool(symbol="ACME", input_stream=queue))()) == "ACME watched"
+    r8.flush()
+    assert tool_spans(transport)[0]["input"] == {"symbol": "ACME"}
 
 
 def test_a_recorded_call_is_served_in_a_replay_and_the_tool_does_not_run() -> None:

@@ -84,9 +84,10 @@ input.
 
 - The functions keep their signature, name and docstring, so ADK builds the
   same declaration for the model.
-- ADK's context (a parameter named `tool_context`, or annotated with
-  `ToolContext` or `Context`) is still passed to the function, and left out
-  of the recorded input.
+- What ADK passes in itself is still passed to the function, and left out
+  of the recorded input: its context (a parameter named `tool_context`, or
+  annotated with `ToolContext`, `CallbackContext` or `Context`) and, in
+  live mode, the `input_stream` of a streaming tool.
 - It returns a new list. Plain functions, sync or async, are wrapped;
   anything else (a `FunctionTool`, a `BaseTool`, an `AgentTool`, a toolset)
   is returned unchanged. To trace a `FunctionTool` you build yourself, wrap
@@ -170,6 +171,9 @@ tool call is reported twice, once in each trace.
   run did. ADK's traceback then also shows a `ModuleNotFoundError` for
   `opentelemetry.util.genai`, an optional import ADK tried while handling
   the error. It is unrelated: the raised error is the one that matters.
+- **A warning on import.** With opentelemetry 1.46 or later, importing ADK
+  shows a `DeprecationWarning` for `opentelemetry._logs`, from ADK's own
+  telemetry. It is harmless.
 - **Sync tools run on the event loop** unless ADK's tool thread pool is
   configured (`RunConfig`). That is ADK's behaviour, with or without
   Reincarn8.
