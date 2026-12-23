@@ -568,6 +568,30 @@ def test_tests_of_the_same_name_get_their_own_cassettes(pytester: pytest.Pyteste
     pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
 
 
+def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_frames(
+    pytester: pytest.Pytester, monkeypatch
+) -> None:
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    pytester.makepyfile(agents=AGENT_MODULE)
+    pytester.makepyfile(
+        test_weather=(
+            "import os\n\nfrom agents import agent, r8\n\n\ndef test_weather(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n"
+        )
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    monkeypatch.setenv("LABEL", "sun")
+    for style in ("long", "short"):
+        result = pytester.runpytest_inprocess("-p", "no:cacheprovider", f"--tb={style}")
+        result.assert_outcomes(failed=1)
+        output = result.stdout.str()
+        assert "CassetteMismatch: the replay did not follow the cassette" in output
+        assert "reincarn8_cassette(agent(" in output  # the test's own line
+        assert "testing.py" not in output, output
+
+
 @pytest.mark.parametrize(
     ("name", "expected"),
     [

@@ -334,6 +334,7 @@ If you ran it before the rename:
 - Replay messages (divergences, the "was not run" error, and the setup errors that name a span) quote names as JSON, `llm "chat"`, instead of `llm 'chat'`: byte for byte the TypeScript SDK's text. Both SDKs check theirs against one shared fixture, `fixtures/contract/replay-messages.json`. (#113)
 - A span's input is serialized when the call starts, and a `set_output` value when it is set: a function that mutates its arguments records them as it was called with them, and its replay matches instead of reporting `input_mismatch`. (#115)
 - The `reincarn8_cassette` fixture keeps each test's cassette at `cassettes/<test file stem>/<Class.>test_name.json`. It used only the test's name, so `test_a.py::test_happy_path` and `test_b.py::test_happy_path` (or two classes' `test_run`) shared one cassette: the second recorded nothing and replayed the first's. The name keeps `[`, `]` and `=` (`test_x[celsius].json`), is cut to 100 characters, and gets 8 hex digits of its SHA-256 when characters were replaced or cut, so `[a b]` and `[a_b]` no longer share a file either. `cassette_path_for` takes `class_name`; `cassette_file_name` is new. Move a cassette recorded by the fixture into its test file's folder. (#PR)
+- A failing `cassette_test`, `acassette_test` or `reincarn8_cassette` shows pytest the test's line and the message, without the SDK's frames: about 30 lines of `testing.py` source and arguments came first. (#PR)
 
 ### Examples and docs
 

@@ -414,6 +414,7 @@ def _listed(lines: list[str]) -> str:
 
 
 def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
     if result.outcome.ok and (allow_divergences or not lines):
         return
@@ -445,6 +446,7 @@ def cassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
@@ -490,6 +492,7 @@ async def acassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """cassette_test() for an async function."""
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
@@ -533,9 +536,11 @@ class CassetteRunner:
         self.name = name
 
     def __call__(self, fn: Callable[[], Any], **options: Any) -> CassetteRun:
+        __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
         return cassette_test(fn, options.pop("cassette", self.path), name=options.pop("name", self.name), **options)
 
     async def arun(self, fn: Callable[[], Any], **options: Any) -> CassetteRun:
+        __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
         return await acassette_test(
             fn, options.pop("cassette", self.path), name=options.pop("name", self.name), **options
         )
