@@ -345,6 +345,16 @@ test("describeError takes an Error's name, message and stack", () => {
   assert.match(described.stack ?? "", /TypeError: bad/);
 });
 
+test("describeError takes the HTTP status from status, else from statusCode (the AI SDK's APICallError)", () => {
+  assert.equal(describeError(Object.assign(new Error("x"), { statusCode: 429 })).status, 429);
+  // status wins over statusCode.
+  assert.equal(describeError(Object.assign(new Error("x"), { status: 503, statusCode: 429 })).status, 503);
+  // Only an HTTP status, 100 to 599, as for status.
+  assert.equal(describeError(Object.assign(new Error("x"), { statusCode: 42 })).status, undefined);
+  assert.equal(describeError(Object.assign(new Error("x"), { statusCode: "429" })).status, undefined);
+  assert.equal(describeError(Object.assign(new Error("x"), { status: 7, statusCode: 500 })).status, 500);
+});
+
 test("describeError takes the class name when the name is the inherited Error", () => {
   // Like openai's APIError subclasses, which leave name as "Error".
   class BadRequestError extends Error {}

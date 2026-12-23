@@ -470,7 +470,11 @@ export interface SerializedError {
   type?: string;
   message: string;
   stack?: string;
-  /** The HTTP status of a failed API call, as openai's and anthropic's APIError carry it. */
+  /**
+   * The HTTP status of a failed API call: `status`, as openai's and
+   * anthropic's APIError carry it, else `statusCode`, as the AI SDK's
+   * APICallError carries it.
+   */
   status?: number;
 }
 
@@ -509,6 +513,7 @@ export function describeError(error: unknown): SerializedError {
   const message = safeGet(error, "message");
   const stack = safeGet(error, "stack");
   const status = safeGet(error, "status");
+  const statusCode = safeGet(error, "statusCode");
 
   let text: string;
   if (typeof message === "string") {
@@ -528,6 +533,8 @@ export function describeError(error: unknown): SerializedError {
   }
   if (isHttpStatus(status)) {
     result.status = status;
+  } else if (isHttpStatus(statusCode)) {
+    result.status = statusCode;
   }
   return result;
 }
