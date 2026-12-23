@@ -292,9 +292,9 @@ common reason, `unpricedCostNote`. The viewer shows the count next to
 the trace's cost, `≈$0.55 · 3 of 27 LLM calls unpriced` in its header
 and `· 3 unpriced` in the trace list, with the reason on hover, and
 nothing when every call that ran is priced. A replay's served and
-blocked steps made no call, so they are not counted. Neither is an LLM
-span whose usage sums the calls below it (an agent's invoke span, for
-one): a span below it reports tokens or a cost, and the total counts that
+blocked steps made no call, so they are not counted. Neither is an LLM
+span whose usage sums the calls below it (an agent's invoke span, for
+one): a span below it reports tokens or a cost, and the total counts that
 instead.
 
 In the span tree, each of those calls has a small `no $` marker, with
