@@ -30,6 +30,10 @@ class FindBreakStep:
     span_id: str
     name: str
     kind: str
+    #: True for an agent or function span that failed after making calls of its own: it is replayed
+    #: in full, every recorded call served and only the fixed code live, since replaying from it
+    #: would run all its calls live.
+    full_replay: bool = False
 
 
 @dataclass
@@ -176,29 +180,41 @@ def _reachable(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> dict[s
     return outermost
 
 
-def _default_candidates(spans: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+def _is_inside(span: dict[str, Any], ancestor: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
+    return any(parent["spanId"] == ancestor["spanId"] for parent in _ancestors(span, by_id))
+
+
+def _default_candidates(
+    spans: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]
+) -> tuple[list[dict[str, Any]], str | None]:
+    """The default candidates, and the one replayed in full (see FindBreakStep.full_replay)."""
     # Where the run failed: the first failed span with no failed child.
     failed_parents = {span.get("parentSpanId") for span in spans if span.get("status") == "error"}
     failed_leaf = next(
         (span for span in spans if span.get("status") == "error" and span["spanId"] not in failed_parents), None
     )
     failure = None if failed_leaf is None else _reachable(failed_leaf, by_id)
+    # The steps that ran before it failed: those that started before it, and its own (an agent or
+    # function span starts before the calls it makes).
     candidates = [
         span
         for span in spans
         if span["kind"] in _DEFAULT_KINDS
         and not _inside_served(span, by_id)
-        and (failure is None or span["sequence"] <= failure["sequence"])
+        and (failure is None or span["sequence"] <= failure["sequence"] or _is_inside(span, failure, by_id))
     ]
-    # A failure in the agent's own code: replaying from it serves every call before it, and runs
-    # only the fixed code live.
-    if failure is not None and failure["kind"] not in _SERVED_KINDS:
-        candidates.append(failure)
-    return candidates
+    if failure is None or failure["kind"] in _SERVED_KINDS:
+        return candidates, None
+    # A failure in the agent's own code, the latest candidate: replaying it serves every recorded
+    # call and runs only the fixed code live. From the span itself when it made no calls; when it
+    # did, replaying from it would run them all live, so it is replayed in full instead.
+    candidates.append(failure)
+    made_calls = any(span["kind"] in _SERVED_KINDS and _is_inside(span, failure, by_id) for span in spans)
+    return candidates, failure["spanId"] if made_calls else None
 
 
-def _step(span: dict[str, Any]) -> FindBreakStep:
-    return FindBreakStep(span["spanId"], span["name"], span["kind"])
+def _step(span: dict[str, Any], full_replay: bool = False) -> FindBreakStep:
+    return FindBreakStep(span["spanId"], span["name"], span["kind"], full_replay)
 
 
 @dataclass
@@ -207,14 +223,20 @@ class Plan:
     settings: _Settings
     candidates: list[dict[str, Any]]
     skipped: list[FindBreakSkipped]
+    #: The candidate replayed in full, if any.
+    full_replay: str | None = None
+
+    def step(self, span: dict[str, Any]) -> FindBreakStep:
+        return _step(span, span["spanId"] == self.full_replay)
 
 
 def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
     """The candidates to replay from, checked before any replay runs."""
     spans = _replayable_spans(cassette)
     by_id = {span["spanId"]: span for span in spans}
+    full_replay = None
     if settings.candidates is None:
-        chosen = _default_candidates(spans, by_id)
+        chosen, full_replay = _default_candidates(spans, by_id)
     else:
         chosen = []
         for span_id in settings.candidates:
@@ -237,12 +259,12 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
             span["spanId"],
             span["name"],
             span["kind"],
-            f"the tool {span['name']!r} is not in live_tools, and a replay from it would run it live",
+            reason=f"the tool {span['name']!r} is not in live_tools, and a replay from it would run it live",
         )
         for span in chosen
         if not allowed(span)
     ]
-    return Plan(cassette, settings, [span for span in chosen if allowed(span)], skipped)
+    return Plan(cassette, settings, [span for span in chosen if allowed(span)], skipped, full_replay)
 
 
 def search(target: Plan) -> Generator[dict[str, Any], FindBreakAttempt, FindBreakResult]:
@@ -258,8 +280,8 @@ def search(target: Plan) -> Generator[dict[str, Any], FindBreakAttempt, FindBrea
             strategy=settings.strategy,
             found=None
             if found is None
-            else FindBreakFound(found.span_id, found.name, found.kind, found.replay_trace_id),
-            candidates=[_step(span) for span in candidates],
+            else FindBreakFound(found.span_id, found.name, found.kind, found.full_replay, found.replay_trace_id),
+            candidates=[target.step(span) for span in candidates],
             skipped=target.skipped,
             attempts=attempts,
             stopped_by=stopped_by,
@@ -320,7 +342,7 @@ def _live_usage(captured: list[dict[str, Any]], steps: list[ReplayStep]) -> dict
 
 
 def judge(
-    span: dict[str, Any], result: ReplayResult, captured: list[dict[str, Any]], started: float
+    target: Plan, span: dict[str, Any], result: ReplayResult, captured: list[dict[str, Any]], started: float
 ) -> tuple[FindBreakAttempt, bool]:
     """The attempt for a replay, before its checks; the bool says whether the checks should run."""
     from .testing import _error_text
@@ -331,7 +353,7 @@ def judge(
         status = "diverged"
     elif blocked:
         status = "blocked"
-    elif result.reached_replay_point is False:
+    elif result.from_span_id is not None and not result.reached_replay_point:
         status = "not_reached"
     elif not result.outcome.ok:
         status = "failed"
@@ -342,6 +364,7 @@ def judge(
         span["spanId"],
         span["name"],
         span["kind"],
+        span["spanId"] == target.full_replay,
         status=status,
         replay_trace_id=result.trace_id,
         error=None if result.outcome.ok or error is None else _error_text(error),
@@ -365,7 +388,8 @@ def replay_options(target: Plan, span: dict[str, Any]) -> dict[str, Any]:
     return {
         "source_trace_id": None,
         "cassette": target.cassette,
-        "from_span_id": span["spanId"],
+        # The full-replay candidate has no replay point: every recorded call is served.
+        "from_span_id": None if span["spanId"] == target.full_replay else span["spanId"],
         "live_tools": target.settings.live_tools,
         "on_divergence": "error",
     }
@@ -391,7 +415,7 @@ def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options
         while True:
             started, captured = time.monotonic(), []
             result = tracer.replay(run, replay_options(target, span), cassette_fetch, captured)
-            attempt, check = judge(span, result, captured, started)
+            attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 attempt = with_checks(attempt, _check_expectations(target.settings.expect, _replayed_outcome(result)))
             span = steps.send(attempt)
@@ -410,7 +434,7 @@ async def afind_break(
         while True:
             started, captured = time.monotonic(), []
             result = await tracer.areplay(run, replay_options(target, span), cassette_fetch, captured)
-            attempt, check = judge(span, result, captured, started)
+            attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 failures = await _acheck_expectations(target.settings.expect, _replayed_outcome(result))
                 attempt = with_checks(attempt, failures)
