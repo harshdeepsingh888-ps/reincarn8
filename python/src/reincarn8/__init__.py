@@ -25,6 +25,7 @@ from ._replay_session import (
     ReplayResult,
     ReplaySetupError,
     ReplayStep,
+    is_replayed_error,
 )
 from ._report import Problem
 from ._tracer import Reincarn8, SpanHandle
@@ -59,6 +60,7 @@ __all__ = [
     "Stats",
     "__version__",
     "agno_tool_hook",
+    "is_replayed_error",
     "raise_agno_error",
     "trace_adk_tools",
     "trace_claude_agent",

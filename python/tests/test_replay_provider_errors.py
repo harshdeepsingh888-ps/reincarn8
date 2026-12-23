@@ -238,3 +238,69 @@ def test_except_rate_limit_error_catches_a_served_rate_limit() -> None:
     _live, served, _recorded, _replayed = record_and_replay_failure("openai", 429)
     with pytest.raises(openai.RateLimitError):
         raise served
+
+
+# -- is_replayed_error ------------------------------------------------------------------------------------------------
+
+
+def test_is_replayed_error_is_true_for_a_served_recorded_failure(sdk: Any) -> None:
+    from reincarn8 import is_replayed_error
+
+    assert is_replayed_error(replayed_error({"type": "Error", "message": "boom"}))
+    # A built-in recorded type: also a ValueError, still replayed.
+    builtin = replayed_error({"type": "ValueError", "message": "bad"})
+    assert isinstance(builtin, ValueError) and is_replayed_error(builtin)
+    # The SDK's own class, rebuilt for a served llm call.
+    rebuilt = serve({"type": "RateLimitError", "message": "slow down", "status": 429})
+    assert type(rebuilt).__name__ == "RateLimitError" and is_replayed_error(rebuilt)
+
+
+def test_is_replayed_error_is_true_for_a_real_sdk_class_served_by_a_replay() -> None:
+    from reincarn8 import is_replayed_error
+
+    live, served, _recorded, _replayed = record_and_replay_failure("openai", 429)
+    assert is_replayed_error(served)
+    assert not is_replayed_error(live)
+
+
+def test_is_replayed_error_is_false_for_the_replay_s_own_errors_and_anything_else() -> None:
+    from reincarn8 import (
+        Divergence,
+        ReplayBlockedError,
+        ReplayDivergenceError,
+        ReplaySetupError,
+        is_replayed_error,
+    )
+
+    divergence = Divergence(kind="input_mismatch", name="chat", span_kind="llm", region="before", message="changed")
+    for error in (
+        ReplayDivergenceError(divergence),
+        ReplayBlockedError("send_email"),
+        ReplaySetupError("invalid_options", "bad options"),
+        ValueError("mine"),
+        KeyboardInterrupt(),
+    ):
+        assert not is_replayed_error(error), type(error).__name__
+    # Not an exception: the class itself carries the marker, a plain object can claim it.
+    assert not is_replayed_error(RecordedCallError)
+    assert not is_replayed_error(types.SimpleNamespace(reincarn8_replayed=True))
+    assert not is_replayed_error(None)
+    # Only True itself counts.
+    claims = ValueError("x")
+    claims.reincarn8_replayed = "yes"  # type: ignore[attr-defined]
+    assert not is_replayed_error(claims)
+
+
+def test_is_replayed_error_is_false_when_attribute_lookup_raises() -> None:
+    from reincarn8 import is_replayed_error
+
+    class Hostile(Exception):
+        def __getattribute__(self, name: str) -> Any:
+            raise RuntimeError(f"no {name}")
+
+    class HostileGetattr(Exception):
+        def __getattr__(self, name: str) -> Any:
+            raise RuntimeError(f"no {name}")
+
+    assert not is_replayed_error(Hostile())
+    assert not is_replayed_error(HostileGetattr())
