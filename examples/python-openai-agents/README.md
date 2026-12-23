@@ -91,8 +91,8 @@ REINCARN8_RECORD=all .venv/bin/python -m pytest
 ## 3. Record a run to the server
 
 Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart-the-first-10-minutes).
-The scripts read `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` (default `http://127.0.0.1:4000`) from the shell, or
-from the repository's root `.env`.
+The scripts read `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` (default `http://127.0.0.1:<PORT>`, with the `PORT`
+the root `.env` sets, else 4000) from the shell, or from the repository's root `.env`.
 
 PowerShell:
 
