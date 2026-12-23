@@ -30,6 +30,11 @@ export interface ExporterConfig {
   endpoint: string;
   apiKey: string;
   maxQueueSize: number;
+  /**
+   * The most UTF-8 bytes of span JSON the queue holds; the oldest spans make
+   * room, and the newest span is always queued. Unbounded when absent.
+   */
+  maxQueueBytes?: number;
   maxBatchSize: number;
   maxBatchBytes: number;
   flushIntervalMs: number;
@@ -51,8 +56,13 @@ export interface ExporterDeps {
 
 export interface Exporter {
   enqueue(span: ExportedSpan): void;
-  flush(): Promise<void>;
-  shutdown(): Promise<void>;
+  /**
+   * Sends the spans queued so far. True once they are all sent or dropped;
+   * false if `timeoutMs` passed first (sending goes on in the background).
+   */
+  flush(timeoutMs?: number): Promise<boolean>;
+  /** Flushes, then stops: later spans are dropped. Resolves as flush does. */
+  shutdown(timeoutMs?: number): Promise<boolean>;
   stats(): Reincarn8Stats;
 }
 
@@ -120,16 +130,28 @@ function describeFailure(error: unknown): string {
 }
 
 /**
- * Sends ended spans to POST /v1/spans in the background: a bounded queue,
- * flushed when a batch fills or after flushIntervalMs, one request at a
- * time. Nothing here throws into the caller; every failure is reported.
+ * Sends ended spans to POST /v1/spans in the background: a queue bounded in
+ * spans and in bytes, flushed when a batch fills or after flushIntervalMs,
+ * one request at a time. When a batch has used up its retries, the rest of
+ * that drain is dropped without being tried, so a server that cannot be
+ * reached holds a flush for one batch's retries, not one per batch. Nothing
+ * here throws into the caller; every failure is reported.
  */
 export function createExporter(config: ExporterConfig, deps: ExporterDeps): Exporter {
   const { clock, report } = deps;
   const random = deps.random ?? Math.random;
   const gzip = deps.gzip ?? defaultGzip;
+  const maxQueueBytes = config.maxQueueBytes ?? Number.MAX_SAFE_INTEGER;
 
   const queue: QueuedSpan[] = [];
+  /** The UTF-8 bytes of the queued spans' JSON. */
+  let queuedBytes = 0;
+  /**
+   * Set during a drain once a batch has used up its retries: the problem,
+   * how many spans that batch had, and how many more of the drain were
+   * dropped without being tried. Reported once, when the drain ends.
+   */
+  let gaveUp: { problem: string; failed: number; skipped: number } | undefined;
   let exported = 0;
   let dropped = 0;
   let timer: TimerHandle | undefined;
@@ -140,6 +162,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
   let closed = false;
   let closing = false;
   let shutdownPromise: Promise<void> | undefined;
+  let shutdownDone: Promise<boolean> | undefined;
   /**
    * Set when the process is about to exit with spans queued. Each batch is
    * then tried once, and a server that cannot be reached gets the rest of
@@ -217,7 +240,20 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       bytes += added;
       count += 1;
     }
-    return queue.splice(0, count);
+    const batch = queue.splice(0, count);
+    for (const taken of batch) {
+      queuedBytes -= taken.bytes;
+    }
+    return batch;
+  }
+
+  /** Empties the queue, counting its spans as dropped; returns how many. */
+  function dropQueue(): number {
+    const count = queue.length;
+    drop(count);
+    queue.length = 0;
+    queuedBytes = 0;
+    return count;
   }
 
   function sleep(ms: number): Promise<void> {
@@ -304,6 +340,12 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       drop(batch.length);
       return;
     }
+    if (gaveUp !== undefined) {
+      // An earlier batch of this drain used up its retries: the server is down or not answering.
+      gaveUp.skipped += batch.length;
+      drop(batch.length);
+      return;
+    }
 
     const outcome = await send(batch);
     switch (outcome.kind) {
@@ -328,8 +370,8 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       case "unauthorized":
         unauthorized = true;
         clearTimer();
-        drop(batch.length + queue.length);
-        queue.length = 0;
+        drop(batch.length);
+        dropQueue();
         report(
           "unauthorized",
           "The server rejected the API key (401). Reincarn8 stops sending spans; " +
@@ -346,9 +388,8 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         return;
       case "failed":
         if (exiting) {
-          const count = batch.length + queue.length;
-          drop(count);
-          queue.length = 0;
+          drop(batch.length);
+          const count = batch.length + dropQueue();
           report(
             "export_failed",
             `Could not send spans to ${config.endpoint} as the process exited (${outcome.problem}); ` +
@@ -356,23 +397,42 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
           );
           return;
         }
+        // Reported once, when the drain ends, with the spans it then skips.
         drop(batch.length);
-        report(
-          "export_failed",
-          `Could not send ${batch.length} span(s) to ${config.endpoint} after ` +
-            `${MAX_ATTEMPTS} attempts (${outcome.problem}); they were dropped.${unreachable(outcome.problem)}`,
-        );
+        gaveUp = { problem: outcome.problem, failed: batch.length, skipped: 0 };
         return;
     }
   }
 
-  /** Sends the spans queued when it starts; later ones wait for the next. */
+  /**
+   * Sends the spans queued when it starts; later ones wait for the next.
+   * Once a batch has used up its retries, the rest of this snapshot is
+   * dropped without being tried, and one export_failed gives both counts.
+   */
   async function drain(): Promise<void> {
-    let remaining = queue.length;
-    while (remaining > 0 && queue.length > 0 && !unauthorized) {
-      const batch = takeBatch(Math.min(remaining, config.maxBatchSize));
-      remaining -= batch.length;
-      await exportBatch(batch);
+    gaveUp = undefined;
+    try {
+      let remaining = queue.length;
+      while (remaining > 0 && queue.length > 0 && !unauthorized) {
+        const batch = takeBatch(Math.min(remaining, config.maxBatchSize));
+        remaining -= batch.length;
+        await exportBatch(batch);
+      }
+    } finally {
+      if (gaveUp !== undefined) {
+        const { problem, failed, skipped } = gaveUp;
+        gaveUp = undefined;
+        const more =
+          skipped > 0
+            ? `; the ${skipped} more span(s) of this send were dropped without being tried, so an unreachable ` +
+              "server holds a flush for one batch's retries only"
+            : "";
+        report(
+          "export_failed",
+          `Could not send ${failed} span(s) to ${config.endpoint} after ${MAX_ATTEMPTS} attempts ` +
+            `(${problem}); they were dropped${more}.${unreachable(problem)}`,
+        );
+      }
     }
   }
 
@@ -399,7 +459,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
     return draining;
   }
 
-  async function flush(): Promise<void> {
+  async function flushAll(): Promise<void> {
     try {
       // Let a drain in progress finish, then send what is left: spans may
       // have been queued after that drain took its snapshot.
@@ -412,6 +472,33 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
     } catch (error) {
       report("internal", "Unexpected error while flushing spans", error);
     }
+  }
+
+  /**
+   * `work`, or false once `timeoutMs` has passed, whichever comes first.
+   * Without a timeout it waits for `work`, which is bounded: a drain gives
+   * up on an unreachable server after one batch's retries.
+   */
+  function within(work: Promise<void>, timeoutMs: number | undefined): Promise<boolean> {
+    const done = work.then(() => true);
+    if (timeoutMs === undefined || !Number.isFinite(timeoutMs)) {
+      return done;
+    }
+    return new Promise<boolean>((resolve) => {
+      const handle = clock.setTimeout(() => resolve(false), Math.max(0, timeoutMs));
+      // The timeout alone must not keep the process alive.
+      if (typeof handle === "object" && handle !== null && "unref" in handle) {
+        handle.unref?.();
+      }
+      void done.then((value) => {
+        clock.clearTimeout(handle);
+        resolve(value);
+      });
+    });
+  }
+
+  function flush(timeoutMs?: number): Promise<boolean> {
+    return within(flushAll(), timeoutMs);
   }
 
   return {
@@ -428,21 +515,23 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         report("internal", "Could not encode a span", error);
         return;
       }
-      if (queue.length >= config.maxQueueSize) {
-        // The newest spans are the likeliest to matter (the run that just
-        // failed), so the oldest queued one makes room.
-        queue.shift();
+      const queued = { json, bytes: Buffer.byteLength(json, "utf8") };
+      // The newest spans are the likeliest to matter (the run that just
+      // failed), so the oldest queued ones make room. The newest is always queued.
+      while (queue.length > 0 && (queue.length >= config.maxQueueSize || queuedBytes + queued.bytes > maxQueueBytes)) {
+        queuedBytes -= queue.shift()?.bytes ?? 0;
         drop(1);
         if (!queueFullReported) {
           queueFullReported = true;
           report(
             "queue_full",
-            `The span queue is full (${config.maxQueueSize} spans): the oldest queued spans ` +
-              "are dropped to make room until it drains. stats().droppedSpans counts them",
+            `The span queue is full (${config.maxQueueSize} spans or ${maxQueueBytes} bytes): the oldest ` +
+              "queued spans are dropped to make room until it drains. stats().droppedSpans counts them",
           );
         }
       }
-      queue.push({ json, bytes: Buffer.byteLength(json, "utf8") });
+      queue.push(queued);
+      queuedBytes += queued.bytes;
 
       if (closing) {
         return;
@@ -456,21 +545,30 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
 
     flush,
 
-    shutdown() {
+    shutdown(timeoutMs) {
       if (shutdownPromise === undefined) {
         closing = true;
         clearTimer();
         shutdownPromise = (async () => {
-          await flush();
+          await flushAll();
           // Spans that ended while that flush ran: one more pass, then close.
           closed = true;
-          await flush();
+          await flushAll();
           unsubscribeBeforeExit();
         })().catch((error: unknown) => {
           report("internal", "Unexpected error while shutting down", error);
         });
       }
-      return shutdownPromise;
+      if (timeoutMs === undefined) {
+        // The same promise for every call.
+        shutdownDone ??= shutdownPromise.then(() => true);
+        return shutdownDone;
+      }
+      // As Python's: closed once this returns, timed out or not.
+      return within(shutdownPromise, timeoutMs).then((done) => {
+        closed = true;
+        return done;
+      });
     },
 
     stats() {
