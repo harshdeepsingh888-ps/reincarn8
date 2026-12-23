@@ -417,8 +417,8 @@ npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.
 npx reincarn8 inspect <file>        # the span tree, in the terminal
 ```
 
-`pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from your shell,
-or else from the `.env` in the folder you run it in (in the clone, the one
+`pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from your shell
+(or from a `.env` file in the folder you run it from: in the clone, the one
 from the quickstart). Without `REINCARN8_BASE_URL` it calls
 `http://127.0.0.1` on the `PORT` that `.env` sets, else port 4000.
 
