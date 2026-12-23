@@ -181,7 +181,7 @@ def test_pull_writes_the_file_as_json_stringify_does(run, tmp_path: Path) -> Non
     assert result.stdout == "Saved trace 000000000000000000000000000000dd (1 span) to odd.json\n"
 
 
-def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, tmp_path: Path) -> None:
+def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, server: Server, tmp_path: Path) -> None:
     unauthorized = run("pull", TRACE_ID, REINCARN8_API_KEY="wrong")
     assert unauthorized.code == 1
     assert unauthorized.stderr == (
@@ -199,7 +199,7 @@ def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, t
         "Trace has no root span yet, so it cannot be replayed.\n"
     ))
     failed = run("pull", "00000000000000000000000000000500")
-    assert (failed.code, failed.stderr) == (1, "reincarn8: The server answered 500: boom\n")
+    assert (failed.code, failed.stderr) == (1, f"reincarn8: The server at {server.url} answered 500: boom\n")
     other = run("pull", "0000000000000000000000000000bad0")
     assert (other.code, other.stderr) == (1, (
         "reincarn8: The server's answer is not a cassette: "

@@ -461,7 +461,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
                 f"{message or 'the server gave no reason'}",
                 FAILED,
             )
-        raise CliError(f"The server answered {status}{f': {message}' if message else ''}", FAILED)
+        raise CliError(f"The server at {base_url} answered {status}{f': {message}' if message else ''}", FAILED)
     cassette = read_cassette(body)
     if isinstance(cassette, str):
         raise CliError(f"The server's answer is not a cassette: {cassette}", FAILED)
