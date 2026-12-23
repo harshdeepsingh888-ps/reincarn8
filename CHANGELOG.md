@@ -215,6 +215,7 @@ If you ran it before the rename:
 - Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, with the SHA-256 of its bytes, in both the TypeScript and the Python SDK. Before, two different binaries of the same length were recorded alike (`"[Binary N bytes]"`), so their inputs hashed equal and a replay could serve the wrong call. (#10)
   - Recordings with the old marker still replay without `input_mismatch`: their binaries are compared by length only. See [docs/REPLAY.md](docs/REPLAY.md).
   - Inputs with binary data now hash differently, so a span's input hash differs from one recorded before.
+- A replayed openai or anthropic call that failed live rejects with the wrapped client's own error class (by the recorded type name, else `APIError.generate` for the recorded status), with the recorded message, stack and status, so `instanceof RateLimitError` and framework fallbacks take the path they took live. `instanceof OpenAI.APIError` / `Anthropic.APIError` now match a served error. `isReplayedError(error)` is new: true for any error a replay raised again. Without a class to rebuild, the replay throws the plain `Error` as before. (#93)
 
 #### Fixed
 
