@@ -1,35 +1,37 @@
 import assert from "node:assert/strict";
-import { EventEmitter } from "node:events";
 import { describe, test } from "node:test";
 
 import { Pool } from "pg";
 
-import { applyConnectionSettings, type SettingsClient } from "../src/config/connection-settings";
+import { connectionSettings, type SettingsClient } from "../src/config/connection-settings";
 
 describe("the server's connection settings", () => {
-  test("each new connection runs SET jit = off", async () => {
-    const pool = new EventEmitter();
-    applyConnectionSettings(pool);
+  test("a new connection runs SET jit = off, finished before the hook resolves", async () => {
     const sent: string[] = [];
-    const client: SettingsClient = { query: async (text) => sent.push(text) };
-    pool.emit("connect", client);
-    pool.emit("connect", client);
-    assert.deepEqual(sent, ["SET jit = off", "SET jit = off"]);
+    let finished = false;
+    const client: SettingsClient = {
+      query: async (text) => {
+        sent.push(text);
+        await new Promise((resolve) => setImmediate(resolve));
+        finished = true;
+      },
+    };
+    await connectionSettings()(client);
+    assert.deepEqual(sent, ["SET jit = off"]);
+    assert.equal(finished, true);
   });
 
-  test("a SET that fails is logged and does not throw", async () => {
-    const pool = new EventEmitter();
+  test("a SET that fails is logged, and the hook still resolves", async () => {
     const logged: string[] = [];
-    applyConnectionSettings(pool, (message) => logged.push(message));
-    pool.emit("connect", { query: async () => Promise.reject(new Error("unrecognized configuration parameter")) });
-    await new Promise((resolve) => setImmediate(resolve));
+    const hook = connectionSettings((message) => logged.push(message));
+    await hook({ query: async () => Promise.reject(new Error("unrecognized configuration parameter")) });
     assert.equal(logged.length, 1);
     assert.match(logged[0] ?? "", /SET jit = off.*unrecognized configuration parameter/);
   });
 
-  test("takes pg's Pool", () => {
-    const pool = new Pool();
-    applyConnectionSettings(pool);
-    assert.equal(pool.listenerCount("connect"), 1);
+  test("is pg's Pool option onConnect", () => {
+    const onConnect = connectionSettings();
+    const pool = new Pool({ onConnect });
+    assert.equal(pool.options.onConnect, onConnect);
   });
 });

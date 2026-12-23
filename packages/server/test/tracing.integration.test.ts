@@ -9,7 +9,7 @@ import { after, before, describe, test } from "node:test";
 import { Pool } from "pg";
 
 import { createApp } from "../src/app";
-import { applyConnectionSettings } from "../src/config/connection-settings";
+import { connectionSettings } from "../src/config/connection-settings";
 import { MIGRATIONS_DIR, runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
@@ -89,9 +89,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
   before(async () => {
     await runMigrations(TEST_DATABASE_URL);
-    pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 12 });
     // As the server's own pool, so the timings below are the server's.
-    applyConnectionSettings(pool);
+    pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 12, onConnect: connectionSettings() });
     tracing = createTracingRepository(pool);
     apiKeys = createApiKeysRepository(pool);
   });

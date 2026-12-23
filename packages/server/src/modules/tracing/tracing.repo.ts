@@ -318,12 +318,14 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  *
  * Each trace's spans are read through the spans primary key. Measured on
  * a list page of 50 traces, PostgreSQL 16, with the server's jit = off
- * (config/connection-settings.ts): traces of 2,000 spans, 500 of them LLM
- * calls, about 24 ms when they are priced (22.6 ms without the unpriced
- * rule) and about 105 ms when every one is unpriced (an unknown model,
- * say); traces of 50 spans, a few ms either way. A partial index on LLM
- * spans could cut the 2,000-span cases further; it is left out until that
- * matters.
+ * (config/connection-settings.ts), median of 7:
+ * - 1,000 traces of 50 spans: about 5 ms, with statistics or without
+ *   (1.8 ms without the unpriced rule).
+ * - Traces of 2,000 spans, 500 of them LLM calls: about 27 ms when they
+ *   are priced (23 ms without the rule); when every one is unpriced (an
+ *   unknown model, say), about 150 ms with statistics and 127 ms without.
+ * A partial index on LLM spans could cut the 2,000-span cases further; it
+ * is left out until that matters.
  */
 const LLM_COUNTS = `
   CROSS JOIN LATERAL (
@@ -334,10 +336,18 @@ const LLM_COUNTS = `
         AND u.parent_span_id IS NOT NULL
         AND (u.input_tokens IS NOT NULL OR u.output_tokens IS NOT NULL OR u.cost_usd IS NOT NULL)
       UNION
-      SELECT p.parent_span_id
+      -- A LATERAL with LIMIT 1, so the step is a primary-key lookup whatever
+      -- the statistics say: as a join, a plan made without them filtered
+      -- the trace's spans for every covered row.
+      SELECT up.parent_span_id
       FROM covered AS c
-      JOIN spans AS p ON p.project_id = t.project_id AND p.trace_id = t.trace_id AND p.span_id = c.span_id
-      WHERE p.parent_span_id IS NOT NULL
+      CROSS JOIN LATERAL (
+        SELECT p.parent_span_id
+        FROM spans AS p
+        WHERE p.project_id = t.project_id AND p.trace_id = t.trace_id AND p.span_id = c.span_id
+        LIMIT 1
+      ) AS up
+      WHERE up.parent_span_id IS NOT NULL
     )
     SELECT
       COALESCE(sum(g.spans), 0)::int AS llm_span_count,
@@ -413,15 +423,21 @@ export function buildListTracesQuery(
   }
 
   return {
-    // The counts join each row as the index walk yields it, so LIMIT stops
-    // both, and they are worked out for the page's traces only.
+    // The page is chosen first, in a subquery with LIMIT, which PostgreSQL
+    // does not flatten: the counts run for its traces only, whatever the
+    // plan. With them in the same query, a plan made without statistics
+    // worked them out for every trace of the project, then sorted.
     text: `
   SELECT ${TRACE_COLUMNS}
-  FROM traces AS t
+  FROM (
+    SELECT t.*
+    FROM traces AS t
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY t.started_at DESC, t.trace_id DESC
+    LIMIT $2
+  ) AS t
   ${LLM_COUNTS}
-  WHERE ${conditions.join(" AND ")}
-  ORDER BY t.started_at DESC, t.trace_id DESC
-  LIMIT $2`,
+  ORDER BY t.started_at DESC, t.trace_id DESC`,
     values,
   };
 }

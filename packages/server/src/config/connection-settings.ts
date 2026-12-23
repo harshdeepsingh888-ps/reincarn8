@@ -17,23 +17,28 @@ export interface SettingsClient {
   query(text: string): Promise<unknown>;
 }
 
-/** A pool, as this module uses one: pg's Pool. */
-export interface SettingsPool {
-  on(event: "connect", listener: (client: SettingsClient) => void): unknown;
-}
-
 /**
- * Runs CONNECTION_SETTINGS on each connection the pool opens. pg queues it
- * ahead of the connection's first query. A failure is logged and ignored:
- * the query then runs with the server's default, which is slower but right.
+ * The Pool option onConnect: runs CONNECTION_SETTINGS on each connection
+ * the pool opens. pg-pool awaits it before handing the connection out, so
+ * the SET has finished before the first query is sent (sending a query
+ * while one runs is deprecated in pg 8 and an error in pg 9).
+ *
+ * A failure is logged and swallowed: a hook that rejects makes pg-pool
+ * close the connection and fail the checkout, while a connection with the
+ * database's default runs every query right, only slower. For the same
+ * reason a pg-pool too old to know onConnect, which ignores the option,
+ * leaves JIT on and changes nothing else.
  */
-export function applyConnectionSettings(
-  pool: SettingsPool,
+export function connectionSettings(
   log: (message: string) => void = (message) => console.error(message),
-): void {
-  pool.on("connect", (client) => {
-    client.query(CONNECTION_SETTINGS).catch((error: unknown) => {
-      log(`Could not run "${CONNECTION_SETTINGS}" on a new PostgreSQL connection; queries on it use the default: ${error instanceof Error ? error.message : String(error)}`);
-    });
-  });
+): (client: SettingsClient) => Promise<void> {
+  return async (client) => {
+    try {
+      await client.query(CONNECTION_SETTINGS);
+    } catch (error) {
+      log(
+        `Could not run "${CONNECTION_SETTINGS}" on a new PostgreSQL connection; queries on it use the default: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  };
 }
