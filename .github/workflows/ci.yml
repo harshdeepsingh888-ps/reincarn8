@@ -27,6 +27,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Every relative link and #anchor in the READMEs and docs resolves.
+      - run: npm run check:links
       - run: npm run typecheck
       - run: npm run build
       # The packages as npm would publish them, installed in an empty project.
