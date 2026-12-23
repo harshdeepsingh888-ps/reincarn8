@@ -469,3 +469,42 @@ def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple
     # Past MAX_DRAWN_DEPTH (32) levels, a line keeps 32 levels of drawing and says its depth.
     assert lines[-1] == " " * 96 + f"`- [depth {last}] {kinds[last % len(kinds)]}  level{last}  ok"
     assert max(len(line) for line in lines) < 140
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_pull_streams_the_file_as_js_stringify_writes_it(seed: int) -> None:
+    import io
+    import random
+
+    rng = random.Random(seed)
+    scalars = [None, True, False, 0, -0.0, 1e-7, 2**60, 1.5, "", "\u00e9", "\U0001F327", "\udc00", 'q"\\\n', "x" * 50]
+
+    def value(depth: int) -> Any:
+        roll = rng.random()
+        if depth > 6 or roll < 0.4:
+            return rng.choice(scalars)
+        if roll < 0.7:
+            return [value(depth + 1) for _ in range(rng.randrange(4))]
+        return {rng.choice(["a", "\u00e9", "k\"", "\udc00", str(n)]): value(depth + 1) for n in range(rng.randrange(4))}
+
+    for _ in range(20):
+        item = value(0)
+        out = io.StringIO()
+        _cli.write_js_json(out, item)
+        assert out.getvalue() == _cli.js_stringify(item)
+
+
+def test_pull_streams_a_large_file_in_pieces_with_the_same_text() -> None:
+    import io
+
+    class Writes(io.StringIO):
+        count = 0
+
+        def write(self, text: str) -> int:
+            self.count += 1
+            return super().write(text)
+
+    item = {"spans": [{"spanId": f"{n:016x}", "input": {"text": "\u00e9t\u00e9 " * 400}} for n in range(1500)]}
+    out = Writes()
+    _cli.write_js_json(out, item)
+    assert out.count >= 3 and out.getvalue() == _cli.js_stringify(item)

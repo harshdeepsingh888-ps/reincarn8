@@ -198,6 +198,56 @@ def _container(start: str, items: list[str], end: str, indent: str | None, depth
     return f"{start}\n{inner}" + f",\n{inner}".join(items) + f"\n{indent * depth}{end}"
 
 
+def write_js_json(handle: Any, value: Any, indent: str = "  ") -> None:
+    """Writes JSON.stringify(value, null, 2) for parsed JSON to `handle`, the same text js_stringify returns,
+    without building it: depth first with a stack, in pieces of about 1 MB. A large cassette's text is several
+    times its size again while js_stringify joins it, level by level."""
+    pieces: list[str] = []
+    size = 0
+
+    def put(text: str) -> None:
+        nonlocal size
+        pieces.append(text)
+        size += len(text)
+        if size >= 1 << 20:
+            handle.write("".join(pieces))
+            pieces.clear()
+            size = 0
+
+    # Each open container: its items' iterator, its depth, whether it is an object, whether an item was written.
+    stack: list[list[Any]] = []
+
+    def start(item: Any, depth: int) -> None:
+        if isinstance(item, (list, dict)) and item:
+            put("{" if isinstance(item, dict) else "[")
+            stack.append([iter(item.items() if isinstance(item, dict) else item), depth, isinstance(item, dict), False])
+        elif isinstance(item, (list, dict)):
+            put("{}" if isinstance(item, dict) else "[]")
+        else:
+            put(js_stringify(item, indent))
+
+    start(value, 0)
+    while stack:
+        frame = stack[-1]
+        entries, depth, is_object, written = frame
+        entry = next(entries, _END)
+        if entry is _END:
+            stack.pop()
+            put(f"\n{indent * depth}{'}' if is_object else ']'}")
+            continue
+        put(f"{',' if written else ''}\n{indent * (depth + 1)}")
+        frame[3] = True
+        if is_object:
+            key, entry = entry
+            put(f"{_js_string(key)}: ")
+        start(entry, depth + 1)
+    if pieces:
+        handle.write("".join(pieces))
+
+
+_END = object()
+
+
 def js_text(value: Any) -> str:
     """What `${value}` prints in JavaScript, for a parsed JSON value."""
     if value is UNDEFINED:
@@ -445,6 +495,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         body: Any = parse_json(text)
     except ValueError:
         body = UNDEFINED
+    text = ""  # the parsed body is what is written: the raw text is not kept beside it
     if not 200 <= status < 300:
         message = _server_error(body, "message")
         if status == 401:
@@ -473,7 +524,8 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     try:
         os.makedirs(os.path.dirname(os.path.abspath(file)), exist_ok=True)
         with open(file, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(js_stringify(body) + "\n")
+            write_js_json(handle, body)
+            handle.write("\n")
     except (OSError, ValueError) as error:
         raise CliError(f"Could not write {file}: {_os_reason(error)}", FAILED) from None
     count = len(cassette["spans"])
