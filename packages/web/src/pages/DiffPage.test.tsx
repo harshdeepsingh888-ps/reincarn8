@@ -701,3 +701,67 @@ describe("LLM calls the totals leave out", () => {
     expect(screen.queryByTestId("diff-unpriced")).not.toBeInTheDocument();
   });
 });
+
+describe("the diff on a phone", () => {
+  test("below sm the tree drops the two durations and keeps Change; a row's badges are clipped, never over a duration", async () => {
+    renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    const item = within(await screen.findByRole("tree", { name: "Aligned spans" })).getByRole("treeitem", {
+      name: /^get_weather, tool, changed/,
+    });
+    const durations = [...item.querySelectorAll("[data-duration]")];
+    expect(durations.map((cell) => [cell.classList.contains("hidden"), cell.classList.contains("sm:block")])).toEqual([
+      [true, true],
+      [true, true],
+      [false, false],
+    ]);
+    const name = item.querySelector("[data-span-name]") as HTMLElement;
+    expect(name).toHaveTextContent("get_weather");
+    expect(name).toHaveClass("min-w-12", "truncate");
+    expect(name.parentElement).toHaveClass("overflow-hidden", "min-w-0");
+  });
+
+  test("below sm the totals' labels stack above their values, and the row headers stay for screen readers", async () => {
+    renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    const totals = await screen.findByRole("table", { name: "Totals" });
+    const headers = within(totals).getAllByRole("rowheader");
+    expect(headers.map((header) => header.textContent)).toEqual(["Duration", "Tokens in", "Tokens out", "Cost"]);
+    for (const header of headers) expect(header).toHaveClass("sr-only", "sm:not-sr-only", "whitespace-nowrap");
+    const stacked = [...totals.querySelectorAll("tr[aria-hidden='true']")];
+    expect(stacked.map((label) => [label.textContent, label.classList.contains("sm:hidden")])).toEqual([
+      ["Duration", true],
+      ["Tokens in", true],
+      ["Tokens out", true],
+      ["Cost", true],
+    ]);
+    // Each stacked label comes right before the row it names.
+    for (const label of stacked) {
+      expect(label.nextElementSibling?.querySelector("th")?.textContent).toBe(label.textContent);
+    }
+    // A change never wraps inside its value.
+    const cost = within(totals).getByRole("row", { name: /Cost/ });
+    expect(within(cost).getAllByRole("cell").at(-1)).toHaveClass("whitespace-nowrap");
+  });
+
+  test("below sm the span pair's Change column goes, each change shows under Head, and span ids are one line", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("treeitem", { name: /^get_weather, tool, changed/ }));
+    const panel = await screen.findByRole("region", { name: "Selected span pair" });
+    expect(within(panel).getByRole("columnheader", { name: "Change" })).toHaveClass("hidden", "sm:table-cell");
+    const duration = within(panel).getByRole("row", { name: /Duration/ });
+    const cells = within(duration).getAllByRole("cell");
+    const change = cells.at(-1) as HTMLElement;
+    expect(change).toHaveClass("hidden", "sm:table-cell");
+    const underHead = (cells[1] as HTMLElement).querySelector("[data-change-under-head]");
+    expect(underHead).toHaveClass("sm:hidden");
+    expect(underHead?.textContent).toBe(change.textContent);
+    expect(change.textContent).not.toBe("");
+
+    const id = within(panel).getByRole("link", { name: "a000000000000003" });
+    expect(id).toHaveAttribute("title", "a000000000000003");
+    expect(id).toHaveClass("block", "truncate", "font-mono", "text-xs");
+  });
+});

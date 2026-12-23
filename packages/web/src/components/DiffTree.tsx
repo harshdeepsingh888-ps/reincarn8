@@ -191,9 +191,10 @@ export function DiffTree({
         aria-hidden="true"
       >
         <div className="min-w-0 flex-1 px-2 py-1">Span</div>
-        <div className="w-20 shrink-0 px-2 py-1 text-right">Base</div>
-        <div className="w-20 shrink-0 px-2 py-1 text-right">Head</div>
-        <div className="w-24 shrink-0 px-2 py-1 text-right">Change</div>
+        {/* Below sm the name keeps the room: the two durations are in the selected pair's panel. */}
+        <div className="hidden w-20 shrink-0 px-2 py-1 text-right sm:block">Base</div>
+        <div className="hidden w-20 shrink-0 px-2 py-1 text-right sm:block">Head</div>
+        <div className="w-16 shrink-0 px-2 py-1 text-right sm:w-24">Change</div>
       </div>
 
       <div
@@ -280,7 +281,11 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       }`}
     >
       {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
-      <div className="@container relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
+      {/* Clipped, so a badge never lies over the durations; the name keeps at least 3rem. */}
+      <div
+        className="@container relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2"
+        style={{ paddingLeft: indentPx(depth) }}
+      >
         {visible.hasChildren ? (
           <button
             type="button"
@@ -311,7 +316,11 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           )}
           {span !== null && <KindIcon kind={span.kind} />}
         </span>
-        <span className={`truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`} title={name}>
+        <span
+          data-span-name=""
+          className={`min-w-12 truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
+          title={name}
+        >
           {row.base !== null && row.head !== null && row.base.name !== row.head.name ? (
             <>
               {row.base.name} → {row.head.name}
@@ -332,13 +341,25 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           </span>
         )}
       </div>
-      <div aria-hidden="true" className="w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+      >
         {row.base === null ? "" : formatDuration(row.base.durationMs)}
       </div>
-      <div aria-hidden="true" className="w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+      >
         {row.head === null ? "" : formatDuration(row.head.durationMs)}
       </div>
-      <div aria-hidden="true" className="w-24 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="w-16 shrink-0 whitespace-nowrap px-2 text-right text-xs tabular-nums text-gray-600 sm:w-24 dark:text-gray-400"
+      >
         {row.base !== null && row.head !== null ? formatDelta(row.deltas.durationMs, formatDuration) : ""}
       </div>
     </div>

@@ -124,6 +124,7 @@ test("the demo's stylesheet is index.css over every source, src/demo included", 
 
 /** Phones upright and on their side, tablets, small and large laptop windows. */
 const WIDTHS = [
+  { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 640, height: 800 },
   { width: 768, height: 1024 },
@@ -219,4 +220,76 @@ test("at every width, the cost run's page and the replay's diff fit without side
   await page.goto(`${DEMO_BASE}traces/${COST_RUN}`);
   await expect(page.getByRole("tree", { name: "Spans" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Repeated LLM call/ })).toHaveCount(0);
+});
+
+test("on a phone, every row of the replay's diff shows its span's name, and no badge lies over a duration", async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    const size = `${viewport.width}×${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+    const rows = page.getByRole("tree", { name: "Aligned spans" }).getByRole("treeitem");
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      const boxes = await row.evaluate((element) => {
+        const rect = (node: Element) => {
+          const box = node.getBoundingClientRect();
+          return {
+            left: Math.round(box.left),
+            right: Math.round(box.right),
+            top: Math.round(box.top),
+            bottom: Math.round(box.bottom),
+          };
+        };
+        const name = element.querySelector("[data-span-name]");
+        const column = element.firstElementChild as HTMLElement;
+        const clip = rect(column);
+        // What shows of a badge: its box cut to the name column, which clips it.
+        const badges = Array.from(column.querySelectorAll("span.rounded, span.border"))
+          .filter((badge) => !badge.matches("[data-span-name]"))
+          .map((badge) => {
+            const box = rect(badge);
+            return {
+              text: badge.textContent,
+              left: Math.max(box.left, clip.left),
+              right: Math.min(box.right, clip.right),
+              top: box.top,
+              bottom: box.bottom,
+            };
+          })
+          .filter((box) => box.right > box.left);
+        const durations = Array.from(element.querySelectorAll("[data-duration]"))
+          .filter((cell) => getComputedStyle(cell).display !== "none")
+          .map((cell) => ({ text: cell.textContent, ...rect(cell) }));
+        return {
+          label: element.getAttribute("aria-label"),
+          row: rect(element),
+          name: name === null ? null : { text: name.textContent, ...rect(name) },
+          badges,
+          durations,
+        };
+      });
+      const label = `${size}: ${JSON.stringify(boxes)}`;
+      // Rows of spans not run have no span name: they say what the replay never reached.
+      if (boxes.name === null) continue;
+      expect(boxes.name.right - boxes.name.left, label).toBeGreaterThan(0);
+      expect(boxes.name.bottom - boxes.name.top, label).toBeGreaterThan(0);
+      expect(boxes.name.left, label).toBeGreaterThanOrEqual(boxes.row.left);
+      expect(boxes.name.right, label).toBeLessThanOrEqual(boxes.row.right);
+      for (const badge of boxes.badges) {
+        for (const duration of boxes.durations) {
+          const overlap =
+            badge.left < duration.right &&
+            duration.left < badge.right &&
+            badge.top < duration.bottom &&
+            duration.top < badge.bottom;
+          expect(overlap, `${label}: ${badge.text} over ${duration.text}`).toBe(false);
+        }
+      }
+    }
+  }
 });
