@@ -127,9 +127,14 @@ export function linksOf(text) {
   return found;
 }
 
+/** Whether a link target is relative, and so checked: not http(s), mailto or another scheme, nor //host. */
+export function isRelative(target) {
+  return !/^[a-z][a-z0-9+.-]*:/i.test(target) && !target.startsWith("//");
+}
+
 /** The problem with one link from file (an absolute path), or null when it is fine or not checked. */
 export function problemWith(file, target) {
-  if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) {
+  if (!isRelative(target)) {
     return null;
   }
   const hash = target.indexOf("#");
@@ -172,6 +177,9 @@ export function check(root) {
       continue;
     }
     for (const { target, line } of linksOf(readFileSync(absolute, "utf8"))) {
+      if (!isRelative(target)) {
+        continue;
+      }
       checked += 1;
       const problem = problemWith(absolute, target);
       if (problem !== null) {

@@ -22,7 +22,7 @@
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present && npm run test:actions",
-    "test:actions": "node --test actions/replay-tests/summary.test.mjs scripts/test-wiring.test.mjs scripts/release-guard.test.mjs scripts/check-links.test.mjs",
+    "test:actions": "node --test actions/replay-tests/summary.test.mjs scripts/test-wiring.test.mjs scripts/release-guard.test.mjs scripts/check-links.test.mjs scripts/launch-posts.test.mjs",
     "test:pack": "node scripts/pack-test.mjs",
     "check:links": "node scripts/check-links.mjs",
     "self-host:smoke": "node scripts/self-host-smoke.mjs",

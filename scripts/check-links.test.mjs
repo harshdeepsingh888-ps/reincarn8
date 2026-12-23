@@ -80,8 +80,10 @@ test("check: finds missing files and anchors, and skips URLs, code blocks and in
     );
     execFileSync("git", ["init", "-q"], { cwd: dir });
     execFileSync("git", ["add", "."], { cwd: dir });
-    const { files, broken } = check(dir);
+    const { files, checked, broken } = check(dir);
     assert.equal(files, 2);
+    // Only relative links count: the https and mailto ones are skipped, not checked.
+    assert.equal(checked, 11);
     assert.deepEqual(
       broken.map(({ file, line, problem }) => `${file}:${line}: ${problem}`),
       [
@@ -98,6 +100,6 @@ test("check: finds missing files and anchors, and skips URLs, code blocks and in
 
 test("this repository's links all resolve", () => {
   const { checked, broken } = check(root);
-  assert.ok(checked > 300, String(checked));
+  assert.ok(checked > 250, String(checked));
   assert.deepEqual(broken, []);
 });

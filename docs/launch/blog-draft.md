@@ -2,15 +2,26 @@
 
 # Replaying AI agents from the step that broke
 
+<!-- check-number -->
 An agent run fails at step 7 of 9. Maybe a tool timed out, the model picked the wrong tool, or a parser choked on its output.
 
 You fix the code, and now you want to know whether the fix works. That leaves two bad options:
 - **Run the whole agent again.**
+  <!-- check-number -->
   - You pay for steps 1 to 6 a second time, in tokens and in minutes.
   - The model may not even take the same path to step 7.
 - **Mock everything by hand.** You write fakes for each call before step 7, and they drift from what really happened.
 
 Reincarn8 takes a third path: **replay the recorded run from the step that broke.**
+
+## Try it
+
+<!-- demo-link: pages -->
+- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
+<!-- check-number -->
+- **Offline in two minutes, no server and no key:** [Python](../../python/README.md#try-it-offline) or [TypeScript](../../packages/sdk/README.md#try-it-offline).
+<!-- check-number -->
+- **The full stack in 10 minutes:** [the quickstart](../../README.md#quickstart-the-first-10-minutes).
 
 ## Record, then replay from step N
 
@@ -68,11 +79,13 @@ A recording you can replay is also a regression test.
   - ends differently;
   - returns something else (shown as a line diff).
 
-The failure leads with the first difference:
+The failure leads with the first difference. This one is from Python's `cassette_test`:
 
+<!-- check-number -->
 ```text
 the replay did not follow the cassette (input_mismatch at the 2nd tool "lookup" call, step 2 of 2):
-- input_mismatch: The 2nd tool "lookup" call (step 2 of 2, recorded span 388b25e6631652b4) has another input than the recording: at [0], recorded "Bergen" vs now "Paris"
+- input_mismatch: The 2nd tool "lookup" call (step 2 of 2, recorded span 7d362fdd90867db9) has another input than the recording: at [0], recorded "Bergen" vs now "Paris"
+If the change is intended, record the cassette again with REINCARN8_RECORD=all.
 ```
 
 In Python, `cassette_test` does the same, and the pytest fixture `reincarn8_cassette` names each test's cassette after its file and test, `tests/cassettes/<file stem>/<test name>.json`. `python -m reincarn8 pull <traceId> -o <that path>` saves a trace there.
@@ -80,6 +93,9 @@ In Python, `cassette_test` does the same, and the pytest fixture `reincarn8_cass
 <!-- pre-release-note: npm -->
 Under the hood:
 - **Recording** is one environment variable: `REINCARN8_RECORD=missing` records a test's first cassette; `all` records it again.
+  Under pytest, `pytest --reincarn8-record=missing` does the same for one run. A run that records says so, with
+  `reincarn8: recording cassettes (missing, from --reincarn8-record)` in pytest's header, or the same line on stderr
+  in TypeScript, so a variable left set in a shell can't record silently.
 - **Pulling a trace from the server**, in a clone of the repository with the key in `REINCARN8_API_KEY`:
 
   ```bash
@@ -92,6 +108,7 @@ Under the hood:
 
 ## How it decides what to serve
 
+<!-- check-number -->
 Three ideas carry the design:
 
 1. **Sequence.** Every span carries the order it started in. Within each kind and name, replay matches a call by its input hash first, then in that order, so parallel tool calls are still served correctly.
@@ -118,7 +135,7 @@ The current limits:
 - There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.
 
-## Try it
+## Run the full stack
 
 The README's Docker quickstart:
 1. starts the server with Docker Compose;
