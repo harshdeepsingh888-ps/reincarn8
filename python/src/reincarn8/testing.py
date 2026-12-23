@@ -415,6 +415,19 @@ def _report(
     _write_report(name, report)
 
 
+#: How many divergences a CassetteMismatch's message lists; its `failures` and the report keep them all.
+MAX_LISTED_DIVERGENCES = 20
+
+
+def _listed(lines: list[str]) -> str:
+    """The lines as a message's bullet list: the first MAX_LISTED_DIVERGENCES, then how many more there are. A run
+    that diverges early in a long recording misses every later call, and pytest prints the whole message."""
+    shown = [f"- {line}" for line in lines[:MAX_LISTED_DIVERGENCES]]
+    if len(lines) > MAX_LISTED_DIVERGENCES:
+        shown.append(f"- \u2026 and {len(lines) - MAX_LISTED_DIVERGENCES} more (all of them are in .failures)")
+    return "\n".join(shown)
+
+
 def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
     lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
     if result.outcome.ok and (allow_divergences or not lines):
@@ -425,12 +438,12 @@ def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
     if thrown is not None:
         first = f"the run threw {_error_text(thrown)}"
         raise CassetteMismatch(
-            f"{first}\nreplaying {path}, it led to:\n" + "\n".join(f"- {line}" for line in lines),
+            f"{first}\nreplaying {path}, it led to:\n" + _listed(lines),
             result,
             [first, *lines],
         ) from thrown
     raise CassetteMismatch(
-        "the replay did not follow the cassette:\n" + "\n".join(f"- {line}" for line in lines), result, lines
+        "the replay did not follow the cassette:\n" + _listed(lines), result, lines
     )
 
 
