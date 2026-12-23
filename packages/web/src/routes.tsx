@@ -4,7 +4,7 @@ import { AppLayout } from "./components/AppLayout";
 import { RequireConnection } from "./components/RequireConnection";
 import { ConnectPage } from "./pages/ConnectPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
-import { RouteErrorPage } from "./pages/RouteErrorPage";
+import { lazyPage, RouteErrorPage } from "./pages/RouteErrorPage";
 import { TraceListPage } from "./pages/TraceListPage";
 
 /*
@@ -13,8 +13,15 @@ import { TraceListPage } from "./pages/TraceListPage";
  * come with them), so the first page loads a smaller bundle. The router
  * keeps the current page shown while a chunk loads. A chunk that fails to
  * load (the server was upgraded while the tab was open) shows
- * RouteErrorPage, inside the layout, which offers a reload.
+ * RouteErrorPage, inside the layout, which offers a reload: see lazyPage.
+ * The errorElements catch errors the pages throw.
  */
+
+/** The page modules loaded on first visit; an object, so a test can make one fail. */
+export const pageImports = {
+  traceDetail: () => import("./pages/TraceDetailPage"),
+  diff: () => import("./pages/DiffPage"),
+};
 
 export const routes: RouteObject[] = [
   { path: "/connect", element: <ConnectPage /> },
@@ -30,12 +37,12 @@ export const routes: RouteObject[] = [
       {
         path: "traces/:traceId",
         errorElement: <RouteErrorPage />,
-        lazy: async () => ({ Component: (await import("./pages/TraceDetailPage")).TraceDetailPage }),
+        lazy: () => lazyPage(() => pageImports.traceDetail(), (page) => page.TraceDetailPage),
       },
       {
         path: "diff",
         errorElement: <RouteErrorPage />,
-        lazy: async () => ({ Component: (await import("./pages/DiffPage")).DiffPage }),
+        lazy: () => lazyPage(() => pageImports.diff(), (page) => page.DiffPage),
       },
       { path: "*", element: <NotFoundPage /> },
     ],

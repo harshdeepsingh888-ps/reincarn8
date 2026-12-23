@@ -1,54 +1,57 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { routes } from "../routes";
+import { pageImports, routes } from "../routes";
+import { connectedStorage, fakeFetch, renderApp } from "../test/helpers";
+import { TRACE_ID } from "../test/spans";
 import { isChunkLoadError, RouteErrorPage } from "./RouteErrorPage";
+
+const imports = { ...pageImports };
 
 afterEach(() => {
   cleanup();
+  Object.assign(pageImports, imports);
   vi.unstubAllGlobals();
 });
 
-/** A router whose page at /lazy fails to load with `error`. */
-function renderFailingLazyRoute(error: unknown) {
-  const router = createMemoryRouter(
-    [
-      { path: "/", element: <p>Traces</p> },
-      {
-        path: "/lazy",
-        errorElement: <RouteErrorPage />,
-        lazy: async () => {
-          throw error;
-        },
-      },
-    ],
-    { initialEntries: ["/lazy"] },
-  );
-  render(<RouterProvider router={router} />);
-}
+const CHUNK_GONE = new TypeError(
+  "Failed to fetch dynamically imported module: http://localhost/assets/TraceDetailPage-COvfFfPL.js",
+);
 
-describe("a page that fails to load", () => {
-  test("a chunk gone after an upgrade asks for a reload, and the button reloads", async () => {
+describe("a page whose chunk cannot be loaded, in the app's routes", () => {
+  // The lazy pages are children of the layout. A lazy() that rejects would
+  // leave the layout's outlet empty and never show an errorElement, so the
+  // screen has to come from lazyPage.
+  test("shows the reload screen inside the layout, and Reload reloads", async () => {
     const reload = vi.fn();
     vi.stubGlobal("location", { ...window.location, reload });
-    renderFailingLazyRoute(
-      new TypeError("Failed to fetch dynamically imported module: http://localhost/assets/DiffPage-Dp9VqtRG.js"),
-    );
-    expect(await screen.findByRole("heading", { name: "Reincarn8 was updated: reload the page" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Reload" }));
+    pageImports.traceDetail = () => Promise.reject(CHUNK_GONE);
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: fakeFetch({}), storage: connectedStorage() });
+
+    const main = await screen.findByRole("main");
+    expect(
+      await within(main).findByRole("heading", { name: "Reincarn8 was updated: reload the page" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("banner")).toBeInTheDocument();
+    await userEvent.click(within(main).getByRole("button", { name: "Reload" }));
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  test("any other error says so, with its message and a way back", async () => {
-    renderFailingLazyRoute(new Error("boom"));
-    expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
-    expect(screen.getByText("boom")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to traces" })).toHaveAttribute("href", "/");
-  });
+  test("another failure to load the diff page says so, with a way back", async () => {
+    pageImports.diff = () => Promise.reject(new Error("boom"));
+    renderApp("/diff?base=a&head=b", { fetchImpl: fakeFetch({}), storage: connectedStorage() });
 
-  test("the app's lazy routes and its layout have this error screen", () => {
+    const main = await screen.findByRole("main");
+    expect(await within(main).findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+    expect(within(main).getByText("boom")).toBeInTheDocument();
+    expect(within(main).getByRole("link", { name: "Back to traces" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("the error screen for errors a page throws", () => {
+  test("is the errorElement of the layout and of each lazy route", () => {
     const layout = routes.find((route) => route.children !== undefined);
     expect(layout?.errorElement).toEqual(<RouteErrorPage />);
     const lazy = layout?.children?.filter((route) => route.lazy !== undefined) ?? [];
@@ -56,6 +59,18 @@ describe("a page that fails to load", () => {
     for (const route of lazy) {
       expect(route.errorElement).toEqual(<RouteErrorPage />);
     }
+  });
+
+  test("shows what a page threw", async () => {
+    const Throws = () => {
+      throw new Error("render failed");
+    };
+    const router = createMemoryRouter([{ path: "/", element: <Throws />, errorElement: <RouteErrorPage /> }]);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    render(<RouterProvider router={router} />);
+    expect(await screen.findByRole("heading", { name: "Something went wrong" })).toBeInTheDocument();
+    expect(screen.getByText("render failed")).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 });
 

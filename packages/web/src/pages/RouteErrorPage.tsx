@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { Link, useRouteError } from "react-router";
 
 /**
@@ -26,9 +27,33 @@ function messageOf(error: unknown): string {
   return String(error);
 }
 
-/** What a route shows when it throws, or when its page cannot be loaded. */
-export function RouteErrorPage() {
-  const error = useRouteError();
+/**
+ * A route's lazy() that never rejects: a page module that fails to load
+ * resolves to a page showing the error instead. React Router clears a
+ * route's lazy() only when it succeeds; one that rejects stays, and every
+ * render then stops at the parent (the layout) with an empty outlet, so a
+ * lazy child's errorElement is never shown. Navigating there again in the
+ * same tab gets the same result, which the router keeps: the screen offers a
+ * reload.
+ */
+export async function lazyPage<M>(
+  load: () => Promise<M>,
+  pick: (module: M) => ComponentType,
+): Promise<{ Component: ComponentType }> {
+  try {
+    return { Component: pick(await load()) };
+  } catch (error) {
+    return { Component: () => <RouteErrorPage error={error} /> };
+  }
+}
+
+/**
+ * What a route shows when it throws, or when its page cannot be loaded:
+ * `error` when given (from lazyPage), else the route's error.
+ */
+export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
+  const routeError = useRouteError();
+  const error = given === undefined ? routeError : given;
   if (isChunkLoadError(error)) {
     return (
       <div role="alert" className="py-16 text-center">
