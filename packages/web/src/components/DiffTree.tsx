@@ -2,6 +2,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import type { DiffRow, DiffState } from "../api/types";
+import { callLabel } from "../lib/call-label";
 import { rowName, STATE_LABELS, type NotRunGroup, type VisibleDiffRow } from "../lib/diff-tree";
 import { formatDelta, formatDuration } from "../lib/format";
 import { DiffStateBadge } from "./DiffBadges";
@@ -51,10 +52,20 @@ export function diffRowLabel(row: DiffRow, firstDivergence: boolean): string {
   }`;
 }
 
-/** "The run stopped here: the recording's 3 later spans were not run (from choose to lookup)". */
+/** A recorded span as the SDKs name a call: `the 3rd llm "chat" call`. */
+function spanCall(row: DiffRow, nth: number): string {
+  const span = row.base ?? row.head;
+  return `${callLabel(span?.kind ?? "span", rowName(row), nth)} call`;
+}
+
+/**
+ * "The run stopped here: the recording's 3 later spans were not run (from
+ * the 3rd llm "chat" call to the 10th tool "lookup" call)": names repeat in
+ * a loop, so each is told by its ordinal, as the SDKs' stopped line does.
+ */
 export function notRunText(group: NotRunGroup): string {
-  const first = rowName(group.first);
-  const last = rowName(group.last);
+  const first = spanCall(group.first, group.firstNth);
+  const last = spanCall(group.last, group.lastNth);
   const spans = group.count === 1 ? "next span was" : `${group.count.toLocaleString("en-US")} later spans were`;
   const range = group.count === 1 ? first : `from ${first} to ${last}`;
   return `The run stopped here: the recording's ${spans} not run (${range})`;

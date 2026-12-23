@@ -171,7 +171,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed. The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
+- The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed; its first and last are named as the SDKs name calls (`the 3rd llm "chat" call`). A full replay that stopped says so on the diff page ("stopped early: N recorded spans were not run"), and the trace page's full-replay banner now reads "its calls are served from the recording". The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
 - A replay whose source trace is gone says that it may have been deleted. (#31)
 - Trace detail: on a run that finished with failed spans along the way (all recovered), the jump button is neutral, not red, and reads **Jump to first failed span**; it selects the earliest failed span by start time, then sequence. A failed run keeps **Jump to failure**, and a trace with no failed span shows no jump. The span panel of a failed span the run recovered from shows the tree's amber **↻ recovered** marker beside its Error pill. (#90)

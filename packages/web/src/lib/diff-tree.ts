@@ -73,6 +73,9 @@ export interface NotRunGroup {
   count: number;
   first: DiffRow;
   last: DiffRow;
+  /** Which of the recording's spans of its kind and name the first (last) is, 1-based, in row order. */
+  firstNth: number;
+  lastNth: number;
 }
 
 const NOT_RUN_PREFIX = "not-run:";
@@ -89,19 +92,28 @@ export function isNotRunKey(key: string): boolean {
 /** Each maximal run of consecutive not_run rows, in tree order, by the index of its first row. */
 export function notRunGroups(rows: readonly DiffRow[]): Map<number, NotRunGroup> {
   const groups = new Map<number, NotRunGroup>();
+  // The recording's spans of each kind and name so far, as the SDKs count calls.
+  const seen = new Map<string, number>();
   let start = -1;
   rows.forEach((row, at) => {
+    let nth = 0;
+    if (row.base !== null) {
+      const key = `${row.base.kind}\u0000${row.base.name}`;
+      nth = (seen.get(key) ?? 0) + 1;
+      seen.set(key, nth);
+    }
     if (row.state !== "not_run") {
       start = -1;
       return;
     }
     if (start === -1) {
       start = at;
-      groups.set(at, { key: notRunKey(row.key), count: 0, first: row, last: row });
+      groups.set(at, { key: notRunKey(row.key), count: 0, first: row, last: row, firstNth: nth, lastNth: nth });
     }
     const group = groups.get(start) as NotRunGroup;
     group.count += 1;
     group.last = row;
+    group.lastNth = nth;
   });
   return groups;
 }

@@ -82,7 +82,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       const banner = page.getByRole("note", { name: "Replay" });
       await expect(banner).toContainText("Replay of weather-agent from get_weather");
       await banner.getByRole("link", { name: "Compare with source" }).click();
-      await expect(page).toHaveURL(new RegExp(`/diff\\?base=${sourceId}&head=${replayId}$`));
+      // The page opens on the first divergence: its row is added to the URL.
+      const opened = new RegExp(`/diff\\?base=${sourceId}&head=${replayId}&row=([0-9a-f]{16})(?:%3A|:)([0-9a-f]{16})$`);
+      await expect(page).toHaveURL(opened);
 
       // The summary: what changed, and what the replay saved.
       await expect(page.getByRole("heading", { level: 1, name: "Compare traces" })).toBeVisible();
@@ -98,6 +100,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       const divergence = tree.getByRole("treeitem", {
         name: "get_weather, tool, changed: status, error differ (status), first divergence",
       });
+      // The row in the URL is that divergence.
+      const [, openedBase, openedHead] = opened.exec(page.url()) ?? [];
+      await expect(divergence).toHaveAttribute("data-row-key", `${openedBase}:${openedHead}`);
       await page.getByRole("button", { name: "Jump to first divergence" }).click();
       await expect(tree).toBeFocused();
       await expect(tree).toHaveAttribute("aria-activedescendant", (await divergence.getAttribute("id")) ?? "");

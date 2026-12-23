@@ -203,10 +203,15 @@ function Relation({ diff, children }: { diff: TraceDiff; children?: ReactNode })
   if (diff.relation === "replay") {
     const fromSpan = diff.head.replayOf?.spanId ?? null;
     if (fromSpan === null) {
+      const notRun = diff.summary.counts.not_run ?? 0;
       return (
         <p className="text-sm text-gray-700 dark:text-gray-300">
-          Head is a full replay of base, every recorded call served: spans are matched to the recorded spans they
-          replayed. {children}
+          {notRun > 0
+            ? `Head is a full replay of base that stopped early: ${notRun.toLocaleString("en-US")} recorded ${
+                notRun === 1 ? "span was" : "spans were"
+              } not run. Spans are matched to the recorded spans they replayed.`
+            : "Head is a full replay of base, every recorded call served: spans are matched to the recorded spans they replayed."}{" "}
+          {children}
         </p>
       );
     }

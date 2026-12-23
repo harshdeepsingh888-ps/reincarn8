@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { DiffRow } from "../api/types";
-import { ancestorKeys, indexDiffRows, notRunGroupOf, notRunKey, visibleDiffRows } from "./diff-tree";
+import { ancestorKeys, indexDiffRows, notRunGroupOf, notRunGroups, notRunKey, visibleDiffRows } from "./diff-tree";
 
 function row(key: string, depth: number): DiffRow {
   return {
@@ -78,6 +78,8 @@ describe("the diff tree", () => {
     expect(summary?.expanded).toBe(false);
     expect(summary?.notRun?.count).toBe(3);
     expect([summary?.notRun?.first.key, summary?.notRun?.last.key]).toEqual(["x", "z"]);
+    // No base side here: nothing to count.
+    expect([summary?.notRun?.firstNth, summary?.notRun?.lastNth]).toEqual([0, 0]);
 
     expect(keys(new Set([notRunKey("x")]))).toEqual(["a", "b", notRunKey("x"), "x", "y", "z", "e"]);
     // Under a collapsed parent, the group is hidden with it.
@@ -95,4 +97,42 @@ describe("the diff tree", () => {
       notRunKey("q"),
     ]);
   });
+});
+
+test("a group's first and last are counted among the recording's spans of their kind and name, in row order", () => {
+  const span = (name: string, kind: "llm" | "tool") => ({
+    spanId: "0000000000000000",
+    parentSpanId: null,
+    name,
+    kind,
+    status: "ok" as const,
+    startTime: "",
+    endTime: "",
+    durationMs: 0,
+    sequence: null,
+    error: null,
+    model: null,
+    provider: null,
+    inputTokens: null,
+    outputTokens: null,
+    costUsd: null,
+    hasInput: false,
+    hasOutput: false,
+    replayMode: null,
+  });
+  const recorded = (key: string, name: string, kind: "llm" | "tool", state: DiffRow["state"]): DiffRow => ({
+    ...row(key, 1),
+    base: span(name, kind),
+    state,
+  });
+  const rows = [
+    recorded("c1", "chat", "llm", "cached"),
+    recorded("l1", "lookup", "tool", "cached"),
+    recorded("c2", "chat", "llm", "same"),
+    recorded("l2", "lookup", "tool", "not_run"),
+    recorded("c3", "chat", "llm", "not_run"),
+    recorded("l3", "lookup", "tool", "not_run"),
+  ];
+  const group = notRunGroups(rows).get(3);
+  expect([group?.count, group?.firstNth, group?.lastNth]).toEqual([3, 2, 3]);
 });

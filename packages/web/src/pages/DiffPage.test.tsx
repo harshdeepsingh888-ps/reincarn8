@@ -217,6 +217,23 @@ describe("the diff page", () => {
     expect(screen.queryByText(/Unrelated traces/)).not.toBeInTheDocument();
   });
 
+  test.each([
+    [16, "16 recorded spans were not run"],
+    [1, "1 recorded span was not run"],
+  ])("a full replay that stopped early says how much it did not run (%i)", async (notRun, words) => {
+    const full = diffFixture();
+    full.head = { ...full.head, replayOf: { traceId: BASE, spanId: null } };
+    full.summary.counts = { ...full.summary.counts, not_run: notRun };
+    renderApp(PATH, { fetchImpl: diffServer(full), storage: connectedStorage() });
+
+    expect(
+      await screen.findByText(
+        `Head is a full replay of base that stopped early: ${words}. Spans are matched to the recorded spans they replayed.`,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/every recorded call served/)).not.toBeInTheDocument();
+  });
+
   test("estimated costs are marked ≈ in the saving, the totals and the row panel, with the price date", async () => {
     const fixture = diffFixture();
     const estimated = diffFixture({
@@ -356,6 +373,10 @@ describe("the diff page", () => {
     });
     renderApp(PATH, { fetchImpl, storage: connectedStorage() });
 
+    // The page opens on the first divergence: let its pair load before choosing another.
+    const opened = await screen.findByRole("region", { name: "Selected span pair" });
+    await within(opened).findByText("Differs in: status, error");
+    await waitFor(() => expect(within(opened).queryByText(/^Loading (input|output)…$/)).toBeNull());
     await user.click(await screen.findByRole("treeitem", { name: /^chat, llm, changed/ }));
 
     const input = await screen.findByRole("table", { name: "Input" });
@@ -378,8 +399,11 @@ describe("the diff page", () => {
     expect(output).toHaveTextContent('"It is raining."');
     expect(output).toHaveTextContent('"It is 4°C."');
     const spanCalls = fetchImpl.calls.filter((call) => call.url.pathname.includes("/spans/"));
+    // Both pairs, each span fetched once: the opened one, then the chosen one.
     expect(spanCalls.map((call) => call.url.pathname).sort()).toEqual([
+      `/v1/traces/${BASE}/spans/a000000000000003`,
       `/v1/traces/${BASE}/spans/a000000000000005`,
+      `/v1/traces/${HEAD}/spans/b000000000000003`,
       `/v1/traces/${HEAD}/spans/b000000000000005`,
     ]);
   });
@@ -501,7 +525,8 @@ describe("the diff page", () => {
     renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
 
     const summary = await screen.findByRole("treeitem", {
-      name: "The run stopped here: the recording's 3 later spans were not run (from choose to summarize)",
+      // Names repeat in a loop: each is told by its ordinal among the recording's spans of that kind and name.
+      name: 'The run stopped here: the recording\'s 3 later spans were not run (from the 2nd llm "choose" call to the tool "summarize" call)',
     });
     expect(summary).toHaveAttribute("aria-expanded", "false");
     expect(within(tree()).getAllByRole("treeitem")).toHaveLength(4);
@@ -529,6 +554,9 @@ describe("the diff page", () => {
     const { router } = renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
 
     expect(await screen.findByRole("button", { name: "Jump to where the run stopped" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("treeitem", { name: 'The run stopped here: the recording\'s next span was not run (the tool "second" call)' }),
+    ).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.search).toContain("row=a000000000000003%3A-"));
     // Its group opened to show it.
     expect(within(tree()).getByRole("treeitem", { name: /^second, tool, not run/ })).toBeInTheDocument();
