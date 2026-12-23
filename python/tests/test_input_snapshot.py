@@ -158,25 +158,50 @@ def test_a_streamed_llm_call_records_the_messages_as_they_were_at_the_call() -> 
     assert result.calls["cached"] == 1
 
 
-def test_an_input_over_the_size_limit_is_cut_at_the_call_and_still_matches_in_a_replay() -> None:
-    limit = 1024
-    r8, _ = make_trace(max_payload_bytes=limit)
-    big = "x" * 10_000
-
+def big_agent(r8: Reincarn8, big: str) -> Any:
     @r8.wrap(kind="tool")
     def tool(text: str, memo: list) -> int:
         memo.append(text)
         return len(text)
 
-    agent = r8.trace("agent")(lambda: tool(big, []))
-    rec = r8.record(agent)
+    return r8.trace("agent")(lambda: tool(big, []))
+
+
+def test_an_input_over_the_size_limit_is_cut_at_the_call_keeps_its_sha256_and_is_compared() -> None:
+    limit = 1024
+    r8, _ = make_trace(max_payload_bytes=limit)
+    # Over the limit, under 8 times it: the marker carries the whole value's sha256.
+    big = "x" * 3000
+    rec = r8.record(big_agent(r8, big))
     expected = serialize_payload([big, []], limit)
     assert expected is not None and expected.truncated
     # Exactly what serializing the call-time arguments gives: the same marker and sha256 as before this change.
-    assert span_named(rec.cassette, "tool")["input"] == expected.value
-    result = r8.replay(agent, cassette=rec.cassette)
+    recorded = span_named(rec.cassette, "tool")["input"]
+    assert recorded == expected.value
+    assert isinstance(recorded["sha256"], str)
+
+    same = r8.replay(big_agent(r8, big), cassette=rec.cassette)
+    assert same.divergences == []
+    assert same.inputs_verified is True
+    assert same.calls["cached"] == 1
+
+    # Another string of the same length: the hashes differ.
+    other = r8.replay(big_agent(r8, "y" * 3000), cassette=rec.cassette)
+    assert [(d.kind, d.name) for d in other.divergences] == [("input_mismatch", "tool")]
+
+
+def test_an_input_over_8_times_the_size_limit_has_no_sha256_and_is_not_compared() -> None:
+    limit = 1024
+    r8, _ = make_trace(max_payload_bytes=limit)
+    big = "x" * 10_000
+    rec = r8.record(big_agent(r8, big))
+    expected = serialize_payload([big, []], limit)
+    recorded = span_named(rec.cassette, "tool")["input"]
+    assert expected is not None and recorded == expected.value
+    assert "sha256" not in recorded
+    result = r8.replay(big_agent(r8, "y" * 10_000), cassette=rec.cassette)
     assert result.divergences == []
-    assert result.calls["cached"] == 1
+    assert result.inputs_verified is False
 
 
 class Counted:

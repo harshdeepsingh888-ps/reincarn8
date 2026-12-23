@@ -97,9 +97,12 @@ told apart by their inputs.
 
 An input is taken when the call starts, before the function runs: a
 function that changes its arguments (appends to a messages list, writes into
-a state object) records them as it was called with them, so its replay
-still matches. The same holds for a wrapped LLM call whose messages list the
-caller appends to before reading the stream.
+a state object) records them as it was called with them, and its replay call
+compares equal. The same holds for a wrapped LLM call whose messages list the
+caller appends to before reading the stream. A served call does not run, so
+it does not make those changes again: a later call that reads them gets
+another input than in the recording (an `input_mismatch`), unless the
+function that makes them is `replay: "rerun"`.
 
 Inputs are equal when the SHA-256 of their canonical JSON is: the value as
 the recorder serializes it (the same conversion of Dates, Maps, cycles and

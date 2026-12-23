@@ -172,24 +172,54 @@ test("a streamed LLM call records the messages as they were at the call, before 
   assert.equal(result.calls.cached, 1);
 });
 
-test("an input over the size limit is cut at the call, exported as today's marker, and still matches in a replay", async () => {
+function bigAgent(at: Reincarn8, big: string) {
+  const tool = at.wrap(
+    (text: string, memo: string[]) => {
+      memo.push(text);
+      return text.length;
+    },
+    { name: "big", kind: "tool" },
+  );
+  return () => at.trace("agent", () => tool(big, []));
+}
+
+test("an input over the size limit is cut at the call, keeps today's marker and sha256, and is compared in a replay", async () => {
+  const limit = 1024;
+  const at = keyless({ maxPayloadBytes: limit });
+  // Over the limit, under 8 times it: the marker carries the whole value's sha256.
+  const big = "x".repeat(3000);
+  const recorded = await at.record(bigAgent(at, big));
+  const input = spanNamed(recorded.cassette.spans, "big").input as Record<string, unknown>;
+  const expected = serializePayload([big, []], limit);
+  assert.equal(expected?.truncated, true);
+  // Exactly what serializing the call-time arguments gives: the same marker and sha256 as before this change.
+  assert.deepEqual(input, expected?.value);
+  assert.equal(typeof input.sha256, "string");
+
+  const same = await at.replay({ cassette: recorded.cassette }, bigAgent(at, big));
+  assert.deepEqual(same.divergences, []);
+  assert.equal(same.inputsVerified, true);
+  assert.equal(same.calls.cached, 1);
+
+  // Another string of the same length: the hashes differ.
+  const other = await at.replay({ cassette: recorded.cassette }, bigAgent(at, "y".repeat(3000)));
+  assert.deepEqual(
+    other.divergences.map((divergence) => [divergence.kind, divergence.name]),
+    [["input_mismatch", "big"]],
+  );
+});
+
+test("an input over 8 times the size limit has no sha256 and is not compared, as before", async () => {
   const limit = 1024;
   const at = keyless({ maxPayloadBytes: limit });
   const big = "x".repeat(10_000);
-  const tool = at.wrap((text: string, memo: string[]) => {
-    memo.push(text);
-    return text.length;
-  }, { name: "big", kind: "tool" });
-  const agent = () => at.trace("agent", () => tool(big, []));
-  const recorded = await at.record(agent);
-  const input = spanNamed(recorded.cassette.spans, "big").input;
-  // Exactly what serializing the call-time arguments gives: the same marker and sha256 as before this change.
+  const recorded = await at.record(bigAgent(at, big));
+  const input = spanNamed(recorded.cassette.spans, "big").input as Record<string, unknown>;
   assert.deepEqual(input, serializePayload([big, []], limit)?.value);
-  assert.equal(serializePayload([big, []], limit)?.truncated, true);
-
-  const result = await at.replay({ cassette: recorded.cassette }, agent);
+  assert.equal(input.sha256, undefined);
+  const result = await at.replay({ cassette: recorded.cassette }, bigAgent(at, "y".repeat(10_000)));
   assert.deepEqual(result.divergences, []);
-  assert.equal(result.calls.cached, 1);
+  assert.equal(result.inputsVerified, false);
 });
 
 test("a span that is never exported does not serialize its input", async () => {
