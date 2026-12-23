@@ -700,7 +700,9 @@ def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_fram
         result = pytester.runpytest_inprocess("-p", "no:cacheprovider", f"--tb={style}")
         result.assert_outcomes(failed=4)
         output = result.stdout.str()
-        assert output.count("CassetteMismatch: the replay did not follow the cassette") == 2
+        # The `E` lines only: the short summary repeats the message as far as the terminal is wide.
+        mismatches = re.findall(r"^E +reincarn8\.testing\.CassetteMismatch: the replay did not follow", output, re.M)
+        assert len(mismatches) == 2, output
         assert "no cassette at " in output  # test_never_recorded
         assert "does not meet its expectations" in output  # test_expect's outcome check
         assert "reincarn8_cassette(agent(" in output and "await reincarn8_cassette.arun(run" in output
