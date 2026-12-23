@@ -1,9 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
+import { WriteInterrupted, writeFileAtomic } from "./atomic-write";
 import { serverUrl, withDotEnv } from "./env";
+import { jsonPieces } from "./json-writer";
 
 declare const CLI_VERSION: string | undefined;
 const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
@@ -94,10 +96,10 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : "";
     throw new CliError(`Could not reach the Reincarn8 server at ${baseUrl}${cause}. Is it running? (REINCARN8_BASE_URL)`, FAILED);
   }
-  const text = await response.text();
+  // Parsed straight from the response, so its text is not kept beside the value.
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(await response.text());
   } catch {
     body = undefined;
   }
@@ -114,7 +116,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
           FAILED,
         );
       default:
-        throw new CliError(`The server answered ${response.status}${message ? `: ${message}` : ""}`, FAILED);
+        throw new CliError(`The server at ${baseUrl} answered ${response.status}${message ? `: ${message}` : ""}`, FAILED);
     }
   }
   const cassette = readCassette(body);
@@ -125,8 +127,18 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   const file = values.output ?? path.join(".reincarn8", "cassettes", `${slug(cassette.trace.name)}-${traceId.slice(0, 8)}.cassette.json`);
   try {
     await mkdir(path.dirname(path.resolve(file)), { recursive: true });
-    await writeFile(file, `${JSON.stringify(body, null, 2)}\n`, "utf8");
+    // JSON.stringify(body, null, 2) and a newline, written about 1 MB at a
+    // time: a large cassette's text is never held whole. Written beside the
+    // file and renamed over it, so a failed write leaves the old one whole.
+    await writeFileAtomic(file, (function* () {
+      yield* jsonPieces(body);
+      yield "\n";
+    })());
   } catch (error) {
+    if (error instanceof WriteInterrupted) {
+      // 128 + the signal's number, as a shell reports a process it stopped.
+      throw new CliError(`Stopped by ${error.signal}: ${file} was not changed`, error.signal === "SIGINT" ? 130 : 143);
+    }
     throw new CliError(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`, FAILED);
   }
   return `Saved trace ${traceId} (${cassette.spans.length} span${cassette.spans.length === 1 ? "" : "s"}) to ${file}`;
@@ -157,10 +169,27 @@ async function inspect(args: string[]): Promise<string> {
   return renderTree(cassette).join("\n");
 }
 
+/**
+ * Whether a command's arguments ask for the help: --help or -h before any
+ * `--` (after it, they are positional arguments, such as a file name).
+ */
+function asksForHelp(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === "--help" || arg === "-h") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    if (command === undefined || command === "--help" || command === "-h" || command === "help") {
+    const commandHelp = (command === "pull" || command === "inspect") && asksForHelp(rest);
+    if (command === undefined || command === "--help" || command === "-h" || command === "help" || commandHelp) {
       process.stdout.write(HELP);
       return command === undefined ? USAGE : OK;
     }

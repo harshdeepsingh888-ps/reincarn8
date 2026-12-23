@@ -80,13 +80,13 @@ describe("replays on the trace detail page", () => {
     );
   });
 
-  test("a full replay says so, every recorded call served, and links to the comparison", async () => {
+  test("a full replay says so, its calls served from the recording, and links to the comparison", async () => {
     const full = replayOutline();
     full.trace = { ...full.trace, replayOf: { traceId: TRACE_ID, spanId: null } };
     renderApp(`/traces/${REPLAY_ID}`, { fetchImpl: server([full, exampleOutline()]), storage: connectedStorage() });
 
     const banner = await screen.findByRole("note", { name: "Replay" });
-    await waitFor(() => expect(banner).toHaveTextContent("A full replay of weather-agent: every recorded call served"));
+    await waitFor(() => expect(banner).toHaveTextContent("A full replay of weather-agent: its calls are served from the recording"));
     expect(within(banner).getByRole("link", { name: "weather-agent" })).toHaveAttribute("href", `/traces/${TRACE_ID}`);
     expect(within(banner).getByRole("link", { name: "Compare with source" })).toHaveAttribute(
       "href",

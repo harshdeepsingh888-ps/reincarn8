@@ -19,18 +19,35 @@ const r8 = createReincarn8();
 
 const result = await r8.replay(
   { sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736", fromSpanId: "a1b2c3d4e5f60718" },
-  () => runMyAgent(question), // call your agent's entry point, as in production
+  () => runAgent(), // call your agent's entry point, as in production
 );
 await r8.flush();
 
 console.log(result.traceId, result.divergences);
 ```
 
-The trace viewer gives you this snippet, with both IDs filled in, under
+In Python:
+
+```python
+# TODO: your agent's entry point, called as the recorded run was.
+result = r8.replay(
+    run_agent,
+    source_trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+    from_span_id="a1b2c3d4e5f60718",
+)
+print(result.trace_id, result.divergences)
+```
+
+Both download the recording from the server, so they need the API key in
+`REINCARN8_API_KEY`, as for recording. To replay without a server, pass a
+cassette instead (`cassette`, below).
+
+The trace viewer gives you these snippets, with both IDs filled in, under
 **Replay from here** on any span. It also says how many steps, tokens and
 dollars will be served from the recording. The viewer does not run the
-replay itself: it can't run your agent. Paste the snippet into your code,
-put your agent's entry point where it says `runAgent()`, and run it; the
+replay itself: it can't run your agent. Paste a snippet into your code,
+put your agent's entry point where it says `runAgent()` (`run_agent` in
+Python), and run it; the
 replay then shows up in the viewer, linked to its source. (The example
 agent has a script for this: see below.)
 
@@ -40,7 +57,7 @@ agent has a script for this: see below.)
 | --- | --- | --- |
 | Rerun a recorded run offline, every call served, to check your code around it | A full replay: `r8.replay` without `fromSpanId` | [Full replay](#full-replay) |
 | Fix a step and run the rest live, the steps before it served | A replay from a span: `fromSpanId` | [Try it with the example agent](#try-it-with-the-example-agent), [Concepts](#concepts) |
-| Keep a run as a test that CI replays with no server and no key | A cassette test: `npx reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
+| Keep a run as a test that CI replays with no server and no key | A cassette test: pull the trace with the CLI from a clone of Reincarn8, or with `python -m reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
 | Find the step where a failed run went wrong | `r8.findBreak` (`r8.find_break` in Python): replays from one step after another until the fixed agent passes | [Find where it broke](#find-where-it-broke) |
 
 ## Try it with the example agent
@@ -124,7 +141,7 @@ see it as an `input_mismatch` on that later call, not on the one that
 made the changes:
 
 ```text
-input_mismatch: The tool "plain" call (step 2 of 2, recorded span 4c56feb587e52bbe) has another input than the recording: at [1].city, recorded "Oslo" vs now (absent)
+input_mismatch: The tool "plain" call (step 2 of 2, recorded span e866765cf8dce94c) has another input than the recording: at [1].city, recorded "Oslo" vs now (absent)
 ```
 
 To fix it, in this order:
@@ -167,15 +184,18 @@ its binaries are compared by length only.
 An `input_mismatch` message names the call and the first difference:
 
 ```text
-The 3rd llm "chat" call (step 5 of 200, recorded span ad5d47209986c30c) has another input than the recording: at [0][1].content, recorded "You are a helper" vs now "You are a careful helper" (+2 more differences)
+The llm "chat gpt-4o-mini" call (step 1 of 1, recorded span 0019fca25eb2dcca) has another input than the recording: at messages[0].content, recorded "You are a helper" vs now "You are a careful helper" (+1 more difference)
 ```
 
-- **Which call:** "the 3rd" is its place among its parent's calls of that kind and name, left out for the first or
-  only one. "Step 5 of 200" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
+- **Which call:** its place among its parent's calls of that kind and name ("the 3rd llm …"), left out for the first or
+  only one, as here. "Step 1 of 1" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
   included, in the order they started (agent and function spans are not counted, and have no step).
 - **Where:** the first JSON path where the two inputs differ, walking object keys in canonical order (by UTF-16 code
-  units) and array indices. A wrapped function's input is its list of arguments, so the path starts at the
-  argument's index (`[0]` is the first argument). `at the top level` means the whole input differs, and `(absent)`
+  units) and array indices. An LLM call traced by `wrapOpenAI` or `wrapAnthropic` (`wrap_openai`, `wrap_anthropic`)
+  has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
+  first message's content, the system prompt (the other difference is its `temperature`). A function wrapped with
+  `r8.wrap` has its list of arguments as its input, so the path starts at the argument's index (`[0]` is the first
+  argument). `at the top level` means the whole input differs, and `(absent)`
   means a key or element only the other side has. Each side is the value's canonical JSON, the text the input hash
   is taken of, cut to 120 code points with `…` appended when cut. `(+N more differences)` counts the other places
   the inputs differ.
@@ -250,7 +270,14 @@ for two unrelated traces, by their place in the tree (kind, name and order
 among siblings). Each row is `same`, `changed` (with the fields that differ:
 name, status, error, input, output, model), `added` (only in the head),
 `removed` (only in the base), `cached` (served from the recording) or
-`skipped` (recorded under a span that was served, so never reached). The
+`skipped` (recorded under a span that was served, so never reached) or
+`not_run` (the replay stopped before it: a recorded span after the last
+one the replay reached, when the head's run ended in an error, or a call
+it blocked with the recorded input; a replay that succeeded with fewer
+calls took another path, so those spans stay `removed`). A
+call the replay blocked because its input differed is an `arguments`
+divergence, and the agent that failed only because of it is not counted
+again. The
 first divergence is the earliest changed, added or removed row with no
 differing row below it: the deepest place the runs first went apart.
 
@@ -262,6 +289,89 @@ or another model) or `wording` (the same step with other text). The viewer's **H
 default and remembered, greys out wording-only rows, and **Jump to
 first divergence** then goes to the first row that is not wording. See
 [INGESTION_API.md](INGESTION_API.md#divergence-classes).
+
+## When a replay or cassette test fails
+
+Each message below is one a replay or a cassette test gives. The first
+divergence is the one to fix: later ones often follow from it.
+
+- **`input_mismatch`**: a call had another input than in the recording.
+
+  ```text
+  input_mismatch: The tool "plain" call (step 2 of 2, recorded span e866765cf8dce94c) has another input than the recording: at [1].city, recorded "Oslo" vs now (absent)
+  ```
+
+  If you changed that input on purpose (an edited prompt, a new argument),
+  record the cassette again ([record modes](TESTING.md#record-modes)).
+  If not, the input is built from the clock, random numbers or fresh IDs
+  ([Limitations](#limitations)), or from state that a served call no longer
+  changes ([Matching](#concepts), with the fix list).
+- **`unexpected_call`**: before the replay point, your code made a call the
+  recording does not have.
+
+  ```text
+  tool "send_email" has no recorded counterpart under llm "chat" (a964000000000001)
+  ```
+
+  The run took another path: record again if that was the change, else find
+  what made it branch (a served call's side effect, nondeterministic code).
+- **`missing_call`**: a recorded call the replay never made.
+
+  ```text
+  The recording's 2nd tool "get_weather" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay
+  ```
+
+  After the replay point it is expected (above, the fixed tool needed no
+  retry). Before it, the run skipped a call it used to make.
+- **`was not run`**: a call after the first divergence, stopped so the replay
+  stays offline.
+
+  ```text
+  llm "chat" was not run: the replay already diverged at llm "chat" (a964000000000001)
+  ```
+
+  Fix the divergence it names.
+- **`replay_point_not_reached`**: the function finished before the span you
+  replay from.
+
+  ```text
+  The replay never reached tool "get_weather" (f0acff8f87a6b1cc)
+  ```
+
+  Call the agent the way the recorded run did, with the same input.
+- **`name_mismatch`**: the root span has another name.
+
+  ```text
+  The replay's root is "renamed", the recording's is "weather-agent"
+  ```
+
+  Give the trace its recorded name, or record again.
+- **`ReplayBlockedError`**: after the replay point, a tool was called with a
+  new input.
+
+  ```text
+  The tool "lookup" would run live with a new input; add "lookup" to liveTools to allow it
+  ```
+
+  Add it to `liveTools` (`live_tools`) if running it again is safe; see
+  [the side-effect gate](#concepts).
+- **`ReplaySetupError`**, before your function runs (all codes:
+  [Errors](#errors)). Two common ones, as Python words them (TypeScript
+  names `sourceTraceId`, `apiKey` and `span.setOutput()`):
+
+  ```text
+  Replaying a source_trace_id needs the Reincarn8 server: set api_key (or REINCARN8_API_KEY) and keep the SDK enabled, or pass a cassette instead.
+  1 recorded call before the replay point cannot be served: tool "fill" (39125d623b1cc3a5): its output was set with span.set_output(), so what the caller received was not recorded
+  ```
+
+  See [What can be replayed](#what-can-be-replayed).
+
+A failing cassette test starts with the cause in parentheses, then lists
+these messages:
+
+```text
+the replay did not follow the cassette (input_mismatch at the tool "plain" call, step 2 of 2):
+```
 
 ## Find where it broke
 
@@ -582,6 +692,12 @@ IDs, rate-limit information) are absent.
 
 ## API
 
+This section is the TypeScript API. In Python,
+`r8.replay(fn, *, source_trace_id=None, cassette=None, from_span_id=None, live_tools=(), on_divergence="error")`
+and `await r8.areplay(...)` take the same options in snake case, the cassette
+as a dict, and return a `ReplayResult` with the same fields: see
+[python/README.md](../python/README.md#replay).
+
 ### r8.replay(options, fn)
 
 ```ts
@@ -641,8 +757,8 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 The three have `isRetryable: false`, and LangChain.js's
 `Symbol.for("langchain.errors.retryable")` set to false, so the frameworks
 that retry a failed model call (the AI SDK, Mastra, LangChain.js) never
-retry them: a retry would meet the next recorded call. Both are
-non-enumerable. A call the recording failed is not one of these: see
+retry them: a retry would meet the next recorded call. Both properties
+are non-enumerable. A call the recording failed is not one of these: see
 [recorded failures](#a-call-that-failed-in-the-recording).
 
 | `ReplaySetupError.code` | Meaning |

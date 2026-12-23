@@ -22,7 +22,7 @@ The model is a scripted fake: a real `openai.OpenAI` client whose HTTP requests 
 | [`weather_agent.py`](weather_agent.py) | The agent, its weather API (flaky and fixed), and the fake model |
 | [`main.py`](main.py) | Runs the agent once, sends the trace to the server, prints the trace ID |
 | [`replay.py`](replay.py) | Replays a trace from the failed `get_weather` call with the API fixed, prints the diff link |
-| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Replays the committed cassette offline with the pytest plugin |
+| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Two cassette tests that replay committed cassettes offline: one with `cassette_test` and an explicit path, one with the pytest plugin's `reincarn8_cassette` fixture |
 
 ## 1. Install
 
@@ -63,10 +63,15 @@ bash:
 .venv/bin/python -m pytest
 ```
 
-The test replays [`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json):
+It runs every test in `tests/`: the scripts' own tests (`test_scripts.py`, and `test_root_env.py` for how
+`config.py` reads the root `.env`) and two cassette tests. `test_the_weather_agent_still_does_what_its_cassette_recorded` replays
+[`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json) with `cassette_test`:
 both model calls and the tool are served from the cassette, so no model is called. It fails if the
-agent makes another call, sends another input, or ends another way. After an intended change, record
-the cassette again:
+agent makes another call, sends another input, or ends another way.
+`test_the_fixture_names_the_cassette_after_the_test` does the same with the `reincarn8_cassette`
+fixture, which names the cassette after the test file and the test:
+[`tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json`](tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json).
+After an intended change, record both cassettes again:
 
 ```powershell
 $env:REINCARN8_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:REINCARN8_RECORD
@@ -79,8 +84,8 @@ REINCARN8_RECORD=all .venv/bin/python -m pytest
 ## 3. Record a run to the server
 
 Start the server and create an API key first, as in the main [README's quickstart](../../README.md#quickstart-the-first-10-minutes).
-The scripts read `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` (default `http://127.0.0.1:4000`) from the
-shell, or from the repository's root `.env`.
+The scripts read `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` (default `http://127.0.0.1:<PORT>`, with the `PORT`
+the root `.env` sets, else 4000) from the shell, or from the repository's root `.env`.
 
 PowerShell:
 
@@ -162,7 +167,7 @@ another step.
 
 ## Tests in CI
 
-- The Python workflow runs this folder's cassette test.
+- The Python workflow runs this folder's tests, the cassette tests among them.
 - [`python/tests/test_example_e2e.py`](../../python/tests/test_example_e2e.py) runs `main.py`, then
   `replay.py`, against a real server when `TEST_DATABASE_URL` is set. It then checks through the API that
   the diff's first divergence is the `get_weather` call, and that the LLM call before it was served.

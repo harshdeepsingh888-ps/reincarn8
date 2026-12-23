@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -41,6 +41,14 @@ const answers = new Map<string, { status: number; body: unknown }>([
   [
     "00000000000000000000000000000409",
     { status: 409, body: { error: { code: "trace_incomplete", message: "Trace has no root span yet, so it cannot be replayed." } } },
+  ],
+  ["00000000000000000000000000000503", { status: 503, body: { error: { code: "unavailable", message: "Database is starting" } } }],
+  [
+    "000000000000000000000000000d0b1e",
+    {
+      status: 200,
+      body: { ...CASSETTE, spans: [CASSETTE.spans[0], CASSETTE.spans[1], { ...CASSETTE.spans[2], spanId: "a000000000000001" }] },
+    },
   ],
 ]);
 
@@ -120,6 +128,8 @@ test("pull saves the cassette under .reincarn8/cassettes by the root's name and 
   assert.match(result.stdout, /Saved trace 4bf92f3577b34da6a3ce929d0e0e4736 \(4 spans\)/);
   const text = readFileSync(file, "utf8");
   assert.deepEqual(JSON.parse(text), CASSETTE);
+  // Exactly JSON.stringify(cassette, null, 2) and a newline, though written in pieces.
+  assert.equal(text, `${JSON.stringify(CASSETTE, null, 2)}\n`);
   assert.ok(text.endsWith("}\n") && !text.includes("\r"), "pretty JSON, LF, a final newline");
   assert.deepEqual(requests.at(-1), { url: `/v1/traces/${TRACE_ID}/cassette`, authorization: `Bearer ${KEY}` });
 });
@@ -130,6 +140,74 @@ test("pull -o writes where it is told, creating the folders", async () => {
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), CASSETTE);
 });
+
+test("pull -o over a cassette replaces it whole, leaving only the file", async () => {
+  const dir = mkdtempSync(path.join(scratch, "replace-"));
+  const file = path.join(dir, "mine.cassette.json");
+  writeFileSync(file, "the old cassette\n");
+  const result = await run(["pull", TRACE_ID, "-o", file]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(readFileSync(file, "utf8"), `${JSON.stringify(CASSETTE, null, 2)}\n`);
+  assert.deepEqual(readdirSync(dir), ["mine.cassette.json"]);
+});
+
+test("pull: a write that fails leaves no temporary file behind", async () => {
+  // -o names a folder: the temporary file is written, and renaming it over the folder fails.
+  const dir = mkdtempSync(path.join(scratch, "fails-"));
+  mkdirSync(path.join(dir, "taken"));
+  const result = await run(["pull", TRACE_ID, "-o", path.join(dir, "taken")]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /^reincarn8: Could not write .*taken: /);
+  assert.deepEqual(readdirSync(dir), ["taken"]);
+  assert.deepEqual(readdirSync(path.join(dir, "taken")), []);
+});
+
+// A real signal mid-write: Node's default would exit at once and leave the
+// temporary file. Windows has no SIGINT to send to a child process.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  test(`pull: ${signal} while writing stops it with exit ${code}, the old cassette whole and no temporary file`, { skip: process.platform === "win32" }, async () => {
+    const big = "0000000000000000000000000000b16b";
+    const spans = Array.from({ length: 20_000 }, (_, index) => ({
+      ...CASSETTE.spans[1],
+      spanId: (index + 2).toString(16).padStart(16, "0"),
+      parentSpanId: index === 0 ? "a000000000000001" : "0000000000000002",
+      input: { text: "x".repeat(2000), index },
+    }));
+    answers.set(big, { status: 200, body: { ...CASSETTE, trace: { ...CASSETTE.trace, traceId: big }, spans: [CASSETTE.spans[0], ...spans] } });
+    const dir = mkdtempSync(path.join(scratch, `${signal}-`));
+    const file = path.join(dir, "big.cassette.json");
+    writeFileSync(file, "the good cassette\n");
+    const child = spawn(process.execPath, [BIN, "pull", big, "-o", file], {
+      env: { ...process.env, REINCARN8_BASE_URL: baseUrl, REINCARN8_API_KEY: KEY },
+    });
+    let stderr = "";
+    child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+    const closed = new Promise<number | null>((resolve) => child.on("close", (exit) => resolve(exit)));
+    // Signalled once its temporary file is there: it is writing.
+    const sent = await new Promise<boolean>((resolve) => {
+      const timer = setInterval(() => {
+        if (readdirSync(dir).some((name) => name.endsWith(".tmp"))) {
+          clearInterval(timer);
+          resolve(child.kill(signal));
+        }
+      }, 2);
+      void closed.then(() => {
+        clearInterval(timer);
+        resolve(false);
+      });
+    });
+    const exit = await closed;
+    answers.delete(big);
+    assert.ok(sent, `the write ended before ${signal} could be sent: ${stderr}`);
+    assert.equal(exit, code, stderr);
+    assert.match(stderr, new RegExp(`^reincarn8: Stopped by ${signal}: .*big\\.cassette\\.json was not changed`));
+    assert.equal(readFileSync(file, "utf8"), "the good cassette\n");
+    assert.deepEqual(readdirSync(dir), ["big.cassette.json"]);
+  });
+}
 
 test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
   const unauthorized = await run(["pull", TRACE_ID], { REINCARN8_API_KEY: "wrong" });
@@ -145,6 +223,18 @@ test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
   assert.equal(conflict.code, 1);
   assert.match(conflict.stderr, /cannot be downloaded as a cassette \(409 trace_incomplete\): Trace has no root span yet/);
   assert.equal(existsSync(path.join(scratch, ".reincarn8")), false, "nothing is written on failure");
+});
+
+test("pull: another error status names the server it came from", async () => {
+  const unavailable = await run(["pull", "00000000000000000000000000000503"]);
+  assert.equal(unavailable.code, 1);
+  assert.equal(unavailable.stderr.trim(), `reincarn8: The server at ${baseUrl} answered 503: Database is starting`);
+});
+
+test("pull: an answer whose spans share an id is not a cassette", async () => {
+  const duplicate = await run(["pull", "000000000000000000000000000d0b1e"]);
+  assert.equal(duplicate.code, 1);
+  assert.match(duplicate.stderr, /The server's answer is not a cassette: span id "a000000000000001" appears twice \(spans 1 and 3\)/);
 });
 
 test("pull: an unreachable server fails with exit 1", async () => {
@@ -247,6 +337,83 @@ test("inspect fails with exit 1 on a missing file, bad JSON or another format", 
   const otherRun = await run(["inspect", other]);
   assert.equal(otherRun.code, 1);
   assert.match(otherRun.stderr, /not a Reincarn8 cassette/);
+});
+
+interface HelpCase {
+  name: string;
+  argv: string[];
+  code: number;
+  help: boolean;
+}
+
+// The cases the Python CLI checks too (python/tests/test_cli.py): which
+// arguments print the help (the same text as --help alone) and exit how.
+const HELP_CASES = JSON.parse(
+  readFileSync(path.resolve("..", "..", "fixtures", "cli-help-cases.json"), "utf8"),
+) as HelpCase[];
+
+for (const each of HELP_CASES) {
+  test(`help, shared case: ${each.name}`, async () => {
+    const help = (await run(["--help"])).stdout;
+    const result = await run(each.argv);
+    assert.equal(result.code, each.code, result.stderr);
+    if (each.help) {
+      assert.equal(result.stdout, help);
+      assert.equal(result.stderr, "");
+    } else {
+      assert.equal(result.stdout, "");
+    }
+  });
+}
+
+interface InspectCase {
+  name: string;
+  cassette: unknown;
+  code: number;
+  stdout?: string;
+  stderr?: string;
+}
+
+// The cases the Python CLI checks too (python/tests/test_cli.py): the same
+// output, byte for byte, from `inspect cassette.json`.
+const INSPECT_CASES = JSON.parse(
+  readFileSync(path.resolve("..", "..", "fixtures", "cli-inspect-cases.json"), "utf8"),
+) as InspectCase[];
+
+for (const [index, each] of INSPECT_CASES.entries()) {
+  test(`inspect, shared case: ${each.name}`, async () => {
+    const folder = path.join(scratch, `inspect-case-${index}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "cassette.json"), JSON.stringify(each.cassette));
+    const result = await run(["inspect", "cassette.json"], {}, folder);
+    assert.equal(result.code, each.code, result.stderr);
+    assert.equal(result.stdout.replace(/\r\n/g, "\n"), each.stdout ?? "");
+    assert.equal(result.stderr.replace(/\r\n/g, "\n"), each.stderr ?? "");
+  });
+}
+
+test("inspect draws a 10,000-deep chain and a flat 20,000-span trace without overflowing", async () => {
+  const span = (index: number, parent: number | null) => ({
+    spanId: index.toString(16).padStart(16, "0"),
+    parentSpanId: parent === null ? null : parent.toString(16).padStart(16, "0"),
+    name: `s${index}`,
+    kind: "function",
+    status: "ok",
+  });
+  const deep = path.join(scratch, "deep.cassette.json");
+  writeFileSync(deep, JSON.stringify({ ...CASSETTE, spans: Array.from({ length: 10_000 }, (_, i) => span(i + 1, i === 0 ? null : i)) }));
+  const deepRun = await run(["inspect", deep]);
+  assert.equal(deepRun.code, 0, deepRun.stderr);
+  const lines = deepRun.stdout.trimEnd().split(/\r?\n/);
+  assert.equal(lines.length, 10_001);
+  assert.equal(lines.at(-1), `${" ".repeat(96)}\`- [depth 9999] function  s10000  ok`);
+  assert.ok(Math.max(...lines.map((line) => line.length)) < 140);
+
+  const flat = path.join(scratch, "flat.cassette.json");
+  writeFileSync(flat, JSON.stringify({ ...CASSETTE, spans: [span(1, null), ...Array.from({ length: 19_999 }, (_, i) => span(i + 2, 1))] }));
+  const flatRun = await run(["inspect", flat]);
+  assert.equal(flatRun.code, 0, flatRun.stderr);
+  assert.equal(flatRun.stdout.trimEnd().split(/\r?\n/).length, 20_001);
 });
 
 test("the command's file is committed, so npm links it in a fresh clone", () => {

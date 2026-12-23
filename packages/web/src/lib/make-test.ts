@@ -196,7 +196,11 @@ export interface MakeTestInput {
 /**
  * The command and test file for each language. The cassette path in the
  * command is the one the test reads: for Python, the reincarn8_cassette
- * fixture's tests/cassettes/<test name>.json.
+ * fixture's tests/cassettes/<test file stem>/<test name>.json
+ * (reincarn8.testing.cassette_path_for). The fixture hashes a name with
+ * characters outside [A-Za-z0-9_.\-[\]=] or longer than 100 characters
+ * (cassette_file_name); pyTest is neither: slug() gives at most 60 of
+ * [a-z0-9-], so pyTest is at most 74 of [a-z0-9_].
  */
 export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeTest {
   const base = slug(name);
@@ -205,7 +209,7 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   // not overwrite the first one's cassette.
   const tsCassette = `test/cassettes/${base}-${short}.cassette.json`;
   const pyTest = `test_${base.replace(/-/g, "_")}_${short}`;
-  const pyCassette = `tests/cassettes/${pyTest}.json`;
+  const pyCassette = `tests/cassettes/${pyTest}/${pyTest}.json`;
   const title = `${name} (trace ${short})`;
 
   const tsChecks = [

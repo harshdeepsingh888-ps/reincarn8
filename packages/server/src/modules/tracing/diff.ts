@@ -345,6 +345,74 @@ function rowKey(pair: Pair): string {
   return `${pair.base?.span.spanId ?? "-"}:${pair.head?.span.spanId ?? "-"}`;
 }
 
+/** The errors a replay throws where it stopped a call: both SDKs record these type names. */
+const REPLAY_STOP_ERRORS: ReadonlySet<string> = new Set(["ReplayDivergenceError", "ReplayBlockedError"]);
+
+/**
+ * In a replay: where the replay stopped, and what it never reached.
+ *
+ * - A span the replay blocked (replayMode "blocked", a replay stop error)
+ *   is the cause: with a different input it is an arguments divergence,
+ *   not a status one; with the recorded input it was not run (not_run).
+ * - Its head ancestors that failed with the same error only carried it up:
+ *   still drawn as changed, but not counted as divergences.
+ * - When the head's run ended in an error (`runFailed`: a replay stop, or
+ *   the agent's own crash), base spans with no head counterpart after the
+ *   last row that has a head span were never reached: not_run, not
+ *   removed. Those under a served span stay skipped; unmatched spans
+ *   between matched ones stay removed. A run that succeeded (or has not
+ *   ended) and made fewer calls took another path: those stay removed.
+ *
+ * One pass each way: an ancestor walk stops at a row already cleared.
+ */
+function attributeReplayStop(rows: DiffRow[], parentIndex: readonly number[], runFailed: boolean): void {
+  const cleared = new Uint8Array(rows.length);
+  rows.forEach((row, index) => {
+    const error = row.head?.error;
+    if (
+      row.base === null ||
+      row.head === null ||
+      row.head.replayMode !== "blocked" ||
+      error == null ||
+      error.type === null ||
+      !REPLAY_STOP_ERRORS.has(error.type)
+    ) {
+      return;
+    }
+    if (row.changes.includes("input")) {
+      row.divergence = "arguments";
+    } else {
+      row.state = "not_run";
+      row.divergence = null;
+    }
+    for (let up = parentIndex[index] as number; up >= 0 && cleared[up] === 0; up = parentIndex[up] as number) {
+      const ancestor = rows[up] as DiffRow;
+      const carried = ancestor.head?.error;
+      if (ancestor.state !== "changed" || carried?.type !== error.type || carried.message !== error.message) {
+        break;
+      }
+      cleared[up] = 1;
+      ancestor.divergence = null;
+    }
+  });
+  if (!runFailed) {
+    return;
+  }
+  let lastWithHead = -1;
+  rows.forEach((row, index) => {
+    if (row.head !== null) {
+      lastWithHead = index;
+    }
+  });
+  for (let index = lastWithHead + 1; index < rows.length; index += 1) {
+    const row = rows[index] as DiffRow;
+    if (row.state === "removed") {
+      row.state = "not_run";
+      row.divergence = null;
+    }
+  }
+}
+
 const DIFFERING: ReadonlySet<DiffState> = new Set<DiffState>(["changed", "added", "removed"]);
 
 export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
@@ -364,6 +432,7 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
     removed: 0,
     cached: 0,
     skipped: 0,
+    not_run: 0,
   };
   const divergences: Record<DivergenceClass, number> = { status: 0, path: 0, arguments: 0, wording: 0 };
   // What the served steps spent in the recording. Usage that no counted
@@ -398,10 +467,6 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
       state = underCached ? "skipped" : "removed";
     }
     divergence = classifyDivergence(state, baseSpan, headSpan, changes);
-    counts[state] += 1;
-    if (divergence !== null) {
-      divergences[divergence] += 1;
-    }
 
     if (baseSpan !== undefined && (state === "cached" || state === "skipped")) {
       if (state === "cached") {
@@ -437,6 +502,18 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
         parent: index,
         underCached: underCached || state === "cached",
       });
+    }
+  }
+
+  if (relation === "replay") {
+    // Ended in an error: its root arrived and failed. Before the root arrives a
+    // trace counts as failed if any span did, but its run has not ended.
+    attributeReplayStop(rows, parentIndex, head.trace.rootSpanId !== null && head.trace.status === "error");
+  }
+  for (const row of rows) {
+    counts[row.state] += 1;
+    if (row.divergence !== null) {
+      divergences[row.divergence] += 1;
     }
   }
 

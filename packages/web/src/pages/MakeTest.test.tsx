@@ -101,7 +101,7 @@ describe("Make this a test, on the trace detail page", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Python" }));
     expect(within(dialog).getByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
     expect(codeBlock(dialog, "Python pull command")).toBe(
-      `python -m reincarn8 pull ${TRACE_ID} -o tests/cassettes/test_weather_agent_0af76519.json`,
+      `python -m reincarn8 pull ${TRACE_ID} -o tests/cassettes/test_weather_agent_0af76519/test_weather_agent_0af76519.json`,
     );
     const pyCode = codeBlock(dialog, "Python test file");
     expect(pyCode).toContain("def test_weather_agent_0af76519(reincarn8_cassette):");
@@ -242,7 +242,7 @@ describe("Make this a test, on the diff page", () => {
       base: traceSummary({ traceId: TRACE_ID, name: "weather-agent", status: "error" }),
       head: traceSummary({ traceId: HEAD, name: "weather-agent", replayOf: { traceId: TRACE_ID, spanId: "a000000000000003" } }),
       summary: {
-        counts: { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0 },
+        counts: { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0, not_run: 0 },
         totals: { base: zero, head: zero, delta: zero },
         saved: null,
         firstDivergence: null,

@@ -1,6 +1,6 @@
 """The replay's messages: its divergences, the error a call after a divergence raises, and the setup errors that
 name recorded spans. The TypeScript SDK builds the same text, byte for byte (packages/sdk/src/replay/messages.ts):
-both suites check these functions against fixtures/replay-messages.json. Names are quoted as JSON."""
+both suites check these functions against fixtures/contract/replay-messages.json. Names are quoted as JSON."""
 
 from __future__ import annotations
 
@@ -183,6 +183,44 @@ def stopped_line(count: int, first: str, last: str) -> str:
 def not_run_message(kind: str, name: str, at: str) -> str:
     """`at` is the span of the first divergence, as describe_span writes it."""
     return f"{kind} {quoted(name)} was not run: the replay already diverged at {at}"
+
+
+#: The most code points a cassette test's header shows of its cause; a longer one is cut, with "…" appended, so
+#: pytest's one-line summary stays short.
+MAX_CAUSE_TEXT = 160
+
+
+def _cut_cause(text: str) -> str:
+    return text if len(text) <= MAX_CAUSE_TEXT else text[:MAX_CAUSE_TEXT] + "\u2026"
+
+
+def divergence_cause(
+    kind: str, span_kind: str, name: str, nth: int | None, step: int | None, total: int | None
+) -> str:
+    """What a cassette test's header says in parentheses about its first listed line, a divergence or the stopped
+    line (kind "stopped"). `nth` is which of its parent's recorded calls of that kind and name the call is, as
+    call_label takes it; `step` and `total` are its place among the recording's calls, as input_mismatch says it."""
+    label = call_label(span_kind, name, nth or 1)
+    if kind == "stopped":
+        text = f"the run stopped before {label} call"
+    elif kind == "missing_call":
+        text = f"missing_call at {label} call"
+    elif kind == "input_mismatch":
+        text = f"input_mismatch at {label} call" + (f", step {step} of {total}" if step is not None else "")
+    elif kind == "unexpected_call":
+        text = f"unexpected_call at a new {span_kind} {quoted(name)} call"
+    elif kind == "name_mismatch":
+        text = "name_mismatch at the root"
+    else:
+        text = kind
+    return _cut_cause(text)
+
+
+def expectations_cause(description: str, more: int) -> str:
+    """What a cassette test's header says in parentheses when only its outcome checks failed: the first failed
+    check's description, and how many more failed."""
+    text = description if more == 0 else f"{description}, and {more} more check{'' if more == 1 else 's'}"
+    return _cut_cause(text)
 
 
 def missing_call_message(kind: str, name: str, span_id: str, nth: int, retry: bool) -> str:

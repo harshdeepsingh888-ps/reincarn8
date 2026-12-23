@@ -153,6 +153,21 @@ describe("makeTest", () => {
     }
   });
 
+  // Checked by hand against reincarn8.testing.cassette_path_for(fileName, test name): the fixture reads each
+  // of these paths, and none is hashed (cassette_file_name keeps a name of at most 100 of [a-z0-9_]).
+  test.each([
+    ["Weather Agent", "test_weather_agent_0af76519"],
+    [`${"a".repeat(80)} agent ${"b".repeat(113)}`, `test_${"a".repeat(60)}_0af76519`],
+    ["Météo agent ☂", "test_m_t_o_agent_0af76519"],
+  ])("the Python cassette path is the fixture's for %s", (name, test) => {
+    const made = makeTest({ traceId: "0af7651916cd43dd8448eb211c80319c", name, tools: [], output: null });
+    expect(made.python.fileName).toBe(`tests/${test}.py`);
+    expect(made.python.code).toContain(`def ${test}(reincarn8_cassette):`);
+    expect(made.python.cassettePath).toBe(`tests/cassettes/${test}/${test}.json`);
+    expect(test.length).toBeLessThanOrEqual(100);
+    expect(test).toMatch(/^[a-z0-9_]+$/);
+  });
+
   test("the command writes the cassette where the test reads it", () => {
     const made = makeTest({ traceId: "ab".repeat(16), name: "Weather Agent", tools: [], output: null });
     // From a clone of Reincarn8: the packages are not on npm yet.
@@ -160,8 +175,10 @@ describe("makeTest", () => {
       `node <reincarn8>/packages/cli/bin/reincarn8.js pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`,
     );
     expect(made.typescript.code).toContain('cassette: "test/cassettes/weather-agent-abababab.cassette.json",');
-    // The pytest fixture reads tests/cassettes/<test name>.json.
-    expect(made.python.command).toBe(`python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent_abababab.json`);
+    // The pytest fixture reads tests/cassettes/<test file stem>/<test name>.json.
+    expect(made.python.command).toBe(
+      `python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent_abababab/test_weather_agent_abababab.json`,
+    );
     expect(made.python.code).toContain("def test_weather_agent_abababab(reincarn8_cassette):");
     // The trace id in every name: a second test from the same agent overwrites nothing.
     expect(made.python.fileName).toBe("tests/test_weather_agent_abababab.py");

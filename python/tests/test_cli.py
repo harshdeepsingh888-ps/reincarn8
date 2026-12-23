@@ -181,7 +181,7 @@ def test_pull_writes_the_file_as_json_stringify_does(run, tmp_path: Path) -> Non
     assert result.stdout == "Saved trace 000000000000000000000000000000dd (1 span) to odd.json\n"
 
 
-def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, tmp_path: Path) -> None:
+def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, server: Server, tmp_path: Path) -> None:
     unauthorized = run("pull", TRACE_ID, REINCARN8_API_KEY="wrong")
     assert unauthorized.code == 1
     assert unauthorized.stderr == (
@@ -199,7 +199,7 @@ def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, t
         "Trace has no root span yet, so it cannot be replayed.\n"
     ))
     failed = run("pull", "00000000000000000000000000000500")
-    assert (failed.code, failed.stderr) == (1, "reincarn8: The server answered 500: boom\n")
+    assert (failed.code, failed.stderr) == (1, f"reincarn8: The server at {server.url} answered 500: boom\n")
     other = run("pull", "0000000000000000000000000000bad0")
     assert (other.code, other.stderr) == (1, (
         "reincarn8: The server's answer is not a cassette: "
@@ -430,12 +430,40 @@ def test_the_tree_is_drawn_as_the_recursive_version_drew_it(seed: int) -> None:
     assert _cli.render_tree(cassette) == old_render_tree(cassette), f"seed {seed}"
 
 
-def test_inspect_ends_when_spans_share_an_id(run, tmp_path: Path) -> None:
-    # B has A's id and A as its parent, so it is its own child: each id's children are drawn once.
+def test_the_tree_ends_when_spans_share_an_id() -> None:
+    # read_cassette rejects a shared id (see fixtures/cli-inspect-cases.json); render_tree is safe on its own: B has
+    # A's id and A as its parent, so it is its own child, and each id's children are drawn once.
     spans = [cli_span(1, None, "a", "agent"), cli_span(1, ROOT, "b", "tool")]
-    (tmp_path / "dup.json").write_text(json.dumps({**CASSETTE, "spans": spans}), encoding="utf-8")
-    result = run("inspect", "dup.json")
-    assert result.code == 0 and result.stdout.splitlines()[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+    assert _cli.render_tree({**CASSETTE, "spans": spans})[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+
+
+HELP_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-help-cases.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", HELP_CASES, ids=[case["name"] for case in HELP_CASES])
+def test_the_help_is_printed_where_the_shared_cases_say(run, case: dict[str, Any]) -> None:
+    # Both CLIs check these cases (packages/cli/test reads the same file): which arguments print the help, the same
+    # text as --help alone, and the exit code.
+    result = run(*case["argv"])
+    assert result.code == case["code"], result.stderr
+    if case["help"]:
+        assert (result.stdout, result.stderr) == (run("--help").stdout, "")
+    else:
+        assert result.stdout == ""
+
+
+INSPECT_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-inspect-cases.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", INSPECT_CASES, ids=[case["name"] for case in INSPECT_CASES])
+def test_inspect_prints_what_the_shared_cases_say(run, tmp_path: Path, case: dict[str, Any]) -> None:
+    # Both CLIs check these cases (packages/cli/test reads the same file): the tree, its depth cap, and the
+    # sentences for spans that share an id or never reach a root.
+    (tmp_path / "cassette.json").write_text(json.dumps(case["cassette"]), encoding="utf-8")
+    result = run("inspect", "cassette.json")
+    assert (result.code, result.stdout, result.stderr) == (
+        case["code"], case.get("stdout", ""), case.get("stderr", "")
+    )
 
 
 @pytest.mark.parametrize(("depth", "kinds"), [(2000, ("agent", "function")), (5000, ("function",))],
@@ -453,4 +481,45 @@ def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple
     lines = result.stdout.splitlines()
     assert result.code == 0 and len(lines) == depth + 1
     last = depth - 1
-    assert lines[-1] == " " * (3 * last) + f"`- {kinds[last % len(kinds)]}  level{last}  ok"
+    # Past MAX_DRAWN_DEPTH (32) levels, a line keeps 32 levels of drawing and says its depth.
+    assert lines[-1] == " " * 96 + f"`- [depth {last}] {kinds[last % len(kinds)]}  level{last}  ok"
+    assert max(len(line) for line in lines) < 140
+
+
+@pytest.mark.parametrize("seed", range(50))
+def test_pull_streams_the_file_as_js_stringify_writes_it(seed: int) -> None:
+    import io
+    import random
+
+    rng = random.Random(seed)
+    scalars = [None, True, False, 0, -0.0, 1e-7, 2**60, 1.5, "", "\u00e9", "\U0001F327", "\udc00", 'q"\\\n', "x" * 50]
+
+    def value(depth: int) -> Any:
+        roll = rng.random()
+        if depth > 6 or roll < 0.4:
+            return rng.choice(scalars)
+        if roll < 0.7:
+            return [value(depth + 1) for _ in range(rng.randrange(4))]
+        return {rng.choice(["a", "\u00e9", "k\"", "\udc00", str(n)]): value(depth + 1) for n in range(rng.randrange(4))}
+
+    for _ in range(20):
+        item = value(0)
+        out = io.StringIO()
+        _cli.write_js_json(out, item)
+        assert out.getvalue() == _cli.js_stringify(item)
+
+
+def test_pull_streams_a_large_file_in_pieces_with_the_same_text() -> None:
+    import io
+
+    class Writes(io.StringIO):
+        count = 0
+
+        def write(self, text: str) -> int:
+            self.count += 1
+            return super().write(text)
+
+    item = {"spans": [{"spanId": f"{n:016x}", "input": {"text": "\u00e9t\u00e9 " * 400}} for n in range(1500)]}
+    out = Writes()
+    _cli.write_js_json(out, item)
+    assert out.count >= 3 and out.getvalue() == _cli.js_stringify(item)

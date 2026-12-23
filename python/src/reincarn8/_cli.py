@@ -16,6 +16,7 @@ import urllib.error
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from ._atomic import write_atomic
 from ._cassette import urllib_cassette_fetch
 from ._version import SDK_VERSION
 
@@ -64,10 +65,12 @@ _PORT = re.compile(r"^\d{1,5}$")
 
 
 def parse_dotenv(text: str) -> dict[str, str]:
-    """A .env file's KEY=value lines, read as Node's util.parseEnv reads single-line entries: blank lines and
+    """A .env file's KEY=value lines, as the TypeScript CLI's parseDotEnv reads them too (fixtures/cli-dotenv-cases.json
+    holds the cases both run), close to Node's util.parseEnv for single-line entries: blank lines and
     # comments skipped, an `export ` prefix dropped, spaces around the key and value trimmed, a value in matching
     single, double or backtick quotes taken as is (\\n in double quotes is a newline), and an unquoted value
-    ending at a #. A later line wins. A quoted value that spans lines is not read."""
+    ending at a #. A later line wins. A quoted value is read on its own line only: one that spans lines keeps its
+    opening quote, and its other lines are skipped."""
     found: dict[str, str] = {}
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = _EXPORT.sub("", line.strip())
@@ -198,6 +201,56 @@ def _container(start: str, items: list[str], end: str, indent: str | None, depth
     return f"{start}\n{inner}" + f",\n{inner}".join(items) + f"\n{indent * depth}{end}"
 
 
+def write_js_json(handle: Any, value: Any, indent: str = "  ") -> None:
+    """Writes JSON.stringify(value, null, 2) for parsed JSON to `handle`, the same text js_stringify returns,
+    without building it: depth first with a stack, in pieces of about 1 MB. A large cassette's text is several
+    times its size again while js_stringify joins it, level by level."""
+    pieces: list[str] = []
+    size = 0
+
+    def put(text: str) -> None:
+        nonlocal size
+        pieces.append(text)
+        size += len(text)
+        if size >= 1 << 20:
+            handle.write("".join(pieces))
+            pieces.clear()
+            size = 0
+
+    # Each open container: its items' iterator, its depth, whether it is an object, whether an item was written.
+    stack: list[list[Any]] = []
+
+    def start(item: Any, depth: int) -> None:
+        if isinstance(item, (list, dict)) and item:
+            put("{" if isinstance(item, dict) else "[")
+            stack.append([iter(item.items() if isinstance(item, dict) else item), depth, isinstance(item, dict), False])
+        elif isinstance(item, (list, dict)):
+            put("{}" if isinstance(item, dict) else "[]")
+        else:
+            put(js_stringify(item, indent))
+
+    start(value, 0)
+    while stack:
+        frame = stack[-1]
+        entries, depth, is_object, written = frame
+        entry = next(entries, _END)
+        if entry is _END:
+            stack.pop()
+            put(f"\n{indent * depth}{'}' if is_object else ']'}")
+            continue
+        put(f"{',' if written else ''}\n{indent * (depth + 1)}")
+        frame[3] = True
+        if is_object:
+            key, entry = entry
+            put(f"{_js_string(key)}: ")
+        start(entry, depth + 1)
+    if pieces:
+        handle.write("".join(pieces))
+
+
+_END = object()
+
+
 def js_text(value: Any) -> str:
     """What `${value}` prints in JavaScript, for a parsed JSON value."""
     if value is UNDEFINED:
@@ -239,7 +292,39 @@ def read_cassette(value: Any) -> dict[str, Any] | str:
     for index, span in enumerate(spans):
         if not isinstance(span, dict) or not all(isinstance(span.get(key), str) for key in ("spanId", "name", "kind")):
             return f"span {index} has no spanId, name or kind"
-    return value
+    return _tree_problem(spans) or value
+
+
+#: Ids a "never reaches a root" sentence lists before "and N more".
+MAX_LISTED_IDS = 3
+
+
+def _tree_problem(spans: list[dict[str, Any]]) -> str | None:
+    """A sentence when the spans cannot be drawn as a tree: an id two spans share (named by the 1-based positions of
+    its first two spans), or spans whose parent chain never reaches a root, because the parents form a cycle."""
+    first: dict[str, int] = {}
+    for position, span in enumerate(spans, 1):
+        seen = first.setdefault(span["spanId"], position)
+        if seen != position:
+            return f"span id {js_stringify(span['spanId'], None)} appears twice (spans {seen} and {position})"
+    children: dict[str | None, list[str]] = {}
+    for span in spans:
+        parent = span.get("parentSpanId")
+        children.setdefault(parent if isinstance(parent, str) and parent in first else None, []).append(span["spanId"])
+    reached: set[str] = set()
+    stack = list(children.get(None, []))
+    while stack:
+        span_id = stack.pop()
+        reached.add(span_id)
+        stack.extend(children.get(span_id, []))
+    stranded = [span["spanId"] for span in spans if span["spanId"] not in reached]
+    if not stranded:
+        return None
+    listed = ", ".join(js_stringify(span_id, None) for span_id in stranded[:MAX_LISTED_IDS])
+    more = f" and {len(stranded) - MAX_LISTED_IDS} more" if len(stranded) > MAX_LISTED_IDS else ""
+    if len(stranded) == 1:
+        return f"1 span never reaches a root (its parent chain is a cycle): {listed}"
+    return f"{len(stranded)} spans never reach a root (their parents form a cycle): {listed}{more}"
 
 
 def slug(text: Any) -> str:
@@ -283,23 +368,32 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
     ]
 
     # Depth first, in order, with a stack: a deep recording would exceed Python's recursion limit. Each span id's
-    # children are drawn once, so spans that share an id cannot draw each other forever.
+    # children are drawn once, so spans that share an id cannot draw each other forever (read_cassette rejects
+    # them; this keeps render_tree safe on its own). The drawing stops at MAX_DRAWN_DEPTH levels: a deeper span
+    # keeps that much of its prefix and says its depth instead.
     roots = children.get(None, [])
     expanded: set[str] = set()
-    stack = [(root, "", index == len(roots) - 1) for index, root in reversed(list(enumerate(roots)))]
+    stack = [(root, "", index == len(roots) - 1, 0) for index, root in reversed(list(enumerate(roots)))]
     while stack:
-        span, prefix, last = stack.pop()
+        span, prefix, last, depth = stack.pop()
         model = span.get("model")
         shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
+        shown_depth = f"[depth {depth}] " if depth > MAX_DRAWN_DEPTH else ""
         lines.append(
-            f"{prefix}{'`- ' if last else '|- '}{span['kind']}  {span['name']}{shown_model}  "
+            f"{prefix}{'`- ' if last else '|- '}{shown_depth}{span['kind']}  {span['name']}{shown_model}  "
             f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
         )
         kids = [] if span["spanId"] in expanded else children.get(span["spanId"], [])
         expanded.add(span["spanId"])
-        below = f"{prefix}{'   ' if last else '|  '}"
-        stack.extend((child, below, index == len(kids) - 1) for index, child in reversed(list(enumerate(kids))))
+        below = f"{prefix}{'   ' if last else '|  '}"[: 3 * MAX_DRAWN_DEPTH]
+        stack.extend(
+            (child, below, index == len(kids) - 1, depth + 1) for index, child in reversed(list(enumerate(kids)))
+        )
     return lines
+
+
+#: The levels inspect draws; a deeper span is drawn at this indentation, with "[depth N] " (roots are depth 0).
+MAX_DRAWN_DEPTH = 32
 
 
 # -- arguments, as Node's parseArgs reads them (strict) ------------------------------------------------------------
@@ -404,6 +498,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         body: Any = parse_json(text)
     except ValueError:
         body = UNDEFINED
+    text = ""  # the parsed body is what is written: the raw text is not kept beside it
     if not 200 <= status < 300:
         message = _server_error(body, "message")
         if status == 401:
@@ -420,7 +515,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
                 f"{message or 'the server gave no reason'}",
                 FAILED,
             )
-        raise CliError(f"The server answered {status}{f': {message}' if message else ''}", FAILED)
+        raise CliError(f"The server at {base_url} answered {status}{f': {message}' if message else ''}", FAILED)
     cassette = read_cassette(body)
     if isinstance(cassette, str):
         raise CliError(f"The server's answer is not a cassette: {cassette}", FAILED)
@@ -431,8 +526,12 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     )
     try:
         os.makedirs(os.path.dirname(os.path.abspath(file)), exist_ok=True)
-        with open(file, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(js_stringify(body) + "\n")
+        # Written beside the file and renamed over it, so a failed write leaves the old cassette whole.
+        def produce(handle: Any) -> None:
+            write_js_json(handle, body)
+            handle.write("\n")
+
+        write_atomic(file, produce)
     except (OSError, ValueError) as error:
         raise CliError(f"Could not write {file}: {_os_reason(error)}", FAILED) from None
     count = len(cassette["spans"])
@@ -470,6 +569,17 @@ def _show(text: str) -> str:
     return _LONE_SURROGATE.sub("\ufffd", text)
 
 
+def _asks_for_help(args: Sequence[str]) -> bool:
+    """Whether a command's arguments ask for the help: --help or -h before any `--` (after it, they are positional
+    arguments, such as a file name)."""
+    for arg in args:
+        if arg == "--":
+            return False
+        if arg in ("--help", "-h"):
+            return True
+    return False
+
+
 def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
@@ -479,7 +589,7 @@ def main(
     env = with_dot_env(os.environ, os.getcwd()) if env is None else env
     command, rest = (argv[0], argv[1:]) if argv else (None, [])
     try:
-        if command in (None, "--help", "-h", "help"):
+        if command in (None, "--help", "-h", "help") or (command in ("pull", "inspect") and _asks_for_help(rest)):
             sys.stdout.write(HELP)
             return USAGE if command is None else OK
         if command in ("--version", "-v"):

@@ -2,8 +2,10 @@
 
 [![CI](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml)
 
-Reincarn8 is a **replay-first debugger for AI agents**. It works with any
-agent framework, and TypeScript comes first.
+Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI and
+Anthropic calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
+CrewAI, Mastra, Pydantic AI and more ([the list](docs/INTEGRATIONS.md)); traces from any OpenTelemetry
+exporter can be viewed.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
 > for the steps before it.
@@ -46,6 +48,12 @@ You need:
 - Node.js 20.19 or later on the 20 line, or 22.12 or later (`^20.19.0 || >=22.12.0`);
 - PostgreSQL 16: Docker can run it, or use your own.
 
+> **Windows PowerShell:** if `npm` stops with "npm.ps1 cannot be loaded because running scripts is disabled on this
+> system", PowerShell's default execution policy is blocking npm's PowerShell wrapper. Either run
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (it changes a Windows setting for your user, letting local
+> scripts run), or run the commands in cmd, or type `npm.cmd` instead of `npm`. The same policy blocks a virtual
+> environment's `Activate.ps1`, which is why the Python examples call `.venv\Scripts\python.exe` directly.
+
 The example agent uses a scripted model, so no model API key is needed. Clone the repository, then run
 every command from its root:
 
@@ -69,8 +77,9 @@ cd reincarn8
    docker compose up -d --wait
    ```
 
-   Already running PostgreSQL 16? Create an empty database with `createdb reincarn8` (or use any empty
-   database) and skip Docker.
+   Already running PostgreSQL 16? Create an empty database with `createdb -U postgres reincarn8` (or use any
+   empty database) and skip Docker. On Windows, `createdb` is in PostgreSQL's `bin` folder, which is usually not on
+   your `PATH`: run it from there, or create the database with psql or pgAdmin.
 
 2. **Create your `.env`** (on Windows: `copy .env.example .env`):
 
@@ -91,6 +100,10 @@ cd reincarn8
 
    (Or skip `npm run db:migrate` and start the server in step 4 with `MIGRATE_ON_START=1`, which applies
    the migrations as it starts.)
+
+   `npm install` may end with a low-severity audit notice. It is about a build tool's development server, which
+   Reincarn8's build never starts, so there is no need to run `npm audit fix` (it would rewrite
+   `package-lock.json`).
 
 4. **Start the server** on port 4000:
 
@@ -351,11 +364,14 @@ const result = await r8.replay(
     sourceTraceId: "<trace id>",
     fromSpanId: "<span id>",
   },
-  () => runMyAgent(question),
+  // TODO: your agent's entry point, called as the recorded run was.
+  () => runAgent(),
 );
-await r8.flush();
 console.log(result.traceId, result.divergences);
 ```
+
+A short script that exits right after should `await r8.flush()` first, so
+the replay's spans are sent.
 
 Wrap anything with side effects (email, payments, writes) as kind `"tool"`:
 tools are served before the replay point, and after it a tool call with a
@@ -593,6 +609,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
+| `GET /v1/pricing` | API key | The prices costs are estimated from |
 | `GET /health` | none | Liveness check |
 | `GET /healthz` | none | Readiness check: whether the server reaches its database |
 | `GET /`, `/connect`, `/traces/...`, `/diff` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
@@ -613,7 +630,7 @@ Every field, limit and status code is in
 | `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
-| `REINCARN8_PERF` | unset | With `1`, the server's 2,000-span diff timing test holds its strict bound, a 300 ms median, instead of the default 2,000 ms. Use it on a quiet machine |
+| `REINCARN8_PERF` | unset | With `1`, the timing tests also hold their absolute bounds: the server's 2,000-span diff a 300 ms median instead of 2,000 ms, and the linear-time checks of the SDK and the server their time limits as well as their growth ratio. It also runs the server test that lists 50 traces of 2,000 spans in under 300 ms, skipped otherwise. Use it on a quiet machine |
 | `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
 | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
@@ -749,7 +766,7 @@ it delegates to the right package.
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
 | `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
-| `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
+| `scripts/` | `with-env.mjs` (set variables portably in npm scripts), `pack-test.mjs`, `self-host-smoke.mjs` (`npm run self-host:smoke`), `capture-demo.mjs` (`npm run demo:capture`, the README's screenshots and GIF) and `test-wiring.test.mjs` (every test file is run by its workspace's test script) |
 | `docs/` | The vision, the ingestion contract, replay, testing, the integrations and their guides, releasing, and screenshots |
 
 The server source is under `packages/server/src/`.
@@ -757,7 +774,10 @@ The server source is under `packages/server/src/`.
 | Path | Contents |
 | --- | --- |
 | `modules/tracing/` | Span validation, ingestion, trace queries, tree building, cursors, cassettes, the trace diff |
-| `modules/auth/` | API keys and the bearer-token middleware |
+| `modules/auth/` | API keys, the first key, and the bearer-token middleware |
+| `modules/otlp/` | `POST /otlp/v1/traces`: OTLP JSON and protobuf, converted to spans |
+| `modules/pricing/` | The price table, your own prices file, and cost estimates |
+| `modules/retention/` | Deleting traces older than `REINCARN8_RETENTION_DAYS` |
 | `middleware/` | The shared JSON error handler |
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |

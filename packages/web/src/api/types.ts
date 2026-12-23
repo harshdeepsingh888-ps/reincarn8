@@ -216,7 +216,8 @@ export interface ListTracesParams {
 // GET /v1/diff?base=&head=
 
 export type DiffRelation = "replay" | "unrelated";
-export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped";
+/** not_run: in a replay, a recorded span the run stopped before (a server before it never sends it). */
+export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped" | "not_run";
 export type DiffChange = "name" | "status" | "error" | "input" | "output" | "model";
 
 /** One side of a diff row: a span without payloads. */
@@ -273,6 +274,7 @@ export interface TraceDiff {
   base: TraceSummary;
   head: TraceSummary;
   summary: {
+    /** A server before not_run has no not_run count: read it as 0. */
     counts: Record<DiffState, number>;
     totals: { base: DiffNumbers; head: DiffNumbers; delta: DiffNumbers };
     saved: DiffNumbers | null;

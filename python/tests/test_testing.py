@@ -71,7 +71,9 @@ def test_record_modes(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(CassetteMismatch, match=r"- input_mismatch: The tool \"lookup\" call") as raised:
         cassette_test(agent, path, reincarn8=r8, name="changed input")
     assert raised.value.result.divergences[0].name == "lookup"
-    report = json.loads((reports / "changed_input.json").read_text("utf-8"))
+    # A report is named as a cassette is (cassette_file_name): the space is replaced, so the name is hashed.
+    report = json.loads((reports / f"{cassette_file_name('changed input')}.json").read_text("utf-8"))
+    assert cassette_file_name("changed input").startswith("changed_input-")
     assert report["replay"]["divergences"][0]["region"] == "before"
 
 
@@ -474,7 +476,10 @@ def test_a_changed_input_still_fails_as_a_divergence(tmp_path) -> None:
     state["city"] = "Berlin"
     with pytest.raises(CassetteMismatch) as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
-    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch: The tool")
+    assert str(raised.value).startswith(
+        'the replay did not follow the cassette (input_mismatch at the tool "lookup" call, step 1 of 1):\n'
+        "- input_mismatch: The tool"
+    )
     assert raised.value.__cause__ is None
 
 
@@ -490,7 +495,8 @@ def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> N
 
 
 def build_chatty(r8, state: dict) -> object:
-    """Ten turns of an llm call and a tool call. From turn state["edit"] on, the system prompt is edited."""
+    """Ten turns (or state["turns"]) of an llm call and a tool call. From turn state["edit"] on, the system prompt is
+    edited."""
 
     @r8.span(kind="llm")
     def chat(messages: list) -> dict:
@@ -503,7 +509,7 @@ def build_chatty(r8, state: dict) -> object:
     @r8.trace("agent")
     def agent() -> str:
         messages = [{"role": "system", "content": "You are a helper"}, {"role": "user", "content": "Umbrella?"}]
-        for turn in range(10):
+        for turn in range(state.get("turns", 10)):
             if turn == state.get("edit"):
                 messages[0] = {"role": "system", "content": "You are a careful helper"}
             reply = chat(messages)
@@ -542,7 +548,8 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
         'the recording: at [0][0].content, recorded "You are a helper" vs now "You are a careful helper"'
     )
     assert str(error) == (
-        f"the replay did not follow the cassette:\n- input_mismatch: {cause}\n- then the run stopped: {stopped}"
+        f'the replay did not follow the cassette (input_mismatch at the {nth} llm "chat" call, step {step} of 20):\n'
+        f"- input_mismatch: {cause}\n- then the run stopped: {stopped}"
     )
     # The exception the run raised at that call says the same.
     assert str(error.result.outcome.error) == cause
@@ -556,6 +563,105 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     replayed = report["replay"]["divergences"][0]
     assert (replayed["path"], replayed["recorded"]) == ("[0][0].content", '"You are a helper"')
     assert report["failure"] == f"input_mismatch: {cause}"
+
+
+def test_a_report_says_what_it_is_and_lists_at_most_50_divergences_with_their_count(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r8, _ = make_trace()
+    state: dict = {"turns": 40}  # 80 calls
+    path = tmp_path / "long.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all", name="recorded")
+    recorded = json.loads((reports / "recorded.json").read_text("utf-8"))
+    assert list(recorded)[:2] == ["format", "version"]
+    assert (recorded["format"], recorded["version"]) == ("reincarn8.cassette-report", 1)
+    assert (recorded["divergences"], recorded["divergenceCount"]) == ([], 0)
+
+    state["edit"] = 0
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none", name="diverged")
+    report = json.loads((reports / "diverged.json").read_text("utf-8"))
+    total = len(raised.value.result.divergences)
+    assert total == 80  # the changed call, then the 79 the run never made
+    for fields in (report, report["replay"]):
+        assert len(fields["divergences"]) == 50 and fields["divergenceCount"] == total
+        keys = list(fields)
+        assert keys[keys.index("divergences") + 1] == "divergenceCount"
+    assert report["divergences"][0]["kind"] == "input_mismatch"
+    # Only the report is cut: the result, its JSON and the failures keep every divergence.
+    assert len(raised.value.result.to_json()["divergences"]) == len(raised.value.failures) == total
+
+
+def header(error: BaseException) -> str:
+    return str(error).split("\n", 1)[0]
+
+
+def test_the_header_says_the_run_stopped_when_it_ended_before_the_recorded_calls(tmp_path) -> None:
+    r8, _ = make_trace()
+    path = tmp_path / "chatty.json"
+    cassette_test(build_chatty(r8, {"turns": 3}), path, reincarn8=r8, record="all")
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, {"turns": 1}), path, reincarn8=r8, record="none")
+    assert header(raised.value) == (
+        'the replay did not follow the cassette (the run stopped before the 2nd llm "chat" call):'
+    )
+
+
+def test_the_header_names_a_new_call_and_a_renamed_root(tmp_path) -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> str:
+        return city
+
+    @r8.span(kind="tool")
+    def alert(city: str) -> str:
+        return city
+
+    def agent(name: str, extra: bool):
+        def run() -> str:
+            with r8.trace(name):
+                lookup("Oslo")
+                if extra:
+                    alert("Oslo")
+                return "done"
+        return run
+
+    path = tmp_path / "agent.json"
+    cassette_test(agent("weather", False), path, reincarn8=r8, record="all")
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(agent("weather", True), path, reincarn8=r8, record="none")
+    assert header(raised.value) == (
+        'the replay did not follow the cassette (unexpected_call at a new tool "alert" call):'
+    )
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(agent("forecast", False), path, reincarn8=r8, record="none")
+    assert header(raised.value) == "the replay did not follow the cassette (name_mismatch at the root):"
+
+
+def test_the_header_names_the_first_failed_check_cut_to_160_code_points(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build(r8, state), path, reincarn8=r8, record="all")
+    never = satisfies("it rains", lambda run: False)
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build(r8, state), path, reincarn8=r8, record="none", name="w", expect=[never])
+    assert header(raised.value) == f"w: the replay of {path} does not meet its expectations (it rains):"
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build(r8, state), path, reincarn8=r8, record="none", name="w",
+                      expect=[output_equals("snow"), never, satisfies("it snows", lambda run: False)])
+    assert header(raised.value) == (
+        f"w: the replay of {path} does not meet its expectations "
+        "(the output equals the expected value, and 2 more checks):"
+    )
+    accent = "\u00e9"  # one code point, two UTF-8 bytes
+    long = satisfies(accent * 200, lambda run: False)
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build(r8, state), path, reincarn8=r8, record="none", name="w", expect=[long])
+    assert header(raised.value) == f"w: the replay of {path} does not meet its expectations ({accent * 160}\u2026):"
 
 
 def test_skipped_calls_keep_their_own_lines_and_the_cap_applies_after_folding(tmp_path) -> None:

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { cassetteFileName } from "../src/replay/file-name";
 import * as messages from "../src/replay/messages";
 import type { JsonValue } from "../src/types";
 
@@ -80,6 +81,10 @@ const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
   no_span_to_replay_from: ([traceId, spanId]) => messages.noSpanToReplayFromMessage(text(traceId), text(spanId)),
   unservable_line: ([kind, name, spanId, reason]) =>
     messages.unservableLine(text(kind), text(name), text(spanId), text(reason)),
+  divergence_cause: ([kind, spanKind, name, nth, step, total]) =>
+    messages.divergenceCause(text(kind), text(spanKind), text(name), countOrNull(nth), countOrNull(step), countOrNull(total)),
+  expectations_cause: ([description, more]) => messages.expectationsCause(text(description), count(more)),
+  cassette_file_name: ([name]) => cassetteFileName(text(name)),
 };
 
 for (const { name, message, args, expected } of cases) {

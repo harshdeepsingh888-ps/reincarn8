@@ -41,11 +41,22 @@ npm install @reincarn8/sdk
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set
+it in the shell that runs your code. The SDK reads its settings from the environment only, never from a `.env` file:
+the key you saved in the root `.env` in that quickstart is read only by the example scripts.
+
+bash:
 
 ```bash
 export REINCARN8_API_KEY="at_..."
 export REINCARN8_BASE_URL="http://127.0.0.1:4000"   # the default
+```
+
+PowerShell:
+
+```powershell
+$env:REINCARN8_API_KEY = "at_..."
+$env:REINCARN8_BASE_URL = "http://127.0.0.1:4000"   # the default
 ```
 
 In your project, with the SDK installed as above, install the OpenAI SDK and `tsx`, and set your OpenAI key:
@@ -53,7 +64,7 @@ In your project, with the SDK installed as above, install the OpenAI SDK and `ts
 ```bash
 npm install openai
 npm install --save-dev tsx
-export OPENAI_API_KEY="sk-..."
+export OPENAI_API_KEY="sk-..."        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
 ```
 
 Save this as `quickstart.ts` and run it with `npx tsx quickstart.ts`:
@@ -371,7 +382,13 @@ Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
   `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`,
   `missing_call` or `replay_point_not_reached`), `region` (a
   `ReplayDivergenceRegion`: `"before"`, `"point"` or `"after"`), `name`,
-  `spanKind`, `spanId?`, `sourceSpanId?` and `message`.
+  `spanKind`, `spanId?`, `sourceSpanId?` and `message`. An
+  `input_mismatch` whose inputs can both be shown also has `path?` (the JSON
+  path where they first differ, `""` for the whole value; an `r8.wrap`
+  call's input is its list of arguments, so the path starts at the
+  argument's index), `recorded?` and `replayed?` (each side's value there,
+  as canonical JSON cut to 120 code points, `"(absent)"` for a key or
+  element only the other side has).
 
 ### `r8.record(fn)`
 
@@ -777,17 +794,17 @@ mutates its arguments records them as they were when it was called. A
 ends. Attributes are read when the span ends.
 
 A value over `maxPayloadBytes` is replaced by
-`{ "reincarn8.truncated": true, limitBytes, preview }`. The span then lists
-the field in its `reincarn8.truncated_fields` attribute.
+`{ "reincarn8.truncated": true, limitBytes, sha256, preview }`. `sha256` is
+the hash of the whole value, which lets a replay check that input; it is
+left out when the value's JSON is over 8 times `maxPayloadBytes`, since
+hashing it would take seconds. The span then lists the field in its
+`reincarn8.truncated_fields` attribute.
 
 Text fields are cut to the server's limits:
 
 - names: 1024 characters;
 - model, provider and error type: 256 characters;
 - error message: 32,768 characters.
-
-Inputs are serialized when the span ends. If you change an input object
-while its span runs, the span records the changed object.
 
 ## Problems
 

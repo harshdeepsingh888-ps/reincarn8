@@ -12,17 +12,32 @@ from any step, without paying again for the steps before it.
 ## Install
 
 The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
-from a clone of this repository, from the repository root:
+from a clone of this repository into a virtual environment, from the repository root.
 
-```bash
-pip install ./python
+PowerShell:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install ./python
 ```
 
-Add `-e` (`pip install -e ./python`) to install it in editable mode. [Development](#development) installs
-`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub:
+bash (Linux, macOS, Git Bash):
 
 ```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
+python3 -m venv .venv && .venv/bin/python -m pip install ./python
+```
+
+The commands name the environment's Python rather than a bare `python` or `pip`: on Windows, `python` may be the
+Microsoft Store's placeholder ("Python was not found") even where `py` and `pip` work, and calling
+`.venv\Scripts\python.exe` needs no `Activate.ps1`, which PowerShell's default execution policy blocks. In this README,
+`python` means that Python: `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere.
+
+Add `-e` (`-m pip install -e ./python`) to install it in editable mode. [Development](#development) installs
+`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub, into an
+environment made the same way:
+
+```bash
+python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
 `reincarn8.__version__` is the SDK's version (also exported as `SDK_VERSION`, the same value, as in the TypeScript
@@ -32,7 +47,24 @@ SDK).
 
 This needs a running server and its API key (see the
 [main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
-`openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
+`openai` package (`python -m pip install openai`) and an OpenAI API key.
+
+The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
+in the main README's quickstart is read only by the example scripts. Set both keys in the shell that runs your code.
+
+PowerShell:
+
+```powershell
+$env:REINCARN8_API_KEY = "at_..."
+$env:OPENAI_API_KEY = "sk-..."
+```
+
+bash:
+
+```bash
+export REINCARN8_API_KEY=at_...
+export OPENAI_API_KEY=sk-...
+```
 
 ```python
 import os
@@ -231,7 +263,7 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
   or `replay_point_not_reached`. An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
   and where the inputs first differ; `path`, `recorded` and `replayed` hold that, and are `None` otherwise. A
   wrapped function's input is its list of arguments, so the path starts at the argument's index.
-  [docs/REPLAY.md](../docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
+  [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
   server and the TypeScript SDK give them.
 - **Printing** a `ReplayResult`, `RecordResult` or `CassetteRun` gives a one-line summary; `to_json()` and the
   fields have everything.
@@ -274,7 +306,7 @@ print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.a
 - After each attempt it waits up to 30 seconds for that attempt's replay trace to be sent, so a long run's attempts
   don't push each other's spans out of the queue.
 
-How it picks the candidates and the failure point: [docs/REPLAY.md](../docs/REPLAY.md#find-where-it-broke).
+How it picks the candidates and the failure point: [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#find-where-it-broke).
 
 ## Record and cassette tests
 
@@ -308,7 +340,7 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
   returned and which tools it called. There are also `output_equals`, `tool_not_called` and `satisfies`, all in
   `reincarn8.testing`. Divergences still fail.
-- **The full reference** is [docs/TESTING.md](../docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
+- **The full reference** is [docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
   returns, the fixture (`CassetteRunner`, `cassette_path_for`), the record modes and the outcome checks.
 
 ## OpenAI Agents SDK
@@ -501,7 +533,7 @@ print(await ask("Do I need an umbrella in Oslo?"))
   (`trace_llama_index_tools([...], reincarn8=r8, rerun=["remember_city"])`): it runs in every replay, so keep outside
   calls out of it. `live_tools` does not run it before the replay point.
 
-The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
+The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/LLAMA_INDEX.md).
 
 ## Microsoft Agent Framework
 
@@ -547,7 +579,7 @@ print(await ask("Do I need an umbrella in Oslo?"))
 - **Streaming:** read the answer from `await stream.get_final_response()`; with `OpenAIChatClient`, joining every
   update's text doubles it.
 
-The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](../docs/AGENT_FRAMEWORK.md).
+The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGENT_FRAMEWORK.md).
 
 ## Claude Agent SDK
 
@@ -596,22 +628,22 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
   uuid>` and `fork_session=True`: it branches the session from that message and runs live from there. Playing a whole
   recorded run back, with no CLI, so your code around the agent can be tested offline, is planned.
 - **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any OTLP trace does
-  ([docs/OTLP.md](../docs/OTLP.md)): it can be viewed, and it cannot be replayed.
+  ([docs/OTLP.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md)): it can be viewed, and it cannot be replayed.
 
 ## Other frameworks
 
 Each has a doc of its own, with an example:
 
 - **Google ADK:** `LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))`, with
-  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](../docs/ADK.md).
+  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
 - **CrewAI:** `wrap_crewai_llm(LLM("openai/gpt-4.1"), reincarn8=r8)` and
-  `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](../docs/CREWAI.md).
+  `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/CREWAI.md).
 - **Pydantic AI:** `Agent(model, tools=[get_weather], capabilities=[trace_pydantic_ai_tools(reincarn8=r8)])`. See
-  [docs/PYDANTIC_AI.md](../docs/PYDANTIC_AI.md).
+  [docs/PYDANTIC_AI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/PYDANTIC_AI.md).
 - **Agno:** `Agent(..., tool_hooks=[agno_tool_hook(reincarn8=r8)])`, and `raise_agno_error(agent.run(...))`, which
-  raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](../docs/AGNO.md).
+  raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGNO.md).
 
-Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](../docs/INTEGRATIONS.md).
+Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/INTEGRATIONS.md).
 
 ## Command line
 
@@ -619,25 +651,41 @@ Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](../d
 is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
 flags, output and exit codes.
 
-```bash
-python -m reincarn8 pull <traceId> [-o <file>]
-python -m reincarn8 inspect <file>
-python -m reincarn8 --help
-python -m reincarn8 --version
+PowerShell, with the environment from [Install](#install):
+
+```powershell
+.venv\Scripts\python.exe -m reincarn8 pull <traceId> [-o <file>]
+.venv\Scripts\python.exe -m reincarn8 inspect <file>
+.venv\Scripts\python.exe -m reincarn8 --help
+.venv\Scripts\python.exe -m reincarn8 --version
 ```
 
-- **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help; with no
-  command at all, the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
+bash:
+
+```bash
+.venv/bin/python -m reincarn8 pull <traceId> [-o <file>]
+.venv/bin/python -m reincarn8 inspect <file>
+.venv/bin/python -m reincarn8 --help
+.venv/bin/python -m reincarn8 --version
+```
+
+- **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
+  `--help` or `-h` after `pull` or `inspect` (before a `--`, after which it is an argument); with no command at all,
+  the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
   since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
   It reads both from the shell, or else from the `.env` in the current folder (only these keys and `PORT`; a value
   set in the shell wins). Without `REINCARN8_BASE_URL`, the server is `http://127.0.0.1:<PORT>`, or port 4000 when
   `PORT` is unset or not a port. It reads single-line `KEY=value` entries, with an optional `export `, quotes and
-  `#` comments; unlike the TypeScript CLI (Node's parser), it does not read a quoted value that spans lines. It
+  `#` comments, exactly as the TypeScript CLI reads them (a quoted value that spans lines keeps its opening quote,
+  and its other lines are skipped). It
   writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
-  and to replay with `cassette_test`.
+  and to replay with `cassette_test`. It is written whole or not at all: to `.<name>.<pid>.tmp` beside the file,
+  then renamed over it, so a failed or interrupted pull (Ctrl-C included) leaves the file that was there. A process
+  killed with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old file is intact, and the `.tmp`
+  can be deleted.
 - **`inspect`** prints the tree:
 
   ```text
@@ -648,6 +696,11 @@ python -m reincarn8 --version
      |- tool  get_weather  error
      `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
   ```
+
+  The drawing stops at 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind. A
+  cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a
+  root because their parents form a cycle is not drawn: `inspect` says so and exits `1`. Both CLIs print the same
+  text for the cases in `fixtures/cli-inspect-cases.json`.
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a

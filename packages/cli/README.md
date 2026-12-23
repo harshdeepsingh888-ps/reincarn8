@@ -39,8 +39,8 @@ npx reincarn8 --version
 ```
 
 - `-o <file>` is short for `--output <file>`.
-- `--help` (or `-h`, or `help`) prints the help. With no command at all, the help is printed and the exit code is
-  `2`.
+- `--help` (or `-h`, or `help`) prints the help, and so does `--help` or `-h` after `pull` or `inspect` (before a
+  `--`, after which it is an argument). With no command at all, the help is printed and the exit code is `2`.
 - `--version` (or `-v`) prints this package's version.
 
 A folder install puts `reincarn8` in `node_modules/.bin`, not on your `PATH`: run it with `npx`, or from an npm
@@ -66,6 +66,12 @@ folder (only these keys; a value set in the shell wins):
 Use `-o` to name another file. The file is pretty JSON with LF line
 endings, ready to commit and to replay with `cassetteTest` from
 `@reincarn8/sdk/testing`.
+
+The file is written whole or not at all: to `.<name>.<pid>.tmp` beside it,
+then renamed over it. A failed pull leaves the file that was there, and so
+does Ctrl-C or SIGTERM while it writes (exit 130 or 143). A process killed
+with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old
+file is intact, and the `.tmp` can be deleted.
 
 ### inspect
 

@@ -25,22 +25,44 @@ test("the weather agent", async () => {
 });
 ```
 
+In Python, with pytest:
+
+```python
+from reincarn8.testing import cassette_test
+
+def test_weather_agent():
+    run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
+    assert "umbrella" in run.value.lower()
+
+def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
+    assert reincarn8_cassette(lambda: agent("Umbrella?")).value
+```
+
 1. **Record once.** Run the test with `REINCARN8_RECORD=missing`. The run
    is live: it calls your real model and tools. Its first trace is written
    to the cassette file.
 2. **Commit the cassette.**
 3. **Test.** Every later run, in CI too, replays the cassette offline. It
-   fails with a `CassetteTestError` that lists every difference:
+   fails with a `CassetteTestError` that lists the differences:
    - **A divergence before the replay point:**
      - a call whose input changed (`input_mismatch`, naming the span);
      - a call the recording does not have (`unexpected_call`);
      - a recorded call the run no longer makes (`missing_call`).
-   - **Another outcome:** the recorded root span succeeded and the replayed
+   - **Another outcome** (TypeScript; the Python SDK gets the same check
+     next): the recorded root span succeeded and the replayed
      one failed, or the other way round, or the two failed with another
      error name or message.
-   - **Another output:** the root span's output differs, compared as
+   - **Another output** (TypeScript; the Python SDK gets the same check
+     next): the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
      `compareOutput: false`.
+
+   The recorded calls a run never reached, because it stopped or ended
+   first, are one line (`then the run stopped: the recording's 195 later
+   calls were not made (…)`), and the message lists at most 20 lines, then
+   how many more there are. The error's `failures` keeps every one.
+   [When a replay or cassette test fails](REPLAY.md#when-a-replay-or-cassette-test-fails)
+   says what each message means and what to do.
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
@@ -52,20 +74,13 @@ Send the model a window of recent messages, or keep such tests to short
 runs. Lowering `maxPayloadBytes` (`max_payload_bytes`) is no fix: a call
 whose output was cut cannot be served.
 
-A divergence stops the run at the call that diverged. That call never runs
-live, and neither does any later model, tool or retrieval call of the run:
-each throws the same `ReplayDivergenceError`, with a message that says it
-was not run. So a failing test stays offline, and a framework's retry of the
-diverged call can't be served the next recorded call and pass. See
-[REPLAY.md](REPLAY.md#concepts).
+A divergence stops the run at the call that diverged: no later model, tool
+or retrieval call runs, so a failing test stays offline (see
+[REPLAY.md](REPLAY.md#concepts)).
 
-A call that failed in the recording fails again in the replay, as the same
-kind of error where the SDK can rebuild it (the provider client's error
-class, the AI SDK's `APICallError`, a Python built-in exception). When a
-framework retried it live and each attempt was recorded as its own call
-(the AI SDK's `maxRetries`, for one), the replay retries it the same way,
-each attempt served from its recording.
-See [recorded failures](REPLAY.md#a-call-that-failed-in-the-recording).
+A call that failed in the recording fails again in the replay, each recorded
+retry served in turn: see
+[recorded failures](REPLAY.md#a-call-that-failed-in-the-recording).
 
 `cassetteTest` is a plain async function that throws. It works the same
 under `node:test`, vitest and jest. Its options are a `CassetteTestOptions`:
@@ -162,10 +177,19 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 `output_equals`, `output_matches` (a string, or a compiled `re` pattern),
 `tool_called(name, times=)`, `tool_not_called` and `satisfies`. Only
 `acassette_test` awaits an async check. Python has no outcome or output
-comparison of its own: a run that raises fails the test with its error, and
+comparison yet: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its message lists the divergences as
+`allow_divergences=True`. Its first line says the cause in parentheses, so
+pytest's one-line summary names it: `the replay did not follow the cassette
+(input_mismatch at the 2nd llm "chat" call, step 3 of 200):`. The cause is
+what the first listed line is about: the call where the replay diverged (and
+its step among the recording's calls), `the run stopped before the 3rd tool
+"get_weather" call`, `missing_call at …`, `unexpected_call at a new tool
+"alert" call`, `name_mismatch at the root`, or the divergence's kind; when only
+`expect` checks failed, the first failed check's description and how many more
+failed. A cause longer than 160 characters is cut, with `…`. Then the message
+lists the divergences as
 `<kind>: <message>`; an `input_mismatch` says which call, with its step, and
 where the inputs first differ (see the divergences in
 [REPLAY.md](REPLAY.md)). The recorded calls a run never reached, because it
@@ -175,7 +199,7 @@ the 100th tool "get_weather"); all of them are in .failures`. Those are the
 missing calls recorded after the last call the replay made; a call it skipped
 and went on from keeps its own line. Then the message lists the first 20
 lines and says how many more there are; its `failures` has one line per
-failure, all of them, as does the report, and its
+failure, all of them (the report lists the first 50), and its
 `result` is the replay (`None` when a recorded run missed its `expect`
 checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
@@ -202,7 +226,8 @@ The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
 Reincarn8 where `npm install` and `npm run build` have run once, and
 `python -m reincarn8` comes with the package installed from GitHub. Its
-cassette path is the one the test reads.
+cassette path is the one the test reads: for Python, the `reincarn8_cassette`
+fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
 - the tools the run called, `toolCalled` (`tool_called`);
@@ -263,9 +288,13 @@ not in CI. See [REPLAY.md](REPLAY.md).
 - In Python, `record_mode(env=None)` reads `REINCARN8_RECORD` (from
   `os.environ` by default), and `RECORD_MODES` is `("none", "missing", "all")`.
   Any other value raises `ValueError`.
-- `fromSpanId` (TypeScript) replays from one span instead of the whole run.
-  That span and what follows run live. Use `liveTools` to allow tools to run
-  after it.
+- A cassette, and a report in `REINCARN8_REPORT_DIR`, is written whole or not
+  at all, with LF line endings on every OS: to `.<name>.<pid>.tmp` beside the
+  file, then renamed over it. A re-record that fails part-way leaves the
+  cassette that was there. A test process stopped part-way (Ctrl-C in
+  TypeScript, or SIGKILL in either language, which cannot be caught) can
+  leave that `.tmp` file: the old cassette is intact, and the `.tmp` can be
+  deleted.
 
 ## Scripts that work in PowerShell and on Linux
 
@@ -289,23 +318,26 @@ In a shell, `$env:REINCARN8_RECORD = "all"` (PowerShell) or
 
 With `REINCARN8_REPORT_DIR` set, each `cassetteTest` (TypeScript) and each
 `cassette_test`, `acassette_test` or `reincarn8_cassette` test (Python)
-writes a JSON file there, named after the test. Both SDKs write these
-fields:
+writes a JSON file there, named after the test (its pytest node id in
+Python) by the rule cassette files follow (see `cassette_file_name` above), so
+two tests never write one report. Both SDKs write these fields:
 
 | Field | Meaning |
 | --- | --- |
+| `format`, `version` | `"reincarn8.cassette-report"` and `1`, first in the file. Reports written before they existed have neither; the replay-tests action reads both kinds |
 | `name`, `cassette` | The test's name and its cassette path |
 | `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
 | `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
-| `divergences` | Every divergence of the replay, with its `kind`, `region`, `name` and `message`; `[]` without a replay |
+| `divergences` | The replay's first 50 divergences, with their `kind`, `region`, `name` and `message`, and for an `input_mismatch` its `path`, `recorded` and `replayed`; `[]` without a replay |
+| `divergenceCount` | How many divergences the replay had in all, `0` without a replay. A run that diverges early in a long recording misses every later call, so the list is cut; the replay's `failures` keep them all |
 | `failure` | The first reason the test failed, or a recorded run's error; `null` otherwise |
 
 A test that fails before its replay has a result (no cassette, an
 unreadable one, a `ReplaySetupError`) still writes a `failed` report. A
 Python report also has `mode` (`recorded` or `replayed`), the failed
-`expectationFailures`, and the whole `replay` result or the `record`
-outcome.
+`expectationFailures`, and the `replay` result (with its `divergences` cut to
+50 and `replay.divergenceCount` beside them) or the `record` outcome.
 
 The [replay-tests action](../actions/replay-tests) turns these files into a
 job summary.

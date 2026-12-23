@@ -131,7 +131,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
       ) : (
         <>
           {fromSpanId === null ? (
-            <p className="min-w-0 break-words">A full replay of {sourceLink}: every recorded call served</p>
+            <p className="min-w-0 break-words">A full replay of {sourceLink}: its calls are served from the recording</p>
           ) : (
             <p className="min-w-0 break-words">
               Replay of {sourceLink} from{" "}
