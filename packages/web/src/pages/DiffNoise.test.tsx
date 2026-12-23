@@ -59,7 +59,7 @@ const ROWS: DiffRow[] = [
 ];
 
 function diffFixture(rows: DiffRow[], firstNonWordingDivergence: string | null): TraceDiff {
-  const counts: Record<DiffState, number> = { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0 };
+  const counts: Record<DiffState, number> = { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0, not_run: 0 };
   const divergences: Record<DivergenceClass, number> = { status: 0, path: 0, arguments: 0, wording: 0 };
   for (const each of rows) {
     counts[each.state] += 1;

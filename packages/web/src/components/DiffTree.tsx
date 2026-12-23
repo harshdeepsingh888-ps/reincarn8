@@ -2,7 +2,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import type { DiffRow, DiffState } from "../api/types";
-import { rowName, STATE_LABELS, type VisibleDiffRow } from "../lib/diff-tree";
+import { callLabel } from "../lib/call-label";
+import { rowName, STATE_LABELS, type NotRunGroup, type VisibleDiffRow } from "../lib/diff-tree";
 import { formatDelta, formatDuration } from "../lib/format";
 import { DiffStateBadge } from "./DiffBadges";
 import { DivergenceBadge } from "./DivergenceBadge";
@@ -51,6 +52,25 @@ export function diffRowLabel(row: DiffRow, firstDivergence: boolean): string {
   }`;
 }
 
+/** A recorded span as the SDKs name a call: `the 3rd llm "chat" call`. */
+function spanCall(row: DiffRow, nth: number): string {
+  const span = row.base ?? row.head;
+  return `${callLabel(span?.kind ?? "span", rowName(row), nth)} call`;
+}
+
+/**
+ * "The run stopped here: the recording's 3 later spans were not run (from
+ * the 3rd llm "chat" call to the 10th tool "lookup" call)": names repeat in
+ * a loop, so each is told by its ordinal, as the SDKs' stopped line does.
+ */
+export function notRunText(group: NotRunGroup): string {
+  const first = spanCall(group.first, group.firstNth);
+  const last = spanCall(group.last, group.lastNth);
+  const spans = group.count === 1 ? "next span was" : `${group.count.toLocaleString("en-US")} later spans were`;
+  const range = group.count === 1 ? first : `from ${first} to ${last}`;
+  return `The run stopped here: the recording's ${spans} not run (${range})`;
+}
+
 const ROW_BACKGROUNDS: Record<DiffState, string> = {
   same: "hover:bg-gray-50 dark:hover:bg-gray-900",
   changed: "bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/30 dark:hover:bg-amber-950/60",
@@ -58,6 +78,7 @@ const ROW_BACKGROUNDS: Record<DiffState, string> = {
   removed: "bg-red-50 hover:bg-red-100 dark:bg-red-950/30 dark:hover:bg-red-950/60",
   cached: "hover:bg-gray-50 dark:hover:bg-gray-900",
   skipped: "text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-900",
+  not_run: "text-gray-500 hover:bg-gray-50 dark:text-gray-400 dark:hover:bg-gray-900",
 };
 
 /**
@@ -148,7 +169,9 @@ export function DiffTree({
         break;
       case "Enter":
       case " ":
-        if (visible !== undefined) {
+        if (visible?.notRun !== undefined) {
+          onToggle(visible.row.key, !visible.expanded);
+        } else if (visible !== undefined) {
           onSelect(visible.row.key);
         }
         break;
@@ -199,7 +222,11 @@ export function DiffTree({
                 muted={isMutedRow(visible.row, hideWording)}
                 onClick={() => {
                   onActiveChange(key);
-                  onSelect(key);
+                  if (visible.notRun !== undefined) {
+                    onToggle(key, !visible.expanded);
+                  } else {
+                    onSelect(key);
+                  }
                 }}
                 onToggle={() => onToggle(key, !visible.expanded)}
               />
@@ -225,6 +252,9 @@ interface DiffTreeRowProps {
 
 function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted, onClick, onToggle }: DiffTreeRowProps) {
   const { row, depth } = visible;
+  if (visible.notRun !== undefined) {
+    return <NotRunRow visible={visible} group={visible.notRun} style={style} active={active} onClick={onClick} onToggle={onToggle} />;
+  }
   const span = row.head ?? row.base;
   const name = rowName(row);
   const background = selected ? "bg-indigo-100 dark:bg-indigo-950" : ROW_BACKGROUNDS[muted ? "same" : row.state];
@@ -301,6 +331,64 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       </div>
       <div aria-hidden="true" className="w-24 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
         {row.base !== null && row.head !== null ? formatDelta(row.deltas.durationMs, formatDuration) : ""}
+      </div>
+    </div>
+  );
+}
+
+/** The one row a run of not_run rows shows as: where a replay stopped, and what it never reached. */
+function NotRunRow({
+  visible,
+  group,
+  style,
+  active,
+  onClick,
+  onToggle,
+}: {
+  visible: VisibleDiffRow;
+  group: NotRunGroup;
+  style: { height: number; transform: string };
+  active: boolean;
+  onClick(): void;
+  onToggle(): void;
+}) {
+  const text = notRunText(group);
+  return (
+    <div
+      id={diffRowDomId(visible.row.key)}
+      role="treeitem"
+      aria-level={visible.depth + 1}
+      aria-expanded={visible.expanded}
+      aria-setsize={visible.siblings}
+      aria-posinset={visible.position}
+      aria-label={text}
+      data-row-key={visible.row.key}
+      data-state="not_run"
+      onClick={onClick}
+      style={style}
+      className={`absolute left-0 right-0 top-0 flex cursor-pointer items-center text-sm ${ROW_BACKGROUNDS.not_run} ${
+        active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
+      }`}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: 4 + visible.depth * INDENT_PX }}>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={visible.expanded ? "Hide the spans not run" : "Show the spans not run"}
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggle();
+          }}
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
+        >
+          {visible.expanded ? "▾" : "▸"}
+        </button>
+        <span aria-hidden="true" className="contents">
+          <DiffStateBadge state="not_run" count={group.count} />
+        </span>
+        <span className="truncate italic" title={text}>
+          {text}
+        </span>
       </div>
     </div>
   );

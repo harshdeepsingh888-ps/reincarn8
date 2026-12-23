@@ -380,7 +380,13 @@ export interface DiffSource {
 /** "replay": head is a replay of base, aligned by the recorded span each replayed span stands for. */
 export type DiffRelation = "replay" | "unrelated";
 
-export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped";
+/**
+ * not_run: in a replay, a recorded span the replay never reached: base
+ * spans with no head counterpart after the last row that has a head one
+ * (the run stopped before them), and a span the replay blocked with the
+ * recorded input (it stopped there). Neither removed nor a divergence.
+ */
+export type DiffState = "same" | "changed" | "added" | "removed" | "cached" | "skipped" | "not_run";
 
 /** What differs between two aligned spans. Durations and usage are deltas, not changes. */
 export type DiffChange = "name" | "status" | "error" | "input" | "output" | "model";

@@ -169,7 +169,9 @@ test("a replay aligns by source span: same, changed, added, removed, cached and 
     "  same chat",
     "  added notify",
   ]);
-  assert.deepEqual(diff.summary.counts, { same: 1, changed: 2, added: 1, removed: 1, cached: 2, skipped: 1 });
+  // The retry was not reached by the replay, but the run went on past it (the
+  // last chat): it is removed, not not_run.
+  assert.deepEqual(diff.summary.counts, { same: 1, changed: 2, added: 1, removed: 1, cached: 2, skipped: 1, not_run: 0 });
 
   const weather = row(diff.rows, "b000000000000005:c000000000000005");
   assert.deepEqual(weather.changes, ["status", "error"]);
@@ -449,6 +451,7 @@ test("a head-only row sits under its head parent; base-only rows keep their base
     "  removed two",
     "  same three",
     "    added new",
+    // After the last row the replay reached, but the run did not fail: another path, not a stop.
     "  removed four",
   ]);
 });
@@ -562,4 +565,172 @@ test("divergence classes: a reworded replay has no path divergence; the first no
   assert.deepEqual(diff.summary.divergences, { status: 0, path: 3, arguments: 0, wording: 2 });
   assert.equal(diff.summary.firstNonWordingDivergence, "b000000000000002:c000000000000002");
   assert.equal(diff.summary.firstDivergence, "b000000000000002:c000000000000002");
+});
+
+// The stopped replay: chat and lookup served, the second lookup's input
+// differs, so the replay blocked it with ReplayDivergenceError, which failed
+// the agent too; the recording's later calls were never made.
+function stoppedReplay(lookupInput: string, errorType = "ReplayDivergenceError"): { base: DiffSource; head: DiffSource } {
+  const stop = { status: "error" as const, errorType, errorMessage: "lookup's input differs", outputHash: null };
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    span("b000000000000002", "b000000000000001", "choose", 1, { kind: "llm" }),
+    span("b000000000000003", "b000000000000001", "lookup", 2),
+    span("b000000000000004", "b000000000000001", "lookup", 3, { inputHash: "recorded" }),
+    span("b000000000000005", "b000000000000001", "choose", 4, { kind: "llm" }),
+    span("b000000000000006", "b000000000000005", "inner", 5),
+    span("b000000000000007", "b000000000000001", "lookup", 6),
+  ]);
+  const from = (source: string, mode: string) => ({ replaySourceSpanId: source, replayMode: mode });
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 10, { kind: "agent", ...stop, ...from("b000000000000001", "live") }),
+      span("c000000000000002", "c000000000000001", "choose", 11, { kind: "llm", ...from("b000000000000002", "cached") }),
+      span("c000000000000003", "c000000000000001", "lookup", 12, from("b000000000000003", "cached")),
+      span("c000000000000004", "c000000000000001", "lookup", 13, {
+        inputHash: lookupInput,
+        ...stop,
+        ...from("b000000000000004", "blocked"),
+      }),
+    ],
+    { replayOf: { traceId: BASE, spanId: null } },
+  );
+  return { base, head };
+}
+
+test("a replay that stopped: the blocked call is an arguments divergence, the agent only carried its error, the rest was not run", () => {
+  const { base, head } = stoppedReplay("replayed");
+  const diff = diffTraces(base, head);
+
+  assert.deepEqual(outline(diff.rows), [
+    "changed agent",
+    "  cached choose",
+    "  cached lookup",
+    "  changed lookup",
+    "  not_run choose",
+    "    not_run inner",
+    "  not_run lookup",
+  ]);
+  const blocked = row(diff.rows, "b000000000000004:c000000000000004");
+  assert.equal(blocked.divergence, "arguments");
+  assert.deepEqual(blocked.changes, ["status", "error", "input"]);
+  // Still drawn as a changed, failed span; not a status divergence.
+  const agent = row(diff.rows, "b000000000000001:c000000000000001");
+  assert.equal(agent.state, "changed");
+  assert.equal(agent.divergence, null);
+  assert.equal(row(diff.rows, "b000000000000006:-").divergence, null);
+
+  assert.deepEqual(diff.summary.counts, { same: 0, changed: 2, added: 0, removed: 0, cached: 2, skipped: 0, not_run: 3 });
+  assert.deepEqual(diff.summary.divergences, { status: 0, path: 0, arguments: 1, wording: 0 });
+  assert.equal(diff.summary.firstNonWordingDivergence, "b000000000000004:c000000000000004");
+});
+
+test("a call blocked with the recorded input (ReplayBlockedError) was not run: the run stopped there", () => {
+  const { base, head } = stoppedReplay("recorded", "ReplayBlockedError");
+  const diff = diffTraces(base, head);
+
+  const blocked = row(diff.rows, "b000000000000004:c000000000000004");
+  assert.equal(blocked.state, "not_run");
+  assert.equal(blocked.divergence, null);
+  assert.equal(row(diff.rows, "b000000000000001:c000000000000001").divergence, null);
+  assert.deepEqual(diff.summary.counts, { same: 0, changed: 1, added: 0, removed: 0, cached: 2, skipped: 0, not_run: 4 });
+  assert.deepEqual(diff.summary.divergences, { status: 0, path: 0, arguments: 0, wording: 0 });
+});
+
+test("an agent whose error differs from the blocked call's is still a status divergence", () => {
+  const { base, head } = stoppedReplay("replayed");
+  const agent = head.spans[0] as DiffSpan;
+  head.spans[0] = { ...agent, errorType: "RuntimeError", errorMessage: "wrapped" };
+  const diff = diffTraces(base, head);
+  assert.equal(row(diff.rows, "b000000000000001:c000000000000001").divergence, "status");
+});
+
+test("only a replay: the same traces unrelated keep removed rows and status divergences", () => {
+  const { base, head } = stoppedReplay("replayed");
+  const diff = diffTraces(base, { ...head, trace: { ...head.trace, replayOf: null } });
+  assert.equal(diff.relation, "unrelated");
+  assert.equal(diff.summary.counts.not_run, 0);
+  assert.equal(diff.summary.divergences.arguments, 0);
+});
+
+test("a replay that succeeded with fewer calls took another path: its trailing unmatched rows stay removed", () => {
+  // As the agents example: the fixed call succeeds, so the retry and the answer after it are never made.
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    span("b000000000000002", "b000000000000001", "chat", 1, { kind: "llm" }),
+    span("b000000000000003", "b000000000000001", "get_weather", 2, { status: "error", errorType: "TimeoutError", errorMessage: "timed out" }),
+    span("b000000000000004", "b000000000000001", "get_weather", 3),
+    span("b000000000000005", "b000000000000001", "chat", 4, { kind: "llm" }),
+  ]);
+  const from = (source: string, mode: string) => ({ replaySourceSpanId: source, replayMode: mode });
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 10, { kind: "agent", ...from("b000000000000001", "live") }),
+      span("c000000000000002", "c000000000000001", "chat", 11, { kind: "llm", ...from("b000000000000002", "cached") }),
+      span("c000000000000003", "c000000000000001", "get_weather", 12, from("b000000000000003", "live")),
+    ],
+    { replayOf: { traceId: BASE, spanId: "b000000000000003" } },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.head.status, "ok");
+  assert.deepEqual(outline(diff.rows).slice(3), ["  removed get_weather", "  removed chat"]);
+  assert.equal(diff.summary.counts.not_run, 0);
+  assert.equal(diff.summary.counts.removed, 2);
+  assert.equal(diff.summary.divergences.path, 2);
+});
+
+test("a replay whose agent crashed on its own: the crash is a status divergence, the calls after it were not run", () => {
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    ...[2, 3, 4, 5, 6].map((n) => span(`b00000000000000${n}`, "b000000000000001", `call${n}`, n)),
+  ]);
+  const crash = { status: "error" as const, errorType: "TypeError", errorMessage: "x is undefined" };
+  const from = (source: string) => ({ replaySourceSpanId: source, replayMode: "live" });
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 10, { kind: "agent", ...crash, ...from("b000000000000001") }),
+      span("c000000000000002", "c000000000000001", "call2", 11, from("b000000000000002")),
+      span("c000000000000003", "c000000000000001", "call3", 12, { ...crash, ...from("b000000000000003") }),
+    ],
+    { replayOf: { traceId: BASE, spanId: null } },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.head.status, "error");
+  assert.equal(row(diff.rows, "b000000000000003:c000000000000003").divergence, "status");
+  assert.deepEqual(outline(diff.rows).slice(3), ["  not_run call4", "  not_run call5", "  not_run call6"]);
+  assert.equal(diff.summary.counts.not_run, 3);
+  assert.equal(diff.summary.counts.removed, 0);
+  assert.equal(diff.summary.divergences.path, 0);
+});
+
+test("a replay whose root has not arrived has not ended, even with a failed span: its trailing unmatched rows stay removed", () => {
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    span("b000000000000002", "b000000000000001", "first", 1),
+    span("b000000000000003", "b000000000000001", "second", 2),
+  ]);
+  // The root has not arrived: only its first child, which failed. Such a
+  // trace counts as failed (any failed span), but its run has not ended.
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000002", "c000000000000001", "first", 11, {
+        status: "error",
+        errorType: "TimeoutError",
+        errorMessage: "timed out",
+        replaySourceSpanId: "b000000000000002",
+        replayMode: "live",
+      }),
+    ],
+    { replayOf: { traceId: BASE, spanId: null }, rootSpanId: null, status: "error" },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.summary.counts.not_run, 0);
+  assert.equal(row(diff.rows, "b000000000000003:-").state, "removed");
 });

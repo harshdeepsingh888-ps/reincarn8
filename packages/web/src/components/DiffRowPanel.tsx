@@ -110,6 +110,8 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
         )}
       </div>
 
+      {/* A different input is why a replay stopped a call: show it first. */}
+      {row.changes.includes("input") && <PayloadDiff field="input" row={row} base={base} head={head} first />}
       <table className="w-full table-fixed text-sm">
         <colgroup>
           <col className="w-24" />
@@ -177,7 +179,7 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
         </tbody>
       </table>
 
-      <PayloadDiff field="input" row={row} base={base} head={head} />
+      {!row.changes.includes("input") && <PayloadDiff field="input" row={row} base={base} head={head} />}
       <PayloadDiff field="output" row={row} base={base} head={head} />
     </div>
   );
@@ -198,11 +200,14 @@ function PayloadDiff({
   row,
   base,
   head,
+  first = false,
 }: {
   field: "input" | "output";
   row: DiffRow;
   base: DetailQuery;
   head: DetailQuery;
+  /** Above the facts table, not below it. */
+  first?: boolean;
 }) {
   const id = useId();
   const title = field === "input" ? "Input" : "Output";
@@ -254,7 +259,10 @@ function PayloadDiff({
   }
 
   return (
-    <section aria-labelledby={id} className="mt-3 border-t border-gray-200 pt-3 dark:border-gray-800">
+    <section
+      aria-labelledby={id}
+      className={first ? "mb-3 border-b border-gray-200 pb-3 dark:border-gray-800" : "mt-3 border-t border-gray-200 pt-3 dark:border-gray-800"}
+    >
       <h3 id={id} className="mb-2 text-sm font-semibold">
         {title}
       </h3>

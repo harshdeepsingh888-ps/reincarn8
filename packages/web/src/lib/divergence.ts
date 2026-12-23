@@ -53,6 +53,14 @@ export function divergenceToJump(summary: TraceDiff["summary"], hideWording: boo
   return summary.firstDivergence;
 }
 
+/**
+ * Where the page jumps, and selects on load: the divergence to jump to, or
+ * when nothing diverged but the replay stopped early, its first span not run.
+ */
+export function jumpTarget(diff: TraceDiff, hideWording: boolean): string | null {
+  return divergenceToJump(diff.summary, hideWording) ?? diff.rows.find((row) => row.state === "not_run")?.key ?? null;
+}
+
 /** What the page says when there is nothing to jump to. */
 export function noDivergenceMessage(summary: TraceDiff["summary"], hideWording: boolean): string {
   return hideWording && summary.firstDivergence !== null

@@ -9,16 +9,16 @@ import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
 import { DivergenceSummary } from "../components/DivergenceSummary";
-import { divergenceToJump, noDivergenceMessage, useHideWording } from "../lib/divergence";
+import { jumpTarget, noDivergenceMessage, useHideWording } from "../lib/divergence";
 import { ErrorState } from "../components/ErrorState";
 import { MakeTestButtonFor } from "../components/MakeTestPanel";
 import { StatusBadge } from "../components/StatusBadge";
 import { unpricedCaution } from "../lib/costNotes";
-import { ancestorKeys, indexDiffRows, visibleDiffRows } from "../lib/diff-tree";
+import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRows } from "../lib/diff-tree";
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
-const STATE_ORDER: DiffState[] = ["changed", "added", "removed", "cached", "skipped", "same"];
+const STATE_ORDER: DiffState[] = ["changed", "added", "removed", "not_run", "cached", "skipped", "same"];
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
 
 /** /diff?base=&head=: two traces compared span by span. */
@@ -203,10 +203,15 @@ function Relation({ diff, children }: { diff: TraceDiff; children?: ReactNode })
   if (diff.relation === "replay") {
     const fromSpan = diff.head.replayOf?.spanId ?? null;
     if (fromSpan === null) {
+      const notRun = diff.summary.counts.not_run ?? 0;
       return (
         <p className="text-sm text-gray-700 dark:text-gray-300">
-          Head is a full replay of base, every recorded call served: spans are matched to the recorded spans they
-          replayed. {children}
+          {notRun > 0
+            ? `Head is a full replay of base that stopped early: ${notRun.toLocaleString("en-US")} recorded ${
+                notRun === 1 ? "span was" : "spans were"
+              } not run. Spans are matched to the recorded spans they replayed.`
+            : "Head is a full replay of base, every recorded call served: spans are matched to the recorded spans they replayed."}{" "}
+          {children}
         </p>
       );
     }
@@ -230,14 +235,24 @@ function DiffView({ diff }: { diff: TraceDiff }) {
   const selectedKey = searchParams.get("row");
   const { counts } = diff.summary;
   const [hideWording, setHideWording] = useHideWording();
-  const firstDivergence = divergenceToJump(diff.summary, hideWording);
+  const firstDivergence = jumpTarget(diff, hideWording);
+  const stoppedOnly = firstDivergence !== null && diff.rows.find((row) => row.key === firstDivergence)?.state === "not_run";
   const index = useMemo(() => indexDiffRows(diff.rows), [diff.rows]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const groupOf = (key: string | null): string | null => {
+    const at = key === null ? undefined : index.indexByKey.get(key);
+    return at === undefined ? null : notRunGroupOf(diff.rows, at);
+  };
+  // Spans not run are one row until opened; a row asked for in the URL opens its group.
+  const [openNotRun, setOpenNotRun] = useState<ReadonlySet<string>>(() => {
+    const group = groupOf(selectedKey);
+    return new Set(group === null ? [] : [group]);
+  });
   const [activeKey, setActiveKey] = useState<string | null>(selectedKey);
   const [scrollTarget, setScrollTarget] = useState<DiffScrollTarget | null>(() =>
     selectedKey === null ? null : { key: selectedKey, request: 0 },
   );
-  const visible = useMemo(() => visibleDiffRows(index, collapsed), [index, collapsed]);
+  const visible = useMemo(() => visibleDiffRows(index, collapsed, openNotRun), [index, collapsed, openNotRun]);
   const selectedIndex = selectedKey === null ? undefined : index.indexByKey.get(selectedKey);
   const selected = selectedIndex === undefined ? null : (diff.rows[selectedIndex] ?? null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -259,8 +274,25 @@ function DiffView({ diff }: { diff: TraceDiff }) {
     );
   }
 
-  /** Selects a row anywhere: opens its ancestors, scrolls to it and focuses the tree on it. */
-  function reveal(key: string) {
+  // With no row in the URL, select the one "Jump to first divergence" goes
+  // to, once: replacing the history entry, as every selection does.
+  const selectedOnLoad = useRef(false);
+  useEffect(() => {
+    if (selectedOnLoad.current) {
+      return;
+    }
+    selectedOnLoad.current = true;
+    if (selectedKey === null && firstDivergence !== null) {
+      reveal(firstDivergence, false);
+    }
+  }, []);
+
+  /** Selects a row anywhere: opens its ancestors (and its spans not run), scrolls to it and focuses the tree on it. */
+  function reveal(key: string, focus = true) {
+    const group = groupOf(key);
+    if (group !== null && !openNotRun.has(group)) {
+      setOpenNotRun((current) => new Set([...current, group]));
+    }
     const ancestors = ancestorKeys(index, key);
     if (ancestors.some((ancestor) => collapsed.has(ancestor))) {
       setCollapsed((current) => {
@@ -273,10 +305,22 @@ function DiffView({ diff }: { diff: TraceDiff }) {
     }
     select(key);
     setActiveKey(key);
-    setScrollTarget((current) => ({ key, request: (current?.request ?? 0) + 1, focus: true }));
+    setScrollTarget((current) => ({ key, request: (current?.request ?? 0) + 1, focus }));
   }
 
   function toggle(key: string, expanded: boolean) {
+    if (isNotRunKey(key)) {
+      setOpenNotRun((current) => {
+        const next = new Set(current);
+        if (expanded) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      });
+      return;
+    }
     setCollapsed((current) => {
       const next = new Set(current);
       if (expanded) {
@@ -306,7 +350,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
                 onClick={() => reveal(firstDivergence)}
                 className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
               >
-                Jump to first divergence
+                {stoppedOnly ? "Jump to where the run stopped" : "Jump to first divergence"}
               </button>
             ) : (
               <p className="text-sm text-gray-600 dark:text-gray-400">{noDivergenceMessage(diff.summary, hideWording)}</p>
@@ -320,9 +364,9 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <Relation diff={diff} />
         <div className="flex flex-wrap items-start gap-x-8 gap-y-3">
           <ul aria-label="Span counts" className="flex flex-wrap gap-1.5">
-            {STATE_ORDER.filter((state) => counts[state] > 0 || state === "same").map((state) => (
+            {STATE_ORDER.filter((state) => (counts[state] ?? 0) > 0 || state === "same").map((state) => (
               <li key={state}>
-                <DiffStateBadge state={state} count={counts[state]} />
+                <DiffStateBadge state={state} count={counts[state] ?? 0} />
               </li>
             ))}
           </ul>
