@@ -22,7 +22,7 @@ import re
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from ._tool_call import traced_tool_call
+from ._tool_call import TRACED_MARK, RerunNames, traced_tool_call
 
 # An annotation naming ADK's context: ToolContext, CallbackContext or Context (ADK's names for one class), as a class
 # or as text (from __future__ annotations).
@@ -71,7 +71,7 @@ def _input_of(fn: Callable[..., Any]) -> Callable[[tuple[Any, ...], dict[str, An
     return input_of
 
 
-def trace_adk_tools(tools: Iterable[Any], reincarn8: Any = None) -> list[Any]:
+def trace_adk_tools(tools: Iterable[Any], reincarn8: Any = None, *, rerun: Iterable[str] = ()) -> list[Any]:
     """Records each call of ADK function tools as a "tool" span named after the function, with the model's
     arguments (by name, without what ADK passes itself: its context and input_stream) as its input. In a replay,
     a call before the replay point is served from the recording, so the function does not run; after it, a call
@@ -81,11 +81,29 @@ def trace_adk_tools(tools: Iterable[Any], reincarn8: Any = None) -> list[Any]:
 
     Plain functions, sync or async, are wrapped (functools.wraps, so ADK reads the same declaration); anything else,
     such as a FunctionTool, a BaseTool or a toolset, is returned unchanged: wrap a function before building a
-    FunctionTool from it. Returns a new list; wrapping twice changes nothing."""
-    traced = []
+    FunctionTool from it. Returns a new list; wrapping twice changes nothing.
+
+    rerun names tools, as the model sees them (the function's __name__, which ADK names its tool after), that a
+    replay runs again instead of serving: in every replay, before the replay point too, as
+    @r8.span(replay="rerun"). For a tool whose work is a change to tool_context.state, which a served result would
+    not make. A name that matches none of the functions, or names a tool this helper leaves as it is, raises
+    ValueError before anything is wrapped."""
+    names = RerunNames(rerun, "trace_adk_tools")
+    tools = list(tools)
     for tool in tools:
         if inspect.isfunction(tool) or inspect.ismethod(tool):
-            traced.append(traced_tool_call(tool.__name__, tool, _input_of(tool), reincarn8))
+            names.note(tool.__name__, tool)
+        else:
+            names.note(
+                getattr(tool, "name", None),
+                untraced="only plain functions are wrapped: wrap the function before building a FunctionTool from it",
+            )
+    names.check()
+    traced = []
+    for tool in tools:
+        if (inspect.isfunction(tool) or inspect.ismethod(tool)) and not getattr(tool, TRACED_MARK, False):
+            name = tool.__name__
+            traced.append(traced_tool_call(name, tool, _input_of(tool), reincarn8, replay=names.replay(name)))
         else:
             traced.append(tool)
     return traced
