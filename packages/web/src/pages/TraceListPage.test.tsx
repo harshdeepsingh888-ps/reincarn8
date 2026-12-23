@@ -60,13 +60,15 @@ describe("the trace list", () => {
     expect(first.getByText("5")).toBeInTheDocument();
     expect(first.getByTitle(/finished, but 1 span\(s\) failed/)).toHaveTextContent("1");
     expect(first.getByText("412 / 38")).toBeInTheDocument();
-    expect(first.getByText("$0.0018")).toBeInTheDocument();
+    // In the Cost column, and under the name for a phone, where that column drops out (CSS picks one).
+    expect(first.getAllByText("$0.0018")).toHaveLength(2);
     expect(first.getByTitle("2026-01-15 09:30:00.000 UTC")).toBeInTheDocument();
 
     const second = within(rows[2] as HTMLElement);
     expect(second.getByText("Error")).toBeInTheDocument();
     expect(second.getByText(/unnamed/)).toBeInTheDocument();
-    expect(second.getAllByText("—")).toHaveLength(2);
+    // Tokens and cost, and the cost again under the name.
+    expect(second.getAllByText("—")).toHaveLength(3);
     expect(screen.getByText("2 traces, all shown")).toBeInTheDocument();
   });
 
@@ -219,5 +221,38 @@ describe("the trace list", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/connect"));
     expect(storage.data.has(API_KEY_STORAGE_KEY)).toBe(false);
+  });
+});
+
+describe("the trace list on a phone", () => {
+  test("below sm, Started, Spans, Tokens and Cost drop out, the name wraps, and the cost shows under it", async () => {
+    renderApp("/", {
+      fetchImpl: fakeFetch({ "/v1/traces": () => jsonResponse({ traces: [traceSummary()], nextCursor: null }) }),
+      storage: connectedStorage(),
+    });
+
+    const headers = await screen.findAllByRole("columnheader");
+    const phoneOnly = (name: string) => {
+      const header = headers.find((element) => element.textContent === name);
+      return header !== undefined && header.classList.contains("hidden") && header.classList.contains("sm:table-cell");
+    };
+    expect(["Started", "Spans", "Tokens in / out", "Cost"].filter(phoneOnly)).toEqual([
+      "Started",
+      "Spans",
+      "Tokens in / out",
+      "Cost",
+    ]);
+    expect(["Status", "Name", "Duration", "Errors"].filter(phoneOnly)).toEqual([]);
+
+    const row = (await screen.findAllByRole("row"))[1] as HTMLElement;
+    const cells = within(row).getAllByRole("cell");
+    // The cells line up with their headers: the same ones drop out.
+    expect(cells.map((cell) => cell.classList.contains("hidden"))).toEqual(
+      headers.map((header) => header.classList.contains("hidden")),
+    );
+    const nameCell = within(row).getByRole("link", { name: "weather-agent" }).closest("td") as HTMLElement;
+    expect(nameCell).toHaveClass("wrap-anywhere", "sm:truncate");
+    expect(nameCell).not.toHaveClass("truncate");
+    expect(within(nameCell).getByText("$0.0018").closest(".sm\\:hidden")).not.toBeNull();
   });
 });

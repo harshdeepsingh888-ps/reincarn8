@@ -121,3 +121,54 @@ test("the demo's stylesheet is index.css over every source, src/demo included", 
   expect(readFileSync(path.join(src, "index.css"), "utf8")).toContain('@source not "./demo";');
   expect(readFileSync(path.join(src, "demo", "demo.css"), "utf8")).not.toContain("@source not");
 });
+
+test("on a phone (390×844), every run's name shows in full and nothing scrolls sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(DEMO_BASE);
+  const names = page.getByRole("table").getByRole("link");
+  await expect(names).toHaveCount(3);
+  for (const name of await names.all()) {
+    const fit = await name.evaluate((element) => {
+      const cell = element.closest("td") as HTMLElement;
+      const box = element.getBoundingClientRect();
+      return {
+        text: element.textContent,
+        cell: {
+          scrollWidth: cell.scrollWidth,
+          clientWidth: cell.clientWidth,
+          textOverflow: getComputedStyle(cell).textOverflow,
+        },
+        left: Math.round(box.left),
+        right: Math.round(box.right),
+        viewport: window.innerWidth,
+      };
+    });
+    const label = JSON.stringify(fit);
+    expect(fit.cell.textOverflow, label).not.toBe("ellipsis");
+    expect(fit.cell.scrollWidth, label).toBeLessThanOrEqual(fit.cell.clientWidth);
+    expect(fit.left, label).toBeGreaterThanOrEqual(0);
+    expect(fit.right, label).toBeLessThanOrEqual(fit.viewport);
+  }
+
+  const widths = await page.evaluate(() => {
+    const wrapper = (document.querySelector("table") as HTMLElement).parentElement as HTMLElement;
+    return {
+      page: document.documentElement.scrollWidth,
+      viewport: window.innerWidth,
+      table: wrapper.scrollWidth,
+      tableBox: wrapper.clientWidth,
+    };
+  });
+  expect(widths.page, JSON.stringify(widths)).toBeLessThanOrEqual(widths.viewport);
+  expect(widths.table, JSON.stringify(widths)).toBeLessThanOrEqual(widths.tableBox);
+
+  // The banner's link and the header's "Run your own" each stay on one line.
+  const oneLine = (element: Element) => {
+    const style = getComputedStyle(element);
+    return (
+      element.getClientRects().length === 1 && element.getBoundingClientRect().height < 2 * parseFloat(style.lineHeight)
+    );
+  };
+  await expect.poll(() => page.getByRole("note", { name: "Demo" }).getByRole("link").evaluate(oneLine)).toBe(true);
+  await expect.poll(() => page.getByRole("link", { name: "Run your own", exact: true }).evaluate(oneLine)).toBe(true);
+});
