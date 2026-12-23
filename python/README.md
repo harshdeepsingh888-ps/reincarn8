@@ -608,10 +608,18 @@ flags, output and exit codes.
 python -m reincarn8 pull <traceId> [-o <file>]
 python -m reincarn8 inspect <file>
 python -m reincarn8 --help
+python -m reincarn8 --version
 ```
 
-- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`
-  (default `http://127.0.0.1:4000`), and writes it to
+- **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help; with no
+  command at all, the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
+  since the command line is part of the SDK (the TypeScript CLI prints its own package's).
+- **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
+  It reads both from the shell, or else from the `.env` in the current folder (only these keys and `PORT`; a value
+  set in the shell wins). Without `REINCARN8_BASE_URL`, the server is `http://127.0.0.1:<PORT>`, or port 4000 when
+  `PORT` is unset or not a port. It reads single-line `KEY=value` entries, with an optional `export `, quotes and
+  `#` comments; unlike the TypeScript CLI (Node's parser), it does not read a quoted value that spans lines. It
+  writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
   names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
   and to replay with `cassette_test`.
@@ -628,7 +636,8 @@ python -m reincarn8 --help
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
-  cassette); `2` wrong arguments, or `REINCARN8_API_KEY` is not set.
+  cassette); `2` wrong arguments (no command, an unknown command or option, an option without its value, not
+  exactly one trace id or file, or a trace id that is not 32 hex characters), or `REINCARN8_API_KEY` is not set.
 
 ## Example
 

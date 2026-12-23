@@ -19,4 +19,4 @@ def test_the_sdk_sends_to_127_0_0_1_unless_told_otherwise() -> None:
 
 
 def test_the_command_line_has_the_same_default() -> None:
-    assert _cli.DEFAULT_BASE_URL == _tracer.DEFAULT_BASE_URL
+    assert _cli.server_url({}) == _tracer.DEFAULT_BASE_URL
