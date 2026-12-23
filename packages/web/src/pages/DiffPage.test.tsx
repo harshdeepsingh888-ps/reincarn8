@@ -727,7 +727,18 @@ describe("the diff on a phone", () => {
     const totals = await screen.findByRole("table", { name: "Totals" });
     const headers = within(totals).getAllByRole("rowheader");
     expect(headers.map((header) => header.textContent)).toEqual(["Duration", "Tokens in", "Tokens out", "Cost"]);
-    for (const header of headers) expect(header).toHaveClass("sr-only", "sm:not-sr-only", "whitespace-nowrap");
+    for (const header of headers) {
+      // A real cell in every row, so the columns line up; below sm empty to the eye, its label visually hidden.
+      expect(header).toHaveClass("p-0", "whitespace-nowrap");
+      expect(header).not.toHaveClass("sr-only", "hidden");
+      expect(header.firstElementChild).toHaveClass("sr-only", "sm:not-sr-only");
+    }
+    // Every row has four cells: the corner of the header row, and each label line spans all four.
+    for (const tableRow of within(totals).getAllByRole("row", { hidden: true })) {
+      const cells = [...tableRow.children].reduce((sum, cell) => sum + Number(cell.getAttribute("colspan") ?? 1), 0);
+      expect(cells, tableRow.textContent ?? "").toBe(4);
+      for (const cell of tableRow.children) expect(cell).not.toHaveClass("hidden");
+    }
     const stacked = [...totals.querySelectorAll("tr[aria-hidden='true']")];
     expect(stacked.map((label) => [label.textContent, label.classList.contains("sm:hidden")])).toEqual([
       ["Duration", true],
@@ -763,5 +774,41 @@ describe("the diff on a phone", () => {
     const id = within(panel).getByRole("link", { name: "a000000000000003" });
     expect(id).toHaveAttribute("title", "a000000000000003");
     expect(id).toHaveClass("block", "truncate", "font-mono", "text-xs");
+  });
+});
+
+describe("the diff tree's badges on a phone", () => {
+  test("below sm a state badge says its short label, the full one on hover; the badges shrink before the name", async () => {
+    renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    const items = within(await screen.findByRole("tree", { name: "Aligned spans" })).getAllByRole("treeitem");
+    const served = items.find((item) => item.getAttribute("data-state") === "cached") as HTMLElement;
+    const badge = within(served).getByTitle("served from recording");
+    expect(within(badge).getByText("served")).toHaveClass("sm:hidden");
+    expect(within(badge).getByText("served from recording")).toHaveClass("hidden", "sm:inline");
+    const removed = items.find((item) => item.getAttribute("data-state") === "removed") as HTMLElement;
+    expect(within(within(removed).getByTitle("only in base")).getByText("only base")).toHaveClass("sm:hidden");
+    // "changed" is short already: one label, no title.
+    const changed = items.find((item) => item.getAttribute("data-state") === "changed") as HTMLElement;
+    expect(within(changed).getByText("changed")).not.toHaveAttribute("title");
+
+    const badges = served.querySelector("[data-badges]");
+    expect(badges).toHaveClass("shrink-[100]", "overflow-hidden", "min-w-4");
+    expect(badges).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("the line under Head shows only a real change, never — or no change", async () => {
+    const user = userEvent.setup();
+    renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    // get_weather: durations differ, tokens and cost are unknown on both sides.
+    await user.click(await screen.findByRole("treeitem", { name: /^get_weather, tool, changed/ }));
+    const panel = await screen.findByRole("region", { name: "Selected span pair" });
+    const under = (label: RegExp) => within(panel).getByRole("row", { name: label }).querySelector("[data-change-under-head]");
+    expect(under(/Duration/)).not.toBeNull();
+    for (const label of [/Tokens in/, /Tokens out/, /Cost/]) {
+      expect(within(panel).getByRole("row", { name: label }).lastElementChild?.textContent).toMatch(/^(—|no change)$/);
+      expect(under(label), String(label)).toBeNull();
+    }
   });
 });

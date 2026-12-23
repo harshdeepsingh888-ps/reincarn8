@@ -115,13 +115,19 @@ function Totals({ diff }: { diff: TraceDiff }) {
   // A value never wraps inside itself (≈−$0.00002 stays whole).
   const pad = "px-1.5 text-right sm:px-3";
   const whole = `${pad} whitespace-nowrap`;
-  // From sm a row header to the left; below sm visually hidden (it stays
-  // the row's header for screen readers) and shown as the line above instead.
-  const rowHeader =
-    "sr-only whitespace-nowrap pr-3 text-left font-normal text-gray-500 sm:not-sr-only dark:text-gray-400";
+  // Every row keeps four cells, so the columns line up at every width. From
+  // sm the first is the row's label; below sm it is an empty column (its
+  // text visually hidden, still the row's header for screen readers) and the
+  // label shows on the line above instead.
+  const rowHeader = "whitespace-nowrap p-0 text-left font-normal text-gray-500 sm:pr-3 dark:text-gray-400";
+  const header = (label: string) => (
+    <th scope="row" className={rowHeader}>
+      <span className="sr-only sm:not-sr-only">{label}</span>
+    </th>
+  );
   const stacked = (label: string) => (
     <tr key={`${label}-label`} aria-hidden="true" className="sm:hidden">
-      <td colSpan={3} className="pt-1 text-xs text-gray-500 dark:text-gray-400">
+      <td colSpan={4} className="pt-1 text-xs text-gray-500 dark:text-gray-400">
         {label}
       </td>
     </tr>
@@ -130,7 +136,7 @@ function Totals({ diff }: { diff: TraceDiff }) {
     <table aria-label="Totals" className="text-sm">
       <thead className="text-xs text-gray-500 dark:text-gray-400">
         <tr>
-          <td className="hidden sm:table-cell" />
+          <td className="p-0" />
           <th scope="col" className={`${pad} font-medium`}>
             Base
           </th>
@@ -146,9 +152,7 @@ function Totals({ diff }: { diff: TraceDiff }) {
         {TOTALS.map(({ label, key, format }) => [
           stacked(label),
           <tr key={key}>
-            <th scope="row" className={rowHeader}>
-              {label}
-            </th>
+            {header(label)}
             <td className={whole}>{amount(totals.base, key, format)}</td>
             <td className={whole}>{amount(totals.head, key, format)}</td>
             <td className={whole}>{formatDelta(totals.delta[key], format)}</td>
@@ -156,9 +160,7 @@ function Totals({ diff }: { diff: TraceDiff }) {
         ])}
         {stacked("Cost")}
         <tr>
-          <th scope="row" className={rowHeader}>
-            Cost
-          </th>
+          {header("Cost")}
           <td className={pad}>
             {/* The amount stays whole; the unpriced count may go to the next line. */}
             <span className="whitespace-nowrap">

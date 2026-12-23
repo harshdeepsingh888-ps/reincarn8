@@ -303,14 +303,19 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           <span className="w-4 shrink-0" />
         )}
         <DepthMarker depth={depth} />
-        <span aria-hidden="true" className="contents">
+        {/* The badges give way before the name does: they shrink a hundred times faster, clipped. */}
+        <span
+          aria-hidden="true"
+          data-badges=""
+          className="flex min-w-4 shrink-[100] items-center gap-1.5 overflow-hidden"
+        >
           {muted ? (
             <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
               wording
             </span>
           ) : (
             <>
-              <DiffStateBadge state={row.state} />
+              <DiffStateBadge state={row.state} short />
               <DivergenceBadge divergence={row.divergence} />
             </>
           )}
@@ -415,7 +420,7 @@ function NotRunRow({
         </button>
         <DepthMarker depth={visible.depth} />
         <span aria-hidden="true" className="contents">
-          <DiffStateBadge state="not_run" count={group.count} />
+          <DiffStateBadge state="not_run" count={group.count} short />
         </span>
         <span className="truncate italic" title={text}>
           {text}

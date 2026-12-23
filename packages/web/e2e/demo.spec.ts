@@ -222,7 +222,7 @@ test("at every width, the cost run's page and the replay's diff fit without side
   await expect(page.getByRole("button", { name: /Repeated LLM call/ })).toHaveCount(0);
 });
 
-test("on a phone, every row of the replay's diff shows its span's name, and no badge lies over a duration", async ({
+test("on a phone, every row of the replay's diff shows its span's name in full, on top, and every duration is on top too", async ({
   page,
 }) => {
   for (const viewport of [
@@ -235,61 +235,84 @@ test("on a phone, every row of the replay's diff shows its span's name, and no b
     const rows = page.getByRole("tree", { name: "Aligned spans" }).getByRole("treeitem");
     await expect(rows.first()).toBeVisible();
     for (const row of await rows.all()) {
-      const boxes = await row.evaluate((element) => {
-        const rect = (node: Element) => {
-          const box = node.getBoundingClientRect();
-          return {
-            left: Math.round(box.left),
-            right: Math.round(box.right),
-            top: Math.round(box.top),
-            bottom: Math.round(box.bottom),
+      // What is on top at a point, so a badge lying over a name or a duration shows, clipped or not.
+      const report = await row.evaluate((element) => {
+        element.scrollIntoView({ block: "center" });
+        const centre = (box: DOMRect) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+        const describe = (node: Element | null) =>
+          node === null ? null : `${node.tagName.toLowerCase()}.${node.className}: ${node.textContent ?? ""}`;
+        const textBox = (node: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect();
+        };
+        const name = element.querySelector<HTMLElement>("[data-span-name]");
+        let nameReport = null;
+        if (name !== null) {
+          const box = name.getBoundingClientRect();
+          const point = centre(box);
+          const hit = document.elementFromPoint(point.x, point.y);
+          nameReport = {
+            text: name.textContent,
+            width: Math.round(box.width),
+            scrollWidth: name.scrollWidth,
+            clientWidth: name.clientWidth,
+            onTop: hit !== null && name.contains(hit),
+            hit: describe(hit),
           };
-        };
-        const name = element.querySelector("[data-span-name]");
-        const column = element.firstElementChild as HTMLElement;
-        const clip = rect(column);
-        // What shows of a badge: its box cut to the name column, which clips it.
-        const badges = Array.from(column.querySelectorAll("span.rounded, span.border"))
-          .filter((badge) => !badge.matches("[data-span-name]"))
-          .map((badge) => {
-            const box = rect(badge);
-            return {
-              text: badge.textContent,
-              left: Math.max(box.left, clip.left),
-              right: Math.min(box.right, clip.right),
-              top: box.top,
-              bottom: box.bottom,
-            };
-          })
-          .filter((box) => box.right > box.left);
-        const durations = Array.from(element.querySelectorAll("[data-duration]"))
-          .filter((cell) => getComputedStyle(cell).display !== "none")
-          .map((cell) => ({ text: cell.textContent, ...rect(cell) }));
-        return {
-          label: element.getAttribute("aria-label"),
-          row: rect(element),
-          name: name === null ? null : { text: name.textContent, ...rect(name) },
-          badges,
-          durations,
-        };
-      });
-      const label = `${size}: ${JSON.stringify(boxes)}`;
-      // Rows of spans not run have no span name: they say what the replay never reached.
-      if (boxes.name === null) continue;
-      expect(boxes.name.right - boxes.name.left, label).toBeGreaterThan(0);
-      expect(boxes.name.bottom - boxes.name.top, label).toBeGreaterThan(0);
-      expect(boxes.name.left, label).toBeGreaterThanOrEqual(boxes.row.left);
-      expect(boxes.name.right, label).toBeLessThanOrEqual(boxes.row.right);
-      for (const badge of boxes.badges) {
-        for (const duration of boxes.durations) {
-          const overlap =
-            badge.left < duration.right &&
-            duration.left < badge.right &&
-            badge.top < duration.bottom &&
-            duration.top < badge.bottom;
-          expect(overlap, `${label}: ${badge.text} over ${duration.text}`).toBe(false);
         }
-      }
+        const durations = Array.from(element.querySelectorAll<HTMLElement>("[data-duration]"))
+          .filter((cell) => getComputedStyle(cell).display !== "none" && (cell.textContent ?? "") !== "")
+          .map((cell) => {
+            const point = centre(textBox(cell));
+            const hit = document.elementFromPoint(point.x, point.y);
+            return { text: cell.textContent, onTop: hit !== null && cell.contains(hit), hit: describe(hit) };
+          });
+        return { label: element.getAttribute("aria-label"), name: nameReport, durations };
+      });
+      const label = `${size}: ${JSON.stringify(report)}`;
+      for (const duration of report.durations) expect(duration.onTop, label).toBe(true);
+      // Rows of spans not run have no span name: they say what the replay never reached.
+      if (report.name === null) continue;
+      expect(report.name.width, label).toBeGreaterThan(0);
+      expect(report.name.onTop, label).toBe(true);
+      expect(report.name.scrollWidth, label).toBeLessThanOrEqual(report.name.clientWidth);
+    }
+  }
+});
+
+test("at every width, the diff's totals line up under their headers", async ({ page }) => {
+  for (const viewport of WIDTHS) {
+    const size = `${viewport.width}×${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+    const totals = page.getByRole("table", { name: "Totals" });
+    await expect(totals).toBeVisible();
+    const edges = await totals.evaluate((table) => {
+      const right = (cell: Element) => Math.round(cell.getBoundingClientRect().right);
+      const headers = Array.from(table.querySelectorAll("thead th")).map((cell) => ({
+        text: cell.textContent,
+        right: right(cell),
+      }));
+      const rows = Array.from(table.querySelectorAll("tbody tr"))
+        .filter((row) => row.querySelector("th[scope='row']") !== null)
+        .map((row) => ({
+          label: row.querySelector("th")?.textContent,
+          cells: Array.from(row.querySelectorAll("td")).map((cell) => ({ text: cell.textContent, right: right(cell) })),
+        }));
+      return { headers, rows };
+    });
+    const label = `${size}: ${JSON.stringify(edges)}`;
+    expect(
+      edges.headers.map((header) => header.text),
+      label,
+    ).toEqual(["Base", "Head", "Change"]);
+    expect(edges.rows.length, label).toBe(4);
+    for (const row of edges.rows) {
+      expect(row.cells.length, label).toBe(3);
+      row.cells.forEach((cell, index) => {
+        expect(Math.abs(cell.right - (edges.headers[index]?.right ?? Number.NaN)), label).toBeLessThanOrEqual(1);
+      });
     }
   }
 });
