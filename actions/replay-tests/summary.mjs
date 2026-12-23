@@ -36,6 +36,18 @@ function cell(text) {
   return String(text).replace(/\r?\n/g, " ").replace(/\|/g, "\\|");
 }
 
+/**
+ * How many divergences the replay had: divergenceCount, since the report
+ * lists only the first 50; a report from before it (with neither it nor
+ * format and version) counts its list.
+ */
+function divergenceCount(report) {
+  if (typeof report.divergenceCount === "number") {
+    return report.divergenceCount;
+  }
+  return Array.isArray(report.divergences) ? report.divergences.length : "";
+}
+
 function calls(report) {
   const c = report.calls;
   return c === null || c === undefined ? "" : `${c.cached} cached, ${c.live} live, ${c.blocked} blocked`;
@@ -60,7 +72,7 @@ export function renderSummary(reports) {
         cell(report.name),
         STATUS[report.status] ?? `⚠️ ${cell(report.status)}`,
         calls(report),
-        Array.isArray(report.divergences) ? report.divergences.length : "",
+        divergenceCount(report),
         typeof report.durationMs === "number" ? `${Math.round(report.durationMs)} ms` : "",
         "",
       ].join(" | ").trim(),

@@ -91,3 +91,31 @@ test("the script appends to GITHUB_STEP_SUMMARY", () => {
   assert.ok(text.startsWith("before\n### Reincarn8 replay tests"));
   assert.match(text, /⚠️ unreadable/);
 });
+
+test("renderSummary: a capped report shows divergenceCount; one from before it counts its list", () => {
+  const capped = {
+    format: "reincarn8.cassette-report",
+    version: 1,
+    ...failed,
+    name: "long run",
+    divergences: Array.from({ length: 50 }, (_, index) => ({ kind: "missing_call", region: "before", name: `step${index}`, message: "missing" })),
+    divergenceCount: 79,
+  };
+  const old = { ...failed, name: "old report" };
+  const summary = renderSummary([capped, old]);
+  assert.match(summary, /\| long run \| ❌ failed \| 1 cached, 1 live, 0 blocked \| 79 \| 12 ms \|/);
+  assert.match(summary, /\| old report \| ❌ failed \| 1 cached, 1 live, 0 blocked \| 1 \| 12 ms \|/);
+});
+
+test("readReports: reads reports with and without format and version", () => {
+  const both = mkdtempSync(path.join(dir, "both-"));
+  writeFileSync(path.join(both, "a.json"), JSON.stringify({ format: "reincarn8.cassette-report", version: 1, ...passed, divergenceCount: 0 }));
+  writeFileSync(path.join(both, "b.json"), JSON.stringify(passed));
+  assert.deepEqual(
+    readReports(both).map((report) => [report.status, report.format ?? null]),
+    [
+      ["passed", "reincarn8.cassette-report"],
+      ["passed", null],
+    ],
+  );
+});
