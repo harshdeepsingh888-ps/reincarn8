@@ -122,9 +122,16 @@ test("replaySnippet fills in the ids as string literals", () => {
       '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
       '    fromSpanId: "a000000000000003",',
       "  },",
-      "  () => /* call your agent's entry point */,",
+      "  // TODO: your agent's entry point, called as the recorded run was.",
+      "  () => runAgent(),",
       ");",
       "console.log(result.traceId, result.divergences);",
     ].join("\n"),
   );
+});
+
+test("replaySnippet parses as pasted", () => {
+  const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+  // Compiled, not run: inside an async function, as the user's program would have it.
+  expect(() => new Function("r8", "runAgent", `return (async () => {\n${snippet}\n})`)).not.toThrow();
 });
