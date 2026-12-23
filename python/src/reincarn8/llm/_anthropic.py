@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 from typing import Any
 
 from .._json import canonical_json, dumps
-from .._serialize import UNDEFINED, to_json_value
+from .._serialize import UNDEFINED, safe_getattr, to_json_value
 from .._tracer import RecordingSpan
 from ._common import (
+    _WRAPPED_MARK,
     CACHE_CREATION_1H_TOKENS_ATTRIBUTE,
     CACHE_CREATION_5M_TOKENS_ATTRIBUTE,
     CACHE_CREATION_TOKENS_ATTRIBUTE,
@@ -24,6 +27,8 @@ from ._common import (
     read_number,
     read_string,
     resource_at,
+    trace_llm_call,
+    trace_llm_call_async,
 )
 from ._recorded import (
     RecordedLlmCall,
@@ -324,14 +329,28 @@ class AnthropicAdapter:
         events.append({"type": "message_stop"})
         return events
 
+    #: Where the served classes come from: messages.create returns anthropic.types.Message and its events.
+    types_module = "anthropic.types"
+    message_type = "Message"
+    event_type = "RawMessageStreamEvent"
+
     def build_response(self, data: dict[str, Any], params: dict[str, Any] | None, is_async: bool) -> Any:
-        return _construct("anthropic.types", "Message", data)
+        return _construct(self.types_module, self.message_type, data)
 
     def build_stream(self, events: list[dict[str, Any]], params: dict[str, Any] | None, is_async: bool) -> Any:
         from .._replay_llm import ReplayAsyncStream, ReplayStream
 
-        items = [_construct("anthropic.types", "RawMessageStreamEvent", event) for event in events]
+        items = [_construct(self.types_module, self.event_type, event) for event in events]
         return ReplayAsyncStream(items) if is_async else ReplayStream(items)
+
+
+class AnthropicBetaAdapter(AnthropicAdapter):
+    """beta.messages.create returns anthropic.types.beta.BetaMessage and its Beta events, live; served values are
+    those classes too, so an isinstance check (Pydantic AI asserts BetaRawMessageStartEvent) holds in a replay."""
+
+    types_module = "anthropic.types.beta"
+    message_type = "BetaMessage"
+    event_type = "BetaRawMessageStreamEvent"
 
 
 def _construct(module: str, name: str, data: dict[str, Any]) -> Any:
@@ -346,12 +365,67 @@ def _construct(module: str, name: str, data: dict[str, Any]) -> Any:
 
 
 ADAPTER = AnthropicAdapter()
+BETA_ADAPTER = AnthropicBetaAdapter()
+
+
+def _patch_stream(resource: Any, adapter: AnthropicAdapter, reincarn8: Any) -> None:
+    """Records messages.stream() (and beta.messages.stream()), sync and async. The helper never calls create: its
+    MessageStreamManager sends the request itself when entered. The manager is built by the SDK as usual, so the
+    helper's own behaviour (text_stream, get_final_message, output_format) is unchanged; only the request it sends
+    is swapped for a traced one, whose input is stream()'s arguments with stream=True, as create's would be.
+    Served, it is a stream of the recorded events, which the SDK's MessageStream reads as it reads the live one."""
+    if resource is None:
+        return
+    original = safe_getattr(resource, "stream")
+    if not callable(original) or getattr(original, _WRAPPED_MARK, False):
+        return
+
+    @functools.wraps(original)
+    def traced_stream(*args: Any, **kwargs: Any) -> Any:
+        manager = original(*args, **kwargs)
+        name = next((key for key in vars(manager) if key.endswith("__api_request")), None) if hasattr(
+            manager, "__dict__") else None
+        if name is None:
+            return manager  # an SDK whose manager is shaped otherwise: left untraced rather than broken
+        request = getattr(manager, name)
+        params = {**kwargs, "stream": True}
+        if inspect.isawaitable(request):
+            setattr(manager, name, _traced_async_request(adapter, request, params, reincarn8))
+        elif callable(request):
+            setattr(manager, name, lambda: trace_llm_call(adapter, lambda **_: request(), (), params, reincarn8))
+        return manager
+
+    setattr(traced_stream, _WRAPPED_MARK, True)
+    try:
+        resource.stream = traced_stream
+    except Exception:
+        pass  # an unexpected client shape: leave it untraced rather than break it
+
+
+async def _traced_async_request(adapter: AnthropicAdapter, request: Any, params: dict[str, Any], reincarn8: Any) -> Any:
+    """The async manager awaits a request the SDK created up front; served, it never runs, so it is closed."""
+    sent = False
+
+    async def send(**_: Any) -> Any:
+        nonlocal sent
+        sent = True
+        return await request
+
+    try:
+        return await trace_llm_call_async(adapter, send, (), params, reincarn8)
+    finally:
+        if not sent and inspect.iscoroutine(request):
+            request.close()
 
 
 def wrap_anthropic(client: Any, reincarn8: Any = None) -> Any:
-    """Records messages.create (and beta.messages.create) calls of an Anthropic or AsyncAnthropic
-    client as llm spans. Copies from with_options() and copy() are wrapped too. Returns the same client."""
-    patch_method(resource_at(client, ("messages",)), "create", ADAPTER, reincarn8)
-    patch_method(resource_at(client, ("beta", "messages")), "create", ADAPTER, reincarn8)
+    """Records messages.create and messages.stream() (and their beta.messages twins) calls of an Anthropic or
+    AsyncAnthropic client as llm spans. Copies from with_options() and copy() are wrapped too. Returns the same
+    client."""
+    messages, beta = resource_at(client, ("messages",)), resource_at(client, ("beta", "messages"))
+    patch_method(messages, "create", ADAPTER, reincarn8)
+    patch_method(beta, "create", BETA_ADAPTER, reincarn8)
+    _patch_stream(messages, ADAPTER, reincarn8)
+    _patch_stream(beta, BETA_ADAPTER, reincarn8)
     patch_copies(client, lambda copy: wrap_anthropic(copy, reincarn8))
     return client

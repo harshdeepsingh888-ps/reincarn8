@@ -8,6 +8,7 @@ retrieval call is served, and nothing runs live but agent and function code.
 
 from __future__ import annotations
 
+import builtins
 import copy
 from dataclasses import asdict, dataclass, field
 from typing import Any
@@ -164,7 +165,8 @@ class ReplayBlockedError(Exception):
 
 class RecordedCallError(Exception):
     """A call that failed in the recording, raised again by a replay. Its class is named after
-    the recorded error type; catch it by that name, or as RecordedCallError."""
+    the recorded error type; catch it by that name, or as RecordedCallError. When that type is a built-in
+    exception (ValueError, KeyError, ConnectionError), it is also an instance of the built-in."""
 
     reincarn8_replayed = True
 
@@ -179,13 +181,31 @@ class RecordedCallError(Exception):
         self.status_code = status
         self.status = status
 
+    def __str__(self) -> str:
+        # The recorded message as is: a KeyError's own __str__ would quote it a second time.
+        return str(self.args[0]) if self.args else ""
+
+
+def _builtin_exception(name: str) -> type[Exception] | None:
+    """The built-in exception class the recorded type names (ValueError, KeyError, ConnectionError), if any."""
+    found = getattr(builtins, name, None)
+    return found if isinstance(found, type) and issubclass(found, Exception) and found is not Exception else None
+
 
 def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
     recorded = recorded or {}
     name = recorded.get("type") if isinstance(recorded.get("type"), str) else "Error"
     message = recorded.get("message") if isinstance(recorded.get("message"), str) else "The recorded call failed"
-    error_class = type(name, (RecordedCallError,), {})
-    return error_class(message, name, recorded.get("stack"), http_status(recorded.get("status")))
+    stack, status = recorded.get("stack"), http_status(recorded.get("status"))
+    builtin = _builtin_exception(name)
+    if builtin is not None:
+        # Also an instance of the built-in, so `except ValueError` catches it as it caught the live error. A
+        # built-in whose constructor needs more (UnicodeDecodeError's five arguments) gets the plain class.
+        try:
+            return type(name, (RecordedCallError, builtin), {})(message, name, stack, status)
+        except TypeError:
+            pass
+    return type(name, (RecordedCallError,), {})(message, name, stack, status)
 
 
 # -- the session ---------------------------------------------------------------

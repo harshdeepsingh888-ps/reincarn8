@@ -100,7 +100,7 @@ from openai import OpenAI
 from reincarn8 import wrap_anthropic, wrap_openai
 
 openai_client = wrap_openai(OpenAI(), reincarn8=r8)           # chat.completions and responses: create, parse, stream
-anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create, beta.messages.create
+anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages and beta.messages: create, stream
 ```
 
 - **What is recorded:** each call is an `llm` span with the request as its input, and the reply as its output
@@ -127,7 +127,10 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create,
   (`LengthFinishReasonError`, `ContentFilterFinishReasonError`) keeps its token usage on its failed span; replayed,
   it raises as any failed call does, a `RecordedCallError` subclass with the same name. The `stream()` helpers
   (`chat.completions.stream`, `beta.chat.completions.stream`, `responses.stream`) call `create`, so they are recorded
-  and served too.
+  and served too. Anthropic's `messages.stream()` and `beta.messages.stream()` helpers send their request
+  themselves, not through `create`; they are recorded and served as well, so `text_stream` and
+  `get_final_message()` work in a replay. A served `beta.messages` reply has the beta classes (`BetaMessage`,
+  `BetaRawMessageStreamEvent`), as live.
 - **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
   `1.0`, key order), under the reserved key `reincarn8.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
@@ -183,6 +186,8 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
 - **A call that failed in the recording** raises a `RecordedCallError` subclass named after the recorded error type.
+  When that type is a built-in exception (`ValueError`, `KeyError`, `TimeoutError`), the error is also an instance of
+  it, so `except ValueError` catches it in a replay as it did live.
   A failed API call's HTTP status is recorded too, and set again as `status_code` and `status`, so a retry policy
   that reads it (a 400 is not retried, a 429 is) decides as it did live.
 - **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
