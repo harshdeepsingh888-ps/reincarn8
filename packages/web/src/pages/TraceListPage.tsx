@@ -246,9 +246,12 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
   const now = useNow();
   const navigate = useNavigate();
   const cell = "px-3 py-2 whitespace-nowrap";
-  // Below sm (a phone) these columns drop out, so the name keeps its room;
-  // the cost then shows under the name.
-  const wide = `${cell} hidden sm:table-cell`;
+  // The columns come in as the width allows, so the name always keeps its
+  // room: below md (phones, also in landscape) only Status, Name, Duration
+  // and Errors, with the cost under the name; from md, Tokens and Cost; from
+  // lg, Started and Spans.
+  const fromMd = `${cell} hidden md:table-cell`;
+  const fromLg = `${cell} hidden lg:table-cell`;
 
   return (
     <div className={`overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800 ${dimmed ? "opacity-60" : ""}`}>
@@ -258,12 +261,12 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
           <tr>
             <th scope="col" className={cell}>Status</th>
             <th scope="col" className={`${cell} w-full`}>Name</th>
-            <th scope="col" className={wide}>Started</th>
+            <th scope="col" className={fromLg}>Started</th>
             <th scope="col" className={`${cell} text-right`}>Duration</th>
-            <th scope="col" className={`${wide} text-right`}>Spans</th>
+            <th scope="col" className={`${fromLg} text-right`}>Spans</th>
             <th scope="col" className={`${cell} text-right`}>Errors</th>
-            <th scope="col" className={`${wide} text-right`}>Tokens in / out</th>
-            <th scope="col" className={`${wide} text-right`}>Cost</th>
+            <th scope="col" className={`${fromMd} text-right`}>Tokens in / out</th>
+            <th scope="col" className={`${fromMd} text-right`}>Cost</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
@@ -283,30 +286,30 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                 <td className={cell}>
                   <StatusBadge status={trace.status} />
                 </td>
-                {/* On a phone the name wraps rather than being cut short; from sm up it is one line, truncated. */}
-                <td className="px-3 py-2 wrap-anywhere sm:max-w-0 sm:truncate sm:whitespace-nowrap">
+                {/* Below md the name wraps rather than being cut short; from md it is one line, truncated (in full on hover). */}
+                <td className="px-3 py-2 wrap-anywhere md:max-w-0 md:truncate md:whitespace-nowrap">
                   {trace.replayOf !== null && (
                     <span className="mr-2 align-middle">
                       <ReplayBadge title={`Replay of trace ${trace.replayOf.traceId}`} />
                     </span>
                   )}
-                  <Link to={href} className="font-medium hover:underline">
+                  <Link to={href} title={trace.name ?? undefined} className="font-medium hover:underline">
                     {trace.name ?? (
                       <span className="italic text-gray-500">unnamed (root span not received yet)</span>
                     )}
                   </Link>
-                  <div className="mt-0.5 text-xs tabular-nums text-gray-600 sm:hidden dark:text-gray-400">
+                  <div data-cost-under-name="" className="mt-0.5 text-xs tabular-nums text-gray-600 md:hidden dark:text-gray-400">
                     <Cost usd={trace.costUsd} source={trace.costSource} />
                     <UnpricedCalls trace={trace} compact />
                   </div>
                 </td>
-                <td className={wide}>
+                <td className={fromLg}>
                   <time dateTime={trace.startTime} title={formatTimestamp(trace.startTime)}>
                     {formatRelativeTime(trace.startTime, now)}
                   </time>
                 </td>
                 <td className={`${cell} text-right tabular-nums`}>{formatDuration(trace.durationMs)}</td>
-                <td className={`${wide} text-right tabular-nums`}>{trace.spanCount}</td>
+                <td className={`${fromLg} text-right tabular-nums`}>{trace.spanCount}</td>
                 <td className={`${cell} text-right tabular-nums`}>
                   {trace.errorCount > 0 ? (
                     <span
@@ -323,10 +326,10 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                     <span className="text-gray-400">0</span>
                   )}
                 </td>
-                <td className={`${wide} text-right tabular-nums`}>
+                <td className={`${fromMd} text-right tabular-nums`}>
                   {formatTokenPair(trace.inputTokens, trace.outputTokens)}
                 </td>
-                <td className={`${wide} text-right tabular-nums`}>
+                <td className={`${fromMd} text-right tabular-nums`}>
                   <Cost usd={trace.costUsd} source={trace.costSource} />
                   <UnpricedCalls trace={trace} compact />
                 </td>

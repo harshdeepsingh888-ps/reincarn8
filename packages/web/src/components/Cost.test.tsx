@@ -56,9 +56,26 @@ function listServer(pricing: () => Response) {
   });
 }
 
-function rowNamed(name: string) {
+/**
+ * The Cost column's cell in the row of the trace named `name`, found by
+ * its header's position. The cost also shows under the name, for narrow
+ * screens (CSS shows one of the two): see costUnderName.
+ */
+function costCellElement(name: string): HTMLElement {
   const link = screen.getByRole("link", { name });
-  return within(link.closest("tr") as HTMLElement);
+  const row = link.closest("tr") as HTMLElement;
+  const column = screen.getAllByRole("columnheader").findIndex((header) => header.textContent === "Cost");
+  return within(row).getAllByRole("cell")[column] as HTMLElement;
+}
+
+function costCell(name: string) {
+  return within(costCellElement(name));
+}
+
+/** The cost line under the trace's name, shown below md in place of the Cost column. */
+function costUnderName(name: string) {
+  const link = screen.getByRole("link", { name });
+  return (link.closest("td") as HTMLElement).querySelector("[data-cost-under-name]");
 }
 
 describe("estimated costs on the trace list", () => {
@@ -66,10 +83,14 @@ describe("estimated costs on the trace list", () => {
     renderApp("/", { fetchImpl: listServer(() => jsonResponse(PRICING)), storage: connectedStorage() });
 
     await screen.findByRole("link", { name: "estimated" }, WAIT);
-    const estimate = rowNamed("estimated").getByText("≈$0.000048");
+    const estimate = costCell("estimated").getByText("≈$0.000048");
     await waitFor(() => expect(estimate).toHaveAttribute("title", "Estimated from list prices dated 2026-12-14"), WAIT);
-    expect(rowNamed("reported").getByText("$0.0018")).not.toHaveAttribute("title");
-    expect(rowNamed("older server").getByText("$0.0005")).not.toHaveAttribute("title");
+    expect(costCell("reported").getByText("$0.0018")).not.toHaveAttribute("title");
+    expect(costCell("older server").getByText("$0.0005")).not.toHaveAttribute("title");
+    // The line under the name, for narrow screens, says the same.
+    for (const name of ["estimated", "reported", "older server", "partly priced"]) {
+      expect(costUnderName(name)?.textContent, name).toBe(costCellElement(name).textContent);
+    }
   });
 
   test("a server without /v1/pricing still gets ≈, with no date", async () => {
@@ -80,7 +101,7 @@ describe("estimated costs on the trace list", () => {
 
     await screen.findByRole("link", { name: "estimated" }, WAIT);
     await waitFor(
-      () => expect(rowNamed("estimated").getByText("≈$0.000048")).toHaveAttribute("title", "Estimated from list prices"),
+      () => expect(costCell("estimated").getByText("≈$0.000048")).toHaveAttribute("title", "Estimated from list prices"),
       WAIT,
     );
   });
@@ -91,7 +112,8 @@ describe("estimated costs on the trace list", () => {
     });
     renderApp("/", { fetchImpl, storage: connectedStorage() });
 
-    await screen.findByText("$0.0018", undefined, WAIT);
+    await screen.findByRole("link", { name: "weather-agent" }, WAIT);
+    expect(costCell("weather-agent").getByText("$0.0018")).toBeInTheDocument();
     expect(fetchImpl.calls.map((call) => call.url.pathname)).not.toContain("/v1/pricing");
   });
 });
@@ -101,12 +123,14 @@ describe("LLM calls a trace's total leaves out, on the trace list", () => {
     renderApp("/", { fetchImpl: listServer(() => jsonResponse(PRICING)), storage: connectedStorage() });
 
     await screen.findByRole("link", { name: "partly priced" }, WAIT);
-    const marker = rowNamed("partly priced").getByText("· 3 unpriced");
+    const marker = costCell("partly priced").getByText("· 3 unpriced");
     expect(marker).toHaveAttribute(
       "title",
       "3 of 27 LLM calls have token counts but no cost, so the total leaves them out. Most often: no list price for this tier or speed.",
     );
-    expect(rowNamed("estimated").queryByText(/unpriced/)).toBeNull();
-    expect(rowNamed("older server").queryByText(/unpriced/)).toBeNull();
+    expect(costCell("estimated").queryByText(/unpriced/)).toBeNull();
+    expect(costCell("older server").queryByText(/unpriced/)).toBeNull();
+    expect(costUnderName("partly priced")).toHaveTextContent("· 3 unpriced");
+    expect(costUnderName("estimated")).not.toHaveTextContent("unpriced");
   });
 });

@@ -122,47 +122,62 @@ test("the demo's stylesheet is index.css over every source, src/demo included", 
   expect(readFileSync(path.join(src, "demo", "demo.css"), "utf8")).not.toContain("@source not");
 });
 
-test("on a phone (390×844), every run's name shows in full and nothing scrolls sideways", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(DEMO_BASE);
-  const names = page.getByRole("table").getByRole("link");
-  await expect(names).toHaveCount(3);
-  for (const name of await names.all()) {
-    const fit = await name.evaluate((element) => {
-      const cell = element.closest("td") as HTMLElement;
-      const box = element.getBoundingClientRect();
-      return {
-        text: element.textContent,
-        cell: {
+/** Phones upright and on their side, tablets, small and large laptop windows. */
+const WIDTHS = [
+  { width: 390, height: 844 },
+  { width: 640, height: 800 },
+  { width: 768, height: 1024 },
+  { width: 844, height: 390 },
+  { width: 1024, height: 768 },
+  { width: 1280, height: 800 },
+];
+
+test("at every width, from a phone to a laptop, every run's name shows in full and nothing scrolls sideways", async ({
+  page,
+}) => {
+  for (const viewport of WIDTHS) {
+    const size = `${viewport.width}×${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto(DEMO_BASE);
+    const names = page.getByRole("table").getByRole("link");
+    await expect(names).toHaveCount(3);
+    for (const name of await names.all()) {
+      const fit = await name.evaluate((element) => {
+        const cell = element.closest("td") as HTMLElement;
+        const box = element.getBoundingClientRect();
+        return {
+          text: element.textContent,
           scrollWidth: cell.scrollWidth,
           clientWidth: cell.clientWidth,
-          textOverflow: getComputedStyle(cell).textOverflow,
-        },
-        left: Math.round(box.left),
-        right: Math.round(box.right),
+          left: Math.round(box.left),
+          right: Math.round(box.right),
+          viewport: window.innerWidth,
+        };
+      });
+      const label = `${size}: ${JSON.stringify(fit)}`;
+      expect(fit.scrollWidth, label).toBeLessThanOrEqual(fit.clientWidth);
+      expect(fit.left, label).toBeGreaterThanOrEqual(0);
+      expect(fit.right, label).toBeLessThanOrEqual(fit.viewport);
+    }
+
+    const widths = await page.evaluate(() => {
+      const wrapper = (document.querySelector("table") as HTMLElement).parentElement as HTMLElement;
+      return {
+        page: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
+        table: wrapper.scrollWidth,
+        tableBox: wrapper.clientWidth,
       };
     });
-    const label = JSON.stringify(fit);
-    expect(fit.cell.textOverflow, label).not.toBe("ellipsis");
-    expect(fit.cell.scrollWidth, label).toBeLessThanOrEqual(fit.cell.clientWidth);
-    expect(fit.left, label).toBeGreaterThanOrEqual(0);
-    expect(fit.right, label).toBeLessThanOrEqual(fit.viewport);
+    const label = `${size}: ${JSON.stringify(widths)}`;
+    expect(widths.page, label).toBeLessThanOrEqual(widths.viewport);
+    expect(widths.table, label).toBeLessThanOrEqual(widths.tableBox);
   }
+});
 
-  const widths = await page.evaluate(() => {
-    const wrapper = (document.querySelector("table") as HTMLElement).parentElement as HTMLElement;
-    return {
-      page: document.documentElement.scrollWidth,
-      viewport: window.innerWidth,
-      table: wrapper.scrollWidth,
-      tableBox: wrapper.clientWidth,
-    };
-  });
-  expect(widths.page, JSON.stringify(widths)).toBeLessThanOrEqual(widths.viewport);
-  expect(widths.table, JSON.stringify(widths)).toBeLessThanOrEqual(widths.tableBox);
-
-  // The banner's link and the header's "Run your own" each stay on one line.
+test("on a phone, the banner's link and Run your own stay on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(DEMO_BASE);
   const oneLine = (element: Element) => {
     const style = getComputedStyle(element);
     return (
