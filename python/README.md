@@ -438,6 +438,51 @@ print(await ask("Do I need an umbrella in Oslo?"))
 
 The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
 
+## Microsoft Agent Framework
+
+A [Microsoft Agent Framework](https://github.com/microsoft/agent-framework) `Agent` records and replays like any
+other: give its chat client a wrapped client, and trace its tools with `trace_agent_framework_tools`.
+
+```python
+from agent_framework import Agent
+from agent_framework_openai import OpenAIChatClient
+from openai import AsyncOpenAI
+
+from reincarn8 import trace_agent_framework_tools, wrap_openai
+
+
+def get_weather(city: str) -> str:
+    """The current weather in a city."""
+    return "14°C, light rain"
+
+
+agent = Agent(
+    OpenAIChatClient(model="gpt-4.1", async_client=wrap_openai(AsyncOpenAI(), reincarn8=r8)),
+    "Answer weather questions.",
+    tools=trace_agent_framework_tools([get_weather], reincarn8=r8),
+)
+
+
+@r8.trace("ask")
+async def ask(question: str) -> str:
+    return (await agent.run(question)).text
+
+
+print(await ask("Do I need an umbrella in Oslo?"))
+```
+
+- **Models:** `OpenAIChatClient` (Responses), `OpenAIChatCompletionClient` and Azure OpenAI take a wrapped client as
+  `async_client=`, and `AnthropicClient` (a beta) as `anthropic_client=`. Background responses (`background=True`)
+  are not recorded, and their polls go out live in a replay.
+- **Tools:** the functions are traced, not the tools, so Agent Framework validates the arguments and builds each
+  tool result itself, served or not. A `FunctionTool` or an `Agent` is traced in place. The
+  `FunctionInvocationContext` a tool takes is left out of the recorded input, a tool error is served as the same
+  error, and `HandoffBuilder`'s handoff tools are never traced.
+- **Streaming:** read the answer from `await stream.get_final_response()`; with `OpenAIChatClient`, joining every
+  update's text doubles it.
+
+The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](../docs/AGENT_FRAMEWORK.md).
+
 ## Claude Agent SDK
 
 A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) run (`claude-agent-sdk`) is recorded from

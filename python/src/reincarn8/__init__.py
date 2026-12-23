@@ -9,6 +9,7 @@
 """
 
 from ._adk import trace_adk_tools
+from ._agent_framework import trace_agent_framework_tools
 from ._agno import AgnoRunError, agno_tool_hook, raise_agno_error
 from ._crewai import trace_crewai_tools, wrap_crewai_llm
 from ._exporter import Response, Stats
@@ -64,6 +65,7 @@ __all__ = [
     "is_replayed_error",
     "raise_agno_error",
     "trace_adk_tools",
+    "trace_agent_framework_tools",
     "trace_claude_agent",
     "trace_crewai_tools",
     "trace_langchain_tools",
