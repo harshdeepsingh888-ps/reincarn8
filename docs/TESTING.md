@@ -153,9 +153,17 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its message lists the first 20 divergences and
-says how many more there are; its `failures` has one line per failure, all of
-them, as does the report, and its
+`allow_divergences=True`. Its message lists the divergences as
+`<kind>: <message>`; an `input_mismatch` says which call, with its step, and
+where the inputs first differ (see the divergences in
+[REPLAY.md](REPLAY.md)). The recorded calls a run never reached, because it
+stopped (raised) or ended first, are one line: `then the run stopped: the
+recording's 195 later calls were not made (from the 3rd tool "get_weather" to
+the 100th tool "get_weather"); all of them are in .failures`. Those are the
+missing calls recorded after the last call the replay made; a call it skipped
+and went on from keeps its own line. Then the message lists the first 20
+lines and says how many more there are; its `failures` has one line per
+failure, all of them, as does the report, and its
 `result` is the replay (`None` when a recorded run missed its `expect`
 checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
@@ -277,7 +285,7 @@ fields:
 | `name`, `cassette` | The test's name and its cassette path |
 | `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
-| `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
+| `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
 | `divergences` | Every divergence of the replay, with its `kind`, `region`, `name` and `message`; `[]` without a replay |
 | `failure` | The first reason the test failed, or a recorded run's error; `null` otherwise |
 

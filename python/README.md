@@ -225,11 +225,16 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 - **`steps`:** a `ReplayStep(span_id, parent_span_id, source_span_id, name, kind, mode, status, duration_ms)` per span
   of the replay, in the order they started; `mode` is `"cached"` (served, its function not called), `"live"` or
-  `"blocked"`.
-- **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id)` each; `kind` is
-  `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call` or
-  `replay_point_not_reached`. [docs/REPLAY.md](../docs/REPLAY.md) explains each kind, with the same fields in camel
-  case as the server and the TypeScript SDK give them.
+  `"blocked"` (a tool blocked for a new input, or a call stopped at a divergence).
+- **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id, path, recorded,
+  replayed)` each; `kind` is `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call`
+  or `replay_point_not_reached`. An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
+  and where the inputs first differ; `path`, `recorded` and `replayed` hold that, and are `None` otherwise. A
+  wrapped function's input is its list of arguments, so the path starts at the argument's index.
+  [docs/REPLAY.md](../docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
+  server and the TypeScript SDK give them.
+- **Printing** a `ReplayResult`, `RecordResult` or `CassetteRun` gives a one-line summary; `to_json()` and the
+  fields have everything.
 
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
