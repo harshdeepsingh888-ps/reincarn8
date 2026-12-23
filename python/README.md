@@ -18,7 +18,8 @@ from a clone of this repository, from the repository root:
 pip install ./python
 ```
 
-Add `-e` (`pip install -e ./python`) to install it in editable mode. Without a clone, install it from GitHub:
+Add `-e` (`pip install -e ./python`) to install it in editable mode. [Development](#development) installs
+`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub:
 
 ```bash
 pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
@@ -31,6 +32,8 @@ This needs a running server and its API key (see the
 `openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
 
 ```python
+import os
+
 from reincarn8 import Reincarn8, wrap_openai
 from openai import OpenAI
 
@@ -48,7 +51,9 @@ def agent(question: str) -> str:
         model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
     )
     trace_id = r8.current_span().trace_id
-    print(f"Trace {trace_id}: http://localhost:4000/traces/{trace_id}")
+    # The viewer at the server's address; a browser keeps its key for localhost, as the README opens it.
+    viewer = os.environ.get("REINCARN8_BASE_URL", "http://127.0.0.1:4000").replace("127.0.0.1", "localhost")
+    print(f"Trace {trace_id}: {viewer.rstrip('/')}/traces/{trace_id}")
     return reply.choices[0].message.content
 
 agent("Do I need an umbrella?")
