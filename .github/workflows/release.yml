@@ -42,13 +42,11 @@ jobs:
               }
             }
           '
-      # They are part of the packages, and a published version cannot be edited.
-      - name: The packages' READMEs do not say "not on npm yet"
-        run: |
-          if grep -n "not on npm yet" packages/sdk/README.md packages/cli/README.md; then
-            echo "::error::Remove this note before releasing (docs/RELEASING.md)"
-            exit 1
-          fi
+      # The READMEs are part of the packages, and a published version cannot
+      # be edited. Every note that holds only until this release, marked
+      # for npm in any tracked file (scripts/release-guard.mjs), must be gone.
+      - name: No pre-release notes for npm remain
+        run: node scripts/release-guard.mjs npm
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build

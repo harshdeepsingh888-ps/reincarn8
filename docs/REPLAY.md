@@ -53,6 +53,7 @@ agent has a script for this: see below.)
 
 ## Which replay do I want?
 
+<!-- pre-release-note: npm -->
 | You want to | Use | See |
 | --- | --- | --- |
 | Rerun a recorded run offline, every call served, to check your code around it | A full replay: `r8.replay` without `fromSpanId` | [Full replay](#full-replay) |

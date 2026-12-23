@@ -77,6 +77,7 @@ the replay did not follow the cassette (input_mismatch at the 2nd tool "lookup" 
 
 In Python, `cassette_test` does the same, and the pytest fixture `reincarn8_cassette` names each test's cassette after its file and test, `tests/cassettes/<file stem>/<test name>.json`. `python -m reincarn8 pull <traceId> -o <that path>` saves a trace there.
 
+<!-- pre-release-note: npm -->
 Under the hood:
 - **Recording** is one environment variable: `REINCARN8_RECORD=missing` records a test's first cassette; `all` records it again.
 - **Pulling a trace from the server**, in a clone of the repository with the key in `REINCARN8_API_KEY`:
@@ -112,6 +113,7 @@ Reincarn8 is not:
 
 It records and replays the OpenAI and Anthropic calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); other providers' models aren't recorded yet.
 
+<!-- pre-release-note: npm pypi -->
 The current limits:
 - There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.

@@ -84,8 +84,10 @@ deletion to yourself, and block force pushes. Then only you can start a release.
    - `SDK_VERSION` in `python/src/<module>/_version.py`. It is sent in the User-Agent, and the tests check it;
      update `tests/test_exporter.py` if it asserts the string. `tests/test_packaging.py` fails while the two differ.
    
-   In `python/README.md`, replace the "not on PyPI yet" install instructions with `pip install <name>`. The README is
-   published with the package, and the workflow stops if it still says so.
+   Remove the pre-release notes: every note that holds only until the package is on PyPI has a `pre-release-note`
+   marker naming `pypi` on the line before it. Run `node scripts/release-guard.mjs pypi` from the repository root,
+   remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for
+   pypi." The workflow runs the same check on the tag and stops while any note is left.
 
    In `CHANGELOG.md`, move the Python SDK entries from `## [Unreleased]` into a new
    `## [python-v<version>] - <YYYY-MM-DD>` section below it.

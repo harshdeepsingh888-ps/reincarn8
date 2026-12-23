@@ -230,6 +230,7 @@ and Python:
 - the command that pulls a trace into your repository as a cassette;
 - a test file that replays it with outcome checks.
 
+<!-- pre-release-note: npm pypi -->
 The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 <traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.
 The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
