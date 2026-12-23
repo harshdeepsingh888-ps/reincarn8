@@ -365,7 +365,11 @@ every replay: state it writes is there each time.
 **Cost.** At most `maxAttempts` replays (default 8), one at a time; the
 search stops there with `stoppedBy: "max_attempts"`. A bisect stopped
 there still returns the latest success it found, which may not be the
-latest step that would succeed. Each attempt
+latest step that would succeed. A bisect needs about log2(candidates)
+attempts to narrow down to one step: about 7 for 100 candidates, 10 for
+1,000 and 14 for 10,000. So the default of 8 stops short above about 250
+candidates; raise `maxAttempts` (`max_attempts`), or pass fewer
+`candidates`, for a long run. Each attempt
 reports the `usage` (tokens and cost) of its live steps, and its replay
 trace.
 
