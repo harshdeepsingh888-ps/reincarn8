@@ -17,6 +17,7 @@ import {
   outcomeLine,
   outputDiffersMessage,
   outputMismatchMessage,
+  rerecordHint,
   stoppedLine,
 } from "./replay/messages";
 import { outermostServedAncestors } from "./replay/served-ancestors";
@@ -507,7 +508,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
         ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}${because}`
         : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations${because}`,
       ...listed(shown),
-      ...(intended ? ["If the change is intended, record the cassette again with REINCARN8_RECORD=all."] : []),
+      ...(intended ? [rerecordHint()] : []),
     ].join("\n");
     throw new CassetteTestError(message, failures, replay, thrown);
   }

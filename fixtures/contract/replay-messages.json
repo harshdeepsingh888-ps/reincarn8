@@ -1691,6 +1691,12 @@
       "expected": "outcome: the recording failed with Error: boom, the replay with TypeError: x is undefined"
     },
     {
+      "name": "rerecord_hint",
+      "message": "rerecord_hint",
+      "args": [],
+      "expected": "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+    },
+    {
       "name": "no_trace_outcome_line",
       "message": "no_trace_outcome_line",
       "args": [],

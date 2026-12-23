@@ -391,6 +391,11 @@ export function outputDiffersMessage(expected: string | null, returned: string |
   return ["the output differs (- expected, + returned)", ...lineDiff(prettyJsonLines(expected), prettyJsonLines(returned))].join("\n");
 }
 
+/** The last line of a cassette test's message when the replay changed and the run did not throw: the change may be intended. */
+export function rerecordHint(): string {
+  return "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
+}
+
 /** The header's cause when only outcome checks failed: the first failed check's description, and how many more failed. */
 export function expectationsCause(description: string, more: number): string {
   return cutCause(more === 0 ? description : `${description}, and ${more} more check${more === 1 ? "" : "s"}`);

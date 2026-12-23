@@ -372,6 +372,12 @@ def outcome_line(recorded: str | None, replayed: str | None) -> str:
     return f"outcome: the recording failed with {recorded}, the replay with {replayed}"
 
 
+def rerecord_hint() -> str:
+    """The last line of a cassette test's message when the replay changed and the run did not raise: the change may
+    be intended."""
+    return "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+
+
 def no_trace_outcome_line() -> str:
     """The outcome line when the replayed function started no trace to compare."""
     return "outcome: the replay started no trace"

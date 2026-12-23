@@ -96,6 +96,7 @@ const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
   error_description: ([error]) => messages.errorDescription(error === null ? undefined : (error as { type?: string; message: string })),
   outcome_line: ([recorded, replayed]) => messages.outcomeLine(textOrNull(recorded), textOrNull(replayed)),
   no_trace_outcome_line: () => messages.noTraceOutcomeLine(),
+  rerecord_hint: () => messages.rerecordHint(),
   output_mismatch: ([recorded, replayed]) => messages.outputMismatchMessage(textOrNull(recorded), textOrNull(replayed)),
   output_differs: ([expected, returned]) => messages.outputDiffersMessage(textOrNull(expected), textOrNull(returned)),
 };
