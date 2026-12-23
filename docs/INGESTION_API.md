@@ -11,6 +11,8 @@ written here is not part of the contract.
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
 - [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
+- [GET /v1/traces/{traceId}/cassette](#get-v1tracestraceidcassette): the trace as a cassette, to replay
+- [GET /v1/diff](#get-v1diff): two traces aligned span by span
 - [GET /v1/pricing](#get-v1pricing): the prices costs are estimated from
 - [Example](#example)
 
@@ -60,7 +62,8 @@ Authorization: Bearer at_<43 characters>
   - Unknown and revoked keys get the same message.
   - Authentication runs first, before the body is read and before route
     matching, so an unknown `/v1/...` path without a key is a 401, not a 404.
-- **No key needed:** `/health`. The legacy `/runs` API was removed in
+- **No key needed:** `/health` and `/healthz` (whether the server reaches
+  its database; see [SELF_HOSTING.md](SELF_HOSTING.md)). The legacy `/runs` API was removed in
   Phase 4; its paths get a JSON `404 NOT_FOUND`.
 
 ## Errors
@@ -78,7 +81,7 @@ what is in the way.
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR` | Invalid batch, span, `limit` or `cursor`. Also any body that is not parsed as JSON, for example the wrong `Content-Type` |
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
-| 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says |
+| 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says, or the URL path has invalid percent-encoding (`/v1/traces/%ff`) |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
@@ -89,7 +92,11 @@ what is in the way.
 **Retry policy for SDKs:**
 
 - Retry `500`, network errors and timeouts with backoff. Ingestion is
-  idempotent, so a retry can never store a span twice.
+  idempotent, so a retry can never store a span twice. Both SDKs' exporters
+  retry network errors, timeouts, `408`, `429` and any `5xx` (a proxy in
+  front of the server may send these), honouring `Retry-After`, and never
+  retry another `4xx` (`packages/sdk/src/exporter.ts`,
+  `python/src/reincarn8/_exporter.py`).
 - Do not retry `400`, `401`, `404`, `413`, `415` or a `409 not_replayable`
   unchanged: they will fail the same way. A `409 trace_incomplete` can
   succeed once the root span arrives.
@@ -264,12 +271,14 @@ send them with the meaning given here.
 | --- | --- | --- |
 | `reincarn8.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
 | `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
+| `reincarn8.dropped_attributes` | Any span | How many of the span's own attributes the SDK left out, past the first 224 it exports |
 | `reincarn8.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
 | `reincarn8.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
 | `reincarn8.replay.from_span_id` | A replay's root span, unless it is a full replay | The span it replays from (16 hex characters). Absent on a full replay, which has no replay point |
 | `reincarn8.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
 | `reincarn8.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
 | `reincarn8.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
+| `reincarn8.replay.blocked_reason` | Blocked spans of a replay | `"after_divergence"` when the call did not run because the replay had already diverged (the call itself may not differ). Absent on a tool kept from running live with a new input |
 | `reincarn8.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
 | `reincarn8.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
 | `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
@@ -985,7 +994,8 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
     "llmSpanCount": 1,
     "unpricedLlmSpanCount": 0,
     "unpricedCostNote": null,
-    "updatedAt": "2026-12-12T10:28:06.753Z"
+    "updatedAt": "2026-01-15T09:30:08.000Z",
+    "replayOf": null
   },
   "spans": [
     {
@@ -997,7 +1007,7 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "status": "ok",
       "startTime": "2026-01-15T09:30:00.000Z",
       "endTime": "2026-01-15T09:30:07.250Z",
-      "sequence": 0,
+      "sequence": null,
       "error": null,
       "model": null,
       "provider": null,
@@ -1009,6 +1019,8 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       "attributes": {},
       "input": { "question": "Do I need an umbrella in Oslo today?" },
       "output": { "answer": "I couldn't reach the weather service, so I can't say for sure." },
+      "tokensIncludeChildren": false,
+      "costIncludesChildren": false,
       "durationMs": 7250,
       "children": [
         {
@@ -1020,7 +1032,7 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "status": "ok",
           "startTime": "2026-01-15T09:30:00.120Z",
           "endTime": "2026-01-15T09:30:07.100Z",
-          "sequence": 1,
+          "sequence": null,
           "error": null,
           "model": "claude-sonnet-5-5",
           "provider": "anthropic",
@@ -1031,9 +1043,9 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
           "costNote": null,
           "attributes": { "gen_ai.request.temperature": 0.2 },
           "input": [{ "role": "user", "content": "Do I need an umbrella in Oslo today?" }],
-          "output": [
-            { "role": "assistant", "content": "I couldn't reach the weather service, so I can't say for sure." }
-          ],
+          "output": [{ "role": "assistant", "content": "I couldn't reach the weather service, so I can't say for sure." }],
+          "tokensIncludeChildren": false,
+          "costIncludesChildren": false,
           "durationMs": 6980,
           "children": [
             {
@@ -1045,7 +1057,7 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "status": "error",
               "startTime": "2026-01-15T09:30:01.000Z",
               "endTime": "2026-01-15T09:30:06.000Z",
-              "sequence": 2,
+              "sequence": null,
               "error": { "type": "TimeoutError", "message": "weather API timed out after 5000 ms" },
               "model": null,
               "provider": null,
@@ -1056,6 +1068,8 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
               "costNote": null,
               "attributes": {},
               "input": { "city": "Oslo" },
+              "tokensIncludeChildren": false,
+              "costIncludesChildren": false,
               "durationMs": 5000,
               "children": []
             }
@@ -1064,9 +1078,16 @@ curl -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 \
       ]
     }
   ],
-  "orphans": []
+  "orphans": [],
+  "signals": [],
+  "failureSpanId": null,
+  "recoveredSpanIds": []
 }
 ```
+
+`updatedAt` is when the server last stored a span of the trace, so yours
+shows the time you sent it. `sequence` is `null` because `examples/trace.json`
+numbers no spans; the SDKs number every span they send.
 
 The tool span has no `output` key because none was recorded. If the tool
 had returned `null`, the span would have `"output": null`.

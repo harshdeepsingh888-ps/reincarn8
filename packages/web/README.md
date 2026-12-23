@@ -26,9 +26,9 @@ Playwright smoke test is in `e2e/`; the root README says how to run it.
 
 | Path | Contents |
 | --- | --- |
-| `src/api/` | The API client (errors by kind: unauthorized, not found, network) and TanStack Query hooks |
+| `src/api/` | The API client (errors by kind: unauthorized, not found, network, another HTTP status, or a response that is not this API's JSON) and TanStack Query hooks |
 | `src/connection/` | The key's storage and the Connect state; a 401 anywhere disconnects |
-| `src/pages/` | Connect, the trace list and the trace detail |
+| `src/pages/` | Connect, the trace list, the trace detail and the diff, plus the not-found and route-error pages |
 | `src/components/` | The span tree and waterfall, span panel, transcript view and JSON tree |
 | `src/lib/` | Pure logic: formatting, waterfall maths, tree flattening, transcript parsing |
 

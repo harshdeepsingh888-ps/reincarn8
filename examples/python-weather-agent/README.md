@@ -22,7 +22,7 @@ The model is a scripted fake: a real `openai.OpenAI` client whose HTTP requests 
 | [`weather_agent.py`](weather_agent.py) | The agent, its weather API (flaky and fixed), and the fake model |
 | [`main.py`](main.py) | Runs the agent once, sends the trace to the server, prints the trace ID |
 | [`replay.py`](replay.py) | Replays a trace from the failed `get_weather` call with the API fixed, prints the diff link |
-| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Replays the committed cassette offline with the pytest plugin |
+| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Two cassette tests that replay committed cassettes offline: one with `cassette_test` and an explicit path, one with the pytest plugin's `reincarn8_cassette` fixture |
 
 ## 1. Install
 
@@ -63,10 +63,14 @@ bash:
 .venv/bin/python -m pytest
 ```
 
-The test replays [`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json):
+There are two tests. `test_the_weather_agent_still_does_what_its_cassette_recorded` replays
+[`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json) with `cassette_test`:
 both model calls and the tool are served from the cassette, so no model is called. It fails if the
-agent makes another call, sends another input, or ends another way. After an intended change, record
-the cassette again:
+agent makes another call, sends another input, or ends another way.
+`test_the_fixture_names_the_cassette_after_the_test` does the same with the `reincarn8_cassette`
+fixture, which names the cassette after the test file and the test:
+[`tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json`](tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json).
+After an intended change, record both cassettes again:
 
 ```powershell
 $env:REINCARN8_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:REINCARN8_RECORD
