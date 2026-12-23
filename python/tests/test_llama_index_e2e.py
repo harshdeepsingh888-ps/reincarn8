@@ -1,11 +1,12 @@
 """LlamaIndex agents with a mocked OpenAI API: skipped unless llama-index-core and llama-index-llms-openai are
 installed.
 
+No `from __future__ import annotations` here: LlamaIndex finds a tool's Context parameter by its annotation object, so a
+string annotation would not be passed the Context.
+
 A FunctionAgent (or an AgentWorkflow) on llama_index.llms.openai.OpenAI, given a wrapped AsyncOpenAI client (on
 httpx.MockTransport, so nothing leaves the machine): recorded, then replayed with no request and the tools not run.
 """
-
-from __future__ import annotations
 
 import asyncio
 import json

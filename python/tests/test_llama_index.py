@@ -9,8 +9,6 @@ The stand-ins keep what a tool call reads:
   ToolOutput(content=str(e), is_error=True) for the model.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextvars
 import inspect
@@ -79,13 +77,13 @@ class FunctionTool:
             self._async_fn, self._fn = fn, async_to_sync(fn)
         else:
             self._fn, self._async_fn = fn, sync_to_async(fn)
-        names = [n for n, p in inspect.signature(fn).parameters.items() if p.annotation in (Context, "Context")]
+        names = [n for n, p in inspect.signature(fn).parameters.items() if p.annotation is Context]
         self.requires_context = bool(names)
         self.ctx_param_name = names[0] if names else None
         self._metadata = ToolMetadata(name or fn.__name__, return_direct)
 
     @classmethod
-    def from_defaults(cls, fn: Any) -> FunctionTool:
+    def from_defaults(cls, fn: Any) -> "FunctionTool":
         return cls(fn)
 
     @property
@@ -117,8 +115,11 @@ async def call_tool(ctx: Context, tool: FunctionTool, tool_input: dict[str, Any]
 class Agent:
     """A FunctionAgent: its tools, validated into FunctionTools when it is built."""
 
-    def __init__(self, tools: list[Any]) -> None:
-        self.tools = [tool if isinstance(tool, FunctionTool) else FunctionTool.from_defaults(tool) for tool in tools]
+    def __init__(self, tools: list[Any] | None) -> None:
+        if tools is None:
+            self.tools = None
+        else:
+            self.tools = [t if isinstance(t, FunctionTool) else FunctionTool.from_defaults(t) for t in tools]
 
 
 class AgentWorkflow:
@@ -284,6 +285,21 @@ def test_an_agent_and_a_workflow_are_traced_in_place_and_handoff_never_is() -> N
     assert ctx.store["next_agent"] == "agent1"
     r8.flush()
     assert [span["name"] for span in tool_spans(transport)] == ["get_weather", "get_weather_async", "remember"]
+
+
+def test_tracing_the_agent_after_its_functions_records_each_call_once() -> None:
+    r8, transport = make_trace()
+    agent = Agent(trace_llama_index_tools([get_weather, get_weather_async], reincarn8=r8))
+    assert trace_llama_index_tools(agent, reincarn8=r8) is agent
+    run = run_tools(r8, [(agent.tools[0], {"city": "Oslo"}), (agent.tools[1], {"city": "Bergen"})])
+    assert run() == [("Oslo: 14°C", False), ("Bergen: 14°C", False)]
+    r8.flush()
+    assert [span["name"] for span in tool_spans(transport)] == ["get_weather", "get_weather_async"]
+
+
+def test_an_agent_with_no_tools_comes_back_as_it_is() -> None:
+    agent = Agent(None)
+    assert trace_llama_index_tools(agent) is agent and agent.tools is None
 
 
 def test_anything_else_is_returned_unchanged() -> None:

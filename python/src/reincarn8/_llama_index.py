@@ -35,11 +35,10 @@ from ._tracer import get_default_tracer
 
 def _is_context_annotation(annotation: Any) -> bool:
     """llama_index's Context (workflows.context.Context), or Context[SomeState], by name: LlamaIndex is not imported.
-    A string annotation (from __future__ import annotations) counts too."""
-    if annotation is inspect.Parameter.empty:
+    As in LlamaIndex (tools/function_tool.py _is_context_param), a string annotation, as from __future__ import
+    annotations makes, does not count: LlamaIndex does not pass the Context to it either."""
+    if annotation is inspect.Parameter.empty or isinstance(annotation, str):
         return False
-    if isinstance(annotation, str):
-        return annotation == "Context" or annotation.startswith("Context[")
     origin = getattr(annotation, "__origin__", None)
     target = origin if origin is not None else annotation
     return getattr(target, "__name__", None) == "Context"
@@ -92,7 +91,11 @@ def _tool_name(tool: Any) -> str:
 
 def _trace_function_tool(tool: Any, reincarn8: Any) -> None:
     """Traces a FunctionTool's functions in place: _async_fn (acall, what the agents call) and _fn (call). Each call
-    goes through one of them, so it is recorded once."""
+    goes through one of them, so it is recorded once. A tool built from a function traced already (its _real_fn, or
+    one of the pair, is) is left as it is: its generated twin calls the traced function."""
+    functions = (getattr(tool, attribute, None) for attribute in ("_real_fn", "_fn", "_async_fn"))
+    if any(getattr(fn, TRACED_MARK, False) for fn in functions):
+        return
     name = _tool_name(tool)
     context_name = getattr(tool, "ctx_param_name", None)
     # The real function's signature names the arguments; the generated sync_to_async or async_to_sync twin has none.
@@ -133,11 +136,12 @@ def trace_llama_index_tools(tools: Any, reincarn8: Any = None) -> Any:
         for agent in agents.values():
             trace_llama_index_tools(agent, reincarn8)
         return tools
-    own = getattr(tools, "tools", None)
-    if isinstance(own, (list, tuple)):
-        for tool in own:
-            if _is_function_tool(tool):
-                _trace_function_tool(tool, reincarn8)
+    if hasattr(tools, "tools") and not isinstance(tools, (str, bytes, dict)):
+        own = tools.tools
+        if isinstance(own, (list, tuple)):  # None for an agent with no tools of its own
+            for tool in own:
+                if _is_function_tool(tool):
+                    _trace_function_tool(tool, reincarn8)
         return tools
     if isinstance(tools, Iterable) and not isinstance(tools, (str, bytes, dict)):
         return [_trace_one(tool, reincarn8) for tool in tools]
