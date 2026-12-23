@@ -156,6 +156,7 @@ If you ran it before the rename:
 
 #### Added
 
+- A read-only demo of the viewer that needs no server (`npm run build:demo`): the example agent's run, its replay and their diff, and a run with many LLM calls, recorded from a real server in CI (`npm run record:demo`) and served under `/reincarn8/` for GitHub Pages (`.github/workflows/pages.yml`). Replay, Make this a test and Connect say they need your own server. The normal build is unchanged. (#163)
 - The trace viewer (`packages/web`): a Connect page that checks the API key and explains a 401, an unreachable server or a URL that is not Reincarn8, and a trace list with status and name filters in the URL, Load more, and a Live toggle that polls every 3 s. (#4)
 - Trace detail: "Jump to first error", a virtualized span tree and waterfall (an ARIA tree with keyboard navigation and an orphans section), and a span panel with the error and stack, attributes, input and output. (#4)
 - LLM inputs and outputs read as transcripts for OpenAI Chat Completions, Anthropic Messages and OpenAI Responses, with Raw JSON a click away. Payloads are always rendered as text. (#4)

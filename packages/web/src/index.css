@@ -1,4 +1,6 @@
 @import "tailwindcss";
+/* The demo build has its own stylesheet (src/demo/demo.css): its classes stay out of this one. */
+@source not "./demo";
 
 @layer base {
   html {
