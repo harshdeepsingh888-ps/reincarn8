@@ -11,8 +11,19 @@ import type { ReplayDivergence, ReplaySetupErrorCode } from "./types";
  */
 const LANGCHAIN_RETRYABLE = Symbol.for("langchain.errors.retryable");
 
+/**
+ * Marks a replay error as not to be retried, for the frameworks that retry
+ * a failed model call:
+ * - LangChain.js reads the symbol above;
+ * - Mastra (@mastra/core 1.91.0, isRetryableModelError) and the AI SDK's
+ *   APICallError convention read a boolean `isRetryable`. Mastra retries an
+ *   error without one when maxRetries is above 0, and a retried replay error
+ *   runs the call live: the replay then reports success.
+ * Both non-enumerable, so they change neither JSON nor what is recorded.
+ */
 function markNotRetryable(error: Error): void {
   Object.defineProperty(error, LANGCHAIN_RETRYABLE, { value: false, configurable: true });
+  Object.defineProperty(error, "isRetryable", { value: false, configurable: true });
 }
 
 /**
@@ -21,6 +32,8 @@ function markNotRetryable(error: Error): void {
  */
 export class ReplaySetupError extends Error {
   override name = "ReplaySetupError";
+  /** Always false: see markNotRetryable. */
+  declare readonly isRetryable: false;
   readonly code: ReplaySetupErrorCode;
   /** Span ids involved, for not_replayable: those whose recording cannot be served. */
   readonly spanIds: readonly string[];
@@ -39,6 +52,8 @@ export class ReplaySetupError extends Error {
  */
 export class ReplayDivergenceError extends Error {
   override name = "ReplayDivergenceError";
+  /** Always false: see markNotRetryable. */
+  declare readonly isRetryable: false;
   readonly divergence: ReplayDivergence;
 
   constructor(divergence: ReplayDivergence) {
@@ -55,6 +70,8 @@ export class ReplayDivergenceError extends Error {
  */
 export class ReplayBlockedError extends Error {
   override name = "ReplayBlockedError";
+  /** Always false: see markNotRetryable. */
+  declare readonly isRetryable: false;
   readonly toolName: string;
 
   constructor(toolName: string) {
