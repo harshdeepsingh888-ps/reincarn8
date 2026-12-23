@@ -47,6 +47,10 @@ jobs:
         run: python -m pip install -r requirements.txt && python -m pytest -q
       - name: Build
         run: python -m build
+      - name: Sdist contents
+        # The test reads dist/'s sdist when there is one: the package, LICENSE, README.md, pyproject.toml, PKG-INFO and the
+        # .gitignore hatchling always adds.
+        run: python -m pytest -q tests/test_packaging.py -k sdist
       - name: Twine check
         run: python -m twine check dist/*
 
