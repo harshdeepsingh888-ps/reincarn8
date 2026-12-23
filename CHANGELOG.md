@@ -261,6 +261,7 @@ If you ran it before the rename:
 - The sdist no longer ships `tests/` or `examples/`. (#11, #14)
 - Transport options (`extra_headers`, `extra_query`, `timeout`) are no longer part of a call's recorded input, matching the TypeScript SDK, so a header such as the OpenAI Agents SDK's versioned `User-Agent` no longer changes the input hash. `extra_body` is still recorded. Recordings made with `extra_headers` before this replay with `input_mismatch`. (#25)
 - The default server URL is `http://127.0.0.1:4000`; it was `http://localhost:4000`. On Windows, each request to a server in Docker through `localhost` took about 2 seconds longer. `REINCARN8_BASE_URL` is still used as given. (#30)
+- A replayed openai or anthropic call that failed live raises the SDK's own error class (by the recorded type name, else by the recorded HTTP status, as the SDK maps it), which is also a `RecordedCallError`, with the recorded name, message and status, so `except openai.RateLimitError`, Pydantic AI's `ModelHTTPError` and Agno's retries take the path they took live. `except openai.APIError` / `anthropic.APIError` now catch a served error. Without the SDK, or a class to rebuild, the replay raises a `RecordedCallError` as before. (#91)
 
 #### Fixed
 

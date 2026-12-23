@@ -166,12 +166,17 @@ class ReplayBlockedError(Exception):
 class RecordedCallError(Exception):
     """A call that failed in the recording, raised again by a replay. Its class is named after
     the recorded error type; catch it by that name, or as RecordedCallError. When that type is a built-in
-    exception (ValueError, KeyError, ConnectionError), it is also an instance of the built-in."""
+    exception (ValueError, KeyError, ConnectionError), it is also an instance of the built-in. A served openai or
+    anthropic llm call raises an instance of the SDK's own error class as well (see _served_errors)."""
 
     reincarn8_replayed = True
 
     def __init__(
-        self, message: str, recorded_type: str, recorded_stack: str | None, status: int | None = None
+        self,
+        message: str,
+        recorded_type: str = "Error",
+        recorded_stack: str | None = None,
+        status: int | None = None,
     ) -> None:
         super().__init__(message)
         self.recorded_type = recorded_type
