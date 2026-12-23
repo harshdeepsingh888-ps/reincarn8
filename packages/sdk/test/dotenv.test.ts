@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
@@ -47,14 +47,19 @@ test("the CLIs' .env cases are read the same for REINCARN8_API_KEY", () => {
 });
 
 const home = process.cwd();
+const shellKey = process.env.REINCARN8_API_KEY;
 let dir = "";
 before(() => {
   dir = mkdtempSync(path.join(tmpdir(), "reincarn8-dotenv-"));
   process.chdir(dir);
+  delete process.env.REINCARN8_API_KEY;
 });
 after(() => {
   process.chdir(home);
   rmSync(dir, { recursive: true, force: true });
+  if (shellKey !== undefined) {
+    process.env.REINCARN8_API_KEY = shellKey;
+  }
 });
 
 const noFetch: FetchLike = () => Promise.reject(new Error("not used"));
@@ -96,10 +101,19 @@ test("an empty value, a commented line, no file, or an odd file: the plain messa
   for (const dotenv of ["REINCARN8_API_KEY=\n", 'REINCARN8_API_KEY=""\n', `# REINCARN8_API_KEY=${SECRET}\n`, "PORT=4300\n", "\u0000￿=\n", null]) {
     assert.deepEqual(resolveWith(dotenv).problems, [{ type: "disabled", message: NO_KEY }], JSON.stringify(dotenv));
   }
-  // A .env that is a folder can't be read: no hint, and nothing thrown.
+});
+
+test("a .env that can't be read (a folder): no hint, and nothing thrown", () => {
   rmSync(path.join(dir, ".env"), { force: true });
-  const folder = mkdtempSync(path.join(dir, "x-"));
-  assert.equal(dotEnvHasApiKey(folder), false);
+  mkdirSync(path.join(dir, ".env"));
+  try {
+    assert.equal(dotEnvHasApiKey(), false);
+    const problems: string[] = [];
+    resolveConfig({ fetch: noFetch }, {}, (_type, message) => problems.push(message));
+    assert.deepEqual(problems, [NO_KEY]);
+  } finally {
+    rmSync(path.join(dir, ".env"), { recursive: true, force: true });
+  }
 });
 
 test("a key in the environment: the SDK is enabled and says nothing, whatever ./.env holds", () => {
