@@ -49,7 +49,9 @@ script.
 ### pull
 
 `pull` reads these from your shell, or else from the `.env` in the current
-folder (only these keys; a value set in the shell wins):
+folder (only these keys; a value set in the shell wins). Node 20.12 or later
+reads `.env`; on older Node, set the variables in the shell (the CLI says so
+when it finds a `.env` it cannot read):
 
 | Variable | Meaning |
 | --- | --- |
