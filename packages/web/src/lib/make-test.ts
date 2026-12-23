@@ -35,6 +35,15 @@ export function cliBaseUrl(viewerBaseUrl: string | undefined): string | null {
   return text === CLI_DEFAULT_BASE_URL ? null : text;
 }
 
+/**
+ * The REINCARN8_BASE_URL to show for an SDK (TypeScript or Python) talking
+ * to the viewer's server: always a URL, with localhost given as 127.0.0.1
+ * for the same reason as cliBaseUrl (Python on Windows tries ::1 first).
+ */
+export function sdkBaseUrl(viewerBaseUrl: string): string {
+  return cliBaseUrl(viewerBaseUrl) ?? CLI_DEFAULT_BASE_URL;
+}
+
 export type TestAvailability = { available: true } | { available: false; reason: string };
 
 /**

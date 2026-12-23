@@ -1,3 +1,5 @@
+import { sdkBaseUrl } from "../lib/make-test";
+
 /**
  * No top-level await: a .ts file in a default CommonJS project cannot use
  * it, so the snippet runs in an async main().
@@ -47,7 +49,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       <ol className="mt-4 list-decimal space-y-4 pl-5 text-sm">
         <li>
           Put the API key you connected with in the repository&apos;s <code>.env</code>:
-          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${baseUrl}`}</CodeBlock>
+          <CodeBlock>{`REINCARN8_API_KEY=<your key>\nREINCARN8_BASE_URL=${sdkBaseUrl(baseUrl)}`}</CodeBlock>
         </li>
         <li>
           Run the example agent. It makes two LLM calls and a tool call that times out, then

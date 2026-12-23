@@ -13,7 +13,8 @@ Reincarn8 runs as one container, holding both the API and the web UI, next to a 
 
 ## Quick start
 
-You need Docker with Compose v2. Run these from a checkout of this repository.
+You need Docker with Compose v2. Run these from a checkout of this repository. Without Docker, see
+[Without Docker](#without-docker).
 
 1. Choose a database password before the first start. The database keeps it.
 
@@ -30,8 +31,10 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
 2. Build and start the stack:
 
    ```bash
-   docker compose -f docker-compose.full.yml up -d --build
+   docker compose -f docker-compose.full.yml up -d --build --wait
    ```
+
+   `--wait` returns once the database and the server pass their health checks.
 
 3. Copy the first API key from the server's log:
 
@@ -53,7 +56,7 @@ Or open http://localhost:4000 and paste the key into the viewer. Point the SDK a
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
 - If they fail, it exits without starting, and Compose restarts it.
-- Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another with `npm run keys:create`.
+- Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another with `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` (without Docker, `npm run keys:create -- --project <name>` in the clone).
 - That key stays in the container's log (`docker compose logs`) for as long as the log is kept. Revoke it (see [Revoking a key](#revoking-a-key)) if others can read your logs.
 
 `npm run self-host:smoke` runs the whole path, the same as CI does:
@@ -64,12 +67,37 @@ What happens on start:
 5. reads the trace back;
 6. removes the stack and its volume.
 
+## Without Docker
+
+Run the server from a clone of this repository, with Node.js `^20.19.0 || >=22.12.0`, against a PostgreSQL 16
+you already run:
+
+1. Create an empty database (`createdb reincarn8`), or use any empty database.
+2. Set `DATABASE_URL` to it, in the environment or in the repository's `.env` (copy `.env.example`).
+3. Build, then start with the migrations applied first (or run `npm run db:migrate`, then plain `npm start`):
+
+   ```bash
+   npm install
+   npm run build
+   MIGRATE_ON_START=1 npm start
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   $env:MIGRATE_ON_START = "1"
+   npm start
+   ```
+
+The server listens on `127.0.0.1:4000` (set `HOST` and `PORT` to change it), serves the built UI, and prints the
+first API key as above. Run it under a process manager (systemd, pm2, a service) to restart it.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?` |
-| `PORT` | `4000` | The port the server listens on inside the container |
+| `PORT` | `4000` | The port the server listens on: inside the container with Docker (the compose file publishes it as `REINCARN8_PORT`), or on this machine without it |
 | `HOST` | `0.0.0.0` in the image; `127.0.0.1` when run from source | The address the server listens on. Inside a container it has to be `0.0.0.0`; the compose file then publishes the port on `127.0.0.1` only. **Outside a container, `0.0.0.0` exposes the server to your network**, over plain HTTP |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
 | `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
@@ -108,6 +136,8 @@ An API key can read and write every trace in its project, so revoke one that lea
 docker compose -f docker-compose.full.yml exec server npm run keys:revoke -- --prefix at_XXXXXXXX
 ```
 
+Without Docker, run `npm run keys:revoke -- --prefix at_XXXXXXXX` in the clone.
+
 It prints the project the key belonged to, and the key gets a 401 from the next request on. If no active key has that prefix, it exits with code 1. If several do, which is very unlikely, it revokes none of them unless you add `--all`. Then create a new key for the same project name.
 
 ## Backups
@@ -127,6 +157,8 @@ docker compose -f docker-compose.full.yml cp postgres:/tmp/reincarn8.dump ./rein
 docker compose -f docker-compose.full.yml cp ./reincarn8.dump postgres:/tmp/reincarn8.dump
 docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d reincarn8 --clean --if-exists /tmp/reincarn8.dump
 ```
+
+Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_restore --clean --if-exists -d "$DATABASE_URL" reincarn8.dump` against your database instead.
 
 If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
@@ -172,7 +204,7 @@ What deletion means for the rest of Reincarn8:
 
    ```bash
    git pull
-   docker compose -f docker-compose.full.yml up -d --build
+   docker compose -f docker-compose.full.yml up -d --build --wait
    ```
 
 3. **Check the server's log.** With `MIGRATE_ON_START=1`, the new server applies its migrations before it listens. They run in transactions, so a failed migration leaves the database as it was, and the server does not start. To read the log:
@@ -180,6 +212,10 @@ What deletion means for the rest of Reincarn8:
    ```bash
    docker compose -f docker-compose.full.yml logs server
    ```
+
+Without Docker, in the clone: back up, stop the server, then run `git pull`, `npm install` and
+`npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (or run `npm run db:migrate`
+first, then `npm start`). The migrations' result is in the server's output.
 
 To go back to an older version:
 - Restore the backup taken before the upgrade.

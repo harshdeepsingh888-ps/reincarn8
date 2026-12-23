@@ -22,28 +22,135 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 | --- | --- | --- |
 | ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) | ![The diff page: the first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence](docs/screenshots/diff.png) |
 
-**Status:** Phases 1 to 5 are done.
+**In this repository:**
 
-- **Storage:** the server stores spans and serves traces.
-- **Recording:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), records spans from your code.
-  - OpenAI, Anthropic and Vercel AI SDK calls are traced automatically. You can also send
-spans with plain HTTP. The wire contract is in
-[docs/INGESTION_API.md](docs/INGESTION_API.md). The trace viewer shows
-where a run failed, why, and what it cost. **Replay** re-runs a recorded
-trace from any step, serving the steps before it from the recording, and
-the viewer compares the two runs: see [docs/REPLAY.md](docs/REPLAY.md).
+- **Record:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), and the
+  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic and Vercel AI SDK calls
+  are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
+  or OpenTelemetry ([docs/OTLP.md](docs/OTLP.md)). The trace viewer shows where a run failed, why, and what
+  it cost.
+- **Replay:** re-run a recorded trace from any step, with the steps before it served from the recording,
+  and compare the two runs in the viewer: see [docs/REPLAY.md](docs/REPLAY.md).
+- **Test:** replay a recorded run offline as a regression test, in CI too, with
+  [`@reincarn8/sdk/testing`](docs/TESTING.md), the [`reincarn8` CLI](packages/cli/README.md) and a
+  [GitHub Action](actions/replay-tests/action.yml).
 
-**Traces as tests:** a recorded run replays offline as a regression test, in CI too:
-- [`@reincarn8/sdk/testing`](docs/TESTING.md);
-- the [`reincarn8` CLI](packages/cli/README.md);
-- a [GitHub Action](actions/replay-tests/action.yml).
+> **Not on npm or PyPI yet.** `@reincarn8/sdk`, `@reincarn8/cli` and the Python SDK are not published.
+> Everything in this README runs from a clone of this repository. To use them from a project of your
+> own today, install them from the clone: see [Use the SDK in your own project](#use-the-sdk-in-your-own-project).
 
-## 60-second quickstart
+## Quickstart: the first 10 minutes
 
-You need Docker, Node.js 20.19 or later, and a clone of this repository.
-The first image build takes a few minutes. After that, getting from
-nothing to a replayed run takes under a minute. The example agent uses
-a scripted model, so no model API key is needed.
+You need:
+- a clone of this repository;
+- Node.js 20.19 or later on the 20 line, or 22.12 or later (`^20.19.0 || >=22.12.0`);
+- PostgreSQL 16: Docker can run it, or use your own.
+
+The example agent uses a scripted model, so no model API key is needed. Run every command from the
+repository root.
+
+1. **Start PostgreSQL.** With Docker:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+   It listens on `127.0.0.1:5432`. If something else already uses that port, run
+   `POSTGRES_PORT=55432 docker compose up -d --wait` instead, and change the port in `DATABASE_URL` in
+   step 2 to match. In PowerShell:
+
+   ```powershell
+   $env:POSTGRES_PORT = "55432"
+   docker compose up -d --wait
+   ```
+
+   Already running PostgreSQL 16? Create an empty database with `createdb reincarn8` (or use any empty
+   database) and skip Docker.
+
+2. **Create your `.env`** (on Windows: `copy .env.example .env`):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Its `DATABASE_URL` fits the Docker database. With your own PostgreSQL, change it to your user,
+   password, host, port and database.
+
+3. **Install, build, and create the tables:**
+
+   ```bash
+   npm install
+   npm run build
+   npm run db:migrate
+   ```
+
+   (Or skip `npm run db:migrate` and start the server in step 4 with `MIGRATE_ON_START=1`, which applies
+   the migrations as it starts.)
+
+4. **Start the server** on port 4000:
+
+   ```bash
+   npm start
+   ```
+
+   On its first start it prints an API key **once**, on the line
+   `Reincarn8: your first API key (shown once, save it now): at_...`, and on the next line a link that
+   opens the viewer already connected. (Without the build from step 3, the server says so: run
+   `npm run build`, then restart it.) Only the key's hash is stored, so copy it now. Then add it to
+   `.env`:
+
+   ```bash
+   REINCARN8_API_KEY=at_...
+   ```
+
+   Leave the server running, and run the next steps in a second terminal. `npm run keys:create -- --project "my-agent"`
+   makes more keys. To work on the server, `npm run dev` runs it in watch mode instead.
+
+5. **Run the example agent:**
+
+   ```bash
+   npm run example
+   ```
+
+   It prints the agent's answer, the trace ID and a link to the trace. Its `get_weather` call times out
+   once and is retried. What it records is in [Trace an agent with the SDK](#trace-an-agent-with-the-sdk).
+
+6. **Open the viewer.** Open the link the server printed in step 4, or open http://localhost:4000 and
+   paste the key. Open the run, and select its first `get_weather` span: it failed with
+   `WeatherTimeoutError`, and is marked **↻ recovered**, because the retry succeeded. More in
+   [Open the trace viewer](#open-the-trace-viewer).
+
+7. **Replay the run** from the failed call, with the weather API fixed:
+
+   ```bash
+   npm run replay -w examples/basic-agent -- <traceId>
+   ```
+
+   The model call before `get_weather` is served from the recording: no network, no tokens.
+   `get_weather` and everything after it run live. Its output is explained in
+   [Replay a run from any step](#replay-a-run-from-any-step).
+
+8. **Compare the two runs.** Open the link the replay prints. The diff page shows the two runs side by
+   side, and **Jump to first divergence** selects `get_weather`: the first span that differs between the
+   two runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
+   the replay printed "No divergences", because every call before the replay point matched.
+
+9. **Make it a test.** The example's cassette test replays a recorded run offline, with no server and
+   no model:
+
+   ```bash
+   npm run test:replay -w examples/basic-agent
+   ```
+
+   To turn a run of your own into a test, press **Make this a test** in the viewer: see
+   [Traces as tests](#traces-as-tests).
+
+A `REINCARN8_API_KEY` set in your shell is used instead of the one in `.env`.
+
+### Or: the 60-second path with Docker
+
+This runs the server and the viewer in Docker, with nothing to build or set up but Docker itself. You
+still need Node.js, as above, to run the example agent.
 
 1. Start Reincarn8 and copy its first API key:
 
@@ -52,10 +159,14 @@ a scripted model, so no model API key is needed.
    docker compose -f docker-compose.full.yml logs server
    ```
 
+   The first image build takes a few minutes. The database password defaults to `reincarn8`: to choose
+   your own, set `POSTGRES_PASSWORD` before the first start, as in
+   [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#quick-start). The database keeps the password it
+   started with.
+
    On its first start the server prints an API key once, on the line
-   `Reincarn8: your first API key (shown once, save it now): at_...`.
-   Copy the key from that line, or open the link on the next line to
-   open the UI already connected.
+   `Reincarn8: your first API key (shown once, save it now): at_...`. Copy the key from that line, or
+   open the link on the next line to open the UI already connected.
 
 2. Set the key, then install:
 
@@ -66,28 +177,17 @@ a scripted model, so no model API key is needed.
 
    In PowerShell, set the key with `$env:REINCARN8_API_KEY = "<the at_... key>"` instead.
 
-3. Run the example agent:
+3. Run the example agent, then replay it, as in steps 5 to 8 above:
 
    ```bash
-   npm start -w examples/basic-agent
-   ```
-
-   Its `get_weather` call times out once, and is retried.
-
-4. Replay that run from the failed call, with the weather API fixed:
-
-   ```bash
+   npm run example
    npm run replay -w examples/basic-agent -- <traceId>
    ```
 
-   The model call before `get_weather` is served from the recording.
+4. Open http://localhost:4000 and paste the key, or open the diff link the replay printed.
 
-5. Open http://localhost:4000 and paste the key. The replay script prints
-   a link to the diff page, which shows the two runs side by side.
-
-To run from source instead, with the server in watch mode, follow the
-next section. First stop this server, which uses the same port, and clear
-its key, which would be used instead of the one in `.env`:
+To switch to the source path later, stop this server, which uses the same port, and clear the key from
+your shell:
 
 ```bash
 docker compose -f docker-compose.full.yml stop
@@ -95,51 +195,6 @@ unset REINCARN8_API_KEY
 ```
 
 In PowerShell, clear the key with `Remove-Item Env:REINCARN8_API_KEY`.
-
-## Quickstart
-
-You need Node.js 20.19 or later (or 22.12 or later) and Docker.
-
-1. Start PostgreSQL 16:
-
-   ```bash
-   docker compose up -d
-   ```
-
-   It listens on `127.0.0.1:5432`. If something else already uses that port,
-   run `POSTGRES_PORT=55432 docker compose up -d` instead, and change the port
-   in `DATABASE_URL` in step 2 to match. In PowerShell:
-
-   ```powershell
-   $env:POSTGRES_PORT = "55432"
-   docker compose up -d
-   ```
-
-2. Create your `.env` (on Windows: `copy .env.example .env`):
-
-   ```bash
-   cp .env.example .env
-   ```
-
-3. Install dependencies, build the web UI and the packages, and create
-   the tables:
-
-   ```bash
-   npm install
-   npm run build
-   npm run db:migrate
-   ```
-
-4. Start the server on port 4000:
-
-   ```bash
-   npm run dev
-   ```
-
-   On its first start it prints an API key (`at_...`) **once**, and a
-   link that opens the web UI already connected. (Without the build from
-   step 3, the server says so: run `npm run build`, then restart it.) Only its hash is stored, so copy it now. `npm run keys:create -- --project "my-agent"` makes more
-   keys.
 
 ## Trace an agent with the SDK
 
@@ -152,20 +207,8 @@ OpenAI-compatible client is a fake, so it needs no OpenAI key. It runs:
 - the `get_weather` tool, which times out once and is retried;
 - an LLM call that writes the answer.
 
-With the server from the quickstart running, add the key it printed to
-`.env`:
-
-```bash
-REINCARN8_API_KEY=at_...
-```
-
-The example loads `.env` itself, with `process.loadEnvFile` (Node.js
-20.12 or later). On an older Node.js, export `REINCARN8_API_KEY` in your
-shell instead. Then run the example in a second terminal:
-
-```bash
-npm run example
-```
+Step 5 of the quickstart runs it with `npm run example`. The example reads
+`REINCARN8_API_KEY` from `.env` itself. It prints:
 
 ```text
 Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
@@ -198,16 +241,9 @@ each one takes, its limits and the versions checked are in
 
 ## Open the trace viewer
 
-Build once, then start the server. It serves the viewer and the API on
-the same port:
-
-```bash
-npm run build
-npm start          # http://localhost:4000
-```
-
-Open http://localhost:4000 and connect with the key from step 4. The
-server URL defaults to the page's own address.
+The server from step 4 of the quickstart serves the viewer and the API on
+the same port. Open http://localhost:4000 and connect with the key from
+step 4. The server URL defaults to the page's own address.
 
 - **Traces** lists runs, newest first: status, duration, spans, errors,
   tokens and cost. Filter by status or name; both stay in the URL, so a
@@ -230,7 +266,7 @@ server URL defaults to the page's own address.
   Completions, Anthropic Messages, OpenAI Responses), with the raw JSON a
   click away.
 
-If `packages/web/dist` is missing, `npm start` serves only the API and says
+If `packages/web/dist` is missing (`npm run build` makes it), `npm start` serves only the API and says
 so once at startup.
 
 To work on the viewer, run the server and Vite side by side:
@@ -286,7 +322,9 @@ Compare it with the recording in the web UI:
 
 The first LLM call was served from the recording: no network, no tokens.
 `get_weather` and everything after it ran live. The tool succeeded this
-time, so the retry the recording has never happened. Open the printed link
+time, so the retry the recording has never happened. The diff page marks
+`get_weather` as the first divergence: the first span where the two runs
+differ, which here is the fix, not a divergence of the replay. Open the printed link
 (the server from [Open the trace viewer](#open-the-trace-viewer) serves it)
 to compare the two runs:
 
@@ -294,7 +332,8 @@ to compare the two runs:
 
 In your own code, wrap the agent's entry point in `r8.replay`. Every span in
 the viewer has **Replay from here**, which gives you this snippet with the
-IDs filled in:
+IDs filled in. It awaits, so put it inside an async function (or a `.mts`
+file, where top-level `await` works):
 
 ```ts
 const result = await r8.replay(
@@ -339,8 +378,13 @@ ends another way. No model is called. Record or re-record the cassette with
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
-To turn a trace from the viewer into a test, pull it with the CLI. In a
-clone, run `npm install` and `npm run build` first:
+To turn a trace from the viewer into a test, pull it with the CLI.
+`@reincarn8/cli` is not published yet. Run it from your own project once
+you have installed it from the clone (see
+[Use the SDK in your own project](#use-the-sdk-in-your-own-project)), or
+inside the clone after `npm install` and `npm run build`, where `npx` finds
+the workspace's own copy. (Outside both, `npx reincarn8` runs an unrelated
+placeholder package.)
 
 ```bash
 npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.json
@@ -351,8 +395,6 @@ npx reincarn8 inspect <file>        # the span tree, in the terminal
 `export REINCARN8_API_KEY=at_...` first, or
 `$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
 too if the server isn't at `http://127.0.0.1:4000`.
-
-> **Note:** `@reincarn8/sdk` and `@reincarn8/cli` are not published to npm yet, so use them from a clone for now.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
 - runs the tests with `REINCARN8_RECORD=none`;
@@ -395,11 +437,8 @@ The [Python SDK](python/README.md) records the same spans as the TypeScript SDK,
 clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
-It isn't on PyPI yet, so install it from this repository:
-
-```bash
-pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
-```
+It isn't on PyPI yet, so install it from this repository: see
+[Use the SDK in your own project](#use-the-sdk-in-your-own-project).
 
 [`examples/python-weather-agent`](examples/python-weather-agent/README.md) is the Python twin of
 `examples/basic-agent`:
@@ -417,16 +456,49 @@ have Python helpers too. Which helper each one takes, its limits and the version
 
 Each example's README gives the commands for PowerShell and bash.
 
+## Use the SDK in your own project
+
+None of the packages is published yet. Until they are, install them from a clone of this repository.
+
+TypeScript: build the SDK (and the CLI, if you want it), then install the folders in your project:
+
+```bash
+# in the clone
+npm install
+npm run build -w @reincarn8/sdk -w @reincarn8/cli
+
+# in your project
+npm install /path/to/reincarn8/packages/sdk
+npm install --save-dev /path/to/reincarn8/packages/cli
+```
+
+Python 3.10 or later, in your project's environment:
+
+```bash
+pip install /path/to/reincarn8/python
+# or, without a clone:
+pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
+```
+
+Then follow the [SDK's quickstart](packages/sdk/README.md#quickstart) or the
+[Python quick start](python/README.md#quick-start).
+
 ## Self-hosting
 
 One container serves the API and the UI, beside PostgreSQL 16:
 
 ```bash
-docker compose -f docker-compose.full.yml up -d --build
+docker compose -f docker-compose.full.yml up -d --build --wait
 docker compose -f docker-compose.full.yml logs server
 ```
 
-The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `npm run keys:create` makes more. `GET /healthz` checks the database.
+The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` makes more. `GET /healthz` checks the database.
+
+Without Docker, run it from a clone against your own PostgreSQL 16: set `DATABASE_URL` (in `.env` or
+the environment), then run `npm install`, `npm run build` and `MIGRATE_ON_START=1 npm start` (in
+PowerShell, `$env:MIGRATE_ON_START = "1"` first, then `npm start`), or run `npm run db:migrate` and then
+`npm start`. It listens on `127.0.0.1` unless you set `HOST`. `npm run keys:create -- --project <name>`
+makes more keys. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker).
 
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
 - the environment variables;
@@ -508,6 +580,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
 | `GET /health` | none | Liveness check |
+| `GET /healthz` | none | Readiness check: whether the server reaches its database |
 | `GET /`, `/connect`, `/traces/...`, `/diff` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
 
 Every field, limit and status code is in
@@ -657,7 +730,7 @@ it delegates to the right package.
 | `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
 | `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
-| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent`) |
+| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent -w examples/basic-agent`) |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |

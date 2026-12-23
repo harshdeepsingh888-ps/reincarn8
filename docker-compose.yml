@@ -3,7 +3,7 @@
 #
 # If something else already uses port 5432, pick another host port and
 # change DATABASE_URL to match:
-#   POSTGRES_PORT=55432 docker compose up -d
+#   POSTGRES_PORT=55432 docker compose up -d --wait
 services:
   postgres:
     image: postgres:16
