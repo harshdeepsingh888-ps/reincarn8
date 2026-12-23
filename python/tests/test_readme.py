@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import importlib
+import inspect
 import json
 import re
 import sys
@@ -361,6 +362,136 @@ def check_claude_agent_sdk(code: str, env: Env, tmp_path: Path, monkeypatch: pyt
     assert all(span.get("parentSpanId") == root["spanId"] for span in spans[1:])
 
 
+def check_langchain(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """LangChain and LangGraph are not installed here: stand-in modules as small as the block needs. The chat
+    models call the wrapped clients they were given (a tool call first, then the answer), the tool is a
+    StructuredTool-shaped object, and the graph runs model -> tools -> model."""
+    built: dict[str, Any] = {}
+
+    class AIMessage:
+        def __init__(self, content: str, tool_calls: list[dict[str, Any]]) -> None:
+            self.content = content
+            self.tool_calls = tool_calls
+
+    class ToolMessage:
+        def __init__(self, content: str, tool_call_id: str) -> None:
+            self.content = content
+            self.tool_call_id = tool_call_id
+            self.tool_calls: list[dict[str, Any]] = []
+
+    class ChatModel:
+        def __init__(self, **fields: Any) -> None:
+            self.fields = fields
+            built[type(self).__name__] = self
+
+        def bind_tools(self, tools: list[Any]) -> ChatModel:
+            self.tools = tools
+            return self
+
+    class ChatOpenAI(ChatModel):
+        def invoke(self, messages: list[Any]) -> AIMessage:
+            user = [{"role": "user", "content": "x"}]
+            response = self.fields["client"].create(model=self.fields["model"], messages=user)
+            if isinstance(messages[-1], ToolMessage):
+                return AIMessage(response.choices[0].message.content, [])
+            return AIMessage("", [{"name": "get_weather", "args": {"city": "Oslo"}, "id": "call_1"}])
+
+    class ChatAnthropic(ChatModel):
+        pass
+
+    class StructuredTool:
+        def __init__(self, func: Callable[..., Any]) -> None:
+            self.func, self.coroutine, self.name = func, None, func.__name__
+            self.tool_call_schema = {"properties": dict.fromkeys(inspect.signature(func).parameters)}
+
+        def model_copy(self, update: dict[str, Any]) -> StructuredTool:
+            copy = StructuredTool(self.func)
+            copy.__dict__.update(update)
+            return copy
+
+    class ToolNode:
+        def __init__(self, tools: list[Any], handle_tool_errors: bool = False) -> None:
+            self.tools = {tool.name: tool for tool in tools}
+            built["handle_tool_errors"] = handle_tool_errors
+
+        def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
+            calls = state["messages"][-1].tool_calls
+            return {"messages": [ToolMessage(self.tools[c["name"]].func(**c["args"]), c["id"]) for c in calls]}
+
+    END = "__end__"
+
+    def tools_condition(state: dict[str, Any]) -> str:
+        return "tools" if state["messages"][-1].tool_calls else END
+
+    class StateGraph:
+        def __init__(self, _schema: Any) -> None:
+            self.nodes: dict[str, Any] = {}
+            self.edges: dict[str, Any] = {}
+
+        def add_node(self, name: str, node: Any) -> None:
+            self.nodes[name] = node
+
+        def add_edge(self, start: str, end: str) -> None:
+            self.edges[start] = lambda _state: end
+
+        def add_conditional_edges(self, start: str, route: Callable[[dict[str, Any]], str]) -> None:
+            self.edges[start] = route
+
+        def compile(self, checkpointer: Any) -> Any:
+            graph = self
+
+            class Compiled:
+                def invoke(self, given: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
+                    assert config == {"configurable": {"thread_id": "t1"}}
+                    state = {"messages": list(given["messages"])}
+                    node = graph.edges["__start__"](state)
+                    while node != END:
+                        state["messages"] += graph.nodes[node](state)["messages"]
+                        node = graph.edges[node](state)
+                    return state
+
+            return Compiled()
+
+    def module(name: str, **attributes: Any) -> None:
+        fake = types.ModuleType(name)
+        fake.__dict__.update(attributes)
+        monkeypatch.setitem(sys.modules, name, fake)
+
+    module("langchain_anthropic", ChatAnthropic=ChatAnthropic)
+    module("langchain_openai", ChatOpenAI=ChatOpenAI)
+    module("langchain_core.tools", tool=StructuredTool)
+    module("langgraph.checkpoint.memory", InMemorySaver=lambda: object())
+    module("langgraph.graph", START="__start__", MessagesState=dict, StateGraph=StateGraph)
+    module("langgraph.prebuilt", ToolNode=ToolNode, tools_condition=tools_condition)
+
+    def async_client(cls: Any, base_url: str) -> Callable[..., Any]:
+        def make(*_args: Any, **_kwargs: Any) -> Any:
+            return cls(api_key="sk-fake", base_url=base_url, max_retries=0)
+
+        return make
+
+    monkeypatch.setattr(openai, "AsyncOpenAI", async_client(ASYNC_OPENAI, "http://fake-openai.invalid/v1"))
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", async_client(anthropic.AsyncAnthropic, "http://fake.invalid"))
+    r8 = env.reincarn8()
+    namespace = run_block(code, {"r8": r8})
+    assert namespace["answer"] == ANSWER
+    assert built["handle_tool_errors"] is True
+    # Both models were given wrapped clients.
+    claude, gpt = built["ChatAnthropic"].fields, built["ChatOpenAI"].fields
+    for client in (claude["client"], claude["async_client"]):
+        assert getattr(client.messages.create, "__reincarn8_wrapped__", False)
+    assert gpt["client"] is gpt["root_client"].chat.completions
+    assert gpt["async_client"] is gpt["root_async_client"].chat.completions
+    assert getattr(gpt["root_client"].responses.create, "__reincarn8_wrapped__", False)
+    assert r8.flush(5)
+    spans = sorted(env.transport.spans, key=lambda span: span["sequence"])
+    assert [(span["kind"], span["name"]) for span in spans] == [
+        ("agent", "ask"), ("llm", "chat gpt-4.1"), ("tool", "get_weather"), ("llm", "chat gpt-4.1"),
+    ]
+    assert spans[2]["input"] == {"city": "Oslo"} and spans[2]["output"] == "14°C, light rain"
+    assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
@@ -369,6 +500,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Replay": check_replay,
     "Record and cassette tests": check_record_and_cassette_tests,
     "OpenAI Agents SDK": check_openai_agents_sdk,
+    "LangChain and LangGraph": check_langchain,
     "Claude Agent SDK": check_claude_agent_sdk,
 }
 
@@ -383,7 +515,7 @@ def test_every_python_block_has_a_test() -> None:
 def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
-    if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk):
+    if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk, check_langchain):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)

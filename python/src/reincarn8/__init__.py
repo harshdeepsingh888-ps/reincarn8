@@ -9,6 +9,7 @@
 """
 
 from ._exporter import Response, Stats
+from ._langchain import trace_langchain_tools
 from ._replay_session import (
     Divergence,
     Outcome,
@@ -47,6 +48,7 @@ __all__ = [
     "Stats",
     "__version__",
     "trace_claude_agent",
+    "trace_langchain_tools",
     "wrap_anthropic",
     "wrap_openai",
 ]

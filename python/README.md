@@ -262,6 +262,106 @@ answer = await ask("Umbrella in Oslo?")
   pipelines make no call the wrapper sees. Hosted tools (web search, file search) run inside the model call: they show
   in its `llm` span's output, not as `tool` spans.
 
+## LangChain and LangGraph
+
+A [LangChain](https://python.langchain.com/) or [LangGraph](https://langchain-ai.github.io/langgraph/) agent is traced
+through its chat models' clients and its tools. Give `ChatAnthropic` and `ChatOpenAI` wrapped clients, and pass the
+tools through `trace_langchain_tools`:
+
+```python
+from anthropic import Anthropic, AsyncAnthropic
+from langchain_anthropic import ChatAnthropic
+from langchain_core.tools import tool
+from langchain_openai import ChatOpenAI
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import START, MessagesState, StateGraph
+from langgraph.prebuilt import ToolNode, tools_condition
+from openai import AsyncOpenAI, OpenAI
+
+from reincarn8 import trace_langchain_tools, wrap_anthropic, wrap_openai
+
+claude = ChatAnthropic(
+    model="claude-sonnet-4-5",
+    client=wrap_anthropic(Anthropic(), reincarn8=r8),
+    async_client=wrap_anthropic(AsyncAnthropic(), reincarn8=r8),
+)
+
+openai_sync = wrap_openai(OpenAI(), reincarn8=r8)
+openai_async = wrap_openai(AsyncOpenAI(), reincarn8=r8)
+# All four: ChatOpenAI builds the sync pair only when client is missing, and the async pair only when async_client
+# is missing, so a pair left out is built unwrapped and its calls are not recorded.
+gpt = ChatOpenAI(
+    model="gpt-4.1",
+    root_client=openai_sync,
+    client=openai_sync.chat.completions,
+    root_async_client=openai_async,
+    async_client=openai_async.chat.completions,
+)
+
+
+@tool
+def get_weather(city: str) -> str:
+    """The current weather in a city."""
+    return "14°C, light rain"
+
+
+tools = trace_langchain_tools([get_weather], reincarn8=r8)
+model = gpt.bind_tools(tools)  # or claude.bind_tools(tools)
+
+builder = StateGraph(MessagesState)
+builder.add_node("model", lambda state: {"messages": [model.invoke(state["messages"])]})
+builder.add_node("tools", ToolNode(tools, handle_tool_errors=True))
+builder.add_edge(START, "model")
+builder.add_conditional_edges("model", tools_condition)
+builder.add_edge("tools", "model")
+graph = builder.compile(checkpointer=InMemorySaver())
+
+
+@r8.trace
+def ask(question: str, thread_id: str) -> str:
+    state = graph.invoke({"messages": [("user", question)]}, {"configurable": {"thread_id": thread_id}})
+    return state["messages"][-1].content
+
+
+answer = ask("Umbrella in Oslo?", thread_id="t1")
+```
+
+- **What you get:** one `llm` span per model call, streamed or not (`graph.stream` with `stream_mode="messages"`
+  streams the model's calls), structured output (`with_structured_output`) included, and a `tool` span per tool call.
+  `r8.replay`, `r8.record` and `acassette_test` work on the run as on any other: replayed from a tool call, the model
+  calls and tool calls before it are served. Parallel tool calls are matched by their arguments, in any order.
+- **`ChatAnthropic`** uses `client` and `async_client` as they are. **`ChatOpenAI`** needs all four of `root_client`,
+  `client`, `root_async_client` and `async_client`. It builds the sync pair (`root_client`, `client`) only when
+  `client` is missing, and the async pair only when `async_client` is missing: a pair left out is built unwrapped, so
+  its calls are not recorded (and building it needs an `OPENAI_API_KEY`), and given `client` without `root_client` it
+  has no client for the Responses API.
+- **`trace_langchain_tools(tools, reincarn8=None)`** returns copies of the `StructuredTool`s you give it (what `@tool`
+  and `StructuredTool.from_function` make), sync and async, and leaves the tools passed in unchanged. Each call is
+  recorded with only the arguments the model gave: what LangChain or LangGraph injects (`InjectedState`,
+  `InjectedStore`, `ToolRuntime`, `InjectedToolCallId`, a `RunnableConfig` parameter, callbacks) reaches the function
+  but is not recorded, so a replay matches the call. Do not use `@r8.wrap` under `@tool` for a tool that takes
+  injected values: it records them, and they change on every run. Other tools (a `BaseTool` subclass with its own
+  `_run`) are returned unchanged; wrap their work with `r8.wrap(kind="tool")`.
+- **A refused tool fails the graph run by default.** After the replay point, a tool call with new arguments that is
+  not in `live_tools` raises `ReplayBlockedError`, and `ToolNode`'s default `handle_tool_errors` raises again
+  everything but invalid arguments. With `handle_tool_errors=True`, as above, the refusal becomes a `ToolMessage` the
+  model sees, and the replay's `calls["blocked"]` counts it.
+- **Checkpointers are not recorded.** A replay runs the graph again against the checkpointer you give it: with a
+  persistent one and the same `thread_id`, it starts from that thread's latest checkpoint, not the recorded one, and
+  writes new checkpoints. Replay with an `InMemorySaver()` or a fresh `thread_id`.
+- **Interrupts:** a run paused with `interrupt()` and resumed with `Command(resume=...)` spans several invocations,
+  each its own trace. A resumed invocation cannot be replayed on its own: the checkpoint it resumed from is not in
+  its recording.
+- **Not recorded:** chat models Reincarn8 has no wrapper for (Gemini, Bedrock, Ollama and others), and token counting
+  (`get_num_tokens_from_messages`, which calls the provider's count endpoint and goes live in a replay). LangChain's
+  own callbacks and LangSmith tracing are separate and unchanged.
+- **In a replay**, the traced function must get the same input as the recording (the same question): only what
+  happens after the replay point may differ.
+- **How this is verified:** checked end to end against langchain-core 1.9.6, langchain-openai 1.8.11,
+  langchain-anthropic 1.9.3 and langgraph 1.3.6: `ChatOpenAI` and `ChatAnthropic`, a tool with an injected
+  `tool_call_id`; a recording, a full replay, and a replay from a step with a refused and an allowed tool. CI does not
+  install LangChain; `tests/test_readme.py` checks the example above with stand-ins for it.
+
 ## Claude Agent SDK
 
 A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) run (`claude-agent-sdk`) is recorded from
