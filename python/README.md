@@ -231,7 +231,7 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
   or `replay_point_not_reached`. An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
   and where the inputs first differ; `path`, `recorded` and `replayed` hold that, and are `None` otherwise. A
   wrapped function's input is its list of arguments, so the path starts at the argument's index.
-  [docs/REPLAY.md](../docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
+  [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
   server and the TypeScript SDK give them.
 - **Printing** a `ReplayResult`, `RecordResult` or `CassetteRun` gives a one-line summary; `to_json()` and the
   fields have everything.
@@ -274,7 +274,7 @@ print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.a
 - After each attempt it waits up to 30 seconds for that attempt's replay trace to be sent, so a long run's attempts
   don't push each other's spans out of the queue.
 
-How it picks the candidates and the failure point: [docs/REPLAY.md](../docs/REPLAY.md#find-where-it-broke).
+How it picks the candidates and the failure point: [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#find-where-it-broke).
 
 ## Record and cassette tests
 
@@ -308,7 +308,7 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
   returned and which tools it called. There are also `output_equals`, `tool_not_called` and `satisfies`, all in
   `reincarn8.testing`. Divergences still fail.
-- **The full reference** is [docs/TESTING.md](../docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
+- **The full reference** is [docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
   returns, the fixture (`CassetteRunner`, `cassette_path_for`), the record modes and the outcome checks.
 
 ## OpenAI Agents SDK
@@ -501,7 +501,7 @@ print(await ask("Do I need an umbrella in Oslo?"))
   (`trace_llama_index_tools([...], reincarn8=r8, rerun=["remember_city"])`): it runs in every replay, so keep outside
   calls out of it. `live_tools` does not run it before the replay point.
 
-The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
+The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/LLAMA_INDEX.md).
 
 ## Microsoft Agent Framework
 
@@ -547,7 +547,7 @@ print(await ask("Do I need an umbrella in Oslo?"))
 - **Streaming:** read the answer from `await stream.get_final_response()`; with `OpenAIChatClient`, joining every
   update's text doubles it.
 
-The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](../docs/AGENT_FRAMEWORK.md).
+The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGENT_FRAMEWORK.md).
 
 ## Claude Agent SDK
 
@@ -596,22 +596,22 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
   uuid>` and `fork_session=True`: it branches the session from that message and runs live from there. Playing a whole
   recorded run back, with no CLI, so your code around the agent can be tested offline, is planned.
 - **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any OTLP trace does
-  ([docs/OTLP.md](../docs/OTLP.md)): it can be viewed, and it cannot be replayed.
+  ([docs/OTLP.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md)): it can be viewed, and it cannot be replayed.
 
 ## Other frameworks
 
 Each has a doc of its own, with an example:
 
 - **Google ADK:** `LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))`, with
-  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](../docs/ADK.md).
+  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
 - **CrewAI:** `wrap_crewai_llm(LLM("openai/gpt-4.1"), reincarn8=r8)` and
-  `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](../docs/CREWAI.md).
+  `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/CREWAI.md).
 - **Pydantic AI:** `Agent(model, tools=[get_weather], capabilities=[trace_pydantic_ai_tools(reincarn8=r8)])`. See
-  [docs/PYDANTIC_AI.md](../docs/PYDANTIC_AI.md).
+  [docs/PYDANTIC_AI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/PYDANTIC_AI.md).
 - **Agno:** `Agent(..., tool_hooks=[agno_tool_hook(reincarn8=r8)])`, and `raise_agno_error(agent.run(...))`, which
-  raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](../docs/AGNO.md).
+  raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGNO.md).
 
-Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](../docs/INTEGRATIONS.md).
+Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/INTEGRATIONS.md).
 
 ## Command line
 
