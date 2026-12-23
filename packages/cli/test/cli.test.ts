@@ -128,6 +128,8 @@ test("pull saves the cassette under .reincarn8/cassettes by the root's name and 
   assert.match(result.stdout, /Saved trace 4bf92f3577b34da6a3ce929d0e0e4736 \(4 spans\)/);
   const text = readFileSync(file, "utf8");
   assert.deepEqual(JSON.parse(text), CASSETTE);
+  // Exactly JSON.stringify(cassette, null, 2) and a newline, though written in pieces.
+  assert.equal(text, `${JSON.stringify(CASSETTE, null, 2)}\n`);
   assert.ok(text.endsWith("}\n") && !text.includes("\r"), "pretty JSON, LF, a final newline");
   assert.deepEqual(requests.at(-1), { url: `/v1/traces/${TRACE_ID}/cassette`, authorization: `Bearer ${KEY}` });
 });

@@ -36,7 +36,7 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "tsup && tsx --test test/cli.test.ts test/env.test.ts test/readme.test.ts"
+    "test": "tsup && tsx --test test/cli.test.ts test/env.test.ts test/json-writer.test.ts test/readme.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.13.14",

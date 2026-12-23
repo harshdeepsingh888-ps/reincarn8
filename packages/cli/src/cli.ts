@@ -1,9 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { closeSync, openSync, writeSync } from "node:fs";
+import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
 import { serverUrl, withDotEnv } from "./env";
+import { writeJson } from "./json-writer";
 
 declare const CLI_VERSION: string | undefined;
 const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
@@ -94,10 +96,10 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : "";
     throw new CliError(`Could not reach the Reincarn8 server at ${baseUrl}${cause}. Is it running? (REINCARN8_BASE_URL)`, FAILED);
   }
-  const text = await response.text();
+  // Parsed straight from the response, so its text is not kept beside the value.
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = JSON.parse(await response.text());
   } catch {
     body = undefined;
   }
@@ -125,7 +127,15 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   const file = values.output ?? path.join(".reincarn8", "cassettes", `${slug(cassette.trace.name)}-${traceId.slice(0, 8)}.cassette.json`);
   try {
     await mkdir(path.dirname(path.resolve(file)), { recursive: true });
-    await writeFile(file, `${JSON.stringify(body, null, 2)}\n`, "utf8");
+    // JSON.stringify(body, null, 2) and a newline, written about 1 MB at a
+    // time: a large cassette's text is never held whole.
+    const fd = openSync(file, "w");
+    try {
+      writeJson(body, (piece) => writeSync(fd, piece, null, "utf8"));
+      writeSync(fd, "\n", null, "utf8");
+    } finally {
+      closeSync(fd);
+    }
   } catch (error) {
     throw new CliError(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`, FAILED);
   }

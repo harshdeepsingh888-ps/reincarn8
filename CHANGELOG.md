@@ -227,6 +227,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- `reincarn8 pull` writes the cassette as it encodes it, about 1 MB at a time, as the Python CLI does, and keeps the response text only until it is parsed: the whole file's text is never held in memory. The bytes are the same as before. A 10,000-span cassette (a 23 MB response) peaked at 172 MB and now at 146 MB. (#147)
 - `reincarn8 pull --help` and `inspect -h` print the help and exit 0, as `--help` does, instead of an "Unknown option" error with exit code 2. A `--help` after `--` is still an argument. Both CLIs run the cases in `fixtures/cli-help-cases.json`. (#148)
 - `reincarn8 inspect` draws at most 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind, as the Python CLI does. It draws with a stack, so a 10,000-deep recording no longer overflows the call stack, and a flat trace no longer takes quadratic time. A cassette whose spans share an id (`span id "<id>" appears twice (spans <i> and <j>)`) or whose parents form a cycle (`… never reaches a root …`) is rejected by `inspect` and `pull`, with exit 1. (#142)
 - `reincarn8 pull` says which server answered an unexpected status: `The server at <url> answered 503: …`. (#142)
