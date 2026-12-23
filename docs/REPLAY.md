@@ -124,7 +124,7 @@ see it as an `input_mismatch` on that later call, not on the one that
 made the changes:
 
 ```text
-input_mismatch: tool "plain" has another input than the recorded tool "plain" (4c56feb587e52bbe)
+input_mismatch: The tool "plain" call (step 2 of 2, recorded span 4c56feb587e52bbe) has another input than the recording: at [1].city, recorded "Oslo" vs now (absent)
 ```
 
 To fix it, in this order:
@@ -157,12 +157,33 @@ its binaries are compared by length only.
 
 | Kind | Meaning |
 | --- | --- |
-| `input_mismatch` | A call matched a recorded one by kind and name, with another input |
+| `input_mismatch` | A call matched a recorded one by kind and name, with another input. The message says which call (below) and where the inputs first differ |
 | `unexpected_call` | Before the point, a call with no recorded counterpart |
 | `name_mismatch` | The replay's root span has another name than the recorded root |
 | `unexpected_trace` | A second root span (trace) started inside the replayed function. It is recorded as a normal trace |
 | `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself). When the recording made that call more than once in the same place, the message says which one (`The recording's 2nd tool "get_weather" call`), and "its retry" when the call before it failed |
 | `replay_point_not_reached` | The replayed function finished without reaching the point |
+
+An `input_mismatch` message names the call and the first difference:
+
+```text
+The 3rd llm "chat" call (step 5 of 200, recorded span ad5d47209986c30c) has another input than the recording: at [0][1].content, recorded "You are a helper" vs now "You are a careful helper" (+2 more differences)
+```
+
+- **Which call:** "the 3rd" is its place among its parent's calls of that kind and name, left out for the first or
+  only one. "Step 5 of 200" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
+  included, in the order they started (agent and function spans are not counted, and have no step).
+- **Where:** the first JSON path where the two inputs differ, walking object keys in canonical order (by UTF-16 code
+  units) and array indices. A wrapped function's input is its list of arguments, so the path starts at the
+  argument's index (`[0]` is the first argument). `at the top level` means the whole input differs, and `(absent)`
+  means a key or element only the other side has. Each side is the value's canonical JSON, the text the input hash
+  is taken of, cut to 120 code points with `…` appended when cut. `(+N more differences)` counts the other places
+  the inputs differ.
+- When the recorded input was cut by `max_payload_bytes`, or a side has no input, the message ends after
+  "the recording".
+
+The divergence carries the same as `path`, `recorded` and `replayed`, set only for an `input_mismatch` with a
+difference to show.
 
 Every divergence has a `region`, which says whether it matters:
 
@@ -185,7 +206,9 @@ the call was not run (`llm "chat" was not run: the replay already
 diverged at llm "chat" (…)`). It is not served, not run, matched to no
 recording and adds no divergence; its span has `reincarn8.replay.mode`
 `"blocked"` and `reincarn8.replay.blocked_reason` `"after_divergence"`,
-and counts in `calls.blocked`.
+and counts in `calls.blocked`. So does the call that diverged and threw:
+`blocked` counts tools blocked for a new input and calls stopped at a
+divergence.
 `agent` and `function` spans still run. Without this, a retry of the call
 that diverged (a framework's, such as CrewAI's task retry, or your own)
 would be matched to the next recorded call, could start the replay point
@@ -594,8 +617,8 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | `outcome` | `{ ok: true, value }` or `{ ok: false, error }`: what `fn` returned or threw |
 | `reachedReplayPoint` | Whether the point ran; `null` for a full replay |
 | `inputsVerified` | False when some call was matched by kind and name alone |
-| `divergences` | `ReplayDivergence[]`: `kind`, `region` (`"before"`, `"point"` or `"after"`), `name`, `spanKind`, `spanId?` (in the replay), `sourceSpanId?` (in the recording), `message` |
-| `calls` | `{ cached, live, blocked }`: spans of the replay trace by mode |
+| `divergences` | `ReplayDivergence[]`: `kind`, `region` (`"before"`, `"point"` or `"after"`), `name`, `spanKind`, `spanId?` (in the replay), `sourceSpanId?` (in the recording), `message`, and for an `input_mismatch` with a difference to show, `path?`, `recorded?` and `replayed?` |
+| `calls` | `{ cached, live, blocked }`: spans of the replay trace by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence |
 | `steps` | `ReplayStep[]`, in the order they started: `spanId`, `parentSpanId`, `sourceSpanId`, `name`, `kind`, `mode`, `status`, `durationMs` |
 
 ### Errors
