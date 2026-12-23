@@ -29,8 +29,16 @@ def load_root_env(path: Path = ROOT_ENV) -> None:
         os.environ.setdefault(key, value)
 
 
+def default_base_url() -> str:
+    """Where the server listens when started from this repository: the PORT its .env sets, else 4000."""
+    port = os.environ.get("PORT", "").strip()
+    if port.isascii() and port.isdigit() and 0 < int(port) < 65536:
+        return f"http://127.0.0.1:{int(port)}"
+    return DEFAULT_BASE_URL
+
+
 def base_url() -> str:
-    return (os.environ.get("REINCARN8_BASE_URL", "").strip() or DEFAULT_BASE_URL).rstrip("/")
+    return (os.environ.get("REINCARN8_BASE_URL", "").strip() or default_base_url()).rstrip("/")
 
 
 def viewer_url() -> str:

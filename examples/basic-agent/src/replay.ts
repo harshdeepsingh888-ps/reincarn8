@@ -142,7 +142,7 @@ async function main(): Promise<number> {
   const baseUrl = serverUrl();
 
   // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
-  const r8 = createReincarn8();
+  const r8 = createReincarn8({ baseUrl: serverUrl() });
   try {
     const fromSpanId = spanArg ?? (await defaultSpanId(baseUrl, apiKey, traceId));
     console.log(`Replaying trace ${traceId} from span ${fromSpanId}, with the weather API fixed.\n`);

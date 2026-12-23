@@ -119,7 +119,8 @@ def main(argv: list[str]) -> int:
         return 1
     trace_id = argv[0]
 
-    r8 = Reincarn8()  # reads REINCARN8_API_KEY and REINCARN8_BASE_URL
+    # Reads REINCARN8_API_KEY; the server is REINCARN8_BASE_URL, or this repository's own (PORT in .env).
+    r8 = Reincarn8(base_url=base_url())
     try:
         from_span_id = argv[1] if len(argv) > 1 else default_span_id(trace_id)
         print(f"Replaying trace {trace_id} from span {from_span_id}, with the weather API fixed.\n")
