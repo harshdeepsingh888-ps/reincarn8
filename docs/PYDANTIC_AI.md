@@ -11,11 +11,15 @@ Pydantic AI agents (Python) work with Reincarn8 in two ways:
    not replay them.
 
 Read against pydantic-ai-slim 2.84.0, openai 3.76.0 and anthropic 2.25.0.
-Checked end to end, with and without streaming:
+Checked end to end with `trace_pydantic_ai_tools`, on `AnthropicModel` and
+`OpenAIChatModel`, with and without streaming:
 
-- an Anthropic agent with a tool: record, full replay, and replay from a
-  step;
-- the same with the client's `max_retries` set.
+- record, full replay, and replay from a step, with and without
+  `live_tools`;
+- a tool failure the model sees (`ToolFailed`) and a retry (`ModelRetry`).
+
+A wrapped Anthropic client with `max_retries` set was checked too: record,
+full replay, and replay from a step.
 
 `tests/test_pydantic_ai_e2e.py` runs a real `Agent`, driven by a
 `FunctionModel`, when pydantic-ai is installed. CI does not install it.
@@ -79,8 +83,10 @@ span named after the tool.
 - In a replay, a call before the replay point is served and the tool does
   not run. After it, a call with new arguments runs only if the tool is in
   `live_tools`.
-- A tool that raised `ToolFailed` or `ModelRetry` raises it again when
-  served, so the model sees the same failed tool result as it did live.
+- A tool that raised `ToolFailed` or `ModelRetry` is recorded with that
+  exception's type and message. Served, it raises it again, so the model
+  sees the same failed tool result or retry prompt as it did live, and a
+  retry counts against the tool's `max_retries` once, as it did live.
 - `on_blocked` says what a refused call (`ReplayBlockedError`) does:
   - `"raise"`, the default: the run fails, as with any other tool
     exception in Pydantic AI;
