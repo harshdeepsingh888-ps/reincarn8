@@ -296,11 +296,32 @@ class CassetteRun:
         return outcome.value
 
 
-def record_mode(env: Any = None) -> str:
-    mode = (env if env is not None else os.environ).get("REINCARN8_RECORD", "none").strip().lower() or "none"
+def _checked_mode(value: str, source: str) -> str:
+    mode = value.strip().lower() or "none"
     if mode not in RECORD_MODES:
-        raise ValueError(f"REINCARN8_RECORD must be one of {', '.join(RECORD_MODES)}, not {mode!r}")
+        raise ValueError(f"{source} must be one of {', '.join(RECORD_MODES)}, not {mode!r}")
     return mode
+
+
+def record_mode(env: Any = None) -> str:
+    return _checked_mode((env if env is not None else os.environ).get("REINCARN8_RECORD", "none"), "REINCARN8_RECORD")
+
+
+#: What pytest's --reincarn8-record set for this session (None when not given, or outside pytest), and whether the
+#: pytest plugin is configured. pytest_configure sets both and pytest_unconfigure restores them, so a pytest run inside
+#: another (pytester) leaves the outer one's as they were.
+_pytest_record: str | None = None
+_in_pytest = False
+
+
+def _effective_mode(record: str | None) -> str:
+    return record or _pytest_record or record_mode()
+
+
+def _rerecord_hint() -> str:
+    """The shared hint (rerecord_hint, the same in both SDKs), naming pytest's option too when pytest runs the test."""
+    hint = rerecord_hint()
+    return f"{hint[:-1]} (or pytest --reincarn8-record=all)." if _in_pytest else hint
 
 
 def _resolve(reincarn8: Reincarn8 | None) -> Reincarn8:
@@ -635,7 +656,9 @@ def _check(
                 f"{first}\nreplaying {path}, it led to:\n" + _listed(list(outcome)), result, [first, *outcome]
             ) from thrown
         raise CassetteMismatch(
-            "the replay differs from the cassette:\n" + _listed(list(outcome)) + "\n" + rerecord_hint(), result, outcome
+            "the replay differs from the cassette:\n" + _listed(list(outcome)) + "\n" + _rerecord_hint(),
+            result,
+            outcome,
         )
     if result.outcome.ok and (allow_divergences or not lines):
         return
@@ -654,7 +677,7 @@ def _check(
         f"the replay did not follow the cassette{'' if cause is None else f' ({cause})'}:\n"
         + _listed(shown)
         + "\n"
-        + rerecord_hint(),
+        + _rerecord_hint(),
         result,
         lines,
     )
@@ -673,13 +696,16 @@ def cassette_test(
     expect: Sequence[OutcomeMatcher] = (),
     compare_output: bool | None = None,
 ) -> CassetteRun:
-    """Records fn() into the cassette, or replays it from there (see the module docs)."""
+    """Records fn() into the cassette, or replays it from there (see the module docs).
+
+    The record mode is, first to last: ``record=``; pytest's ``--reincarn8-record`` option, when pytest runs the
+    test; the ``REINCARN8_RECORD`` environment variable; else ``none``, which replays."""
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
     label = name or path.stem
-    if _should_record(path, record or record_mode()):
+    if _should_record(path, _effective_mode(record)):
         recorded = reincarn8.record(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
@@ -730,7 +756,7 @@ async def acassette_test(
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
     label = name or path.stem
-    if _should_record(path, record or record_mode()):
+    if _should_record(path, _effective_mode(record)):
         recorded = await reincarn8.arecord(fn)
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
@@ -817,7 +843,51 @@ def cassette_path_for(
 
 
 try:  # The pytest plugin, registered by the package's pytest11 entry point.
+    import argparse
+
     import pytest
+
+    _PREVIOUS = pytest.StashKey[tuple[str | None, bool]]()
+
+    def _option_mode(value: str) -> str:
+        try:
+            return _checked_mode(value, "--reincarn8-record")
+        except ValueError as error:
+            raise argparse.ArgumentTypeError(str(error)) from None
+
+    def pytest_addoption(parser: Any) -> None:
+        group = parser.getgroup("reincarn8")
+        group.addoption(
+            "--reincarn8-record",
+            dest="reincarn8_record",
+            metavar="MODE",
+            type=_option_mode,
+            default=None,
+            help="Record mode for cassette tests in this run: none (replay), missing or all. Overrides "
+            "REINCARN8_RECORD; a test's own record= overrides it.",
+        )
+
+    def pytest_configure(config: Any) -> None:
+        global _pytest_record, _in_pytest
+        config.stash[_PREVIOUS] = (_pytest_record, _in_pytest)
+        _pytest_record, _in_pytest = config.getoption("reincarn8_record"), True
+
+    def pytest_unconfigure(config: Any) -> None:
+        global _pytest_record, _in_pytest
+        _pytest_record, _in_pytest = config.stash.get(_PREVIOUS, (None, False))
+
+    def pytest_report_header(config: Any) -> str | None:
+        """A line when this run records cassettes, naming where the mode came from; none when it replays, so a
+        REINCARN8_RECORD left set in the shell shows on every run."""
+        option = config.getoption("reincarn8_record")
+        if option is not None:
+            mode, source = option, "--reincarn8-record"
+        else:
+            try:
+                mode, source = record_mode(), "REINCARN8_RECORD"
+            except ValueError:
+                return None  # each cassette test fails with the message
+        return None if mode == "none" else f"reincarn8: recording cassettes ({mode}, from {source})"
 
     @pytest.fixture
     def reincarn8_cassette(request: Any) -> CassetteRunner:
