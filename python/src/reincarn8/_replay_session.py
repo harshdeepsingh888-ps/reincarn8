@@ -297,32 +297,13 @@ def _is_marker(value: Any) -> bool:
     return isinstance(value, dict) and value.get(TRUNCATED_KEY) is True
 
 
-def live_input_hash(input: tuple[Any] | None) -> str:
-    """The hash of a live call's input, computed exactly as the recorder serializes it."""
-    return live_input_hashes(input)[0]
-
-
-def live_input_hashes(input: tuple[Any] | None) -> tuple[str, str | None]:
-    """live_input_hash, and the hash of the input as a recording from before binary hashes holds it.
-
-    The second is None when the input has no binary data. A recorded input equal to either is the
-    same input, so an old recording still matches, its binaries compared by length only.
-    """
-    if input is None:
-        return ABSENT, None
-    value = to_json_value(input[0])
-    if value is UNDEFINED:
-        return ABSENT, None
-    legacy = legacy_binary_value(value)
-    return canonical_sha256(value), None if legacy is UNDEFINED else canonical_sha256(legacy)
-
-
 def payload_hashes(payload: Any) -> tuple[str | None, str | None]:
     """The hashes of a live call's input, from exactly what its span records.
 
     Canonical SHA-256 of the serialized value; for a value over the size limit, the marker's sha256 of the
     whole value, as _source_hash reads a recorded one ((None, None), not verifiable, for a marker without
-    one). The second is as live_input_hashes gives it, for a value that was not cut.
+    one). The second, for a value that was not cut and holds binary data: its hash as a recording from before
+    binary hashes holds it, so an old recording still matches, its binaries compared by length only.
     """
     if payload is None:
         return ABSENT, None

@@ -14,7 +14,6 @@ import {
   safeGet,
   TRUNCATED_KEY,
   TRUNCATED_SHA256_KEY,
-  toJsonValue,
   type Payload,
 } from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
@@ -149,39 +148,14 @@ function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNod
 }
 
 /**
- * The hash of a live call's input, computed exactly as the recorder
- * serializes it: the same conversion (sanitized text, cycles, Maps, Dates
- * and so on), then SHA-256 of the canonical JSON. A recorded value cut by
- * the size limit carries the same hash of its whole value in its marker.
- */
-export function liveInputHash(input: { value: unknown } | undefined): string {
-  return liveInputHashes(input).hash;
-}
-
-/**
- * liveInputHash, and `legacy`: the hash of the input as a recording from
- * before binary hashes holds it ("[Binary N bytes]"), when the input has
- * binary data. A recorded input equal to either is the same input, so an
- * old recording still matches, its binaries compared by length only.
- */
-export function liveInputHashes(input: { value: unknown } | undefined): { hash: string; legacy: string | undefined } {
-  if (input === undefined) {
-    return { hash: ABSENT, legacy: undefined };
-  }
-  const value = toJsonValue(input.value);
-  if (value === undefined) {
-    return { hash: ABSENT, legacy: undefined };
-  }
-  const legacy = legacyBinaryValue(value);
-  return { hash: canonicalSha256(value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
-}
-
-/**
  * The hashes of a live call's input, from exactly what its span records:
  * canonical SHA-256 of the serialized value, or, for a value over the size
  * limit, the marker's sha256 of the whole value, as sourceHash reads a
  * recorded one. Undefined (not verifiable) for a marker without one.
- * `legacy` is as liveInputHashes gives it, for a value that was not cut.
+ * `legacy`, for a value that was not cut and holds binary data: the hash of
+ * it as a recording from before binary hashes holds it ("[Binary N bytes]").
+ * A recorded input equal to either is the same input, so an old recording
+ * still matches, its binaries compared by length only.
  */
 export function payloadHashes(payload: Payload | undefined): { hash: string; legacy: string | undefined } | undefined {
   if (payload === undefined) {
