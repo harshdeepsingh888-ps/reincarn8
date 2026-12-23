@@ -167,7 +167,7 @@ If you ran it before the rename:
 - The diff page's span-pair panel wraps text at word boundaries: an identifier such as `WeatherTimeoutError:` moves to the next line whole, or splits only at its own boundaries, instead of mid-word. (#18)
 - On the trace list, a status clicked right after a search no longer drops the search. (#34)
 - Trace detail: in a failed run, **Jump to failure** goes to the server's failure point instead of the first failed span, which could be a call the run recovered from (a retried 429, a tool error the model was shown). A run that finished keeps **Jump to first error**. A failed span the run recovered from is amber with a visible **↻ recovered** label and a "Failed, then the run continued" tooltip, not red. (#85)
-- The empty trace list suggested `REINCARN8_BASE_URL=http://localhost:4000` when the viewer was opened at localhost; it now gives `127.0.0.1`, as Python on Windows tries `::1` first. (#PR)
+- The empty trace list suggested `REINCARN8_BASE_URL=http://localhost:4000` when the viewer was opened at localhost; it now gives `127.0.0.1`, as Python on Windows tries `::1` first. (#105)
 
 ### TypeScript SDK, CLI and GitHub Action
 
@@ -313,7 +313,7 @@ If you ran it before the rename:
 - The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
 - `docs/CREWAI.md`: Anthropic streaming (`messages.stream()`) is recorded and served since #78, so its caveat is gone; `messages.count_tokens` still runs live, streaming or not; over OTLP, a CrewAI tool span is stored as `call tool <name>` since #79. (#80)
 - `docs/REPLAY.md` and `docs/TESTING.md` brought up to date with this week's changes: what a served recorded failure throws in each SDK (the default `Error`, the provider client's class, the AI SDK's `APICallError`, Python's `RecordedCallError`) and what `isReplayedError` tells apart; that replay errors have `isRetryable: false`; the failure point's exact rule and where the server and viewer show it; that calls after a divergence don't run, in tests too; and every field of the test reports, which Python writes too. (#99)
-- The first hour, from a new user's run through the README: one numbered quickstart (PostgreSQL from Docker or your own, `.env`, install, build, migrate, start, the example, the viewer, replay, the diff, a cassette test), with the 60-second Docker path as the alternative; running without Docker, in the README and `docs/SELF_HOSTING.md` (`MIGRATE_ON_START=1 npm start`); the not-on-npm/PyPI notes before every install command, with the folder installs that work today; the SDK quickstart in an async `main()`, so it runs as `.ts` in a CommonJS project; `--wait` on every `up`; the Python quick start prints its trace's link; the root package description. (#PR)
+- The first hour, from a new user's run through the README: one numbered quickstart (PostgreSQL from Docker or your own, `.env`, install, build, migrate, start, the example, the viewer, replay, the diff, a cassette test), with the 60-second Docker path as the alternative; running without Docker, in the README and `docs/SELF_HOSTING.md` (`MIGRATE_ON_START=1 npm start`); the not-on-npm/PyPI notes before every install command, with the folder installs that work today; the SDK quickstart in an async `main()`, so it runs as `.ts` in a CommonJS project; `--wait` on every `up`; the Python quick start prints its trace's link; the root package description. (#105)
 
 #### Fixed
 
