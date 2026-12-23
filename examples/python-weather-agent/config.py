@@ -21,10 +21,11 @@ _EXPORT = re.compile(r"^export\s+")
 
 
 def parse_env(text: str) -> dict[str, str]:
-    """A .env file's KEY=value lines, read as the command line (`python -m reincarn8`) and Node's util.parseEnv read
-    single-line entries: blank lines and # comments skipped, an `export ` prefix dropped, spaces around the key and
+    """A .env file's KEY=value lines, read as both command lines (`python -m reincarn8` and `npx reincarn8`) read
+    them: blank lines and # comments skipped, an `export ` prefix dropped, spaces around the key and
     value trimmed, a value in matching single, double or backtick quotes taken as is (\\n in double quotes is a
-    newline), and an unquoted value ending at a #. A later line wins. A quoted value that spans lines is not read."""
+    newline), and an unquoted value ending at a #. A later line wins. A quoted value is read on its own line only: one
+    that spans lines keeps its opening quote, and its other lines are skipped."""
     found: dict[str, str] = {}
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = _EXPORT.sub("", line.strip())

@@ -65,10 +65,12 @@ _PORT = re.compile(r"^\d{1,5}$")
 
 
 def parse_dotenv(text: str) -> dict[str, str]:
-    """A .env file's KEY=value lines, read as Node's util.parseEnv reads single-line entries: blank lines and
+    """A .env file's KEY=value lines, as the TypeScript CLI's parseDotEnv reads them too (fixtures/cli-dotenv-cases.json
+    holds the cases both run), close to Node's util.parseEnv for single-line entries: blank lines and
     # comments skipped, an `export ` prefix dropped, spaces around the key and value trimmed, a value in matching
     single, double or backtick quotes taken as is (\\n in double quotes is a newline), and an unquoted value
-    ending at a #. A later line wins. A quoted value that spans lines is not read."""
+    ending at a #. A later line wins. A quoted value is read on its own line only: one that spans lines keeps its
+    opening quote, and its other lines are skipped."""
     found: dict[str, str] = {}
     for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         line = _EXPORT.sub("", line.strip())

@@ -34,6 +34,41 @@ jobs:
       # Without TEST_DATABASE_URL the PostgreSQL suites skip themselves.
       - run: npm test
 
+  # The published packages on Node 20.0.0, the lowest version their engines
+  # fields declare. They are built, packed and installed with Node 22, our
+  # toolchain, and run with 20.0.0: the floor is about what users install.
+  node-floor:
+    name: packages on Node 20.0.0
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20.0.0
+      - run: echo "FLOOR_NODE=$(command -v node)" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli
+      - run: node scripts/pack-test.mjs --node "$FLOOR_NODE"
+
+  # The SDK's and the CLI's own tests on the latest Node 20 (it found that
+  # util.parseEnv reads .env differently between Node 20 releases).
+  unit-node20:
+    name: unit (sdk and cli, Node 20)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli
+      - run: npm test -w @reincarn8/sdk -w @reincarn8/cli
+
   # What the release workflow would publish, checked on every pull request:
   # the tarballs' contents, and the metadata npm reads.
   publish-dry-run:
