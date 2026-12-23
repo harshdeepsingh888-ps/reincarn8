@@ -125,6 +125,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `npm start` without a build stops with `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` (exit 1) instead of Node's `MODULE_NOT_FOUND`: a dependency-free `prestart` check in `packages/server/scripts/check-built.mjs`. The Docker image deletes the hook, as its `CMD` runs `node dist/server.js` and its `dist/` is always built. (#128)
 - Deeply nested JSON in a span (for example 100,000 nested arrays) caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#9)
 - OTLP spans that name their cache counts or served tier differently were priced as if every prompt token were uncached input. OTLP ingest now copies these to the canonical names when the canonical one is absent (`/v1/spans` stays canonical-only): (#20)
 - `provider_error` flagged every failed LLM call, so a run that retried a 429 and succeeded was told "a provider failure", against the signals' own rule that a normal run, retries included, raises nothing. It now counts only calls the run did not recover from (no later call under the same parent started after it ended), and says how many recovered attempts of the same kind came before them ("…after 2 retries"). (#85)
@@ -179,6 +180,7 @@ If you ran it before the rename:
 - Trace detail: in a failed run, **Jump to failure** goes to the server's failure point instead of the first failed span, which could be a call the run recovered from (a retried 429, a tool error the model was shown). A run that finished keeps **Jump to first error**. A failed span the run recovered from is amber with a visible **↻ recovered** label and a "Failed, then the run continued" tooltip, not red. (#85)
 - The empty trace list suggested `REINCARN8_BASE_URL=http://localhost:4000` when the viewer was opened at localhost; it now gives `127.0.0.1`, as Python on Windows tries `::1` first. (#105)
 - The SDK snippet on the empty trace list runs in an `async main()`: its top-level `await` failed in a `.ts` file of a default CommonJS project. (#108)
+- The trace tree's "no $" marker, and the header's jump to the first unpriced call, leave out an LLM span whose usage is a total over the spans below it, as the trace's count does. (#127)
 
 ### TypeScript SDK, CLI and GitHub Action
 
@@ -350,6 +352,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- The quickstart, checked as a new Windows user would follow it: a clone and `cd` block; step 4 states what `npm start` says without any build and with the server built but not the viewer; the `.env` line is shown as text; step 5 points Python users to `examples/python-weather-agent`, and "Python" says the server still needs Node.js or Docker. `examples/python-weather-agent` gives `python -m venv` for a Python without the `py` launcher, and its `config.py` reads the root `.env` as both CLIs do (an inline `# comment` no longer ends up in the API key), checked on `fixtures/cli-dotenv-cases.json`. `docs/SELF_HOSTING.md` gives the PowerShell forms of the no-Docker backup and upgrade commands. (#128)
 - The CLI READMEs list `--output`, `--version`/`-v`, `-h` and `help`, say that no command prints the help and exits with 2, and name every cause of exit code 2. `packages/cli/README.md` drops its Environment table, which contradicted `pull`'s (no `PORT`, no `.env`). `python/README.md` says the Python CLI reads `.env` and `PORT` too, but not a quoted value spanning lines, and that `--version` prints the SDK's version. (#126)
 - `docs/OTLP.md`'s Vercel AI SDK telemetry section said the per-call `experimental_telemetry: { isEnabled: true }` was enough, which exports nothing on AI SDK 7. It now registers `@ai-sdk/otel`'s integration with `registerTelemetry`, says the per-call option (`telemetry` in AI SDK 7) now only opts a call out or leaves its content out, and lists AI SDK 7's GenAI-convention spans (`invoke_agent`, `step N`, `chat`, `execute_tool`), keeping the `ai.*` spans as AI SDK 5 and 6's. The README and INTEGRATIONS.md point to it. (#117)
 - `docs/RELEASING.md` did not say to allow `npm publish` for the trusted publisher, which npm now leaves off by default. The npm release can be re-run when only one of the two packages was published, and the Python release runs the tests first. (#49)

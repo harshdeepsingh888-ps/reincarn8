@@ -37,6 +37,8 @@ py -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
+No `py` launcher (Microsoft Store Python)? Use `python -m venv .venv`.
+
 bash (Linux, macOS, Git Bash):
 
 ```bash
