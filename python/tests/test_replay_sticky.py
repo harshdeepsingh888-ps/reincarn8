@@ -84,7 +84,7 @@ def test_a_retry_after_a_divergence_before_the_point_does_not_start_the_point_an
     assert first.divergence.kind == "input_mismatch" and first.divergence.source_span_id == plan
     for error in later:
         assert error.divergence is first.divergence
-        assert str(error) == f"llm 'chat' was not run: the replay already diverged at llm 'chat' ({plan})"
+        assert str(error) == f"llm \"chat\" was not run: the replay already diverged at llm \"chat\" ({plan})"
     assert result.outcome.error is later[1]
     # One divergence that happened; the rest is what was never reached.
     assert [(d.kind, d.name) for d in result.divergences] == [
@@ -163,7 +163,7 @@ def test_after_a_divergence_a_call_equal_to_a_later_recording_is_not_served_and_
     assert agent.calls == {"chat": 0, "weather": 0}
     _first, *later = divergence_errors(caught)
     assert [str(error).split(" was not run")[0] for error in later] == [
-        "tool 'get_weather'", "llm 'chat'", "retrieval 'notes'",
+        'tool "get_weather"', 'llm "chat"', 'retrieval "notes"',
     ]
     assert result.calls["cached"] == 0
     assert [(s.kind, s.name, s.mode) for s in result.steps] == [
