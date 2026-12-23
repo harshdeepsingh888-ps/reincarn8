@@ -9,6 +9,7 @@ import pytest
 
 from helpers import make_trace
 from reincarn8 import ReplaySetupError
+from reincarn8._replay_messages import rerecord_hint
 from reincarn8.testing import (
     CassetteMismatch,
     CassetteRunner,
@@ -487,6 +488,32 @@ def test_a_run_that_fails_as_its_recording_did_fails_as_itself(tmp_path) -> None
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
 
 
+#: The last line of a message for a change that may be intended: a divergence, another outcome or output.
+HINT = "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+
+
+def test_the_rerecord_hint_ends_a_changed_replay_but_not_a_thrown_run_or_failed_expectations(tmp_path) -> None:
+    """As cassetteTest: the hint when the run did not throw and something other than an expect check failed."""
+    assert rerecord_hint() == HINT
+    r8, _ = make_trace()
+    state: dict = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    state["city"] = "Berlin"  # a divergence
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert str(raised.value).endswith(f"\n{HINT}")
+    state.update(city="Paris", bug="before")  # the run throws
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert "REINCARN8_RECORD" not in str(raised.value)
+    del state["bug"]  # only an expect check fails
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", expect=[output_matches("snow")])
+    assert "REINCARN8_RECORD" not in str(raised.value)
+    # Another output: test_another_output_fails_with_a_line_diff checks the whole message, hint included.
+
+
 def build_outcome(r8, state):
     """An agent whose last step, after its served call, can raise or format its answer another way."""
 
@@ -530,7 +557,7 @@ def test_the_recording_failed_and_the_replay_succeeded(tmp_path, monkeypatch: py
     with pytest.raises(CassetteMismatch) as raised:
         replay_outcome(r8, state, path, is_async)
     line = "outcome: the recording failed with ValueError: boom, the replay succeeded"
-    assert str(raised.value) == f"the replay did not follow the cassette:\n- {line}"
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
     assert raised.value.failures == [line] and raised.value.__cause__ is None
     report = last_report(reports)
     assert report["status"] == "failed" and report["failure"] == line
@@ -568,7 +595,7 @@ def test_another_output_fails_with_a_line_diff(tmp_path, monkeypatch: pytest.Mon
     with pytest.raises(CassetteMismatch) as raised:
         replay_outcome(r8, state, path, is_async)
     line = 'output: the run returned another value than it recorded\n    - "20 degrees"\n    + "20 degrees!"'
-    assert str(raised.value) == f"the replay did not follow the cassette:\n- {line}"
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
     assert raised.value.failures == [line]
     assert raised.value.result.outcome.value == "20 degrees!"
     report = last_report(reports)
@@ -595,7 +622,7 @@ def test_expect_turns_the_output_comparison_off_but_not_the_outcome_one(tmp_path
     state["format"] = "{} degrees!"
     checks = [output_matches("degrees")]
     assert replay_outcome(r8, state, path, expect=checks).value == "20 degrees!"
-    with pytest.raises(CassetteMismatch, match=r"^the replay did not follow the cassette:\n- output: "):
+    with pytest.raises(CassetteMismatch, match=r"^the replay differs from the cassette:\n- output: "):
         replay_outcome(r8, state, path, expect=checks, compare_output=True)
     state["error"] = "boom"
     with pytest.raises(CassetteMismatch) as raised:
@@ -705,7 +732,8 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     )
     assert str(error) == (
         f'the replay did not follow the cassette (input_mismatch at the {nth} llm "chat" call, step {step} of 20):\n'
-        f"- input_mismatch: {cause}\n- then the run stopped: {stopped}"
+        f"- input_mismatch: {cause}\n- then the run stopped: {stopped}\n"
+        f"{rerecord_hint()}"
     )
     # The exception the run raised at that call says the same.
     assert str(error.result.outcome.error) == cause

@@ -45,6 +45,7 @@ from ._replay_messages import (
     outcome_line,
     output_differs_message,
     output_mismatch_message,
+    rerecord_hint,
     stopped_line,
 )
 from ._replay_session import (
@@ -621,14 +622,17 @@ def _check(
     lines = [_divergence_line(result, d) for d in result.divergences]
     if outcome and not lines:
         # As cassetteTest: no cause in the header for an outcome or output line, and an error the run threw
-        # itself comes first.
+        # itself comes first. The replay followed the cassette's calls: what differs is how the run ended, or what
+        # it returned.
         thrown = _threw_itself(result)
         if thrown is not None:
             first = f"the run threw {_error_text(thrown)}"
             raise CassetteMismatch(
                 f"{first}\nreplaying {path}, it led to:\n" + _listed(list(outcome)), result, [first, *outcome]
             ) from thrown
-        raise CassetteMismatch("the replay did not follow the cassette:\n" + _listed(list(outcome)), result, outcome)
+        raise CassetteMismatch(
+            "the replay differs from the cassette:\n" + _listed(list(outcome)) + "\n" + rerecord_hint(), result, outcome
+        )
     if result.outcome.ok and (allow_divergences or not lines):
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
@@ -643,7 +647,10 @@ def _check(
             [first, *lines],
         ) from thrown
     raise CassetteMismatch(
-        f"the replay did not follow the cassette{'' if cause is None else f' ({cause})'}:\n" + _listed(shown),
+        f"the replay did not follow the cassette{'' if cause is None else f' ({cause})'}:\n"
+        + _listed(shown)
+        + "\n"
+        + rerecord_hint(),
         result,
         lines,
     )

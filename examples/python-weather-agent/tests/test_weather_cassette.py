@@ -51,8 +51,9 @@ def test_a_change_after_the_served_calls_fails_the_test(monkeypatch: pytest.Monk
         cassette_test(
             lambda: run_agent(r8, FakeOpenAI().client(), weather_api=create_fixed_weather_api()), CASSETTE, reincarn8=r8
         )
-    first, second, *diff = str(raised.value).split("\n")
-    assert first == "the replay did not follow the cassette:"
+    first, second, *diff, hint = str(raised.value).split("\n")
+    assert first == "the replay differs from the cassette:"
+    assert hint == "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
     assert second == "- output: the run returned another value than it recorded"
     assert any(line.startswith('    -   "answer": "It\'s 14°C') for line in diff), diff
 
