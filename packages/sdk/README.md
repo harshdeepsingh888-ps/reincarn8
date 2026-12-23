@@ -397,6 +397,85 @@ const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in 
   calls `chat.completions.create` the same way; that is checked by reading only. None of it has yet
   been run against the Agents SDK's own `Runner`.
 
+## LangChain.js and LangGraph.js
+
+A [LangChain.js](https://js.langchain.com/) or [LangGraph.js](https://langchain-ai.github.io/langgraphjs/)
+agent is traced through its chat model's client and its tools. Give `ChatAnthropic` a wrapped client
+with `createClient`, and build each tool's function with `traceToolExecute`:
+
+```ts
+import Anthropic from "@anthropic-ai/sdk";
+import { ChatAnthropic } from "@langchain/anthropic";
+import type { AIMessage } from "@langchain/core/messages";
+import { tool } from "@langchain/core/tools";
+import { MemorySaver, MessagesAnnotation, START, StateGraph } from "@langchain/langgraph";
+import { ToolNode, toolsCondition } from "@langchain/langgraph/prebuilt";
+import { createReincarn8, traceToolExecute, wrapAnthropic } from "@reincarn8/sdk";
+import { z } from "zod";
+
+const r8 = createReincarn8();
+
+const getWeather = tool(
+  traceToolExecute("get_weather", async ({ city }: { city: string }) => `${city}: 14°C, light rain`),
+  { name: "get_weather", description: "The current weather in a city.", schema: z.object({ city: z.string() }) },
+);
+const tools = [getWeather];
+
+const model = new ChatAnthropic({
+  model: "claude-sonnet-4-5",
+  createClient: (options) => wrapAnthropic(new Anthropic(options), { reincarn8: r8 }),
+}).bindTools(tools);
+
+const graph = new StateGraph(MessagesAnnotation)
+  .addNode("model", async (state) => ({ messages: [await model.invoke(state.messages)] }))
+  .addNode("tools", new ToolNode(tools))
+  .addEdge(START, "model")
+  .addConditionalEdges("model", toolsCondition)
+  .addEdge("tools", "model")
+  .compile({ checkpointer: new MemorySaver() });
+
+const answer = await r8.trace("ask", async () => {
+  const state = await graph.invoke(
+    { messages: [{ role: "user", content: "Umbrella in Oslo?" }] },
+    { configurable: { thread_id: "t1" } },
+  );
+  return (state.messages.at(-1) as AIMessage).content;
+});
+```
+
+- **What you get:** one `llm` span per model call and a `tool` span per tool call, under the span you
+  run the graph in. `r8.replay`, `r8.record` and `cassetteTest` work on the run as on any other:
+  replayed from a tool call, the model calls and tool calls before it are served. After the replay
+  point, a tool call whose input matches a recorded one is served too; one with a new input runs only
+  if the tool is in `liveTools`, and is otherwise refused with a `ReplayBlockedError`.
+- **`ChatAnthropic`** calls `createClient` with the options it would build its own client from (API
+  key, base URL, retries), so passing them to `new Anthropic(options)` keeps its settings.
+- **`traceToolExecute` inside `tool(fn, fields)`:** `tool()` calls your function with the parsed input
+  and the run's config. Only the input is recorded; the config reaches the function unchanged, so a
+  replay matches the call by its input. Do not use `r8.wrap` here: it records every argument, the
+  config included, so no replay would match. Annotate the function's parameter, as above.
+- **A refused tool does not stop the run by default.** LangGraph.js's `ToolNode` defaults to
+  `handleToolErrors: true`: the `ReplayBlockedError` goes back to the model as a tool message, and the
+  replay's `calls.blocked` counts it. With `new ToolNode(tools, { handleToolErrors: false })` the
+  graph run fails with the `ReplayBlockedError`.
+- **In a replay**, the traced function must get the same input as the recording (the same question):
+  only what happens after the replay point may differ.
+- **Checkpointers are not recorded.** A replay runs the graph again against the checkpointer you give
+  it: with a persistent one and the same `thread_id`, it starts from that thread's latest checkpoint,
+  not the recorded one, and writes new checkpoints. Replay with a `new MemorySaver()` or a fresh
+  `thread_id`.
+- **Interrupts:** a run paused with `interrupt()` and resumed with `new Command({ resume })` spans
+  several invocations, each its own trace. A resumed invocation cannot be replayed on its own: the
+  checkpoint it resumed from is not in its recording.
+- **`ChatOpenAI` is not supported yet:** it has no public option for supplying the OpenAI client, so
+  its calls cannot be given a wrapped client and are not recorded.
+- **Not recorded:** other chat models Reincarn8 has no wrapper for, and LangChain's own callbacks and
+  LangSmith tracing, which are separate and unchanged.
+- **How this is verified:** checked end to end against `@langchain/core` 1.5.7,
+  `@langchain/anthropic` 1.6.12 and `@langchain/langgraph` 1.8.2 (`ChatAnthropic` via
+  `createClient`, a `tool()` built on `traceToolExecute`; a recording, a full replay, and a replay
+  from a step with a refused and an allowed tool). CI does not install LangChain.js.
+
 ## Claude Agent SDK
 
 ```ts
