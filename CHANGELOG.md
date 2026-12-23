@@ -244,6 +244,7 @@ If you ran it before the rename:
 - AI SDK replays: a served `APICallError` was thrown as a plain error, so the AI SDK never retried it. A replay of a call that failed with a 429, then succeeded, failed at the 429 with the later attempts unused; three recorded failures threw that plain error instead of the AI SDK's `RetryError`. A recorded `APICallError` is now served as one the AI SDK recognises (`APICallError.isInstance`), with its recorded `statusCode` and `isRetryable` (newly recorded, as `reincarn8.ai_sdk.error.retryable`), so the AI SDK retries it as it did live and each retry is served from the next recorded attempt. Its `responseHeaders` hold `retry-after-ms: 0`, so a replay skips the 2 s and 4 s waits; the retry count, order and final error are unchanged. Replay errors keep `isRetryable: false`. (#97)
 - A recorded error that carries its HTTP status only as `statusCode` (the AI SDK's `APICallError`) now records it as the span error's `status`, so signals and the trace viewer show it. (#97)
 - When spans could not be sent because nothing answered, the message asks "Is the server running? Is REINCARN8_BASE_URL right?". (#108)
+- An AI SDK tool traced by one SDK build now joins the trace of the model call the other build streamed. The two builds share their tool call contexts, as they share their recorder since #106; before, such a tool started a trace of its own. (#110)
 
 ### Python SDK
 
