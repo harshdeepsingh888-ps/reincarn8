@@ -118,11 +118,17 @@ function addUsage(
   const stack = [top];
   while (stack.length > 0) {
     const span = stack.pop() as SpanOutlineNode;
-    plan.inputTokens += span.inputTokens ?? 0;
-    plan.outputTokens += span.outputTokens ?? 0;
-    // One span without a cost makes the total unknown.
-    plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
-    plan.costEstimated ||= span.costSource === "estimated";
+    // Usage that is a total over the spans below is left out, as the
+    // server leaves it out of the trace's totals: those spans count instead.
+    if (span.tokensIncludeChildren !== true) {
+      plan.inputTokens += span.inputTokens ?? 0;
+      plan.outputTokens += span.outputTokens ?? 0;
+    }
+    if (span.costIncludesChildren !== true) {
+      // One span without a cost makes the total unknown.
+      plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
+      plan.costEstimated ||= span.costSource === "estimated";
+    }
     stack.push(...span.children);
   }
 }

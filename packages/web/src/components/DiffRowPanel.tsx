@@ -11,6 +11,7 @@ import { DiffStateBadge } from "./DiffBadges";
 import { describeError } from "./ErrorState";
 import { KindIcon } from "./KindIcon";
 import { SideBySideDiff } from "./SideBySideDiff";
+import { TotalMark } from "./TotalMark";
 import { WrapText } from "./WrapText";
 
 interface DiffRowPanelProps {
@@ -24,6 +25,26 @@ const MODE_LABELS: Record<string, string> = {
   live: "ran live",
   blocked: "blocked",
 };
+
+/** One side's token count, marked Σ when it is a total over the spans below it. */
+function Tokens({ side, field }: { side: SpanBrief | null | undefined; field: "inputTokens" | "outputTokens" }) {
+  const value = side?.[field];
+  return (
+    <>
+      {side?.tokensIncludeChildren === true && value !== null && value !== undefined && <TotalMark what="tokens" />}
+      {formatTokens(value)}
+    </>
+  );
+}
+
+function SideCost({ side }: { side: SpanBrief | null | undefined }) {
+  return (
+    <>
+      {side?.costIncludesChildren === true && side.costUsd !== null && <TotalMark what="cost" />}
+      <Cost usd={side?.costUsd} source={side?.costSource} />
+    </>
+  );
+}
 
 function errorText(span: SpanBrief | null): string {
   if (span === null || span.error === null) {
@@ -130,20 +151,20 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
           />
           <Fact
             label="Tokens in"
-            base={formatTokens(row.base?.inputTokens)}
-            head={formatTokens(row.head?.inputTokens)}
+            base={<Tokens side={row.base} field="inputTokens" />}
+            head={<Tokens side={row.head} field="inputTokens" />}
             delta={both ? formatDelta(row.deltas.inputTokens, formatTokens) : undefined}
           />
           <Fact
             label="Tokens out"
-            base={formatTokens(row.base?.outputTokens)}
-            head={formatTokens(row.head?.outputTokens)}
+            base={<Tokens side={row.base} field="outputTokens" />}
+            head={<Tokens side={row.head} field="outputTokens" />}
             delta={both ? formatDelta(row.deltas.outputTokens, formatTokens) : undefined}
           />
           <Fact
             label="Cost"
-            base={<Cost usd={row.base?.costUsd} source={row.base?.costSource} />}
-            head={<Cost usd={row.head?.costUsd} source={row.head?.costSource} />}
+            base={<SideCost side={row.base} />}
+            head={<SideCost side={row.head} />}
             delta={both ? <CostDelta delta={row.deltas.costUsd} source={row.deltas.costSource} /> : undefined}
           />
           {row.head?.replayMode != null && (
