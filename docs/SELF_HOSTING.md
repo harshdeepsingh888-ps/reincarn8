@@ -200,7 +200,7 @@ What deletion means for the rest of Reincarn8:
 
    ```bash
    git pull
-   docker compose -f docker-compose.full.yml up -d --build
+   docker compose -f docker-compose.full.yml up -d --build --wait
    ```
 
 3. **Check the server's log.** With `MIGRATE_ON_START=1`, the new server applies its migrations before it listens. They run in transactions, so a failed migration leaves the database as it was, and the server does not start. To read the log:

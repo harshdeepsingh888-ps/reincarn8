@@ -112,7 +112,8 @@ repository root.
    once and is retried. What it records is in [Trace an agent with the SDK](#trace-an-agent-with-the-sdk).
 
 6. **Open the viewer.** Open the link the server printed in step 4, or open http://localhost:4000 and
-   paste the key. Open the run: its first `get_weather` call failed, and is red. More in
+   paste the key. Open the run: its first `get_weather` call failed with `WeatherTimeoutError`, and is marked
+   **↻ recovered**, because the retry succeeded. More in
    [Open the trace viewer](#open-the-trace-viewer).
 
 7. **Replay the run** from the failed call, with the weather API fixed:
