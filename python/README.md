@@ -148,7 +148,9 @@ This needs a running server and its API key (see the
 `openai` package (`python -m pip install openai`) and an OpenAI API key.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
-in the main README's quickstart is read only by the example scripts. Set both keys in the shell that runs your code.
+in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs
+your code. To use a `.env` anyway, load it before you create `Reincarn8`, for example with python-dotenv's
+`load_dotenv()`. When the SDK finds no key but `./.env` has one, its warning says so.
 
 PowerShell:
 
