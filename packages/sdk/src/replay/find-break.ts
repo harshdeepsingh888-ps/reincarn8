@@ -169,16 +169,22 @@ export function replayableSpans(cassette: Cassette): CassetteSpan[] {
       else siblings.push(span);
     }
   }
+  // Iteratively, as the Python SDK does: a recursive walk ran out of stack
+  // on a recording about 8,000 spans deep. `seen` stops a parent cycle.
   const spans: CassetteSpan[] = [];
-  const visit = (span: CassetteSpan, depth: number) => {
-    spans.push(span);
-    if (depth < 10_000) {
-      for (const child of children.get(span.spanId) ?? []) {
-        visit(child, depth + 1);
-      }
+  const seen = new Set<string>();
+  const stack: CassetteSpan[] = [root];
+  while (stack.length > 0) {
+    const span = stack.pop() as CassetteSpan;
+    if (seen.has(span.spanId)) {
+      continue;
     }
-  };
-  visit(root, 0);
+    seen.add(span.spanId);
+    spans.push(span);
+    for (const child of children.get(span.spanId) ?? []) {
+      stack.push(child);
+    }
+  }
   return spans.sort(bySequence);
 }
 
