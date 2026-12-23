@@ -163,6 +163,7 @@ If you ran it before the rename:
 - A replay whose source trace is gone says that it may have been deleted. (#31)
 - Trace detail: on a run that finished with failed spans along the way (all recovered), the jump button is neutral, not red, and reads **Jump to first failed span**; it selects the earliest failed span by start time, then sequence. A failed run keeps **Jump to failure**, and a trace with no failed span shows no jump. The span panel of a failed span the run recovered from shows the tree's amber **↻ recovered** marker beside its Error pill. (#90)
 - Usage that is a total over the spans below (an agent span summing its model calls) is marked Σ in the span panel and the diff, and the replay dialog counts it once. (#118)
+- The trace detail and diff pages load on first visit, in their own chunks: the first page loads about 396 kB of JavaScript instead of 515 kB. (#120)
 
 #### Fixed
 
@@ -251,6 +252,7 @@ If you ran it before the rename:
 - An AI SDK tool traced by one SDK build now joins the trace of the model call the other build streamed. The two builds share their tool call contexts, as they share their recorder since #106; before, such a tool started a trace of its own. (#110)
 - `reincarn8 pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from the `.env` in the current folder when the shell does not set them, and defaults to `http://127.0.0.1:$PORT` when that `.env` sets `PORT`. A `missing_call` divergence says which of the recorded calls has no counterpart ("The recording's 2nd tool \"get_weather\" call (its retry, …) has no counterpart in the replay"), not that a tool which ran live "was not called". With `enabled: false`, the `disabled` message now comes at the first traced call outside `r8.record` and `r8.replay`, so a cassette test no longer prints it. (#111)
 - A span's input is serialized when the call starts, and a `setOutput` value when it is set: a function that mutates its arguments (a state object, a messages list it appends to, a messages list the caller appends to before reading a stream) records them as it was called with them, and its replay matches instead of reporting `input_mismatch`. Inputs over `maxPayloadBytes` are cut at the call and compared by the same hash. (#115)
+- The SDK's build tool (tsup) uses esbuild 0.27.2, below the range GHSA-g7r4-m6w7-qqqr affects (a development server issue on Windows; nothing ships with it). Lockfile only. (#120)
 
 ### Python SDK
 
