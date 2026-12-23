@@ -41,11 +41,22 @@ npm install @reincarn8/sdk
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set
+it in the shell that runs your code. The SDK reads its settings from the environment only, never from a `.env` file:
+the key you saved in the root `.env` in that quickstart is read only by the example scripts.
+
+bash:
 
 ```bash
 export REINCARN8_API_KEY="at_..."
 export REINCARN8_BASE_URL="http://127.0.0.1:4000"   # the default
+```
+
+PowerShell:
+
+```powershell
+$env:REINCARN8_API_KEY = "at_..."
+$env:REINCARN8_BASE_URL = "http://127.0.0.1:4000"   # the default
 ```
 
 In your project, with the SDK installed as above, install the OpenAI SDK and `tsx`, and set your OpenAI key:
@@ -53,7 +64,7 @@ In your project, with the SDK installed as above, install the OpenAI SDK and `ts
 ```bash
 npm install openai
 npm install --save-dev tsx
-export OPENAI_API_KEY="sk-..."
+export OPENAI_API_KEY="sk-..."        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
 ```
 
 Save this as `quickstart.ts` and run it with `npx tsx quickstart.ts`:

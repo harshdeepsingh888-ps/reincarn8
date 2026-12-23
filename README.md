@@ -46,6 +46,12 @@ You need:
 - Node.js 20.19 or later on the 20 line, or 22.12 or later (`^20.19.0 || >=22.12.0`);
 - PostgreSQL 16: Docker can run it, or use your own.
 
+> **Windows PowerShell:** if `npm` stops with "npm.ps1 cannot be loaded because running scripts is disabled on this
+> system", PowerShell's default execution policy is blocking npm's PowerShell wrapper. Either run
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (it changes a Windows setting for your user, letting local
+> scripts run), or run the commands in cmd, or type `npm.cmd` instead of `npm`. The same policy blocks a virtual
+> environment's `Activate.ps1`, which is why the Python examples call `.venv\Scripts\python.exe` directly.
+
 The example agent uses a scripted model, so no model API key is needed. Clone the repository, then run
 every command from its root:
 
@@ -69,8 +75,9 @@ cd reincarn8
    docker compose up -d --wait
    ```
 
-   Already running PostgreSQL 16? Create an empty database with `createdb reincarn8` (or use any empty
-   database) and skip Docker.
+   Already running PostgreSQL 16? Create an empty database with `createdb -U postgres reincarn8` (or use any
+   empty database) and skip Docker. On Windows, `createdb` is in PostgreSQL's `bin` folder, which is usually not on
+   your `PATH`: run it from there, or create the database with psql or pgAdmin.
 
 2. **Create your `.env`** (on Windows: `copy .env.example .env`):
 
@@ -91,6 +98,10 @@ cd reincarn8
 
    (Or skip `npm run db:migrate` and start the server in step 4 with `MIGRATE_ON_START=1`, which applies
    the migrations as it starts.)
+
+   `npm install` may end with a low-severity audit notice. It is about a build tool's development server, which
+   Reincarn8's build never starts, so there is no need to run `npm audit fix` (it would rewrite
+   `package-lock.json`).
 
 4. **Start the server** on port 4000:
 
