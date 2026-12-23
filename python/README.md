@@ -108,8 +108,10 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
   - once a batch has used up its 3 attempts (no answer, a network error or a 5xx), the rest of that send is dropped
-    without being tried, with one `export_failed` report, so a server that cannot be reached holds `r8.flush()`
-    for one batch's retries (about 33 s), not one per batch. Spans queued after it are tried again;
+    without being tried, with one `export_failed` report, and the next send tries a single request before it retries
+    again. So a server that cannot be reached holds `r8.flush()` for one batch's retries plus one request (about
+    33 + 10 s), not one batch's retries per batch. Spans queued after the send that gave up are still tried, and
+    once the server answers, full retries resume;
   - when the queue holds `max_queue_size` spans or `max_queue_bytes` bytes of their JSON, the oldest spans are
     dropped to make room (reported once as `queue_full`);
   - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s;
