@@ -121,6 +121,7 @@ If you ran it before the rename:
 - Span input, output and attributes may nest at most 128 levels, and a span may have at most 256 attributes; past either limit `/v1/spans` answers 400 naming the field, and OTLP rejects only that span. (#9, #12)
 - Every setting (`REINCARN8_PRICES_FILE`, `REINCARN8_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `Reincarn8 did not start: …`, and exits 1. (#17)
 - OTLP spans from `@traceloop/instrumentation-anthropic` 0.23.0–0.27.0 get `inputTokens` = `gen_ai.usage.input_tokens` + cache read + cache write, since that package reports Anthropic's count without the cache. (#20)
+- The server turns PostgreSQL's JIT off for its own connections. Its queries are short, and compiling the trace list's query took 350-400 ms per request for large traces. (#123)
 
 #### Fixed
 
@@ -138,6 +139,7 @@ If you ran it before the rename:
 - Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
 - A browser that opens the server before the web UI is built gets a page saying so ("Run `npm run build` in the repository, then restart the server."), not a JSON 404; the startup hint says to restart too. The first-key hint names the real migration script, `npm run db:migrate`. (#108)
 - Trace token and cost totals count each model call once when a source also reports, on an agent span, the sum of the calls under it (Microsoft Agent Framework's and the AI SDK's `invoke_agent`, the AI SDK's `ai.generateText`), which counted them twice. A span's tokens count unless a span below it reports tokens, and its cost unless one below reports a cost; usage reported only on an agent span still counts. Replay savings in the diff follow the same rule, and span nodes and diff rows carry `tokensIncludeChildren` and `costIncludesChildren`. (#118)
+- A trace's count of unpriced LLM calls leaves out an LLM span whose usage is a total over the calls below it, such as an agent's invoke span with a model the price table does not know. (#123)
 
 ### Web UI
 

@@ -825,6 +825,64 @@ describe(
       });
     });
 
+    test("an LLM span whose usage is a total over the calls below it is not an unpriced call", async () => {
+      const api = await startServer({});
+      const traceId = newTraceId();
+      const root = `coverage-totals-${traceId}`;
+      const under = (parentSpanId: string) => ({ parentSpanId });
+      // An unknown model, so each aggregate gets the note unknown_model and no cost.
+      const aggregate = { model: "gpt-9", provider: "openai", inputTokens: 332, outputTokens: 78 };
+      await api.postSpans([
+        span(traceId, "a000000000000001", { kind: "agent", name: root, endTime: "2026-03-01T10:00:05.000Z" }),
+        // Tokens summed over two priced calls (AI SDK 7's invoke_agent, as an llm span).
+        span(traceId, "a000000000000002", aggregate),
+        span(traceId, "a000000000000003", { ...MINI, ...under("a000000000000002") }),
+        span(traceId, "a000000000000004", { ...MINI, ...under("a000000000000002") }),
+        // The call two levels down, under a step with no usage of its own.
+        span(traceId, "a000000000000005", aggregate),
+        span(traceId, "a000000000000006", { kind: "agent", ...under("a000000000000005") }),
+        span(traceId, "a000000000000007", { ...MINI, ...under("a000000000000006") }),
+        // Below it, only a reported cost.
+        span(traceId, "a000000000000008", aggregate),
+        span(traceId, "a000000000000009", { kind: "tool", costUsd: 0.01, ...under("a000000000000008") }),
+        // Children with no usage do not make a total: still unpriced.
+        span(traceId, "a00000000000000a", { ...MINI, model: "gpt-9" }),
+        span(traceId, "a00000000000000b", { kind: "tool", ...under("a00000000000000a") }),
+        // The one other unpriced call, with a note of its own.
+        span(traceId, "a00000000000000c", {
+          model: "claude-opus-5-5",
+          provider: "anthropic",
+          inputTokens: 1000,
+          outputTokens: 100,
+          attributes: { "reincarn8.llm.service_tier": "priority" },
+        }),
+      ]);
+
+      // Four of the eight LLM spans have no cost and a note of unknown_model,
+      // but three of them are totals: what is left is one unknown_model call
+      // and one tier_unpriced call, a tie that goes to the code sorting first.
+      const expected = { llmSpanCount: 8, unpricedLlmSpanCount: 2, unpricedCostNote: "tier_unpriced" };
+      const coverage = ({ llmSpanCount, unpricedLlmSpanCount, unpricedCostNote }: CoverageJson) => ({
+        llmSpanCount,
+        unpricedLlmSpanCount,
+        unpricedCostNote,
+      });
+      const detail = await api.get<TraceJson>(`/v1/traces/${traceId}`);
+      assert.deepEqual(coverage(detail.trace), expected);
+      assert.deepEqual(coverage((await api.get<TraceJson>(`/v1/traces/${traceId}?payloads=false`)).trace), expected);
+      const page = await api.get<{ traces: Array<CoverageJson & { traceId: string }> }>(
+        `/v1/traces?q=${encodeURIComponent(root)}`,
+      );
+      assert.deepEqual(page.traces.map((trace) => [trace.traceId, coverage(trace)]), [[traceId, expected]]);
+      // Of those left uncounted, the detail marks the two token totals; the
+      // third reports tokens the totals count, but its cost is the one below it.
+      const totals = [...flatten(detail.spans).values()]
+        .filter((item) => (item as SpanJson & { tokensIncludeChildren?: boolean }).tokensIncludeChildren === true)
+        .map((item) => item.spanId)
+        .sort();
+      assert.deepEqual(totals, ["a000000000000002", "a000000000000005"]);
+    });
+
     test("with estimation off, LLM calls without a cost still count as unpriced, with no note", async () => {
       const api = await startServer({ REINCARN8_ESTIMATE_COSTS: "false" });
       const traceId = newTraceId();

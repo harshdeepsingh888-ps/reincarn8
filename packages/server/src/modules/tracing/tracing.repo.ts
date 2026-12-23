@@ -299,31 +299,79 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  * back counted, as a JSON object, for mostCommonCostNote: picking the
  * most common in SQL would put a sort in every trace's plan.
  *
- * Each trace's LLM spans are read through the spans primary key, which
- * also passes over its other spans. Measured on a list page of 50: about
- * 10 ms more for traces of 50 spans, about 130 ms more for traces of
- * 2,000 spans, a quarter of them LLM calls. A partial index on LLM spans
- * would cut the second to about 40 ms; it is left out until that matters.
+ * An LLM span with a span below it that reports tokens or a cost is not an
+ * unpriced call either: its usage is a total over the calls below it (see
+ * docs/INGESTION_API.md#usage-totals), which the trace totals count
+ * instead, so its own missing cost leaves nothing out. That holds for a
+ * total by cost alone too (tokens nowhere below it, a cost somewhere
+ * below): the trace totals count its tokens, but its call's cost is the
+ * one below it, so it is priced. "Below it" is worked out once per trace,
+ * walking up: covered holds every ancestor of a span with usage, each step
+ * a primary-key lookup, and UNION ends a cycle.
+ *
+ * covered depends only on t, so `NOT IN` reads it as a hashed SubPlan:
+ * built once per trace, and only when an otherwise unpriced span asks, so
+ * a trace with none never works it out. (`NOT EXISTS ... WHERE span_id =`
+ * scanned all of covered for every span: quadratic.) NOT IN is safe here
+ * because neither side can be NULL: the seed and the step both keep only
+ * a parent_span_id that is not NULL, and span_id is in the primary key.
+ *
+ * Each trace's spans are read through the spans primary key. Measured on
+ * a list page of 50 traces, PostgreSQL 16, with the server's jit = off
+ * (config/connection-settings.ts), median of 7:
+ * - 1,000 traces of 50 spans: about 5 ms, with statistics or without
+ *   (1.8 ms without the unpriced rule).
+ * - Traces of 2,000 spans, 500 of them LLM calls: about 27 ms when they
+ *   are priced (23 ms without the rule); when every one is unpriced (an
+ *   unknown model, say), about 150 ms with statistics and 127 ms without.
+ * A partial index on LLM spans could cut the 2,000-span cases further; it
+ * is left out until that matters.
  */
 const LLM_COUNTS = `
   CROSS JOIN LATERAL (
+    WITH RECURSIVE covered (span_id) AS (
+      SELECT u.parent_span_id
+      FROM spans AS u
+      WHERE u.project_id = t.project_id AND u.trace_id = t.trace_id
+        AND u.parent_span_id IS NOT NULL
+        AND (u.input_tokens IS NOT NULL OR u.output_tokens IS NOT NULL OR u.cost_usd IS NOT NULL)
+      UNION
+      -- A LATERAL with LIMIT 1, so the step is a primary-key lookup whatever
+      -- the statistics say: as a join, a plan made without them filtered
+      -- the trace's spans for every covered row.
+      SELECT up.parent_span_id
+      FROM covered AS c
+      CROSS JOIN LATERAL (
+        SELECT p.parent_span_id
+        FROM spans AS p
+        WHERE p.project_id = t.project_id AND p.trace_id = t.trace_id AND p.span_id = c.span_id
+        LIMIT 1
+      ) AS up
+      WHERE up.parent_span_id IS NOT NULL
+    )
     SELECT
       COALESCE(sum(g.spans), 0)::int AS llm_span_count,
       COALESCE(sum(g.unpriced), 0)::int AS unpriced_llm_span_count,
-      jsonb_object_agg(g.cost_note, g.spans) FILTER (WHERE g.cost_note IS NOT NULL) AS unpriced_cost_notes
+      jsonb_object_agg(g.cost_note, g.unpriced) FILTER (WHERE g.cost_note IS NOT NULL AND g.unpriced > 0)
+        AS unpriced_cost_notes
     FROM (
-      SELECT
-        s.cost_note,
-        count(*) AS spans,
-        count(*) FILTER (
-          WHERE s.cost_usd IS NULL
-            AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
-            AND (s.attributes->'reincarn8.replay.mode' IS NULL
-              OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
-        ) AS unpriced
-      FROM spans AS s
-      WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
-      GROUP BY s.cost_note
+      SELECT one.cost_note, count(*) AS spans, count(*) FILTER (WHERE one.unpriced) AS unpriced
+      FROM (
+        SELECT
+          s.cost_note,
+          -- CASE, so covered is read only for an otherwise unpriced span.
+          CASE
+            WHEN s.cost_usd IS NULL
+              AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
+              AND (s.attributes->'reincarn8.replay.mode' IS NULL
+                OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
+            THEN s.span_id NOT IN (SELECT covered.span_id FROM covered)
+            ELSE false
+          END AS unpriced
+        FROM spans AS s
+        WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
+      ) AS one
+      GROUP BY one.cost_note
     ) AS g
   ) AS llm`;
 
@@ -375,15 +423,21 @@ export function buildListTracesQuery(
   }
 
   return {
-    // The counts join each row as the index walk yields it, so LIMIT stops
-    // both, and they are worked out for the page's traces only.
+    // The page is chosen first, in a subquery with LIMIT, which PostgreSQL
+    // does not flatten: the counts run for its traces only, whatever the
+    // plan. With them in the same query, a plan made without statistics
+    // worked them out for every trace of the project, then sorted.
     text: `
   SELECT ${TRACE_COLUMNS}
-  FROM traces AS t
+  FROM (
+    SELECT t.*
+    FROM traces AS t
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY t.started_at DESC, t.trace_id DESC
+    LIMIT $2
+  ) AS t
   ${LLM_COUNTS}
-  WHERE ${conditions.join(" AND ")}
-  ORDER BY t.started_at DESC, t.trace_id DESC
-  LIMIT $2`,
+  ORDER BY t.started_at DESC, t.trace_id DESC`,
     values,
   };
 }
