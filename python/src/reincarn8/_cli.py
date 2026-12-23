@@ -16,6 +16,7 @@ import urllib.error
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
+from ._atomic import write_atomic
 from ._cassette import urllib_cassette_fetch
 from ._version import SDK_VERSION
 
@@ -523,9 +524,12 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     )
     try:
         os.makedirs(os.path.dirname(os.path.abspath(file)), exist_ok=True)
-        with open(file, "w", encoding="utf-8", newline="\n") as handle:
+        # Written beside the file and renamed over it, so a failed write leaves the old cassette whole.
+        def produce(handle: Any) -> None:
             write_js_json(handle, body)
             handle.write("\n")
+
+        write_atomic(file, produce)
     except (OSError, ValueError) as error:
         raise CliError(f"Could not write {file}: {_os_reason(error)}", FAILED) from None
     count = len(cassette["spans"])

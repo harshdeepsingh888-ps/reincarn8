@@ -1,9 +1,9 @@
-import { closeSync, openSync, writeSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
+import { writeFileAtomic } from "./atomic-write";
 import { serverUrl, withDotEnv } from "./env";
 import { writeJson } from "./json-writer";
 
@@ -128,14 +128,12 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   try {
     await mkdir(path.dirname(path.resolve(file)), { recursive: true });
     // JSON.stringify(body, null, 2) and a newline, written about 1 MB at a
-    // time: a large cassette's text is never held whole.
-    const fd = openSync(file, "w");
-    try {
-      writeJson(body, (piece) => writeSync(fd, piece, null, "utf8"));
-      writeSync(fd, "\n", null, "utf8");
-    } finally {
-      closeSync(fd);
-    }
+    // time: a large cassette's text is never held whole. Written beside the
+    // file and renamed over it, so a failed write leaves the old one whole.
+    writeFileAtomic(file, (write) => {
+      writeJson(body, write);
+      write("\n");
+    });
   } catch (error) {
     throw new CliError(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`, FAILED);
   }

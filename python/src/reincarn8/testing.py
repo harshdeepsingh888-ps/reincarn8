@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ._atomic import write_atomic
 from ._json import canonical_json
 from ._replay_messages import call_label, divergence_cause, expectations_cause, stopped_line
 from ._replay_session import (
@@ -313,7 +314,10 @@ def _write_cassette(path: Path, result: RecordResult) -> None:
     if result.cassette is None:
         raise AssertionError("the function started no trace, so there is nothing to record")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(result.cassette, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    text = json.dumps(result.cassette, indent=2, ensure_ascii=False) + "\n"
+    # Whole or not at all: a re-record that fails part-way leaves the cassette that was there. LF on every OS, so
+    # the same recording is the same bytes wherever it is made.
+    write_atomic(path, lambda handle: handle.write(text))
 
 
 def _load_cassette(path: Path) -> dict[str, Any]:
@@ -417,7 +421,8 @@ def _write_report(name: str, report: dict[str, Any]) -> None:
     # cassette_file_name's rule, as for cassettes: names that differ only in replaced characters, or in the case of
     # their params, would otherwise write one report.
     text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
-    (target / f"{cassette_file_name(name)}.json").write_text(text, encoding="utf-8")
+    # Whole or not at all, as cassettes are: the replay-tests Action reads these.
+    write_atomic(target / f"{cassette_file_name(name)}.json", lambda handle: handle.write(text))
 
 
 def _duration_ms(started: float) -> int:

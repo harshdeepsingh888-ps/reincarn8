@@ -78,6 +78,8 @@ async function recordOnce(file: string): Promise<void> {
   const at = keyless();
   const result = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "all" });
   assert.equal(result.recorded, true);
+  // LF on every OS: the same recording is the same bytes wherever it is made.
+  assert.ok(!readFileSync(file, "utf8").includes("\r"), "a cassette has no CR");
 }
 
 async function failure(promise: Promise<unknown>): Promise<CassetteTestError> {
@@ -287,6 +289,9 @@ describe("cassetteTest", () => {
     // Named by cassetteFileName, as the Python SDK names its reports: ": " is
     // replaced, so the name carries its hash, and keeps its case.
     assert.deepEqual(readdirSync(reports).sort(), ["Weather_fails-2943c6d3.json", "Weather_passes-e5ee17d5.json"]);
+    for (const report of readdirSync(reports)) {
+      assert.ok(!readFileSync(path.join(reports, report), "utf8").includes("\r"), `${report} has no CR`);
+    }
     const passed = JSON.parse(readFileSync(path.join(reports, "Weather_passes-e5ee17d5.json"), "utf8"));
     assert.deepEqual(Object.keys(passed).slice(0, 2), ["format", "version"]);
     assert.deepEqual([passed.format, passed.version, passed.divergenceCount], ["reincarn8.cassette-report", 1, 0]);

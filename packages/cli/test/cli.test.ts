@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -139,6 +139,27 @@ test("pull -o writes where it is told, creating the folders", async () => {
   const result = await run(["pull", TRACE_ID, "-o", file]);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), CASSETTE);
+});
+
+test("pull -o over a cassette replaces it whole, leaving only the file", async () => {
+  const dir = mkdtempSync(path.join(scratch, "replace-"));
+  const file = path.join(dir, "mine.cassette.json");
+  writeFileSync(file, "the old cassette\n");
+  const result = await run(["pull", TRACE_ID, "-o", file]);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(readFileSync(file, "utf8"), `${JSON.stringify(CASSETTE, null, 2)}\n`);
+  assert.deepEqual(readdirSync(dir), ["mine.cassette.json"]);
+});
+
+test("pull: a write that fails leaves no temporary file behind", async () => {
+  // -o names a folder: the temporary file is written, and renaming it over the folder fails.
+  const dir = mkdtempSync(path.join(scratch, "fails-"));
+  mkdirSync(path.join(dir, "taken"));
+  const result = await run(["pull", TRACE_ID, "-o", path.join(dir, "taken")]);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /^reincarn8: Could not write .*taken: /);
+  assert.deepEqual(readdirSync(dir), ["taken"]);
+  assert.deepEqual(readdirSync(path.join(dir, "taken")), []);
 });
 
 test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
