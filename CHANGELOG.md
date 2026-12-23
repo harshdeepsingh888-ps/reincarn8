@@ -280,6 +280,7 @@ If you ran it before the rename:
 - `r8.find_break`: the same as the TypeScript SDK: the run failed at its failure point, so a failed call the run recovered from (a retried 429, a tool error the model was shown, Pydantic AI's Anthropic client-side refusal followed by a stream) no longer cuts the candidates short. (#82)
 - `cassette_test` reports carry `status` (`passed`, `failed` or `recorded`), `calls`, `divergences` and `failure`, as `cassetteTest`'s do: the `replay-tests` Action listed every Python report as unreadable. A replay with no cassette writes a failed report too. (#86)
 - `cassette_test` reports carry `durationMs`, so the `replay-tests` Action's summary shows their duration; and a replay that raises before it has a result (an unreadable cassette, or a `ReplaySetupError`) writes a `failed` report before the error is raised. (#87)
+- A span error also takes its HTTP status from an error's `code` (an int from 100 to 599) when `status_code` and `status` hold none, as google-genai's `APIError` and urllib's `HTTPError` keep it, so their replayed errors carry the status a retry policy reads. (#96)
 
 ### Examples and docs
 

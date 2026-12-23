@@ -424,8 +424,9 @@ def http_status(value: Any) -> int | None:
 
 
 def _error_status(error: BaseException) -> int | None:
-    """A failed API call's HTTP status: openai's and anthropic's APIStatusError have status_code."""
-    for attribute in ("status_code", "status"):
+    """A failed API call's HTTP status: openai's and anthropic's APIStatusError have status_code; google-genai's
+    APIError and urllib's HTTPError have code (genai's status is the text status, such as "RESOURCE_EXHAUSTED")."""
+    for attribute in ("status_code", "status", "code"):
         try:
             status = http_status(getattr(error, attribute, None))
         except Exception:

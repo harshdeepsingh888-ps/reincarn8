@@ -61,16 +61,22 @@ def chat_spans(cassette: dict[str, Any]) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(
     ("error", "status"),
-    [(APIStatusError(400), 400), (type("E", (Exception,), {"status": 503})(), 503)],
+    [
+        (APIStatusError(400), 400),
+        (type("E", (Exception,), {"status": 503})(), 503),
+        # google-genai's APIError: code is the HTTP status, status the text one.
+        (type("APIError", (Exception,), {"code": 429, "status": "RESOURCE_EXHAUSTED"})(), 429),
+    ],
 )
 def test_describe_error_keeps_the_status(error: Exception, status: int) -> None:
     assert describe_error(error)["status"] == status
 
 
-@pytest.mark.parametrize("status", [99, 600, 400.5, "400", True, None])
-def test_describe_error_drops_anything_but_an_http_status(status: Any) -> None:
+@pytest.mark.parametrize("attribute", ["status_code", "status", "code"])
+@pytest.mark.parametrize("status", [99, 600, 400.5, "400", True, None, -32600])
+def test_describe_error_drops_anything_but_an_http_status(attribute: str, status: Any) -> None:
     error = Exception("x")
-    error.status_code = status  # type: ignore[attr-defined]
+    setattr(error, attribute, status)
     assert "status" not in describe_error(error)
     assert "status" not in describe_error(Exception("plain"))
 
