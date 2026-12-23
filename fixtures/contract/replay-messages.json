@@ -1697,6 +1697,12 @@
       "expected": "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
     },
     {
+      "name": "dotenv_key_hint",
+      "message": "dotenv_key_hint",
+      "args": [],
+      "expected": "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key."
+    },
+    {
       "name": "recording_header: from the environment variable",
       "message": "recording_header",
       "args": [

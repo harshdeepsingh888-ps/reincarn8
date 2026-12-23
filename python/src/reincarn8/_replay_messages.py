@@ -378,6 +378,15 @@ def rerecord_hint() -> str:
     return "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
 
 
+def dotenv_key_hint() -> str:
+    """Added to the "disabled: no API key" message when ./.env has a REINCARN8_API_KEY line with a value: the CLI
+    reads that file, the SDKs only the environment. The same sentence in both SDKs."""
+    return (
+        "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first"
+        " (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key."
+    )
+
+
 def recording_header(mode: str, source: str) -> str:
     """The line a test run prints when it records cassettes: pytest's header here, cassetteTest's stderr line the
     first time a process records one in TypeScript. mode is "missing" or "all"; source is where it came from."""

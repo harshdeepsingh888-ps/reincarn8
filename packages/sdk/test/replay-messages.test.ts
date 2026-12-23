@@ -97,6 +97,7 @@ const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
   outcome_line: ([recorded, replayed]) => messages.outcomeLine(textOrNull(recorded), textOrNull(replayed)),
   no_trace_outcome_line: () => messages.noTraceOutcomeLine(),
   rerecord_hint: () => messages.rerecordHint(),
+  dotenv_key_hint: () => messages.dotenvKeyHint(),
   recording_header: ([mode, source]) => messages.recordingHeader(text(mode), text(source)),
   output_mismatch: ([recorded, replayed]) => messages.outputMismatchMessage(textOrNull(recorded), textOrNull(replayed)),
   output_differs: ([expected, returned]) => messages.outputDiffersMessage(textOrNull(expected), textOrNull(returned)),
