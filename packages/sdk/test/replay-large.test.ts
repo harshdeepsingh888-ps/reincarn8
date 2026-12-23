@@ -8,7 +8,7 @@ import { missingCall, siblingPositions, type SourceNode } from "../src/replay/se
 import type { Cassette, CassetteSpan, ReplayStep } from "../src/replay/types";
 import type { Reincarn8 } from "../src/types";
 import { toCassette } from "./helpers/cassette";
-import { MAX_SCALING_RATIO, STRICT_PERF, scaling } from "./helpers/scaling";
+import { STRICT_PERF, scaling } from "./helpers/scaling";
 import { createTestTrace } from "./helpers/test-trace";
 
 /*
@@ -20,10 +20,10 @@ import { createTestTrace } from "./helpers/test-trace";
  * - findBreak's default candidates and top-level tool calls
  *   (find-break.ts), which walked every span's ancestors.
  * Then how they grow (helpers/scaling.ts): a replay that diverges at step
- * 3, at 2,500 and 10,000 steps, and a recording's candidates at 750 and
- * 3,000 deep, each at most MAX_SCALING_RATIO slower at 4n than at n. With
- * REINCARN8_PERF=1, on a quiet machine, also the absolute bounds: 1 s and
- * 200 ms at the larger size.
+ * 3, at 2,500 and 10,000 steps (at most 10× slower at 4×), and a
+ * recording's candidates at 3,000 and 24,000 deep (at most 40× at 8×).
+ * With REINCARN8_PERF=1, on a quiet machine, also the absolute bounds: 1 s
+ * at 10,000 steps and 200 ms at 3,000 deep.
  */
 
 /** A small, seeded generator, so a failure names the seed that made it. */
@@ -256,15 +256,19 @@ function deepChain(n: number): CassetteSpan[] {
 }
 
 test(`a deep recording's findBreak candidates grow linearly with its depth${STRICT_PERF ? ", 3,000 deep in under 200 ms" : ""}`, async (t) => {
-  const chains = new Map([750, 3000].map((n) => [n, asCassette(deepChain(n))]));
+  const chains = new Map([3000, 24_000].map((n) => [n, asCassette(deepChain(n))]));
   const candidates = (n: number) => defaultCandidates(replayableSpans(chains.get(n) as Cassette));
-  assert.equal(candidates(3000).candidates.at(-1)?.spanId, id(3000));
+  assert.equal(candidates(24_000).candidates.at(-1)?.spanId, id(24_000));
 
-  const measured = await scaling(750, candidates);
+  // Fast at 3,000 deep (about a millisecond on a quiet machine): 8× the
+  // depth, so a pause in one timing does not decide it. The current code
+  // measured 15 to 23 at 8× on a loaded PC (each step is linear, but maps of
+  // 24,000 spans outgrow the caches), the old quadratic code 154: limit 40.
+  const measured = await scaling(3000, candidates, { factor: 8, limit: 40 });
   t.diagnostic(measured.text);
-  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  assert.ok(measured.linear, measured.text);
   if (STRICT_PERF) {
-    assert.ok(measured.large < 200, measured.text);
+    assert.ok(measured.small < 200, measured.text);
   }
 });
 
@@ -311,7 +315,7 @@ test(`a replay that diverges at step 3 grows linearly with the recording, every 
 
   const measured = await scaling(steps / 4, replay);
   t.diagnostic(measured.text);
-  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  assert.ok(measured.linear, measured.text);
   if (STRICT_PERF) {
     assert.ok(measured.large < 1000, measured.text);
   }

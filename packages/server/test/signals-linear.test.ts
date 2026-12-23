@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { failureOutline, failurePoint, terminalFailures, type FailurePointSpan } from "../src/modules/tracing/failure-point";
 import { providerErrorGroups, traceSignals, type ProviderFailure, type SignalSpan } from "../src/modules/tracing/signals";
 import type { SpanError, SpanId } from "../src/modules/tracing/types";
-import { MAX_SCALING_RATIO, STRICT_PERF, scaling } from "./helpers/scaling";
+import { STRICT_PERF, scaling } from "./helpers/scaling";
 
 /*
  * failure-point.ts's recovered check and signals.ts's provider-error retries
@@ -245,7 +245,7 @@ test(`a flat trace, half of it retried failures: failure point and signals grow 
 
   const measured = await scaling(6000, analyse);
   t.diagnostic(measured.text);
-  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  assert.ok(measured.linear, measured.text);
   if (STRICT_PERF) {
     let best = Number.POSITIVE_INFINITY;
     for (let round = 0; round < 3; round += 1) {
