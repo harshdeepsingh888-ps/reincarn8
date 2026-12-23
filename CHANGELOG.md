@@ -297,6 +297,7 @@ If you ran it before the rename:
 - A span error also takes its HTTP status from an error's `code` (an int from 100 to 599) when `status_code` and `status` hold none, as google-genai's `APIError` and urllib's `HTTPError` keep it, so their replayed errors carry the status a retry policy reads. (#96)
 - `cassette_test`, `acassette_test` and the `reincarn8_cassette` fixture: when the run raised its own error and the replay diverged, the `CassetteMismatch` listed only the divergences, with no cause, so the real error (such as a `TypeError` in the agent) never showed. The message now starts with `the run threw <Type>: <message>`, then `replaying <file>, it led to:` and the divergences, with no re-record advice; it is raised `from` the error, and the report's `failure` is that first line. As in TypeScript. (#107)
 - The `missing_call` divergence has the TypeScript SDK's wording, byte for byte: which of the recorded calls has no counterpart, and "its retry" when the call before it failed. With `enabled=False`, the `disabled` message now comes at the first traced call outside `r8.record` and `r8.replay`, so `cassette_test` no longer prints it. (#111)
+- Replay messages (divergences, the "was not run" error, and the setup errors that name a span) quote names as JSON, `llm "chat"`, instead of `llm 'chat'`: byte for byte the TypeScript SDK's text. Both SDKs check theirs against one shared fixture, `fixtures/contract/replay-messages.json`. (#113)
 
 ### Examples and docs
 
