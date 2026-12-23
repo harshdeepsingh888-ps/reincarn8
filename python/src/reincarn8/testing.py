@@ -636,6 +636,7 @@ class CassetteRunner:
         )
 
 
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 #: Characters a cassette's file name keeps as they are; any other run of characters becomes one "_".
 _CASSETTE_NAME_REPLACED = re.compile(r"[^A-Za-z0-9_.\-\[\]=]+")
 #: The longest a cassette's file name gets before its hash, for Windows' 260-character paths.
@@ -651,7 +652,8 @@ def cassette_file_name(name: str) -> str:
     safe = _CASSETTE_NAME_REPLACED.sub("_", name)[:MAX_CASSETTE_NAME]
     bracket = name.find("[")
     if safe != name or (bracket >= 0 and any("A" <= c <= "Z" for c in name[bracket:])):
-        digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+        # A lone surrogate is hashed as U+FFFD, as Node's hash.update(string) writes it.
+        digest = hashlib.sha256(_LONE_SURROGATE.sub("\ufffd", name).encode("utf-8")).hexdigest()[:8]
         safe = f"{safe or 'cassette'}-{digest}"
     return safe or "cassette"
 

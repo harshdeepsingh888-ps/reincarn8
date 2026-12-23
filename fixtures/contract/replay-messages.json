@@ -1051,6 +1051,110 @@
         "the 100th tool \"get_weather\""
       ],
       "expected": "then the run stopped: the recording's 1 later call was not made (the 100th tool \"get_weather\"); it is in .failures"
+    },
+    {
+      "name": "cassette_file_name: kept as it is",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[celsius]"
+      ],
+      "expected": "test_x[celsius]"
+    },
+    {
+      "name": "cassette_file_name: a class and = are kept",
+      "message": "cassette_file_name",
+      "args": [
+        "TestRain.test_x[units=c]"
+      ],
+      "expected": "TestRain.test_x[units=c]"
+    },
+    {
+      "name": "cassette_file_name: a space is replaced and hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_b[a b]"
+      ],
+      "expected": "test_b[a_b]-a7a58d9d"
+    },
+    {
+      "name": "cassette_file_name: the name it would otherwise share",
+      "message": "cassette_file_name",
+      "args": [
+        "test_b[a_b]"
+      ],
+      "expected": "test_b[a_b]"
+    },
+    {
+      "name": "cassette_file_name: a capital in the params is hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[A]"
+      ],
+      "expected": "test_x[A]-ebb68795"
+    },
+    {
+      "name": "cassette_file_name: capitals outside the params are not",
+      "message": "cassette_file_name",
+      "args": [
+        "TestRain.test_X"
+      ],
+      "expected": "TestRain.test_X"
+    },
+    {
+      "name": "cassette_file_name: a Windows-invalid character",
+      "message": "cassette_file_name",
+      "args": [
+        "test_c[a:b]"
+      ],
+      "expected": "test_c[a_b]-18c2c22f"
+    },
+    {
+      "name": "cassette_file_name: a pytest nodeid, as reports are named",
+      "message": "cassette_file_name",
+      "args": [
+        "tests/test_agent.py::test_weather_agent"
+      ],
+      "expected": "tests_test_agent.py_test_weather_agent-690584c2"
+    },
+    {
+      "name": "cassette_file_name: a non-ASCII letter is replaced (its UTF-8 is hashed)",
+      "message": "cassette_file_name",
+      "args": [
+        "test_été"
+      ],
+      "expected": "test__t_-2c8e4b7a"
+    },
+    {
+      "name": "cassette_file_name: a lone surrogate is hashed as U+FFFD",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[\udc00]"
+      ],
+      "expected": "test_x[_]-5b302e2a"
+    },
+    {
+      "name": "cassette_file_name: cut at 100 characters, then hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy]"
+      ],
+      "expected": "test_x[yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-4ba676df"
+    },
+    {
+      "name": "cassette_file_name: an empty name",
+      "message": "cassette_file_name",
+      "args": [
+        ""
+      ],
+      "expected": "cassette"
+    },
+    {
+      "name": "cassette_file_name: only replaced characters",
+      "message": "cassette_file_name",
+      "args": [
+        "???"
+      ],
+      "expected": "_-a03b221c"
     }
   ]
 }
