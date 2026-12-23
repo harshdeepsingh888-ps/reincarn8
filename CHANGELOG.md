@@ -217,6 +217,7 @@ If you ran it before the rename:
 - `npx reincarn8` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 - Error messages from `r8.replay` and `r8.record` called them `at.replay` and `at.record`, the name before the rename. (#43)
 - LangChain.js retried replay errors: its default `AsyncCaller`, which every `ChatAnthropic` call goes through, retries an error with no non-retryable status six times with backoff, so a replay diverging at a model call took minutes and, each retry meeting the next recorded call, ended with the wrong error. `ReplayDivergenceError`, `ReplayBlockedError` and `ReplaySetupError` now carry LangChain's `Symbol.for("langchain.errors.retryable")` set to `false`, non-enumerable, which `@langchain/core` 1.3.0 and newer honour by rethrowing at once. (#69)
+- A served failed call lost its HTTP status: the recorded error kept only its type, message and stack, so a retry policy that reads the status (LangChain.js's, a client's) retried a served 400 it never retried live, and the replay diverged. A failed call's integer `status` (100 to 599, as openai's and anthropic's `APIError` carry it) is now recorded on the span's `error`, kept by the server and the cassette, and set again on the replayed error; older cassettes behave as before. Spans ingested over OTLP carry no status. The Python SDK records `status_code` (or `status`) and sets both on the `RecordedCallError`. (#PR)
 
 ### Python SDK
 
