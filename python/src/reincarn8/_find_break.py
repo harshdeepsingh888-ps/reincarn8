@@ -14,12 +14,13 @@ from typing import TYPE_CHECKING, Any
 from ._failure_point import failure_point
 from ._replay_messages import quoted
 from ._replay_session import Divergence, ReplayResult, ReplaySetupError, ReplayStep
+from ._served_ancestors import SERVED_KINDS as _SERVED_KINDS
+from ._served_ancestors import outermost_served_ancestors
 
 if TYPE_CHECKING:
     from .testing import OutcomeMatcher
 
 #: Kinds a replay serves whole: what runs inside them is not replayed.
-_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
 #: Kinds that are candidates by default.
 _DEFAULT_KINDS = frozenset({"llm", "tool"})
 DEFAULT_MAX_ATTEMPTS = 8
@@ -165,31 +166,21 @@ def _replayable_spans(cassette: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(reached, key=lambda span: span["sequence"])
 
 
-def _ancestors(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> Generator[dict[str, Any], None, None]:
-    seen: set[str] = set()
-    parent = span.get("parentSpanId")
-    while parent is not None and parent not in seen and parent in by_id:
-        seen.add(parent)
-        ancestor = by_id[parent]
-        yield ancestor
-        parent = ancestor.get("parentSpanId")
-
-
-def _inside_served(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
-    return any(ancestor["kind"] in _SERVED_KINDS for ancestor in _ancestors(span, by_id))
-
-
-def _reachable(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """The span a replay can start from that holds the span: itself, or its outermost served ancestor."""
-    outermost = span
-    for ancestor in _ancestors(span, by_id):
-        if ancestor["kind"] in _SERVED_KINDS:
-            outermost = ancestor
-    return outermost
-
-
-def _is_inside(span: dict[str, Any], ancestor: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
-    return any(parent["spanId"] == ancestor["spanId"] for parent in _ancestors(span, by_id))
+def _descendants(span: dict[str, Any], spans: list[dict[str, Any]]) -> set[str]:
+    """The ids of the spans under span (its children, theirs, and so on), in one pass."""
+    children: dict[str, list[str]] = {}
+    for item in spans:
+        parent = item.get("parentSpanId")
+        if parent is not None:
+            children.setdefault(parent, []).append(item["spanId"])
+    found: set[str] = set()
+    stack = list(children.get(span["spanId"], []))
+    while stack:
+        span_id = stack.pop()
+        if span_id not in found:
+            found.add(span_id)
+            stack.extend(children.get(span_id, []))
+    return found
 
 
 def _default_candidates(
@@ -199,15 +190,22 @@ def _default_candidates(
     # Where the run failed: its failure point, which passes over failed calls the run recovered from (see
     # _failure_point).
     point = failure_point(spans)
-    failure = None if point is None else _reachable(point, by_id)
+    # Each span's outermost served ancestor, in one pass: a span inside a served call is served with it, and a
+    # replay can only start from that call.
+    outermost = outermost_served_ancestors((span["spanId"], span.get("parentSpanId"), span["kind"]) for span in spans)
+    failure = None
+    if point is not None:
+        holder = outermost.get(point["spanId"])
+        failure = by_id[holder] if holder is not None else point
+    inside_failure = set() if failure is None else _descendants(failure, spans)
     # The steps that ran before it failed: those that started before it, and its own (an agent or
     # function span starts before the calls it makes).
     candidates = [
         span
         for span in spans
         if span["kind"] in _DEFAULT_KINDS
-        and not _inside_served(span, by_id)
-        and (failure is None or span["sequence"] <= failure["sequence"] or _is_inside(span, failure, by_id))
+        and outermost.get(span["spanId"]) is None
+        and (failure is None or span["sequence"] <= failure["sequence"] or span["spanId"] in inside_failure)
     ]
     if failure is None or failure["kind"] in _SERVED_KINDS:
         return candidates, None
@@ -215,7 +213,7 @@ def _default_candidates(
     # call and runs only the fixed code live. From the span itself when it made no calls; when it
     # did, replaying from it would run them all live, so it is replayed in full instead.
     candidates.append(failure)
-    made_calls = any(span["kind"] in _SERVED_KINDS and _is_inside(span, failure, by_id) for span in spans)
+    made_calls = any(span["kind"] in _SERVED_KINDS and span["spanId"] in inside_failure for span in spans)
     return candidates, failure["spanId"] if made_calls else None
 
 

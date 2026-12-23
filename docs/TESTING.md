@@ -44,6 +44,14 @@ test("the weather agent", async () => {
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
+**Cassettes of long agents get big.** A cassette holds every call's input and
+output. An agent that sends the model its whole conversation on every turn
+records that history again in each call, so the cassette grows with the
+square of the turns: 100 turns of 2 KB messages hold about 10 MB of input.
+Send the model a window of recent messages, or keep such tests to short
+runs. Lowering `maxPayloadBytes` (`max_payload_bytes`) is no fix: a call
+whose output was cut cannot be served.
+
 A divergence stops the run at the call that diverged. That call never runs
 live, and neither does any later model, tool or retrieval call of the run:
 each throws the same `ReplayDivergenceError`, with a message that says it

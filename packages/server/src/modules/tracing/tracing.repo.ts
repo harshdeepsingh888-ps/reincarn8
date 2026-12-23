@@ -182,8 +182,11 @@ const INSERT_SPANS_SQL = `
  * migration 007 has a NULL source next to a reported cost.
  *
  * Lineage (source_trace_id, replayed_from_span_id) comes from the root
- * span's reincarn8.replay.* attributes, and only when both are ids: a
- * malformed value is ignored, never a reason to reject the span.
+ * span's reincarn8.replay.* attributes: source_trace_id must be an id,
+ * and from_span_id either an id (a replay from that span) or absent (a
+ * full replay, which serves every recorded call). A malformed value, or a
+ * from_span_id present but not an id, means no lineage; it is never a
+ * reason to reject the span.
  *
  * Tokens and cost are totalled by the rule in usage-totals.ts: a span's
  * tokens count unless a span below it reports tokens, and its cost unless
@@ -267,7 +270,10 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
   CROSS JOIN LATERAL (
     SELECT COALESCE(
       summary.root_attributes->>'reincarn8.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
-        AND summary.root_attributes->>'reincarn8.replay.from_span_id' ~ '^[0-9a-f]{16}$',
+        AND (
+          NOT (summary.root_attributes ? 'reincarn8.replay.from_span_id')
+          OR summary.root_attributes->>'reincarn8.replay.from_span_id' ~ '^[0-9a-f]{16}$'
+        ),
       false
     ) AS lineage_ok
   ) AS lineage
@@ -678,10 +684,7 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     unpricedLlmSpanCount: row.unpriced_llm_span_count,
     unpricedCostNote: mostCommonCostNote(row.unpriced_cost_notes ?? {}),
     updatedAt: row.updated_at.toISOString(),
-    replayOf:
-      row.source_trace_id !== null && row.replayed_from_span_id !== null
-        ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id }
-        : null,
+    replayOf: row.source_trace_id !== null ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id } : null,
   };
 }
 

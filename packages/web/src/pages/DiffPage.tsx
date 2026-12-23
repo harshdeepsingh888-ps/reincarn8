@@ -201,7 +201,15 @@ function Saved({ diff }: { diff: TraceDiff }) {
 
 function Relation({ diff, children }: { diff: TraceDiff; children?: ReactNode }) {
   if (diff.relation === "replay") {
-    const fromSpan = diff.head.replayOf?.spanId;
+    const fromSpan = diff.head.replayOf?.spanId ?? null;
+    if (fromSpan === null) {
+      return (
+        <p className="text-sm text-gray-700 dark:text-gray-300">
+          Head is a full replay of base, every recorded call served: spans are matched to the recorded spans they
+          replayed. {children}
+        </p>
+      );
+    }
     const point = diff.rows.find((row) => row.base?.spanId === fromSpan)?.base?.name;
     return (
       <p className="text-sm text-gray-700 dark:text-gray-300">

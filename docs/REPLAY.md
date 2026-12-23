@@ -231,9 +231,10 @@ spans are not gated.
 **The replay trace.** The replay is recorded like any run, with these
 attributes:
 
-- on its root span, `reincarn8.replay.source_trace_id` and
-  `reincarn8.replay.from_span_id`, from which the server links it to its
-  source (`GET /v1/traces?replayOf=`);
+- on its root span, `reincarn8.replay.source_trace_id` and, for a replay
+  from a span, `reincarn8.replay.from_span_id`, from which the server links
+  it to its source (`GET /v1/traces?replayOf=`). A full replay, such as a
+  cassette test's, has no `from_span_id`; its `replayOf.spanId` is `null`;
 - on every span, `reincarn8.replay.mode` (`cached`, `live` or `blocked`),
   `reincarn8.replay.source_span_id` when it was matched, and
   `reincarn8.replay.divergence` when it diverged.
@@ -392,7 +393,11 @@ every replay: state it writes is there each time.
 **Cost.** At most `maxAttempts` replays (default 8), one at a time; the
 search stops there with `stoppedBy: "max_attempts"`. A bisect stopped
 there still returns the latest success it found, which may not be the
-latest step that would succeed. Each attempt
+latest step that would succeed. A bisect needs about log2(candidates)
+attempts to narrow down to one step: about 7 for 100 candidates, 10 for
+1,000 and 14 for 10,000. So the default of 8 stops short above about 250
+candidates; raise `maxAttempts` (`max_attempts`), or pass fewer
+`candidates`, for a long run. Each attempt
 reports the `usage` (tokens and cost) of its live steps, and its replay
 trace.
 

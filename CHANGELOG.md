@@ -132,6 +132,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A full replay (`r8.replay` with no `fromSpanId`, which is what every `cassetteTest` replay is) is linked to the trace it replays. Its root span has no `reincarn8.replay.from_span_id`, and the server used to keep lineage only when both IDs were there, so the replay got `replayOf: null`: no banner or "Compare with source" link, missing from the source's `?replayOf=` list, and `/v1/diff` called the pair unrelated. Now `replayOf.spanId` is `null` for a full replay, and the web says "A full replay of …: every recorded call served". Migration 012 relaxes the lineage check and links full replays already stored; a `from_span_id` that is present but malformed still means no lineage. (#138)
 - `npm start` without a build stops with `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` (exit 1) instead of Node's `MODULE_NOT_FOUND`: a dependency-free `prestart` check in `packages/server/scripts/check-built.mjs`. The Docker image deletes the hook, as its `CMD` runs `node dist/server.js` and its `dist/` is always built. (#128)
 - Deeply nested JSON in a span (for example 100,000 nested arrays) caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#9)
 - OTLP spans that name their cache counts or served tier differently were priced as if every prompt token were uncached input. OTLP ingest now copies these to the canonical names when the canonical one is absent (`/v1/spans` stays canonical-only): (#20)
@@ -309,6 +310,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `r8.find_break`'s default candidates and the tool calls an `expect` check counts are found in one pass over the spans, as in the TypeScript SDK. Both walked every span's ancestors: a recording 3,000 levels deep with a tool call at each level took 12.9 s to plan and 5 s to count its tool calls; now 46 ms and 15 ms. (#139)
 - Large runs replay in linear time. A replay that diverges early in a long recording used to sort the missed calls' siblings again for each missed call, quadratic in the steps: 4,000 steps took 3.1 s against 0.56 s fully served, about 20 s at 10,000. Each missed call's position is now computed once per replay, with the same messages in the same order. (#132)
 - A `CassetteMismatch` lists the first 20 divergences and says how many more there are, instead of every one: a 2,000-step run that diverged at step 3 raised a 231 KB message. Its `failures` and the report keep them all. (#132)
 - `r8.find_break` and `r8.afind_break` wait, for up to 30 seconds after each attempt, until its replay trace is sent. Replays end spans faster than they're sent, so a long run's attempts pushed each other's spans out of the queue: 75% of 9,000-step attempts' replay spans were dropped, leaving the traces the result links to incomplete. Explicit `candidates` are de-duplicated with a set instead of a scan per ID. (#132)
