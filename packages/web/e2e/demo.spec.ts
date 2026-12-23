@@ -124,6 +124,7 @@ test("the demo's stylesheet is index.css over every source, src/demo included", 
 
 /** Phones upright and on their side, tablets, small and large laptop windows. */
 const WIDTHS = [
+  { width: 360, height: 800 },
   { width: 390, height: 844 },
   { width: 640, height: 800 },
   { width: 768, height: 1024 },
@@ -219,4 +220,133 @@ test("at every width, the cost run's page and the replay's diff fit without side
   await page.goto(`${DEMO_BASE}traces/${COST_RUN}`);
   await expect(page.getByRole("tree", { name: "Spans" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Repeated LLM call/ })).toHaveCount(0);
+});
+
+test("on a phone, every row of the replay's diff shows its span's name in full, on top, and every duration is on top too", async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 360, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    const size = `${viewport.width}×${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+    const tree = page.getByRole("tree", { name: "Aligned spans" });
+    const rows = tree.getByRole("treeitem");
+    await expect(rows.first()).toBeVisible();
+
+    // Guard: the checks below find what they check. Every row of a span (not a
+    // run of spans not run) has a name, and a row with both sides shows its change.
+    const counts = await tree.evaluate((element) => {
+      const items = Array.from(element.querySelectorAll("[role='treeitem']"));
+      const named = items.filter((item) => item.getAttribute("data-state") !== "not_run");
+      const paired = named.filter((item) =>
+        ["same", "changed", "cached"].includes(item.getAttribute("data-state") ?? ""),
+      );
+      const shown = (item: Element) =>
+        Array.from(item.querySelectorAll("[data-duration]")).filter(
+          (cell) => getComputedStyle(cell).display !== "none" && (cell.textContent ?? "") !== "",
+        ).length;
+      return {
+        named: named.length,
+        names: element.querySelectorAll("[data-span-name]").length,
+        paired: paired.length,
+        pairedWithoutDuration: paired
+          .filter((item) => shown(item) === 0)
+          .map((item) => item.getAttribute("aria-label")),
+      };
+    });
+    const guard = `${size}: ${JSON.stringify(counts)}`;
+    expect(counts.named, guard).toBeGreaterThanOrEqual(5);
+    expect(counts.names, guard).toBe(counts.named);
+    expect(counts.paired, guard).toBeGreaterThan(0);
+    expect(counts.pairedWithoutDuration, guard).toEqual([]);
+
+    for (const row of await rows.all()) {
+      // What is on top at a point, so a badge lying over a name or a duration shows, clipped or not;
+      // and the width of the text against its box, to the sub-pixel, so a cut of 0.2 px shows too.
+      const report = await row.evaluate((element) => {
+        element.scrollIntoView({ block: "center" });
+        const centre = (box: DOMRect) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
+        const describe = (node: Element | null) =>
+          node === null ? null : `${node.tagName.toLowerCase()}.${node.className}: ${node.textContent ?? ""}`;
+        const textBox = (node: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return range.getBoundingClientRect();
+        };
+        const measure = (node: HTMLElement) => {
+          const box = node.getBoundingClientRect();
+          const text = textBox(node);
+          const point = centre(text);
+          const hit = document.elementFromPoint(point.x, point.y);
+          return {
+            text: node.textContent,
+            boxWidth: box.width,
+            textWidth: text.width,
+            onTop: hit !== null && node.contains(hit),
+            hit: describe(hit),
+          };
+        };
+        const name = element.querySelector<HTMLElement>("[data-span-name]");
+        const durations = Array.from(element.querySelectorAll<HTMLElement>("[data-duration]"))
+          .filter((cell) => getComputedStyle(cell).display !== "none" && (cell.textContent ?? "") !== "")
+          .map((cell) => {
+            // The cell has padding: its text must fit its content box.
+            const style = getComputedStyle(cell);
+            const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+            const measured = measure(cell);
+            return { ...measured, boxWidth: measured.boxWidth - padding };
+          });
+        return { label: element.getAttribute("aria-label"), name: name === null ? null : measure(name), durations };
+      });
+      const label = `${size}: ${JSON.stringify(report)}`;
+      for (const duration of report.durations) {
+        expect(duration.onTop, label).toBe(true);
+        expect(duration.textWidth, label).toBeLessThanOrEqual(duration.boxWidth + 0.01);
+      }
+      // Rows of spans not run have no span name: they say what the replay never reached.
+      if (report.name === null) continue;
+      expect(report.name.boxWidth, label).toBeGreaterThan(0);
+      expect(report.name.onTop, label).toBe(true);
+      expect(report.name.textWidth, label).toBeLessThanOrEqual(report.name.boxWidth + 0.01);
+    }
+  }
+});
+
+test("at every width, the diff's totals line up under their headers", async ({ page }) => {
+  for (const viewport of WIDTHS) {
+    const size = `${viewport.width}×${viewport.height}`;
+    await page.setViewportSize(viewport);
+    await page.goto(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+    const totals = page.getByRole("table", { name: "Totals" });
+    await expect(totals).toBeVisible();
+    const edges = await totals.evaluate((table) => {
+      const right = (cell: Element) => Math.round(cell.getBoundingClientRect().right);
+      const headers = Array.from(table.querySelectorAll("thead th")).map((cell) => ({
+        text: cell.textContent,
+        right: right(cell),
+      }));
+      const rows = Array.from(table.querySelectorAll("tbody tr"))
+        .filter((row) => row.querySelector("th[scope='row']") !== null)
+        .map((row) => ({
+          label: row.querySelector("th")?.textContent,
+          cells: Array.from(row.querySelectorAll("td")).map((cell) => ({ text: cell.textContent, right: right(cell) })),
+        }));
+      return { headers, rows };
+    });
+    const label = `${size}: ${JSON.stringify(edges)}`;
+    expect(
+      edges.headers.map((header) => header.text),
+      label,
+    ).toEqual(["Base", "Head", "Change"]);
+    expect(edges.rows.length, label).toBe(4);
+    for (const row of edges.rows) {
+      expect(row.cells.length, label).toBe(3);
+      row.cells.forEach((cell, index) => {
+        expect(Math.abs(cell.right - (edges.headers[index]?.right ?? Number.NaN)), label).toBeLessThanOrEqual(1);
+      });
+    }
+  }
 });

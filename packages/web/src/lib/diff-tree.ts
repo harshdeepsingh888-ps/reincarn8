@@ -223,6 +223,17 @@ export const STATE_LABELS: Record<DiffState, string> = {
   not_run: "not run",
 };
 
+/** The same, short, for a narrow screen's tree rows; the full label is the badge's title. */
+export const STATE_SHORT_LABELS: Record<DiffState, string> = {
+  same: "same",
+  changed: "changed",
+  added: "only head",
+  removed: "only base",
+  cached: "served",
+  skipped: "skipped",
+  not_run: "not run",
+};
+
 /** The span a row is named after: head's, or base's when only base has one. */
 export function rowName(row: DiffRow): string {
   return (row.head ?? row.base)?.name ?? "(unknown span)";

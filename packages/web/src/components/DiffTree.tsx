@@ -191,9 +191,10 @@ export function DiffTree({
         aria-hidden="true"
       >
         <div className="min-w-0 flex-1 px-2 py-1">Span</div>
-        <div className="w-20 shrink-0 px-2 py-1 text-right">Base</div>
-        <div className="w-20 shrink-0 px-2 py-1 text-right">Head</div>
-        <div className="w-24 shrink-0 px-2 py-1 text-right">Change</div>
+        {/* Below sm the name keeps the room: the two durations are in the selected pair's panel. */}
+        <div className="hidden w-20 shrink-0 px-2 py-1 text-right sm:block">Base</div>
+        <div className="hidden w-20 shrink-0 px-2 py-1 text-right sm:block">Head</div>
+        <div className="w-16 shrink-0 px-2 py-1 text-right sm:w-24">Change</div>
       </div>
 
       <div
@@ -280,7 +281,11 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       }`}
     >
       {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
-      <div className="@container relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
+      {/* Clipped, so a badge never lies over the durations. */}
+      <div
+        className="@container relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2"
+        style={{ paddingLeft: indentPx(depth) }}
+      >
         {visible.hasChildren ? (
           <button
             type="button"
@@ -298,20 +303,34 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           <span className="w-4 shrink-0" />
         )}
         <DepthMarker depth={depth} />
-        <span aria-hidden="true" className="contents">
+        {/*
+          The badges take all the shrinking, clipped, and the name loses nothing until they are gone:
+          with a shrink factor a million times the name's, the name's share of a deficit is far below
+          a layout unit (1/64 px), so no false ellipsis. Once the badges reach 0, the name shrinks and
+          ellipsizes as usual, keeping at least 3rem.
+        */}
+        <span
+          aria-hidden="true"
+          data-badges=""
+          className="flex min-w-0 shrink-[1000000] items-center gap-1.5 overflow-hidden"
+        >
           {muted ? (
             <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
               wording
             </span>
           ) : (
             <>
-              <DiffStateBadge state={row.state} />
+              <DiffStateBadge state={row.state} short />
               <DivergenceBadge divergence={row.divergence} />
             </>
           )}
           {span !== null && <KindIcon kind={span.kind} />}
         </span>
-        <span className={`truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`} title={name}>
+        <span
+          data-span-name=""
+          className={`min-w-12 shrink truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
+          title={name}
+        >
           {row.base !== null && row.head !== null && row.base.name !== row.head.name ? (
             <>
               {row.base.name} → {row.head.name}
@@ -332,16 +351,42 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           </span>
         )}
       </div>
-      <div aria-hidden="true" className="w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+      >
         {row.base === null ? "" : formatDuration(row.base.durationMs)}
       </div>
-      <div aria-hidden="true" className="w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+      >
         {row.head === null ? "" : formatDuration(row.head.durationMs)}
       </div>
-      <div aria-hidden="true" className="w-24 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 dark:text-gray-400">
-        {row.base !== null && row.head !== null ? formatDelta(row.deltas.durationMs, formatDuration) : ""}
+      <div
+        aria-hidden="true"
+        data-duration=""
+        className="w-16 shrink-0 whitespace-nowrap px-2 text-right text-xs tabular-nums text-gray-600 sm:w-24 dark:text-gray-400"
+      >
+        {row.base !== null && row.head !== null ? <DurationChange delta={row.deltas.durationMs} /> : ""}
       </div>
     </div>
+  );
+}
+
+/** A row's change in duration; below sm "no change" is "±0", to fit the narrow column. */
+function DurationChange({ delta }: { delta: number | null }) {
+  const text = formatDelta(delta, formatDuration);
+  if (text !== "no change") {
+    return text;
+  }
+  return (
+    <span title={text}>
+      <span className="sm:hidden">±0</span>
+      <span className="hidden sm:inline">{text}</span>
+    </span>
   );
 }
 
@@ -394,7 +439,7 @@ function NotRunRow({
         </button>
         <DepthMarker depth={visible.depth} />
         <span aria-hidden="true" className="contents">
-          <DiffStateBadge state="not_run" count={group.count} />
+          <DiffStateBadge state="not_run" count={group.count} short />
         </span>
         <span className="truncate italic" title={text}>
           {text}
