@@ -38,7 +38,7 @@ These are deliberately out of scope until replay works end to end:
 - dashboards and analytics
 - an evals platform
 - organizations and permissions
-- retention policies
+- retention policies (built since: see [SELF_HOSTING.md](SELF_HOSTING.md#retention))
 - alerting
 - billing
 
