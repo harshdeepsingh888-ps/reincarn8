@@ -236,7 +236,7 @@ test("after the replay point, a tool with a new input is blocked unless it is in
   const error = result.outcome.ok ? undefined : result.outcome.error;
   assert.ok(error instanceof ReplayBlockedError);
   assert.equal(error.toolName, "send_email");
-  assert.equal(error.message, "tool send_email would run live with new input; add it to liveTools to allow");
+  assert.equal(error.message, 'The tool "send_email" would run live with a new input; add "send_email" to liveTools to allow it');
   assert.equal(agent.calls.email, 0);
   assert.deepEqual(result.calls, { cached: 1, live: 3, blocked: 1 });
   // The answer's prompt changed: a divergence after the replay point is
@@ -844,6 +844,18 @@ test("r8.replay inside a trace replays as a trace of its own", async () => {
   assert.notEqual(root.traceId, harness.traceId);
   assert.equal(root.parentSpanId, undefined);
   assert.equal(attribute(root, REPLAY_SOURCE_TRACE_ATTRIBUTE), source.cassette.trace.traceId);
+});
+
+test("a full replay's root names its source trace and has no from_span_id: it has no replay point", async () => {
+  const source = await recordWeather();
+  const { at, sent } = createTestTrace();
+  const result = await at.replay({ cassette: source.cassette }, () =>
+    at.span("agent", { input: { question: QUESTION } }, () => "ran"),
+  );
+  const root = only(replaySpans(await sent(), result), "agent");
+  assert.equal(attribute(root, REPLAY_SOURCE_TRACE_ATTRIBUTE), source.cassette.trace.traceId);
+  // The server reads an absent from_span_id as a full replay (replayOf.spanId null).
+  assert.equal(Object.hasOwn(root.attributes ?? {}, REPLAY_FROM_SPAN_ATTRIBUTE), false);
 });
 
 test("r8.replay inside a replay rejects with nested_replay", async () => {

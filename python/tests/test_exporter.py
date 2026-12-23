@@ -4,7 +4,8 @@ import gzip
 
 from helpers import FakeTransport, make_trace
 from reincarn8 import Response
-from reincarn8._exporter import Exporter, ExporterConfig, parse_retry_after
+from reincarn8._exporter import Exporter, ExporterConfig, Stats, parse_retry_after
+from reincarn8._json import dumps
 
 
 def config(**overrides) -> ExporterConfig:
@@ -237,3 +238,141 @@ def test_spans_after_shutdown_are_dropped() -> None:
     exporter = r8.tracer.exporter
     exporter.enqueue(span("late"))
     assert exporter.stats().dropped_spans == 1
+
+
+def test_once_a_batch_uses_up_its_retries_the_rest_of_that_send_is_dropped_untried_with_one_report() -> None:
+    # A server that does not answer: 40 spans in batches of 10 used to cost 4 batches x 3 attempts.
+    problems = []
+    attempts = []
+    sleeps = []
+
+    def stall(url, headers, body):
+        attempts.append(body)
+        raise TimeoutError("timed out")
+
+    exporter = Exporter(
+        config(max_batch_size=10), lambda t, m, e=None: problems.append((t, m)), stall, sleep=sleeps.append
+    )
+    exporter._ensure_thread = lambda: None  # queue them all before the send starts
+    for index in range(40):
+        exporter.enqueue(span(str(index)))
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
+    assert exporter.flush(5)
+    assert len(attempts) == 3 and len(sleeps) == 2  # one batch's attempts and retry waits, no more
+    assert exporter.stats() == Stats(queued_spans=0, exported_spans=0, dropped_spans=40)
+    assert [t for t, _m in problems] == ["export_failed"]
+    message = problems[0][1]
+    assert "Could not send 10 span(s)" in message and "after 3 attempts (no response within 10 s)" in message
+    assert "the 30 more span(s) of this send were dropped without being tried" in message
+
+
+def test_after_a_failed_send_the_next_one_tries_again() -> None:
+    problems = []
+    up = {"value": False}
+    transport = FakeTransport()
+
+    def server(url, headers, body):
+        if not up["value"]:
+            raise ConnectionRefusedError("refused")
+        return transport(url, headers, body)
+
+    exporter = Exporter(
+        config(max_batch_size=10), lambda t, m, e=None: problems.append(t), server, sleep=lambda _s: None
+    )
+    for index in range(25):
+        exporter.enqueue(span(f"a{index}"))
+    assert exporter.flush(5)
+    assert exporter.stats().dropped_spans == 25 and problems == ["export_failed"]
+
+    up["value"] = True
+    for index in range(25):
+        exporter.enqueue(span(f"b{index}"))
+    assert exporter.flush(5)
+    assert exporter.stats().exported_spans == 25
+    assert [s["name"] for s in transport.spans] == [f"b{index}" for index in range(25)]
+
+
+def test_the_queue_is_bounded_in_bytes_too_dropping_the_oldest() -> None:
+    problems = []
+    transport = FakeTransport()
+    one = len(dumps(span("0", 1000)).encode("utf-8"))
+    exporter = Exporter(
+        config(max_queue_size=1000, max_queue_bytes=3 * one), lambda t, m, e=None: problems.append((t, m)), transport
+    )
+    exporter._ensure_thread = lambda: None  # keep spans queued
+    for index in range(5):
+        exporter.enqueue(span(str(index), 1000))
+    assert exporter.stats() == Stats(queued_spans=3, exported_spans=0, dropped_spans=2)
+    assert exporter._queued_bytes == 3 * one
+    assert [t for t, _m in problems] == ["queue_full"] and f"{3 * one} bytes" in problems[0][1]
+    # A span larger than the whole bound is still queued, alone: the newest is always kept.
+    exporter.enqueue(span("big", 10 * one))
+    assert exporter.stats().queued_spans == 1
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
+    assert exporter.flush(5)
+    assert [s["name"] for s in transport.spans] == ["big"]
+    assert exporter._queued_bytes == 0
+
+
+def test_max_queue_bytes_is_an_option_with_a_64_mib_default() -> None:
+    r8, _ = make_trace()
+    assert r8._tracer.exporter._config.max_queue_bytes == 64 * 1024 * 1024
+    r8, _ = make_trace(max_queue_bytes=5000)
+    assert r8._tracer.exporter._config.max_queue_bytes == 5000
+
+
+def test_after_a_send_gave_up_the_next_one_tries_once_and_full_retries_resume_when_the_server_answers() -> None:
+    problems = []
+    attempts = []
+    state = {"up": False, "fail_next": 0}
+    transport = FakeTransport()
+
+    exporter: Exporter
+
+    def server(url, headers, body):
+        attempts.append(body)
+        if len(attempts) == 1:
+            # Spans that arrive while the first send runs: after its snapshot, so the next send takes them.
+            for index in range(15):
+                exporter.enqueue(span(f"late{index}"))
+        if not state["up"]:
+            raise TimeoutError("timed out")
+        if state["fail_next"]:
+            state["fail_next"] -= 1
+            return Response(503, {}, "")
+        return transport(url, headers, body)
+
+    exporter = Exporter(
+        config(max_batch_size=10), lambda t, m, e=None: problems.append((t, m)), server, sleep=lambda _s: None
+    )
+    exporter._ensure_thread = lambda: None
+    for index in range(40):
+        exporter.enqueue(span(str(index)))
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
+    assert exporter.flush(5)  # the first send: one batch's 3 attempts, the other 30 spans untried
+    assert exporter.flush(5)  # the late spans: one attempt, then given up at once
+    assert len(attempts) == 3 + 1
+    assert exporter.stats() == Stats(queued_spans=0, exported_spans=0, dropped_spans=55)
+    assert [t for t, _m in problems] == ["export_failed", "export_failed"]
+    assert "after 3 attempts" in problems[0][1] and "the 30 more span(s)" in problems[0][1]
+    assert "in one attempt, as the send before it also failed" in problems[1][1]
+    assert "the 5 more span(s)" in problems[1][1]
+
+    # The server is back: the first batch's single attempt succeeds, and the next batch gets its retries again.
+    state["up"] = True
+    exporter._ensure_thread = lambda: None
+    for index in range(20):
+        exporter.enqueue(span(f"back{index}"))
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
+    first_attempt = len(attempts)
+
+    def fail_second_batch_once(url, headers, body):
+        if len(attempts) == first_attempt + 1:  # the second batch's first try
+            state["fail_next"] = 1
+        return server(url, headers, body)
+
+    exporter._transport = fail_second_batch_once
+    assert exporter.flush(5)
+    assert len(attempts) - first_attempt == 1 + 2  # one try for batch 1; batch 2 retried after a 503
+    assert exporter.stats().exported_spans == 20 and len(problems) == 2
+    assert [s["name"] for s in transport.spans] == [f"back{index}" for index in range(20)]

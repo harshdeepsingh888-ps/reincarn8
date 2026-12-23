@@ -25,12 +25,16 @@ from ._attributes import (
 )
 from ._json import canonical_sha256
 from ._replay_messages import (
+    Difference,
+    blocked_tool_message,
     describe_span,
+    first_difference,
     input_mismatch_message,
     missing_call_message,
     no_span_to_replay_from_message,
     not_run_message,
     point_not_reached_message,
+    quoted,
     root_name_mismatch_message,
     unexpected_call_message,
     unexpected_trace_message,
@@ -60,6 +64,13 @@ class Divergence:
     message: str
     span_id: str | None = None
     source_span_id: str | None = None
+    #: For an input_mismatch whose inputs can both be shown: the JSON path where they first differ ("" for the
+    #: whole value; an r8.wrap call's input is its list of arguments, so the path starts at the argument's index),
+    #: and the recorded and the replay's value there, as canonical JSON cut to 120 code points ("(absent)" for a
+    #: key or element only the other side has). None otherwise.
+    path: str | None = None
+    recorded: str | None = None
+    replayed: str | None = None
 
 
 @dataclass
@@ -104,6 +115,20 @@ class ReplayResult:
     calls: dict[str, int]
     steps: list[ReplayStep]
 
+    def __repr__(self) -> str:
+        """A summary: printing every divergence and step of a long run would fill the terminal. to_json() and the
+        fields have everything."""
+        parts = [f"ok={self.outcome.ok}"]
+        if not self.outcome.ok:
+            parts.append(f"error={type(self.outcome.error).__name__}")
+        divergences = f"divergences={len(self.divergences)}"
+        if self.divergences:
+            first = self.divergences[0]
+            where = f", recorded span {first.source_span_id}" if first.source_span_id else ""
+            divergences += f" (first: {first.kind} at {first.span_kind} {quoted(first.name)}{where})"
+        parts += [divergences, f"calls={self.calls!r}", f"trace_id={self.trace_id!r}"]
+        return f"ReplayResult({', '.join(parts)})"
+
     def to_json(self) -> dict[str, Any]:
         """The result as plain JSON (for a report file)."""
         outcome: dict[str, Any] = {"ok": self.outcome.ok}
@@ -121,10 +146,19 @@ class ReplayResult:
             "outcome": outcome,
             "reachedReplayPoint": self.reached_replay_point,
             "inputsVerified": self.inputs_verified,
-            "divergences": [_camel(asdict(d)) for d in self.divergences],
+            "divergences": [_divergence_json(d) for d in self.divergences],
             "calls": dict(self.calls),
             "steps": [_camel(asdict(s)) for s in self.steps],
         }
+
+
+def _divergence_json(divergence: Divergence) -> dict[str, Any]:
+    """A divergence as JSON: path, recorded and replayed only where they are set (an input_mismatch)."""
+    record = _camel(asdict(divergence))
+    for key in ("path", "recorded", "replayed"):
+        if record[key] is None:
+            del record[key]
+    return record
 
 
 def _camel(record: dict[str, Any]) -> dict[str, Any]:
@@ -143,6 +177,11 @@ class RecordResult:
     #: The recorded trace; all zeros if the function started none.
     trace_id: str
     outcome: Outcome
+
+    def __repr__(self) -> str:
+        """A summary: the cassette holds every recorded input and output."""
+        spans = "None" if self.cassette is None else str(len(self.cassette.get("spans", [])))
+        return f"RecordResult(ok={self.outcome.ok}, trace_id={self.trace_id!r}, spans={spans})"
 
 
 class ReplaySetupError(Exception):
@@ -171,7 +210,7 @@ class ReplayBlockedError(Exception):
     live_tools: running it could repeat a side effect the recording already made."""
 
     def __init__(self, tool_name: str) -> None:
-        super().__init__(f"tool {tool_name} would run live with new input; add it to live_tools to allow")
+        super().__init__(blocked_tool_message(tool_name, "live_tools"))
         self.tool_name = tool_name
 
 
@@ -242,19 +281,32 @@ def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
 # -- the session ---------------------------------------------------------------
 
 
-def _missing_call(node: SourceNode, nodes: list[SourceNode]) -> str:
+def _sibling_positions(nodes: list[SourceNode]) -> dict[int, tuple[int, list[SourceNode]]]:
+    """For each node (by id), its index among its parent's calls of the same kind and name, in the order they
+    started, and that list. One pass: each parent's groups already hold its children in sequence order (the spans
+    are sorted before the tree is built). Nodes without a parent are grouped the same way among themselves."""
+    positions: dict[int, tuple[int, list[SourceNode]]] = {}
+    roots: dict[tuple[str, str], list[SourceNode]] = {}
+    for node in nodes:  # in sequence order
+        if node.parent is None:
+            roots.setdefault((node.span["kind"], node.span["name"]), []).append(node)
+        for group in node.groups.values():
+            siblings = group[0]
+            for index, child in enumerate(siblings):
+                positions[id(child)] = (index, siblings)
+    for siblings in roots.values():
+        for index, root in enumerate(siblings):
+            positions[id(root)] = (index, siblings)
+    return positions
+
+
+def _missing_call(node: SourceNode, positions: dict[int, tuple[int, list[SourceNode]]]) -> str:
     """A recorded call the replay has no counterpart for: which of its parent's calls of that kind and name it is,
     and whether the one before it failed (then it is that call's retry)."""
     span = node.span
-    kind, name, span_id = span["kind"], span["name"], span["spanId"]
-    candidates = node.parent.children if node.parent is not None else [other for other in nodes if other.parent is None]
-    siblings = sorted(
-        (other for other in candidates if other.span["kind"] == kind and other.span["name"] == name),
-        key=lambda other: other.span["sequence"],
-    )
-    index = next((i for i, other in enumerate(siblings) if other is node), -1)
+    index, siblings = positions.get(id(node), (0, [node]))
     retry = index >= 1 and siblings[index - 1].span.get("status") == "error"
-    return missing_call_message(kind, name, span_id, max(index, 0) + 1, retry)
+    return missing_call_message(span["kind"], span["name"], span["spanId"], index + 1, retry)
 
 
 class SourceNode:
@@ -397,6 +449,9 @@ class ReplaySession:
         self.diverged: Divergence | None = None
         self.divergences: list[Divergence] = []
         self.steps: list[ReplayStep] = []
+        #: id(node) -> its place among the recording's llm, tool and retrieval calls; built at the first mismatch.
+        self._call_steps: dict[int, int] | None = None
+        self._positions: dict[int, tuple[int, list[SourceNode]]] | None = None
         self._check_needed_recordings()
 
     # -- regions and recordings --
@@ -537,6 +592,7 @@ class ReplaySession:
         live_hash, legacy_hash = payload_hashes(span.input_payload) if self.capture_content else (None, None)
         source: SourceNode | None = None
         divergence: tuple[str, str] | None = None
+        difference: Difference | None = None
         comparison: str | None = None
 
         def describe(node: SourceNode) -> str:
@@ -564,7 +620,8 @@ class ReplaySession:
         if comparison == "unverified":
             self.inputs_verified = False
         elif comparison == "mismatch" and source is not None:
-            divergence = ("input_mismatch", input_mismatch_message(kind, name, describe(source)))
+            difference = self._input_difference(source, span.input_payload)
+            divergence = ("input_mismatch", self._input_mismatch(source, kind, name, difference))
         verified_equal = comparison == "equal"
         if source is not None:
             source.consumed = True
@@ -596,6 +653,10 @@ class ReplaySession:
                 message=divergence[1], span_id=span.span_id,
                 source_span_id=source.span["spanId"] if source is not None else None,
             )
+            if divergence[0] == "input_mismatch" and difference is not None:
+                recorded_divergence.path = difference.path
+                recorded_divergence.recorded = difference.recorded
+                recorded_divergence.replayed = difference.replayed
             self._add_divergence(recorded_divergence)
             span.set_sdk_attribute(REPLAY_DIVERGENCE_ATTRIBUTE, divergence[0])
             if action == "throw" and blocked_tool is None:
@@ -612,6 +673,27 @@ class ReplaySession:
             if self.point is not None:
                 span.set_sdk_attribute(REPLAY_FROM_SPAN_ATTRIBUTE, self.point.span["spanId"])
         return SpanReplay(self, source, action, mode, error, step)
+
+    def _input_difference(self, source: SourceNode, payload: Any) -> Difference | None:
+        """Where the recorded input and the live one first differ; None when a side cannot be shown: no recorded
+        input, one cut by max_payload_bytes, or a live input that was cut."""
+        recorded = source.span.get("input", UNDEFINED)
+        if recorded is UNDEFINED or _is_marker(recorded) or payload is None or payload.truncated:
+            return None
+        return first_difference(recorded, payload.value)
+
+    def _input_mismatch(self, source: SourceNode, kind: str, name: str, difference: Difference | None) -> str:
+        # Built once: with on_divergence="live" every later call can mismatch too.
+        if self._positions is None:
+            self._positions = _sibling_positions(self.nodes)
+        nth = self._positions.get(id(source), (0, [source]))[0] + 1
+        if self._call_steps is None:
+            calls = [node for node in self.nodes if node.span["kind"] in CACHED_KINDS]  # in sequence order
+            self._call_steps = {id(node): index + 1 for index, node in enumerate(calls)}
+        step = self._call_steps.get(id(source))
+        return input_mismatch_message(
+            kind, name, source.span["spanId"], nth, step, len(self._call_steps), difference
+        )
 
     def _after_divergence(self, first: Divergence, span: Any, parent: Any, name: str, kind: str) -> SpanReplay:
         """A span that starts after the replay raised a divergence. It is matched to no recording, adds no
@@ -669,18 +751,21 @@ class ReplaySession:
 
     def finish(self, outcome: Outcome, zero_trace_id: str) -> ReplayResult:
         if not self.finished:
+            positions = self._positions
             for node in self.nodes:
                 if node.consumed or node is self.point:
                     continue
                 parent = node.parent
                 expected = (not self.root_claimed) if parent is None else (parent.consumed and parent.ran)
                 if expected:
+                    if positions is None:
+                        positions = _sibling_positions(self.nodes)
                     self.divergences.append(Divergence(
                         kind="missing_call", name=node.span["name"], span_kind=node.span["kind"],
                         # Never made, so placed where it was recorded.
                         region="after" if self._region(node) == "after" else "before",
                         source_span_id=node.span["spanId"],
-                        message=_missing_call(node, self.nodes),
+                        message=_missing_call(node, positions),
                     ))
             if self.point is not None and not self.point_started:
                 point = self.point.span

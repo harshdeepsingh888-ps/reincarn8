@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { type Express, type RequestHandler } from "express";
 
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
+import { gzipResponses } from "./middleware/gzip-responses";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
@@ -92,6 +93,8 @@ export function createApp(deps: AppDeps): Express {
     const auth = createApiKeyAuth(deps.v1);
     // Before authentication, so that errors carry it too.
     app.use(["/v1", "/otlp"], noStore);
+    // Large answers (a trace of thousands of spans is megabytes of JSON) go gzipped to clients that ask.
+    app.use("/v1", gzipResponses());
     app.use("/v1", auth, createTracingRouter(deps.v1));
     // OpenTelemetry exporters: the same key, validation, limits and storage.
     app.use("/otlp", createOtlpRouter(auth, deps.v1));

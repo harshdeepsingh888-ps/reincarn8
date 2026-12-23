@@ -4,6 +4,7 @@ it broke". The same rules as the TypeScript SDK's r8.findBreak."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
 from collections.abc import Callable, Generator, Sequence
@@ -13,15 +14,21 @@ from typing import TYPE_CHECKING, Any
 from ._failure_point import failure_point
 from ._replay_messages import quoted
 from ._replay_session import Divergence, ReplayResult, ReplaySetupError, ReplayStep
+from ._served_ancestors import SERVED_KINDS as _SERVED_KINDS
+from ._served_ancestors import outermost_served_ancestors
 
 if TYPE_CHECKING:
     from .testing import OutcomeMatcher
 
 #: Kinds a replay serves whole: what runs inside them is not replayed.
-_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
 #: Kinds that are candidates by default.
 _DEFAULT_KINDS = frozenset({"llm", "tool"})
 DEFAULT_MAX_ATTEMPTS = 8
+#: After each attempt, find_break waits at most this long for the attempt's replay trace to be sent, before the
+#: next attempt adds its spans to the queue. A replay serves its recorded calls in about a millisecond each, so
+#: without this, the attempts of a long run end spans faster than they are sent, and the oldest are dropped from the
+#: queue: the replay traces the result links to would be incomplete.
+ATTEMPT_FLUSH_TIMEOUT = 30.0
 
 #: How a replay from a candidate went.
 STATUSES = ("succeeded", "failed", "expect_failed", "blocked", "diverged", "not_reached")
@@ -159,31 +166,21 @@ def _replayable_spans(cassette: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(reached, key=lambda span: span["sequence"])
 
 
-def _ancestors(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> Generator[dict[str, Any], None, None]:
-    seen: set[str] = set()
-    parent = span.get("parentSpanId")
-    while parent is not None and parent not in seen and parent in by_id:
-        seen.add(parent)
-        ancestor = by_id[parent]
-        yield ancestor
-        parent = ancestor.get("parentSpanId")
-
-
-def _inside_served(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
-    return any(ancestor["kind"] in _SERVED_KINDS for ancestor in _ancestors(span, by_id))
-
-
-def _reachable(span: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """The span a replay can start from that holds the span: itself, or its outermost served ancestor."""
-    outermost = span
-    for ancestor in _ancestors(span, by_id):
-        if ancestor["kind"] in _SERVED_KINDS:
-            outermost = ancestor
-    return outermost
-
-
-def _is_inside(span: dict[str, Any], ancestor: dict[str, Any], by_id: dict[str, dict[str, Any]]) -> bool:
-    return any(parent["spanId"] == ancestor["spanId"] for parent in _ancestors(span, by_id))
+def _descendants(span: dict[str, Any], spans: list[dict[str, Any]]) -> set[str]:
+    """The ids of the spans under span (its children, theirs, and so on), in one pass."""
+    children: dict[str, list[str]] = {}
+    for item in spans:
+        parent = item.get("parentSpanId")
+        if parent is not None:
+            children.setdefault(parent, []).append(item["spanId"])
+    found: set[str] = set()
+    stack = list(children.get(span["spanId"], []))
+    while stack:
+        span_id = stack.pop()
+        if span_id not in found:
+            found.add(span_id)
+            stack.extend(children.get(span_id, []))
+    return found
 
 
 def _default_candidates(
@@ -193,15 +190,22 @@ def _default_candidates(
     # Where the run failed: its failure point, which passes over failed calls the run recovered from (see
     # _failure_point).
     point = failure_point(spans)
-    failure = None if point is None else _reachable(point, by_id)
+    # Each span's outermost served ancestor, in one pass: a span inside a served call is served with it, and a
+    # replay can only start from that call.
+    outermost = outermost_served_ancestors((span["spanId"], span.get("parentSpanId"), span["kind"]) for span in spans)
+    failure = None
+    if point is not None:
+        holder = outermost.get(point["spanId"])
+        failure = by_id[holder] if holder is not None else point
+    inside_failure = set() if failure is None else _descendants(failure, spans)
     # The steps that ran before it failed: those that started before it, and its own (an agent or
     # function span starts before the calls it makes).
     candidates = [
         span
         for span in spans
         if span["kind"] in _DEFAULT_KINDS
-        and not _inside_served(span, by_id)
-        and (failure is None or span["sequence"] <= failure["sequence"] or _is_inside(span, failure, by_id))
+        and outermost.get(span["spanId"]) is None
+        and (failure is None or span["sequence"] <= failure["sequence"] or span["spanId"] in inside_failure)
     ]
     if failure is None or failure["kind"] in _SERVED_KINDS:
         return candidates, None
@@ -209,7 +213,7 @@ def _default_candidates(
     # call and runs only the fixed code live. From the span itself when it made no calls; when it
     # did, replaying from it would run them all live, so it is replayed in full instead.
     candidates.append(failure)
-    made_calls = any(span["kind"] in _SERVED_KINDS and _is_inside(span, failure, by_id) for span in spans)
+    made_calls = any(span["kind"] in _SERVED_KINDS and span["spanId"] in inside_failure for span in spans)
     return candidates, failure["spanId"] if made_calls else None
 
 
@@ -239,6 +243,7 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
         chosen, full_replay = _default_candidates(spans, by_id)
     else:
         chosen = []
+        seen: set[str] = set()
         for span_id in settings.candidates:
             if span_id not in by_id:
                 raise ReplaySetupError(
@@ -246,7 +251,8 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
                     f"r8.find_break: the recording of trace {cassette['trace']['traceId']} has no span "
                     f"{span_id!r} under its root to replay from",
                 )
-            if all(span["spanId"] != span_id for span in chosen):
+            if span_id not in seen:
+                seen.add(span_id)
                 chosen.append(by_id[span_id])
         chosen.sort(key=lambda span: span["sequence"])
 
@@ -406,6 +412,13 @@ def _start(tracer: Any, cassette_fetch: Any, run: Any, options: dict[str, Any]) 
     return target, search(target)
 
 
+def _flush_attempt(tracer: Any) -> None:
+    """Sends the attempt's replay trace before the next attempt starts, for at most ATTEMPT_FLUSH_TIMEOUT."""
+    exporter = tracer.exporter
+    if exporter is not None:
+        exporter.flush(ATTEMPT_FLUSH_TIMEOUT)
+
+
 def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options: dict[str, Any]) -> FindBreakResult:
     from .testing import _check_expectations, _replayed_outcome
 
@@ -415,6 +428,7 @@ def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options
         while True:
             started, captured = time.monotonic(), []
             result = tracer.replay(run, replay_options(target, span), cassette_fetch, captured)
+            _flush_attempt(tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 attempt = with_checks(attempt, _check_expectations(target.settings.expect, _replayed_outcome(result)))
@@ -434,6 +448,7 @@ async def afind_break(
         while True:
             started, captured = time.monotonic(), []
             result = await tracer.areplay(run, replay_options(target, span), cassette_fetch, captured)
+            await asyncio.to_thread(_flush_attempt, tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 failures = await _acheck_expectations(target.settings.expect, _replayed_outcome(result))

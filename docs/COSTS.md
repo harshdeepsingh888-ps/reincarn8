@@ -286,6 +286,11 @@ dash: "no list price for the priority tier". Like the estimate, the
 note is made once, when the span is stored. The codes are listed in
 [INGESTION_API.md](INGESTION_API.md#cost-notes).
 
+An `unknown_model` note can also come from a framework that labels the
+provider wrongly: Google ADK with LiteLLM names every model's calls
+`gcp.gemini`. A row in [your own prices](#your-own-prices) under that
+provider prices them; [ADK.md](ADK.md#2-over-otlp) has the snippet.
+
 A trace's total leaves out the LLM calls that have no cost, so its
 summary counts them: `llmSpanCount`, `unpricedLlmSpanCount` and the most
 common reason, `unpricedCostNote`. The viewer shows the count next to

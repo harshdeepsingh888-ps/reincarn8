@@ -182,8 +182,11 @@ const INSERT_SPANS_SQL = `
  * migration 007 has a NULL source next to a reported cost.
  *
  * Lineage (source_trace_id, replayed_from_span_id) comes from the root
- * span's reincarn8.replay.* attributes, and only when both are ids: a
- * malformed value is ignored, never a reason to reject the span.
+ * span's reincarn8.replay.* attributes: source_trace_id must be an id,
+ * and from_span_id either an id (a replay from that span) or absent (a
+ * full replay, which serves every recorded call). A malformed value, or a
+ * from_span_id present but not an id, means no lineage; it is never a
+ * reason to reject the span.
  *
  * Tokens and cost are totalled by the rule in usage-totals.ts: a span's
  * tokens count unless a span below it reports tokens, and its cost unless
@@ -267,7 +270,10 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
   CROSS JOIN LATERAL (
     SELECT COALESCE(
       summary.root_attributes->>'reincarn8.replay.source_trace_id' ~ '^[0-9a-f]{32}$'
-        AND summary.root_attributes->>'reincarn8.replay.from_span_id' ~ '^[0-9a-f]{16}$',
+        AND (
+          NOT (summary.root_attributes ? 'reincarn8.replay.from_span_id')
+          OR summary.root_attributes->>'reincarn8.replay.from_span_id' ~ '^[0-9a-f]{16}$'
+        ),
       false
     ) AS lineage_ok
   ) AS lineage
@@ -479,29 +485,33 @@ const GET_SPANS_SQL = `
  * span's input (none for a truncated input without the whole one's
  * sha256), a tool span's input when it is text, an llm span's output
  * only when it holds a text `arguments` (a tool call's), and the
- * claude_agent.result_subtype attribute. The payload
- * columns are json, which keeps the text the client sent (migration 006),
- * so they are read as jsonb here: its text form orders keys and spaces
- * them one way, so equal inputs hash alike and the pattern matches however
- * the JSON was written.
+ * claude_agent.result_subtype attribute.
+ *
+ * What it needs of the payloads comes from the columns migration 011 works
+ * out when a span is written (payload_bytes, input_md5, ...), so no
+ * payload is read but the few it returns: reading every payload made the
+ * outline of a 10,000-span trace with 20 KB model payloads take about 1 s,
+ * against about 18 ms now. The payload columns are json, which keeps the
+ * text the client sent (migration 006); those columns work from its jsonb
+ * form, whose text orders keys and spaces them one way, so equal inputs
+ * hash alike and the pattern matches however the JSON was written.
+ * test/payload-facts.integration.test.ts checks this query against the
+ * expressions it used before, row by row.
  */
-const GET_SPAN_OUTLINES_SQL = `
+export const GET_SPAN_OUTLINES_SQL = `
   SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, output IS NOT NULL AS has_output,
-         COALESCE(octet_length(input::text), 0)::bigint
-           + COALESCE(octet_length(output::text), 0)::bigint
-           + octet_length(attributes::text)::bigint AS payload_bytes,
+         payload_bytes,
          error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note,
          CASE jsonb_typeof(attributes->'reincarn8.replay.mode')
            WHEN 'string' THEN attributes->>'reincarn8.replay.mode'
            ELSE (attributes->'reincarn8.replay.mode')::text
          END AS replay_mode,
-         CASE WHEN kind IN ('llm', 'tool') AND input IS NOT NULL
-                   AND NOT (json_typeof(input) = 'object' AND input::jsonb ? 'reincarn8.truncated' AND NOT input::jsonb ? 'sha256')
-              THEN md5(input::jsonb::text)
+         CASE WHEN kind IN ('llm', 'tool') AND input_md5 IS NOT NULL AND input_truncated_unhashed IS NOT TRUE
+              THEN input_md5
          END AS input_hash,
-         CASE WHEN kind = 'tool' AND json_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
-         CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments,
+         CASE WHEN kind = 'tool' AND input_is_text THEN input #>> '{}' END AS tool_input_text,
+         CASE WHEN llm_output_text_arguments THEN output END AS llm_output_with_arguments,
          attributes->'claude_agent.result_subtype' AS result_subtype
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
@@ -518,14 +528,15 @@ const GET_SPAN_SQL = `
 
 /**
  * The spans of a trace for the diff, in the order of GET_SPANS_SQL. No
- * payloads: md5 of each payload's JSONB text instead (normalized, so equal
- * values hash equally whatever their key order), NULL when not recorded.
+ * payloads but an LLM span's output: md5 of each payload's JSONB text
+ * instead (normalized, so equal values hash equally whatever their key
+ * order), NULL when not recorded, as migration 011 stores it.
  */
-const GET_DIFF_SPANS_SQL = `
+export const GET_DIFF_SPANS_SQL = `
   SELECT span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          error->>'type' AS error_type, error->>'message' AS error_message,
          model, provider, input_tokens, output_tokens, cost_usd, cost_source,
-         md5(input::jsonb::text) AS input_hash, md5(output::jsonb::text) AS output_hash,
+         input_md5 AS input_hash, output_md5 AS output_hash,
          attributes->>'reincarn8.replay.source_span_id' AS replay_source_span_id,
          attributes->>'reincarn8.replay.mode' AS replay_mode,
          CASE WHEN kind = 'llm' THEN output END AS llm_output
@@ -673,10 +684,7 @@ function toTraceSummary(row: TraceRow): TraceSummary {
     unpricedLlmSpanCount: row.unpriced_llm_span_count,
     unpricedCostNote: mostCommonCostNote(row.unpriced_cost_notes ?? {}),
     updatedAt: row.updated_at.toISOString(),
-    replayOf:
-      row.source_trace_id !== null && row.replayed_from_span_id !== null
-        ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id }
-        : null,
+    replayOf: row.source_trace_id !== null ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id } : null,
   };
 }
 

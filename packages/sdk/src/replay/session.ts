@@ -21,6 +21,8 @@ import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
 import {
   describeSpan,
+  type Difference,
+  firstDifference,
   inputMismatchMessage,
   missingCallMessage,
   noSpanToReplayFromMessage,
@@ -114,14 +116,55 @@ type Region = "point" | "ancestor" | "before" | "after";
  * missing is, say, the retry the recording needed. A call after one of
  * the same name that failed is called its retry.
  */
-function missingCall(node: SourceNode, nodes: readonly SourceNode[]): string {
+/**
+ * Where the recorded input and the live one first differ; null when a side
+ * cannot be shown: no recorded input, one cut by maxPayloadBytes, or a live
+ * input that was cut.
+ */
+function inputDifference(source: SourceNode, payload: Payload | undefined): Difference | null {
+  const recorded = source.span.input;
+  if (recorded === undefined || isTruncationMarker(recorded) || payload === undefined || payload.truncated) {
+    return null;
+  }
+  return firstDifference(recorded, payload.value);
+}
+
+export function missingCall(node: SourceNode, positions: SiblingPositions): string {
   const { kind, name, spanId } = node.span;
-  const siblings = (node.parent?.children ?? nodes.filter((other) => other.parent === undefined))
-    .filter((other) => other.span.kind === kind && other.span.name === name)
-    .sort((a, b) => a.span.sequence - b.span.sequence);
-  const index = siblings.indexOf(node);
+  const { index, siblings } = positions.get(node) ?? { index: 0, siblings: [node] };
   const retry = index >= 1 && siblings[index - 1]?.span.status === "error";
-  return missingCallMessage(kind, name, spanId, Math.max(index, 0) + 1, retry);
+  return missingCallMessage(kind, name, spanId, index + 1, retry);
+}
+
+export type SiblingPositions = Map<SourceNode, { index: number; siblings: readonly SourceNode[] }>;
+
+/**
+ * For each node, its index among its parent's calls of the same kind and
+ * name, in the order they started, and that list. One pass: each parent's
+ * groups already hold its children in sequence order (the spans are sorted
+ * before the tree is built). Finding them per missing call, by filtering
+ * and sorting its siblings, made a replay of thousands of calls that
+ * diverged early take seconds. Nodes without a parent are grouped the same
+ * way among themselves.
+ */
+export function siblingPositions(nodes: readonly SourceNode[]): SiblingPositions {
+  const positions: SiblingPositions = new Map();
+  const roots = new Map<string, SourceNode[]>();
+  for (const node of nodes) {
+    if (node.parent === undefined) {
+      const key = groupKey(node.span.kind, node.span.name);
+      const group = roots.get(key);
+      if (group === undefined) roots.set(key, [node]);
+      else group.push(node);
+    }
+    for (const group of node.groups.values()) {
+      group.nodes.forEach((child, index) => positions.set(child, { index, siblings: group.nodes }));
+    }
+  }
+  for (const group of roots.values()) {
+    group.forEach((root, index) => positions.set(root, { index, siblings: group }));
+  }
+  return positions;
 }
 
 function groupKey(kind: SpanKind, name: string): string {
@@ -249,6 +292,10 @@ export class ReplaySession {
    * retrieval call of the replay then throws too (see attach).
    */
   private diverged: ReplayDivergence | undefined;
+  /** Each recorded node's place among its parent's calls of that kind and name; built at the first that needs it. */
+  private positions: SiblingPositions | undefined;
+  /** Each recorded llm, tool and retrieval call's place among them in sequence order; built at the first input mismatch. */
+  private callSteps: Map<SourceNode, number> | undefined;
   private readonly divergences: ReplayDivergence[] = [];
   private readonly steps: ReplayStep[] = [];
 
@@ -512,6 +559,23 @@ export class ReplaySession {
     return false;
   }
 
+  private siblingPositions(): SiblingPositions {
+    this.positions ??= siblingPositions(this.nodes);
+    return this.positions;
+  }
+
+  /** The input_mismatch message for a call matched to `source`; built once per session: with onDivergence "live" every later call can mismatch too. */
+  private inputMismatch(source: SourceNode, call: ReplayCall, difference: Difference | null): string {
+    const nth = (this.siblingPositions().get(source)?.index ?? 0) + 1;
+    if (this.callSteps === undefined) {
+      // this.nodes is in sequence order.
+      const calls = this.nodes.filter((node) => CACHED_KINDS.has(node.span.kind));
+      this.callSteps = new Map(calls.map((node, index) => [node, index + 1]));
+    }
+    const step = this.callSteps.get(source) ?? null;
+    return inputMismatchMessage(call.kind, call.name, source.span.spanId, nth, step, this.callSteps.size, difference);
+  }
+
   private addDivergence(divergence: ReplayDivergence): void {
     if (!this.finished) {
       this.divergences.push(divergence);
@@ -538,6 +602,7 @@ export class ReplaySession {
     const legacyHash = hashes?.legacy;
     let source: SourceNode | undefined;
     let divergence: { kind: ReplayDivergenceKind; message: string } | undefined;
+    let difference: Difference | null = null;
     let comparison: "equal" | "unverified" | "mismatch" | undefined;
     const describe = (node: SourceNode) => describeSpan(node.span.kind, node.span.name, node.span.spanId);
 
@@ -574,10 +639,8 @@ export class ReplaySession {
     if (comparison === "unverified") {
       this.inputsVerified = false;
     } else if (comparison === "mismatch" && source !== undefined) {
-      divergence = {
-        kind: "input_mismatch",
-        message: inputMismatchMessage(call.kind, call.name, describe(source)),
-      };
+      difference = inputDifference(source, call.input);
+      divergence = { kind: "input_mismatch", message: this.inputMismatch(source, call, difference) };
     }
     const verifiedEqual = comparison === "equal";
 
@@ -624,6 +687,11 @@ export class ReplaySession {
       };
       if (source !== undefined) {
         recorded.sourceSpanId = source.span.spanId;
+      }
+      if (divergence.kind === "input_mismatch" && difference !== null) {
+        recorded.path = difference.path;
+        recorded.recorded = difference.recorded;
+        recorded.replayed = difference.replayed;
       }
       this.addDivergence(recorded);
       sink.setSdkAttribute(REPLAY_DIVERGENCE_ATTRIBUTE, divergence.kind);
@@ -781,7 +849,7 @@ export class ReplaySession {
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
-            message: missingCall(node, this.nodes),
+            message: missingCall(node, this.siblingPositions()),
           });
         }
       }

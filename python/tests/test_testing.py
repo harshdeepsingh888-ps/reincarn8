@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 
@@ -12,6 +13,8 @@ from reincarn8.testing import (
     CassetteMismatch,
     RunOutcome,
     acassette_test,
+    cassette_file_name,
+    cassette_path_for,
     cassette_test,
     output_equals,
     output_matches,
@@ -65,7 +68,7 @@ def test_record_modes(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("REINCARN8_RECORD", "none")
     state["city"] = "Berlin"
-    with pytest.raises(CassetteMismatch, match=r"input_mismatch \(before\)") as raised:
+    with pytest.raises(CassetteMismatch, match=r"- input_mismatch: The tool \"lookup\" call") as raised:
         cassette_test(agent, path, reincarn8=r8, name="changed input")
     assert raised.value.result.divergences[0].name == "lookup"
     report = json.loads((reports / "changed_input.json").read_text("utf-8"))
@@ -190,7 +193,10 @@ def test_reports_carry_the_fields_the_replay_tests_action_reads(tmp_path, monkey
     assert [(d["kind"], d["region"], d["name"]) for d in diverged["divergences"]] == [
         ("input_mismatch", "before", "lookup")
     ]
-    assert diverged["failure"].startswith("input_mismatch (before): ")
+    assert diverged["failure"].startswith('input_mismatch: The tool "lookup" call (step 1 of 1, recorded span ')
+    # Where the inputs differ, in the entries the Action reads.
+    first = diverged["divergences"][0]
+    assert (first["path"], first["recorded"], first["replayed"]) == ("[0]", '"Paris"', '"Berlin"')
 
     # A divergence the test allows passes, and is still listed.
     cassette_test(build(r8, state), path, reincarn8=r8, name="allowed", record="none", allow_divergences=True,
@@ -317,9 +323,9 @@ def test_divergences_still_fail_with_expect(tmp_path) -> None:
     path = tmp_path / "weather.json"
     cassette_test(build(r8, state), path, reincarn8=r8, record="all")
     state["city"] = "Berlin"
-    with pytest.raises(CassetteMismatch, match=r"input_mismatch \(before\)") as raised:
+    with pytest.raises(CassetteMismatch, match=r"- input_mismatch: ") as raised:
         cassette_test(build(r8, state), path, reincarn8=r8, expect=[output_matches("degrees")])
-    assert raised.value.failures[0].startswith("input_mismatch (before)")
+    assert raised.value.failures[0].startswith("input_mismatch: ")
 
 
 def test_a_recorded_run_is_checked_too(tmp_path) -> None:
@@ -438,7 +444,10 @@ def test_an_error_the_run_threw_comes_first_and_is_chained(
     first, second, *rest = message.split("\n")
     assert first == "the run threw TypeError: client is None"
     assert second == f"replaying {path}, it led to:"
-    assert rest and all(line.startswith("- missing_call") for line in rest), rest
+    # The run stopped before the recorded lookup: one line says so, and failures keeps the missing call itself.
+    assert rest == ['- then the run stopped: the recording\'s 1 later call was not made (the tool "lookup"); it is in '
+                    ".failures"], rest
+    assert raised.value.failures[1].startswith('missing_call: The recorded tool "lookup" (')
     assert "REINCARN8_RECORD" not in message and "record the cassette" not in message
     assert isinstance(raised.value.__cause__, TypeError) and str(raised.value.__cause__) == "client is None"
     assert raised.value.failures[0] == first
@@ -465,7 +474,7 @@ def test_a_changed_input_still_fails_as_a_divergence(tmp_path) -> None:
     state["city"] = "Berlin"
     with pytest.raises(CassetteMismatch) as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
-    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch (before)")
+    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch: The tool")
     assert raised.value.__cause__ is None
 
 
@@ -478,3 +487,274 @@ def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> N
     with pytest.raises(CassetteMismatch, match=r"\Athe run threw TypeError: client is None\n") as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", allow_divergences=True)
     assert isinstance(raised.value.__cause__, TypeError)
+
+
+def build_chatty(r8, state: dict) -> object:
+    """Ten turns of an llm call and a tool call. From turn state["edit"] on, the system prompt is edited."""
+
+    @r8.span(kind="llm")
+    def chat(messages: list) -> dict:
+        return {"city": f"city{len(messages)}"}
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> dict:
+        return {"temp": 20}
+
+    @r8.trace("agent")
+    def agent() -> str:
+        messages = [{"role": "system", "content": "You are a helper"}, {"role": "user", "content": "Umbrella?"}]
+        for turn in range(10):
+            if turn == state.get("edit"):
+                messages[0] = {"role": "system", "content": "You are a careful helper"}
+            reply = chat(messages)
+            messages.append({"role": "tool", "content": str(lookup(reply["city"])["temp"])})
+        return "done"
+
+    return agent
+
+
+@pytest.mark.parametrize(
+    ("edit", "nth", "step", "stopped"),
+    [
+        (1, "2nd", 3, "the recording's 17 later calls were not made (from the 2nd tool \"lookup\" to the 10th tool "
+         "\"lookup\"); all of them are in .failures"),
+        (9, "10th", 19, "the recording's 1 later call was not made (the 10th tool \"lookup\"); it is in .failures"),
+    ],
+    ids=["early", "late"],
+)
+def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, edit: int, nth: str, step: int, stopped: str
+) -> None:
+    r8, _ = make_trace()
+    state: dict = {}
+    path = tmp_path / "chatty.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all")
+    state["edit"] = edit
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none", name="chatty")
+
+    error = raised.value
+    first = error.result.divergences[0]
+    cause = (
+        f'The {nth} llm "chat" call (step {step} of 20, recorded span {first.source_span_id}) has another input than '
+        'the recording: at [0][0].content, recorded "You are a helper" vs now "You are a careful helper"'
+    )
+    assert str(error) == (
+        f"the replay did not follow the cassette:\n- input_mismatch: {cause}\n- then the run stopped: {stopped}"
+    )
+    # The exception the run raised at that call says the same.
+    assert str(error.result.outcome.error) == cause
+    assert (first.path, first.recorded, first.replayed) == ("[0][0].content", '"You are a helper"',
+                                                            '"You are a careful helper"')
+    # failures and the report keep every missing call, unfolded.
+    missing = [line for line in error.failures if line.startswith("missing_call: ")]
+    assert len(missing) == len(error.result.divergences) - 1 == (17 if edit == 1 else 1)
+    report = json.loads((reports / "chatty.json").read_text("utf-8"))
+    assert len(report["replay"]["divergences"]) == len(error.result.divergences)
+    replayed = report["replay"]["divergences"][0]
+    assert (replayed["path"], replayed["recorded"]) == ("[0][0].content", '"You are a helper"')
+    assert report["failure"] == f"input_mismatch: {cause}"
+
+
+def test_skipped_calls_keep_their_own_lines_and_the_cap_applies_after_folding(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"skip": False}
+
+    @r8.span(kind="tool")
+    def lookup(step: int) -> int:
+        return step
+
+    @r8.trace("agent")
+    def agent() -> int:
+        # The replay skips every odd lookup and goes on: each skip is its own missing_call, except the last
+        # recorded lookup, which comes after every call the replay made.
+        return sum(lookup(step) for step in range(60) if not (state["skip"] and step % 2))
+
+    path = tmp_path / "skips.json"
+    cassette_test(agent, path, reincarn8=r8, record="all")
+    state["skip"] = True
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(agent, path, reincarn8=r8, record="none")
+
+    error = raised.value
+    assert len(error.result.divergences) == len(error.failures) == 30
+    bullets = [line for line in str(error).splitlines() if line.startswith("- ")]
+    # 29 skips and the stopped line, listed 20 at most.
+    assert len(bullets) == 21
+    assert bullets[0].startswith('- missing_call: The recording\'s 2nd tool "lookup" call (')
+    assert bullets[19].startswith('- missing_call: The recording\'s 40th tool "lookup" call (')
+    assert bullets[-1] == "- \u2026 and 10 more (all of them are in .failures)"
+    assert "then the run stopped" not in str(error)  # it is the 30th line, past the cap
+    assert error.failures[-1].startswith('missing_call: The recording\'s 60th tool "lookup" call (')
+
+
+def test_a_replay_from_a_span_keeps_the_region_in_its_lines() -> None:
+    from types import SimpleNamespace
+
+    from reincarn8.testing import _divergence_line
+
+    divergence = SimpleNamespace(kind="missing_call", region="after", message="m")
+    assert _divergence_line(SimpleNamespace(from_span_id="abc"), divergence) == "missing_call (after): m"
+    assert _divergence_line(SimpleNamespace(from_span_id=None), divergence) == "missing_call: m"
+
+
+def test_results_print_a_summary(tmp_path) -> None:
+    r8, _ = make_trace()
+    state: dict = {}
+    path = tmp_path / "chatty.json"
+    recorded = cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all")
+    trace_id = recorded.record.trace_id
+    assert repr(recorded.record) == f"RecordResult(ok=True, trace_id='{trace_id}', spans=21)"
+    assert repr(recorded) == f"CassetteRun(mode='recorded', cassette_path={path!r}, record={recorded.record!r})"
+    replayed = cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none")
+    assert repr(replayed.replay) == (
+        f"ReplayResult(ok=True, divergences=0, calls={{'cached': 20, 'live': 1, 'blocked': 0}}, "
+        f"trace_id='{replayed.replay.trace_id}')"
+    )
+    state["edit"] = 1
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none")
+    result = raised.value.result
+    assert repr(result) == (
+        "ReplayResult(ok=False, error=ReplayDivergenceError, divergences=18 (first: input_mismatch at llm \"chat\", "
+        f"recorded span {result.divergences[0].source_span_id}), calls={{'cached': 2, 'live': 1, 'blocked': 1}}, "
+        f"trace_id='{result.trace_id}')"
+    )
+
+
+AGENT_MODULE = """
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(enabled=False, logger=lambda p: None)
+
+
+@r8.span(kind="tool")
+def roll(label: str) -> str:
+    return label
+
+
+def agent(label: str):
+    return lambda: r8.trace("agent")(lambda: roll(label))()
+"""
+
+
+def test_tests_of_the_same_name_get_their_own_cassettes(pytester: pytest.Pytester, monkeypatch) -> None:
+    """Two files with a test of the same name, and two classes with a method of the same name, each record and
+    replay their own cassette (they shared one: the second replayed the first's and failed)."""
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
+    test = "def test_happy_path(reincarn8_cassette):\n    reincarn8_cassette(agent({label!r}), reincarn8=r8)\n"
+    pytester.makepyfile(
+        test_a="from r8_cassette_agent import agent, r8\n\n" + test.format(label="a"),
+        test_b="from r8_cassette_agent import agent, r8\n\n" + test.format(label="b"),
+        test_classes=(
+            "from r8_cassette_agent import agent, r8\n\n\nclass TestRain:\n    class TestHeavy:\n"
+            "        def test_run(self, reincarn8_cassette):\n"
+            "            reincarn8_cassette(agent('heavy'), reincarn8=r8)\n"
+            "\n\nclass TestSun:\n    def test_run(self, reincarn8_cassette):\n"
+            "        reincarn8_cassette(agent('sun'), reincarn8=r8)\n"
+        ),
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+    cassettes = pytester.path / "cassettes"
+    assert sorted(str(path.relative_to(cassettes)).replace("\\", "/") for path in cassettes.rglob("*.json")) == [
+        "test_a/test_happy_path.json",
+        "test_b/test_happy_path.json",
+        "test_classes/TestRain.TestHeavy.test_run.json",
+        "test_classes/TestSun.test_run.json",
+    ]
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+
+
+def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_frames(
+    pytester: pytest.Pytester, monkeypatch
+) -> None:
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
+    pytester.makepyfile(
+        test_weather=(
+            "import os\n\nimport pytest\n\nfrom r8_cassette_agent import agent, r8\n"
+            "from reincarn8.testing import output_equals\n\n\n"
+            "def test_weather(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n\n\n"
+            "@pytest.mark.asyncio\nasync def test_weather_async(reincarn8_cassette):\n"
+            "    async def run():\n        return agent(os.environ.get('LABEL', 'rain'))()\n"
+            "    await reincarn8_cassette.arun(run, reincarn8=r8)\n\n\n"
+            "def test_expect(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent('rain'), reincarn8=r8, expect=[output_equals('snow')])\n\n\n"
+            "def test_never_recorded(reincarn8_cassette):\n"
+            "    if os.environ.get('LABEL'):\n        reincarn8_cassette(agent('rain'), reincarn8=r8)\n"
+        )
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=3, failed=1)
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    monkeypatch.setenv("LABEL", "sun")
+    for style in ("long", "short"):
+        result = pytester.runpytest_inprocess("-p", "no:cacheprovider", f"--tb={style}")
+        result.assert_outcomes(failed=4)
+        output = result.stdout.str()
+        # The `E` lines only: the short summary repeats the message as far as the terminal is wide.
+        mismatches = re.findall(r"^E +reincarn8\.testing\.CassetteMismatch: the replay did not follow", output, re.M)
+        assert len(mismatches) == 2, output
+        assert "no cassette at " in output  # test_never_recorded
+        assert "does not meet its expectations" in output  # test_expect's outcome check
+        assert "reincarn8_cassette(agent(" in output and "await reincarn8_cassette.arun(run" in output
+        assert "testing.py" not in output, output
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("test_x[celsius]", "test_x[celsius]"),
+        ("TestRain.test_x[units=c]", "TestRain.test_x[units=c]"),
+        ("test_b[a b]", "test_b[a_b]-" + hashlib.sha256(b"test_b[a b]").hexdigest()[:8]),
+        ("test_b[a_b]", "test_b[a_b]"),
+    ],
+)
+def test_a_cassette_file_name_keeps_readable_names_and_hashes_changed_ones(name: str, expected: str) -> None:
+    assert cassette_file_name(name) == expected
+
+
+def test_params_that_differ_only_in_case_get_different_files() -> None:
+    # Windows and macOS file names ignore case. Only the [params] part is hashed for its capitals.
+    names = ["test_x[a]", "test_x[A]", "TestRain.test_X[Oslo]", "TestRain.test_X"]
+    files = [cassette_file_name(name) for name in names]
+    assert len({file.lower() for file in files}) == 4
+    assert files[0] == "test_x[a]" and files[3] == "TestRain.test_X"
+    assert files[1] == "test_x[A]-" + hashlib.sha256(b"test_x[A]").hexdigest()[:8]
+    assert files[2].startswith("TestRain.test_X[Oslo]-")
+
+
+def test_names_that_differ_only_in_replaced_characters_get_different_files() -> None:
+    names = ["test_b[a b]", "test_b[a/b]", "test_b[a_b]", "test_b[a\\b]", "test_b[a  b]"]
+    assert len({cassette_file_name(name) for name in names}) == len(names)
+
+
+@pytest.mark.parametrize("character", list(':*?"<>|'))
+def test_characters_windows_does_not_allow_in_file_names_are_replaced(character: str) -> None:
+    name = cassette_file_name(f"test_x[a{character}b]")
+    assert not set(':*?"<>|\\/') & set(name)
+    assert name.startswith("test_x[a_b]-") and len(name) == len("test_x[a_b]-") + 8
+
+
+def test_a_300_character_param_is_cut_to_100_characters_and_hashed() -> None:
+    one, two = (cassette_file_name(f"test_x[{'y' * 300}{end}]") for end in ("1", "2"))
+    assert len(one) == len(two) == 100 + 9
+    assert one[:100] == two[:100] and one != two
+
+
+def test_the_cassette_path_has_the_file_stem_and_the_class(tmp_path) -> None:
+    test_file = tmp_path / "tests" / "test_weather.py"
+    assert cassette_path_for(test_file, "test_rain[heavy]") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "test_rain[heavy].json"
+    )
+    assert cassette_path_for(test_file, "test_rain", "TestDaily.TestOslo") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "TestDaily.TestOslo.test_rain.json"
+    )

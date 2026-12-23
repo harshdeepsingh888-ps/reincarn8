@@ -42,10 +42,14 @@ export interface PricingInfo {
   overridesTableDate: string | null;
 }
 
-/** Where a replay came from: the trace it replays and the span it replayed from. */
+/**
+ * Where a replay came from: the trace it replays and the span it replayed
+ * from. spanId is null for a full replay, which has no replay point: every
+ * recorded call is served.
+ */
 export interface ReplayOf {
   traceId: string;
-  spanId: string;
+  spanId: string | null;
 }
 
 export interface TraceSummary {

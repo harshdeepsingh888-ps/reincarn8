@@ -303,15 +303,22 @@ text received so far, without tokens, and the span is marked
 
 Other methods, such as `embeddings.create`, are not traced.
 
-### `r8.flush()`
+### `r8.flush(timeoutMs?)`
 
-Sends every span queued so far. The promise resolves when that is done, and
-never rejects.
+Sends every span queued so far. The promise resolves to `true` once they are
+all sent or given up on, or to `false` if `timeoutMs` passed first, while
+sending goes on in the background. It never rejects.
 
-### `r8.shutdown()`
+Without `timeoutMs` it waits until they are sent or given up on. That is
+bounded: against a server that cannot be reached, it waits for one batch's
+retries plus one request (about 33 + 10 s), and the rest is dropped (see
+[How spans are sent](#how-spans-are-sent)).
+
+### `r8.shutdown(timeoutMs?)`
 
 Flushes, then stops recording. Spans started afterwards are not recorded,
-but your functions still run.
+but your functions still run. It resolves as `r8.flush()` does, and stops
+recording even when `timeoutMs` passes first.
 
 ### `r8.stats()`
 
@@ -405,6 +412,10 @@ console.log(result.stoppedBy, result.attempts.map((attempt) => [attempt.name, at
   `FindBreakStatus` (`succeeded`, `failed`, `expect_failed`, `blocked`,
   `diverged` or `not_reached`), `replayTraceId`, `error`, `expectFailures`,
   `blockedTools`, `divergences`, `calls`, `usage` and `durationMs`.
+- After each attempt it waits up to 30 s for that attempt's replay trace to
+  be sent, so the traces `replayTraceId` links to are complete: a replay ends
+  its spans faster than they are sent, and a long search would otherwise
+  overflow the queue.
 - It rejects only with `ReplaySetupError`, before any replay.
 
 The default candidates are the steps before the run's failure point, which
@@ -665,6 +676,7 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
 | `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
+| `maxQueueBytes` | | `67108864` (64 MiB) | UTF-8 bytes of span JSON waiting to be sent. Beyond this, the oldest queued spans are dropped and counted; the newest span is always kept. Each input, output and attributes may be up to `maxPayloadBytes`, so `maxQueueSize` alone does not bound the memory. At least 1024 |
 | `maxBatchSize` | | `200` | Spans per request, from 1 to 1000 (the server's limit) |
 | `maxBatchBytes` | | `4194304` (4 MiB) | Uncompressed request body. Larger batches are split. At least 1024 |
 | `flushIntervalMs` | | `1000` | How long a span may wait before it is sent |
@@ -725,6 +737,17 @@ counted in `stats().droppedSpans`, with one warning, and the process exits.
   - `413` splits the batch in two. A single span that is still too large is
     dropped.
   - Any other `4xx` drops the batch and reports the server's message.
+- **A server that cannot be reached.** Once a batch has used up its 3
+  attempts (no answer, a network error, `408`, `429` or `5xx`), the rest
+  of that send is dropped without being tried, with one `export_failed`
+  warning giving both counts, and the next send tries a single request
+  before it retries again. So a server that cannot be reached holds
+  `r8.flush()` for one batch's retries plus one request (about 33 + 10 s),
+  not one batch's retries per batch. Spans queued after the send that gave
+  up are still tried, and once the server answers, full retries resume.
+- **A bounded queue.** When the queue holds `maxQueueSize` spans or
+  `maxQueueBytes` bytes of their JSON, the oldest spans are dropped to make
+  room, reported once as `queue_full`.
 - **Retries are safe.** The server ignores spans it already has.
 
 ## Values and limits
@@ -775,11 +798,11 @@ Problems go to `logger`, never to your code. Each has one of these types (`Probl
 | `disabled` | No API key, `enabled: false` (at the first traced call outside `r8.record` and `r8.replay`), a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
 | `span_already_ended` | A span handle was used after its span ended |
-| `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |
+| `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` or `maxQueueBytes` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |
 | `unauthorized` | The server rejected the API key (`401`) |
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |
-| `export_failed` | A batch could not be sent after all retries |
+| `export_failed` | A batch could not be sent after all retries; the rest of that send was dropped without being tried |
 | `internal` | A bug in the SDK. Your code was not affected |
 
 ## Development

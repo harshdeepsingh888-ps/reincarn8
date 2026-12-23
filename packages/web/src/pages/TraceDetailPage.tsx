@@ -95,8 +95,17 @@ const linkClass = "text-indigo-600 underline dark:text-indigo-400";
 function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: ReplayOf }) {
   const source = useTraceOutline(replayOf.traceId);
   const missing = source.isError && isApiError(source.error, "not_found");
-  const span = source.data === undefined ? null : findSpan([...source.data.spans, ...source.data.orphans], replayOf.spanId);
+  const fromSpanId = replayOf.spanId;
+  const span =
+    source.data === undefined || fromSpanId === null
+      ? null
+      : findSpan([...source.data.spans, ...source.data.orphans], fromSpanId);
   const sourceName = source.data?.trace.name ?? null;
+  const sourceLink = (
+    <Link to={`/traces/${replayOf.traceId}`} className={linkClass}>
+      {sourceName ?? <code className="text-xs">{replayOf.traceId}</code>}
+    </Link>
+  );
 
   return (
     <div
@@ -107,21 +116,30 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
       <ReplayBadge />
       {missing ? (
         <p className="min-w-0 break-words">
-          Replay of trace <code className="text-xs">{replayOf.traceId}</code> from span{" "}
-          <code className="text-xs">{replayOf.spanId}</code>. This server does not have that trace: it may have been deleted.
+          {fromSpanId === null ? "A full replay of trace " : "Replay of trace "}
+          <code className="text-xs">{replayOf.traceId}</code>
+          {fromSpanId === null ? (
+            ""
+          ) : (
+            <>
+              {" "}
+              from span <code className="text-xs">{fromSpanId}</code>
+            </>
+          )}
+          . This server does not have that trace: it may have been deleted.
         </p>
       ) : (
         <>
-          <p className="min-w-0 break-words">
-            Replay of{" "}
-            <Link to={`/traces/${replayOf.traceId}`} className={linkClass}>
-              {sourceName ?? <code className="text-xs">{replayOf.traceId}</code>}
-            </Link>{" "}
-            from{" "}
-            <Link to={`/traces/${replayOf.traceId}?span=${replayOf.spanId}`} className={linkClass}>
-              {span?.name ?? <code className="text-xs">{replayOf.spanId}</code>}
-            </Link>
-          </p>
+          {fromSpanId === null ? (
+            <p className="min-w-0 break-words">A full replay of {sourceLink}: every recorded call served</p>
+          ) : (
+            <p className="min-w-0 break-words">
+              Replay of {sourceLink} from{" "}
+              <Link to={`/traces/${replayOf.traceId}?span=${fromSpanId}`} className={linkClass}>
+                {span?.name ?? <code className="text-xs">{fromSpanId}</code>}
+              </Link>
+            </p>
+          )}
           <Link
             to={diffPath(replayOf.traceId, traceId)}
             className="ml-auto rounded-md bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800"

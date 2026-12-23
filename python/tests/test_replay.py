@@ -345,6 +345,8 @@ def test_cassettes_are_downloaded_from_the_server() -> None:
     r8.flush(5)
     root = next(span for span in transport.spans if "parentSpanId" not in span)
     assert root["attributes"]["reincarn8.replay.source_trace_id"] == rec.trace_id
+    # A full replay has no replay point, so its root names the source trace and no from_span_id.
+    assert "reincarn8.replay.from_span_id" not in root["attributes"]
     assert root["attributes"]["reincarn8.replay.mode"] == "live"
     served = next(span for span in transport.spans if span["name"] == "search")
     assert served["attributes"]["reincarn8.replay.mode"] == "cached"

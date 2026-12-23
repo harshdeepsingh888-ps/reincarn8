@@ -53,6 +53,9 @@ DEFAULT_SPAN_NAME = "unnamed"
 DEFAULT_BASE_URL = "http://127.0.0.1:4000"
 DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024
 DEFAULT_MAX_QUEUE_SIZE = 10_000
+#: The queue's bound in bytes of span JSON: each input, output and attributes may be up to max_payload_bytes, so a
+#: count alone does not bound its memory.
+DEFAULT_MAX_QUEUE_BYTES = 64 * 1024 * 1024
 DEFAULT_MAX_BATCH_SIZE = 200
 MAX_BATCH_SIZE = 1000
 DEFAULT_MAX_BATCH_BYTES = 4 * 1024 * 1024
@@ -75,6 +78,7 @@ class Config:
     capture_content: bool
     max_payload_bytes: int
     max_queue_size: int
+    max_queue_bytes: int
     max_batch_size: int
     max_batch_bytes: int
     flush_interval: float
@@ -118,6 +122,10 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         ),
         max_queue_size=_read_integer(
             options.get("max_queue_size"), "max_queue_size", DEFAULT_MAX_QUEUE_SIZE, 1, 2**53 - 1, report
+        ),
+        max_queue_bytes=_read_integer(
+            options.get("max_queue_bytes"), "max_queue_bytes", DEFAULT_MAX_QUEUE_BYTES,
+            MIN_PAYLOAD_BYTES, 2**53 - 1, report,
         ),
         max_batch_size=_read_integer(
             options.get("max_batch_size"), "max_batch_size", DEFAULT_MAX_BATCH_SIZE, 1, MAX_BATCH_SIZE, report
@@ -931,8 +939,8 @@ class Reincarn8:
 
     Options (all optional): api_key, base_url (default REINCARN8_API_KEY and
     REINCARN8_BASE_URL, then http://127.0.0.1:4000), enabled, capture_content,
-    max_payload_bytes, max_queue_size, max_batch_size, max_batch_bytes,
-    flush_interval (seconds), logger, transport.
+    max_payload_bytes, max_queue_size, max_queue_bytes, max_batch_size,
+    max_batch_bytes, flush_interval (seconds), logger, transport.
     """
 
     def __init__(
@@ -944,6 +952,7 @@ class Reincarn8:
         capture_content: bool = True,
         max_payload_bytes: int | None = None,
         max_queue_size: int | None = None,
+        max_queue_bytes: int | None = None,
         max_batch_size: int | None = None,
         max_batch_bytes: int | None = None,
         flush_interval: float | None = None,
@@ -963,6 +972,7 @@ class Reincarn8:
                     "capture_content": capture_content,
                     "max_payload_bytes": max_payload_bytes,
                     "max_queue_size": max_queue_size,
+                    "max_queue_bytes": max_queue_bytes,
                     "max_batch_size": max_batch_size,
                     "max_batch_bytes": max_batch_bytes,
                     "flush_interval": flush_interval,
@@ -977,6 +987,7 @@ class Reincarn8:
                         endpoint=config.endpoint,
                         api_key=config.api_key,
                         max_queue_size=config.max_queue_size,
+                        max_queue_bytes=config.max_queue_bytes,
                         max_batch_size=config.max_batch_size,
                         max_batch_bytes=config.max_batch_bytes,
                         flush_interval=config.flush_interval,

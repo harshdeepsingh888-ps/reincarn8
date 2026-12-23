@@ -476,3 +476,21 @@ def test_candidates_given_are_replayed_in_recorded_order_and_bad_options_raise_b
             r8.find_break(agent.run, **options)
         assert raised.value.code == code
     assert agent.calls == before
+
+
+def test_each_attempts_replay_trace_is_sent_before_the_next_attempt_so_none_is_dropped() -> None:
+    # A queue that holds one attempt's replay trace but not eight: without a flush between attempts, the
+    # attempts would push each other's spans out of it.
+    source = record_failure(notes=10)
+    r8, transport = make_trace(max_queue_size=40)
+    agent = Booking(r8, fixed=False, notes=10)
+
+    result = r8.find_break(agent.run, cassette=source["cassette"], live_tools=["book"])
+
+    assert result.stopped_by == "max_attempts" and len(result.attempts) == 8
+    r8.flush()
+    assert r8.stats().dropped_spans == 0
+    for attempt in result.attempts:
+        replayed = [span for span in transport.spans if span["traceId"] == attempt.replay_trace_id]
+        assert next(span for span in replayed if span.get("parentSpanId") is None)["name"] == "agent"
+    assert len(transport.spans) > 40

@@ -282,20 +282,23 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
         f"{'?' if status is None else js_text(status)}  {js_text(count)} span{'' if count == 1 else 's'}{duration}"
     ]
 
-    def visit(span: dict[str, Any], prefix: str, last: bool) -> None:
+    # Depth first, in order, with a stack: a deep recording would exceed Python's recursion limit. Each span id's
+    # children are drawn once, so spans that share an id cannot draw each other forever.
+    roots = children.get(None, [])
+    expanded: set[str] = set()
+    stack = [(root, "", index == len(roots) - 1) for index, root in reversed(list(enumerate(roots)))]
+    while stack:
+        span, prefix, last = stack.pop()
         model = span.get("model")
         shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
         lines.append(
             f"{prefix}{'`- ' if last else '|- '}{span['kind']}  {span['name']}{shown_model}  "
             f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
         )
-        kids = children.get(span["spanId"], [])
-        for index, child in enumerate(kids):
-            visit(child, f"{prefix}{'   ' if last else '|  '}", index == len(kids) - 1)
-
-    roots = children.get(None, [])
-    for index, root in enumerate(roots):
-        visit(root, "", index == len(roots) - 1)
+        kids = [] if span["spanId"] in expanded else children.get(span["spanId"], [])
+        expanded.add(span["spanId"])
+        below = f"{prefix}{'   ' if last else '|  '}"
+        stack.extend((child, below, index == len(kids) - 1) for index, child in reversed(list(enumerate(kids))))
     return lines
 
 
@@ -431,9 +434,15 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         with open(file, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(js_stringify(body) + "\n")
     except (OSError, ValueError) as error:
-        raise CliError(f"Could not write {file}: {error}", FAILED) from None
+        raise CliError(f"Could not write {file}: {_os_reason(error)}", FAILED) from None
     count = len(cassette["spans"])
     return f"Saved trace {trace_id} ({count} span{'' if count == 1 else 's'}) to {file}"
+
+
+def _os_reason(error: BaseException) -> str:
+    """An OS error's reason alone ("No such file or directory"), without the file name its str() repeats."""
+    reason = getattr(error, "strerror", None)
+    return reason if isinstance(reason, str) and reason else str(error)
 
 
 def inspect(args: Sequence[str]) -> str:
@@ -445,7 +454,7 @@ def inspect(args: Sequence[str]) -> str:
         with open(file, encoding="utf-8") as handle:
             text = handle.read()
     except (OSError, ValueError) as error:
-        raise CliError(f"Could not read {file}: {error}", FAILED) from None
+        raise CliError(f"Could not read {file}: {_os_reason(error)}", FAILED) from None
     try:
         value = parse_json(text)
     except ValueError as error:

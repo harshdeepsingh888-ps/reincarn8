@@ -40,7 +40,7 @@ def test_the_weather_agent_still_does_what_its_cassette_recorded() -> None:
 
 
 def test_the_fixture_names_the_cassette_after_the_test(reincarn8_cassette) -> None:
-    # The pytest plugin's fixture: tests/cassettes/<test name>.json.
+    # The pytest plugin's fixture: tests/cassettes/<test file stem>/<test name>.json.
     r8 = quiet_reincarn8()
     run = reincarn8_cassette(
         lambda: run_agent(r8, FakeOpenAI().client(), weather_api=create_fixed_weather_api()), reincarn8=r8

@@ -44,6 +44,14 @@ test("the weather agent", async () => {
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
+**Cassettes of long agents get big.** A cassette holds every call's input and
+output. An agent that sends the model its whole conversation on every turn
+records that history again in each call, so the cassette grows with the
+square of the turns: 100 turns of 2 KB messages hold about 10 MB of input.
+Send the model a window of recent messages, or keep such tests to short
+runs. Lowering `maxPayloadBytes` (`max_payload_bytes`) is no fix: a call
+whose output was cut cannot be served.
+
 A divergence stops the run at the call that diverged. That call never runs
 live, and neither does any later model, tool or retrieval call of the run:
 each throws the same `ReplayDivergenceError`, with a message that says it
@@ -87,12 +95,24 @@ With pytest, the `reincarn8_cassette` fixture is a `CassetteRunner`, with
 `path` and `name` (the test's node id). Call it as
 `reincarn8_cassette(fn, **keywords)`, or `await reincarn8_cassette.arun(fn, **keywords)`,
 with `cassette_test`'s keywords. Its cassette path is
-`cassette_path_for(test_file, test_name)`, where `test_name` is the test's
-name as pytest gives it (`request.node.name`, with its `[params]`): a
-`cassettes` directory beside the test file, and the name with each run of
-characters other than letters, digits, `_`, `.` and `-` replaced by one `_`,
-leading and trailing `_` removed, plus `.json`. So `test_b[case 1/2]` reads
-`cassettes/test_b_case_1_2.json`, and `[x]` reads `cassettes/x.json`.
+`cassette_path_for(test_file, test_name, class_name)`: a `cassettes` directory
+beside the test file, a directory named after the test file's stem, and the
+test's name as pytest gives it (`request.node.name`, with its `[params]`),
+after its classes when it has any (`TestRain.TestHeavy.test_run`), plus
+`.json`. So `tests/test_weather.py::test_rain[heavy]` reads
+`tests/cassettes/test_weather/test_rain[heavy].json`: two tests of the same
+name in two files or two classes get two cassettes.
+
+The name keeps letters, digits, `_`, `.`, `-`, `[`, `]` and `=` as they are.
+Each run of any other characters becomes one `_`, and a name longer than 100
+characters is cut to 100, for Windows' 260-character paths. When either
+changed the name, or its `[params]` part holds a capital letter (Windows and
+macOS file names ignore case), `-` and the first 8 hex digits of the SHA-256
+of the whole name follow, so names that differ only there still get different
+files: `test_b[a b]` reads `test_b[a_b]-<8 hex>.json`, apart from
+`test_b[a_b].json`, and `test_x[A]` reads `test_x[A]-<8 hex>.json`, apart from
+`test_x[a].json`. Class and test names keep their capitals without a hash.
+`cassette_file_name(name)` gives the name without `.json`.
 
 ## Check the outcome, not every detail
 
@@ -145,7 +165,17 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its `failures` has one line per failure, and its
+`allow_divergences=True`. Its message lists the divergences as
+`<kind>: <message>`; an `input_mismatch` says which call, with its step, and
+where the inputs first differ (see the divergences in
+[REPLAY.md](REPLAY.md)). The recorded calls a run never reached, because it
+stopped (raised) or ended first, are one line: `then the run stopped: the
+recording's 195 later calls were not made (from the 3rd tool "get_weather" to
+the 100th tool "get_weather"); all of them are in .failures`. Those are the
+missing calls recorded after the last call the replay made; a call it skipped
+and went on from keeps its own line. Then the message lists the first 20
+lines and says how many more there are; its `failures` has one line per
+failure, all of them, as does the report, and its
 `result` is the replay (`None` when a recorded run missed its `expect`
 checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
@@ -267,7 +297,7 @@ fields:
 | `name`, `cassette` | The test's name and its cassette path |
 | `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
-| `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
+| `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
 | `divergences` | Every divergence of the replay, with its `kind`, `region`, `name` and `message`; `[]` without a replay |
 | `failure` | The first reason the test failed, or a recorded run's error; `null` otherwise |
 

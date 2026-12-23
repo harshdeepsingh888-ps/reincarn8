@@ -87,7 +87,7 @@ async def test_a_blocked_call_fails_the_run_or_tells_the_model(on_blocked: str) 
     assert calls == ["Paris"]
     if on_blocked == "raise":
         assert not result.outcome.ok
-        assert "would run live with new input" in str(result.outcome.error)
+        assert "would run live with a new input" in str(result.outcome.error)
     else:
         assert result.outcome.ok, result.outcome.error
-        assert "get_weather would run live with new input" in result.outcome.value
+        assert '"get_weather" would run live with a new input' in result.outcome.value

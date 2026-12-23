@@ -19,6 +19,11 @@ written here is not part of the contract.
 - Every `/v1` route needs an API key. Data is scoped to the key's project.
   No request can read or write another project's data.
 - Request and response bodies are JSON in UTF-8.
+- A `/v1` response body of 16 KiB or more is gzipped when the request's
+  `Accept-Encoding` allows gzip, with `Content-Encoding: gzip`. Every
+  `/v1` response carries `Vary: Accept-Encoding`. Without `Accept-Encoding`,
+  or with `identity`, as Python's `urllib` sends, bodies are not compressed.
+  `fetch` asks for gzip and decompresses on its own.
 - IDs use the OpenTelemetry formats. A **trace ID** is 32 lowercase hex
   characters. A **span ID** is 16 lowercase hex characters. Neither may be
   all zeros.
@@ -261,7 +266,7 @@ send them with the meaning given here.
 | `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
 | `reincarn8.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
 | `reincarn8.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
-| `reincarn8.replay.from_span_id` | A replay's root span | The span it replays from (16 hex characters) |
+| `reincarn8.replay.from_span_id` | A replay's root span, unless it is a full replay | The span it replays from (16 hex characters). Absent on a full replay, which has no replay point |
 | `reincarn8.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
 | `reincarn8.replay.source_span_id` | Spans of a replay | The recorded span it was matched to |
 | `reincarn8.replay.divergence` | Spans of a replay | Why it differs from the recording: `"input_mismatch"`, `"unexpected_call"`, `"name_mismatch"` |
@@ -274,11 +279,13 @@ send them with the meaning given here.
 | `openai.usage.cache_creation.ttl_30m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 30-minute retention (OpenAI's default), a non-negative integer |
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written with a 12-hour retention, a non-negative integer |
 
-The server reads some of them. A trace whose root span has both
-`reincarn8.replay.source_trace_id` and `reincarn8.replay.from_span_id`,
-each a well-formed ID, is a replay of that trace from that span
-([`replayOf`](#trace-summary)). A malformed value is kept in the span's
-attributes and otherwise ignored; it never rejects the span. The diff pairs
+The server reads some of them. A trace whose root span has a well-formed
+`reincarn8.replay.source_trace_id` is a replay of that trace
+([`replayOf`](#trace-summary)): from the span its
+`reincarn8.replay.from_span_id` names, or, when that attribute is absent, a
+full replay. A malformed value, including a `from_span_id` that is present
+but not an ID, means no lineage; it is kept in the span's attributes and
+never rejects the span. The diff pairs
 a replay's spans with recorded ones through `reincarn8.replay.source_span_id`
 and marks served ones by `reincarn8.replay.mode`. See
 [REPLAY.md](REPLAY.md). Cost estimates read `reincarn8.replay.mode`,
@@ -511,7 +518,7 @@ traces stored before them have them too.
 | `llmSpanCount` | integer | Spans of kind `"llm"` |
 | `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off. An LLM span with a span below it that reports tokens or a cost is not counted: its usage is a [total](#usage-totals) over the calls below it, whose own usage the totals count |
 | `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
-| `replayOf` | object or null | For a replay recorded by `r8.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
+| `replayOf` | object or null | For a replay recorded by `r8.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `spanId` is `null` for a full replay, which has no replay point and serves every recorded call. `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
 ### Usage totals

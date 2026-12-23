@@ -107,13 +107,21 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
 - **Exporting:**
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
+  - once a batch has used up its 3 attempts (no answer, a network error or a 5xx), the rest of that send is dropped
+    without being tried, with one `export_failed` report, and the next send tries a single request before it retries
+    again. So a server that cannot be reached holds `r8.flush()` for one batch's retries plus one request (about
+    33 + 10 s), not one batch's retries per batch. Spans queued after the send that gave up are still tried, and
+    once the server answers, full retries resume;
+  - when the queue holds `max_queue_size` spans or `max_queue_bytes` bytes of their JSON, the oldest spans are
+    dropped to make room (reported once as `queue_full`);
   - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s;
   - `r8.stats()` returns `Stats(queued_spans, exported_spans, dropped_spans)`: spans waiting to be sent, accepted by
     the server, and given up on.
 
 Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
-`max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger` (a callable given a
+`max_queue_size` (default 10,000 spans), `max_queue_bytes` (default 64 MiB), `max_batch_size`, `max_batch_bytes`,
+`flush_interval` (seconds), `logger` (a callable given a
 `Problem(type, message, error)` for each problem inside the SDK; by default each type is logged once, as a warning,
 to the `reincarn8` logger), `transport`.
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
@@ -217,11 +225,16 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 - **`steps`:** a `ReplayStep(span_id, parent_span_id, source_span_id, name, kind, mode, status, duration_ms)` per span
   of the replay, in the order they started; `mode` is `"cached"` (served, its function not called), `"live"` or
-  `"blocked"`.
-- **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id)` each; `kind` is
-  `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call` or
-  `replay_point_not_reached`. [docs/REPLAY.md](../docs/REPLAY.md) explains each kind, with the same fields in camel
-  case as the server and the TypeScript SDK give them.
+  `"blocked"` (a tool blocked for a new input, or a call stopped at a divergence).
+- **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id, path, recorded,
+  replayed)` each; `kind` is `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call`
+  or `replay_point_not_reached`. An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
+  and where the inputs first differ; `path`, `recorded` and `replayed` hold that, and are `None` otherwise. A
+  wrapped function's input is its list of arguments, so the path starts at the argument's index.
+  [docs/REPLAY.md](../docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
+  server and the TypeScript SDK give them.
+- **Printing** a `ReplayResult`, `RecordResult` or `CassetteRun` gives a one-line summary; `to_json()` and the
+  fields have everything.
 
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
@@ -258,6 +271,8 @@ print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.a
   `divergences`, `calls`, `usage` and `duration_ms`.
 - Options: `source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`, `strategy` (`"linear"`, the
   default, or `"bisect"`) and `max_attempts` (default 8). It raises only `ReplaySetupError`, before any replay.
+- After each attempt it waits up to 30 seconds for that attempt's replay trace to be sent, so a long run's attempts
+  don't push each other's spans out of the queue.
 
 How it picks the candidates and the failure point: [docs/REPLAY.md](../docs/REPLAY.md#find-where-it-broke).
 
@@ -273,7 +288,7 @@ def test_weather_agent():
     run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
     assert "umbrella" in run.value.lower()
 
-def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/test_with_fixture.json
+def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 

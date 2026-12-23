@@ -18,11 +18,12 @@ unexpected call) fails the test. ``expect=`` adds outcome checks on what the run
 returned and which tools it called (``output_equals``, ``output_matches``,
 ``tool_called``, ``tool_not_called``, ``satisfies``). With REINCARN8_REPORT_DIR set, each run
 writes a JSON report there. With pytest, the ``reincarn8_cassette`` fixture
-names the cassette after the test: ``tests/cassettes/<test name>.json``.
+names the cassette after the test file and the test: ``tests/cassettes/<file stem>/<test name>.json``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import os
@@ -34,7 +35,9 @@ from pathlib import Path
 from typing import Any
 
 from ._json import canonical_json
+from ._replay_messages import call_label, stopped_line
 from ._replay_session import (
+    Divergence,
     RecordResult,
     ReplayBlockedError,
     ReplayDivergenceError,
@@ -42,6 +45,7 @@ from ._replay_session import (
     ReplaySetupError,
 )
 from ._serialize import UNDEFINED, to_json_value
+from ._served_ancestors import outermost_served_ancestors
 from ._tracer import Reincarn8, get_default_reincarn8
 
 RECORD_MODES = ("none", "missing", "all")
@@ -227,28 +231,11 @@ async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutco
     return failures
 
 
-#: Kinds a replay serves whole: what runs inside them is not replayed.
-_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
-
-
 def _top_level_tools(spans: list[tuple[str, str | None, str, str]]) -> list[str]:
-    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor."""
-    by_id = {span_id: (parent, kind) for span_id, parent, _, kind in spans}
-    names: list[str] = []
-    for _, parent, name, kind in spans:
-        if kind != "tool":
-            continue
-        seen: set[str] = set()
-        inside_served = False
-        while parent is not None and parent in by_id and parent not in seen:
-            seen.add(parent)
-            parent, parent_kind = by_id[parent]
-            if parent_kind in _SERVED_KINDS:
-                inside_served = True
-                break
-        if not inside_served:
-            names.append(name)
-    return names
+    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor
+    (a replay serves that one whole and never runs what is inside it). One pass over the spans."""
+    outermost = outermost_served_ancestors((span_id, parent, kind) for span_id, parent, _, kind in spans)
+    return [name for span_id, _, name, kind in spans if kind == "tool" and outermost.get(span_id) is None]
 
 
 def _recorded_outcome(result: RecordResult) -> RunOutcome:
@@ -280,6 +267,10 @@ class CassetteRun:
     record: RecordResult | None = None
     replay: ReplayResult | None = None
 
+    def __repr__(self) -> str:
+        result = f"replay={self.replay!r}" if self.replay is not None else f"record={self.record!r}"
+        return f"CassetteRun(mode={self.mode!r}, cassette_path={self.cassette_path!r}, {result})"
+
     @property
     def value(self) -> Any:
         """What the function returned."""
@@ -306,6 +297,7 @@ def _should_record(path: Path, mode: str) -> bool:
 
 
 def _write_cassette(path: Path, result: RecordResult) -> None:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     if result.cassette is None:
         raise AssertionError("the function started no trace, so there is nothing to record")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -313,6 +305,7 @@ def _write_cassette(path: Path, result: RecordResult) -> None:
 
 
 def _load_cassette(path: Path) -> dict[str, Any]:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     if not path.exists():
         raise AssertionError(
             f"no cassette at {path}: record it with REINCARN8_RECORD=missing (or all)"
@@ -352,7 +345,7 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
             "failure": failures[0] if failures else error,
         }
     replay = run.replay
-    problems = [] if allow_divergences else [f"{d.kind} ({d.region}): {d.message}" for d in replay.divergences]
+    problems = [] if allow_divergences else [_divergence_line(replay, d) for d in replay.divergences]
     thrown = _run_threw(replay)
     if thrown is not None:
         problems.insert(0, f"the run threw {_error_text(thrown)}")
@@ -363,10 +356,19 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
         "status": "failed" if problems else "passed",
         "calls": {key: replay.calls.get(key, 0) for key in ("cached", "live", "blocked")},
         "divergences": [
-            {"kind": d.kind, "region": d.region, "name": d.name, "message": d.message} for d in replay.divergences
+            _report_divergence(d) for d in replay.divergences
         ],
         "failure": problems[0] if problems else None,
     }
+
+
+def _report_divergence(divergence: Divergence) -> dict[str, Any]:
+    entry = {
+        "kind": divergence.kind, "region": divergence.region, "name": divergence.name, "message": divergence.message,
+    }
+    if divergence.path is not None:
+        entry.update(path=divergence.path, recorded=divergence.recorded, replayed=divergence.replayed)
+    return entry
 
 
 def _write_report(name: str, report: dict[str, Any]) -> None:
@@ -415,22 +417,84 @@ def _report(
     _write_report(name, report)
 
 
-def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
-    lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
+#: How many divergences a CassetteMismatch's message lists; its `failures` and the report keep them all.
+MAX_LISTED_DIVERGENCES = 20
+
+
+def _listed(lines: list[str]) -> str:
+    """The lines as a message's bullet list: the first MAX_LISTED_DIVERGENCES, then how many more there are. A run
+    that diverges early in a long recording misses every later call, and pytest prints the whole message."""
+    shown = [f"- {line}" for line in lines[:MAX_LISTED_DIVERGENCES]]
+    if len(lines) > MAX_LISTED_DIVERGENCES:
+        shown.append(f"- \u2026 and {len(lines) - MAX_LISTED_DIVERGENCES} more (all of them are in .failures)")
+    return "\n".join(shown)
+
+
+def _divergence_line(result: ReplayResult, divergence: Divergence) -> str:
+    """`kind: message`; with the region in parentheses only for a replay from a span, where it says which side of
+    the replay point the divergence is on. A full replay (a cassette test) has no replay point."""
+    if result.from_span_id is None:
+        return f"{divergence.kind}: {divergence.message}"
+    return f"{divergence.kind} ({divergence.region}): {divergence.message}"
+
+
+def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> list[str]:
+    """The divergences as the message lists them: the recorded calls a run never reached, because it stopped
+    (raised) or ended first, folded into one stopped_line. Those are the missing calls recorded after the last
+    recorded call the replay made (served or run, not one stopped at a divergence). A missing call before that
+    (one the run skipped, then went on) keeps its own line."""
+    lines = [_divergence_line(result, d) for d in result.divergences]
+    if cassette is None:
+        return lines
+    spans = {span["spanId"]: span for span in cassette.get("spans", [])}
+    made = [
+        spans[step.source_span_id]["sequence"]
+        for step in result.steps
+        if step.source_span_id in spans and step.mode != "blocked"
+    ]
+    last = max(made, default=-1)
+    trailing = [
+        index
+        for index, d in enumerate(result.divergences)
+        if d.kind == "missing_call" and d.source_span_id in spans and spans[d.source_span_id]["sequence"] > last
+    ]
+    if not trailing:
+        return lines
+    siblings: dict[tuple[Any, str, str], list[dict[str, Any]]] = {}
+    for span in sorted(spans.values(), key=lambda span: span["sequence"]):
+        siblings.setdefault((span.get("parentSpanId"), span["kind"], span["name"]), []).append(span)
+
+    def label(index: int) -> str:
+        span = spans[result.divergences[index].source_span_id]  # type: ignore[index]
+        nth = siblings[(span.get("parentSpanId"), span["kind"], span["name"])].index(span) + 1
+        return call_label(span["kind"], span["name"], nth)
+
+    folded = set(trailing)
+    shown = [line for index, line in enumerate(lines) if index not in folded]
+    shown.append(stopped_line(len(trailing), label(trailing[0]), label(trailing[-1])))
+    return shown
+
+
+def _check(
+    result: ReplayResult, allow_divergences: bool, path: Path, cassette: dict[str, Any] | None = None
+) -> None:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
+    lines = [_divergence_line(result, d) for d in result.divergences]
     if result.outcome.ok and (allow_divergences or not lines):
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
         raise result.outcome.error
+    shown = _shown_lines(result, cassette)
     thrown = _run_threw(result)
     if thrown is not None:
         first = f"the run threw {_error_text(thrown)}"
         raise CassetteMismatch(
-            f"{first}\nreplaying {path}, it led to:\n" + "\n".join(f"- {line}" for line in lines),
+            f"{first}\nreplaying {path}, it led to:\n" + _listed(shown),
             result,
             [first, *lines],
         ) from thrown
     raise CassetteMismatch(
-        "the replay did not follow the cassette:\n" + "\n".join(f"- {line}" for line in lines), result, lines
+        "the replay did not follow the cassette:\n" + _listed(shown), result, lines
     )
 
 
@@ -447,6 +511,7 @@ def cassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
@@ -462,9 +527,8 @@ def cassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     try:
-        result = reincarn8.replay(
-            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
-        )
+        cassette = _load_cassette(path)
+        result = reincarn8.replay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
@@ -473,7 +537,7 @@ def cassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path)
+    _check(result, allow_divergences, path, cassette)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
@@ -492,6 +556,7 @@ async def acassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """cassette_test() for an async function."""
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
@@ -509,9 +574,8 @@ async def acassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     try:
-        result = await reincarn8.areplay(
-            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
-        )
+        cassette = _load_cassette(path)
+        result = await reincarn8.areplay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
@@ -520,7 +584,7 @@ async def acassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path)
+    _check(result, allow_divergences, path, cassette)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
@@ -535,17 +599,45 @@ class CassetteRunner:
         self.name = name
 
     def __call__(self, fn: Callable[[], Any], **options: Any) -> CassetteRun:
+        __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
         return cassette_test(fn, options.pop("cassette", self.path), name=options.pop("name", self.name), **options)
 
     async def arun(self, fn: Callable[[], Any], **options: Any) -> CassetteRun:
+        __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
         return await acassette_test(
             fn, options.pop("cassette", self.path), name=options.pop("name", self.name), **options
         )
 
 
-def cassette_path_for(test_file: str | os.PathLike[str], test_name: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", test_name).strip("_")
-    return Path(test_file).parent / "cassettes" / f"{safe}.json"
+#: Characters a cassette's file name keeps as they are; any other run of characters becomes one "_".
+_CASSETTE_NAME_REPLACED = re.compile(r"[^A-Za-z0-9_.\-\[\]=]+")
+#: The longest a cassette's file name gets before its hash, for Windows' 260-character paths.
+MAX_CASSETTE_NAME = 100
+
+
+def cassette_file_name(name: str) -> str:
+    """A test's name as a file name (without ".json"): letters, digits, "_", ".", "-", "[", "]" and "=" kept, so
+    `test_x[celsius]` stays readable; any other run of characters replaced by "_", and the name cut to
+    MAX_CASSETTE_NAME characters. When either changed it, or its `[params]` part holds a capital letter, "-" and the
+    first 8 hex digits of the SHA-256 of the whole name follow, so names that differ only in replaced or cut
+    characters, or in the case of their params (which Windows and macOS file names ignore), get different files."""
+    safe = _CASSETTE_NAME_REPLACED.sub("_", name)[:MAX_CASSETTE_NAME]
+    bracket = name.find("[")
+    if safe != name or (bracket >= 0 and any("A" <= c <= "Z" for c in name[bracket:])):
+        digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+        safe = f"{safe or 'cassette'}-{digest}"
+    return safe or "cassette"
+
+
+def cassette_path_for(
+    test_file: str | os.PathLike[str], test_name: str, class_name: str | None = None
+) -> Path:
+    """Where the reincarn8_cassette fixture keeps a test's cassette: `cassettes/<test file stem>/` beside the test
+    file, then the test's name (with its class, `TestWeather.test_rain`, and its `[params]`), as cassette_file_name
+    writes it, plus ".json". The file's stem and the class keep two tests of the same name apart."""
+    test_file = Path(test_file)
+    name = f"{class_name}.{test_name}" if class_name else test_name
+    return test_file.parent / "cassettes" / test_file.stem / f"{cassette_file_name(name)}.json"
 
 
 try:  # The pytest plugin, registered by the package's pytest11 entry point.
@@ -553,8 +645,11 @@ try:  # The pytest plugin, registered by the package's pytest11 entry point.
 
     @pytest.fixture
     def reincarn8_cassette(request: Any) -> CassetteRunner:
-        """cassette_test, with the cassette at tests/cassettes/<test name>.json beside the test file."""
-        return CassetteRunner(cassette_path_for(request.path, request.node.name), request.node.nodeid)
+        """cassette_test, with the cassette at cassettes/<test file stem>/<Class.>test name.json beside the test
+        file (see cassette_path_for)."""
+        classes = [node.name for node in request.node.listchain() if isinstance(node, pytest.Class)]
+        path = cassette_path_for(request.path, request.node.name, ".".join(classes) or None)
+        return CassetteRunner(path, request.node.nodeid)
 
 except ImportError:  # pragma: no cover - pytest is optional
     pass
@@ -568,6 +663,7 @@ __all__ = [
     "OutcomeMatcher",
     "RunOutcome",
     "acassette_test",
+    "cassette_file_name",
     "cassette_path_for",
     "cassette_test",
     "output_equals",

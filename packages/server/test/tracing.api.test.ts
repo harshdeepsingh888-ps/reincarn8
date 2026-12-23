@@ -1545,13 +1545,14 @@ function lineage(source: string, fromSpan = FROM_SPAN): Record<string, unknown> 
   };
 }
 
-test("a replay's root attributes become replayOf; malformed ones are kept but ignored", async (t) => {
+test("a replay's root attributes become replayOf, a full replay's with spanId null; malformed ones are kept but ignored", async (t) => {
   const api = await startApi(t);
   const response = await api.postSpans({
     spans: [
       replayRoot(T1, 1, lineage(SOURCE)),
       replayRoot(T2, 2, lineage("NOT-A-TRACE-ID")),
       replayRoot(T3, 3, lineage(SOURCE, "short")),
+      // A full replay: no from_span_id.
       replayRoot(T4, 4, { "reincarn8.replay.source_trace_id": SOURCE }),
       replayRoot(T5, 5, lineage("AB".repeat(16))),
     ],
@@ -1567,7 +1568,7 @@ test("a replay's root attributes become replayOf; malformed ones are kept but ig
     list.traces.map((trace) => [trace.traceId, trace.replayOf]),
     [
       [T5, null],
-      [T4, null],
+      [T4, { traceId: SOURCE, spanId: null }],
       [T3, null],
       [T2, null],
       [T1, { traceId: SOURCE, spanId: FROM_SPAN }],
@@ -1588,23 +1589,25 @@ test("replayOf= lists only replays of that trace, and its cursor is bound to it"
       replayRoot(T2, 2, lineage(OTHER_SOURCE)),
       replayRoot(T3, 3, lineage(SOURCE)),
       replayRoot(T4, 4, {}),
+      // A full replay of SOURCE.
+      replayRoot(T5, 5, { "reincarn8.replay.source_trace_id": SOURCE, "reincarn8.replay.mode": "live" }),
       replayRoot(T7, 7, lineage(SOURCE)),
     ],
   });
 
-  assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${SOURCE}`)), [T7, T3, T1]);
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${SOURCE}`)), [T7, T5, T3, T1]);
   assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${OTHER_SOURCE}`)), [T2]);
   assert.deepEqual(traceIds(await api.send(`/v1/traces?replayOf=${"9".repeat(32)}`)), []);
   // Empty means no filter, like status= and q=.
-  assert.equal(traceIds(await api.send("/v1/traces?replayOf=")).length, 5);
+  assert.equal(traceIds(await api.send("/v1/traces?replayOf=")).length, 6);
 
-  const first = (await api.send(`/v1/traces?limit=2&replayOf=${SOURCE}`)).body as TracePageBody;
-  assert.deepEqual(first.traces.map((trace) => trace.traceId), [T7, T3]);
+  const first = (await api.send(`/v1/traces?limit=3&replayOf=${SOURCE}`)).body as TracePageBody;
+  assert.deepEqual(first.traces.map((trace) => trace.traceId), [T7, T5, T3]);
   const cursor = first.nextCursor ?? "";
-  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=2&replayOf=${SOURCE}&cursor=${cursor}`)), [T1]);
+  assert.deepEqual(traceIds(await api.send(`/v1/traces?limit=3&replayOf=${SOURCE}&cursor=${cursor}`)), [T1]);
 
   for (const query of ["", `replayOf=${OTHER_SOURCE}`, `replayOf=${SOURCE}&status=ok`]) {
-    const response = await api.send(`/v1/traces?limit=2&${query}&cursor=${cursor}`);
+    const response = await api.send(`/v1/traces?limit=3&${query}&cursor=${cursor}`);
     assert.equal(response.status, 400, query);
     assert.match((response.body as { error: { message: string } }).error.message, /replayOf/);
   }
