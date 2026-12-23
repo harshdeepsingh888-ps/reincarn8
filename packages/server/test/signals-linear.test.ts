@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { failureOutline, failurePoint, terminalFailures, type FailurePointSpan } from "../src/modules/tracing/failure-point";
 import { providerErrorGroups, traceSignals, type ProviderFailure, type SignalSpan } from "../src/modules/tracing/signals";
 import type { SpanError, SpanId } from "../src/modules/tracing/types";
+import { MAX_SCALING_RATIO, STRICT_PERF, scaling } from "./helpers/scaling";
 
 /*
  * failure-point.ts's recovered check and signals.ts's provider-error retries
@@ -196,13 +197,19 @@ test("on 2,000 random traces, the rewritten failure point and provider-error ret
   }
 });
 
-// The old code took about 3 s on this trace, 4.3× more per doubling. The
-// bound catches the quadratic coming back without failing on a slow CI
-// runner; the strict bound is for a quiet machine: REINCARN8_PERF=1 holds it.
-const strictPerf = process.env.REINCARN8_PERF === "1";
-const boundMs = strictPerf ? 200 : 1000;
+// The old code took about 3 s at 12,000 spans, 4.3× more per doubling. How
+// the time grows from 6,000 to 24,000 spans catches the quadratic coming
+// back without failing on a loaded machine (helpers/scaling.ts): the old
+// code gave a ratio near 30 there; 3,000 to 12,000 left too little margin
+// (11). The absolute bound, 12,000 spans in under 200 ms, is for a quiet
+// machine: REINCARN8_PERF=1 holds it.
 
-test(`a flat trace of 12,000 spans, half of them retried failures: failure point and signals in under ${boundMs} ms${strictPerf ? " (REINCARN8_PERF=1)" : " (200 ms with REINCARN8_PERF=1)"}`, () => {
+/**
+ * A flat trace of `n` spans: pairs of a tool call that failed, then its
+ * retry, which recovers it; every tenth an LLM call failing on 429,
+ * retried, and the last one not: the run ends on it.
+ */
+function retriedTrace(n: number): SignalSpan[] {
   const spans: SignalSpan[] = [];
   const root: SignalSpan = {
     spanId: id(1), parentSpanId: null, sequence: 0, name: "agent", kind: "agent", status: "error",
@@ -210,10 +217,8 @@ test(`a flat trace of 12,000 spans, half of them retried failures: failure point
     inputKey: null, malformedArguments: false, turnLimitReported: false,
   };
   spans.push(root);
-  for (let index = 1; index < 12_000; index += 1) {
-    // Pairs: a tool call that failed, then its retry, which recovers it; every
-    // tenth an LLM call failing on 429, retried, and the last one not: the run ends on it.
-    const llm = index % 10 === 0 || index === 11_999;
+  for (let index = 1; index < n; index += 1) {
+    const llm = index % 10 === 0 || index === n - 1;
     const failed = llm || index % 2 === 1;
     spans.push({
       spanId: id(index + 1), parentSpanId: root.spanId, sequence: index, name: llm ? "chat" : "read",
@@ -223,13 +228,31 @@ test(`a flat trace of 12,000 spans, half of them retried failures: failure point
       inputKey: null, malformedArguments: false, turnLimitReported: false,
     });
   }
-  const started = performance.now();
-  const outline = failureOutline(spans);
-  const signals = traceSignals(spans);
-  const elapsed = performance.now() - started;
+  return spans;
+}
+
+test(`a flat trace, half of it retried failures: failure point and signals grow linearly${STRICT_PERF ? ", 12,000 spans in under 200 ms" : ""}`, async (t) => {
+  const traces = new Map([6000, 12_000, 24_000].map((n) => [n, retriedTrace(n)]));
+  const analyse = (n: number) => {
+    const spans = traces.get(n) as SignalSpan[];
+    return { outline: failureOutline(spans), signals: traceSignals(spans) };
+  };
+  const { outline, signals } = analyse(12_000);
   assert.ok(outline.recoveredSpanIds.length > 5000);
   assert.equal(outline.failureSpanId, id(12_000));
   const provider = signals.find((signal) => signal.kind === "provider_error");
   assert.match(provider?.message ?? "", /after 1199 retries/);
-  assert.ok(elapsed < boundMs, `${elapsed.toFixed(1)} ms`);
+
+  const measured = await scaling(6000, analyse);
+  t.diagnostic(measured.text);
+  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  if (STRICT_PERF) {
+    let best = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < 3; round += 1) {
+      const started = performance.now();
+      analyse(12_000);
+      best = Math.min(best, performance.now() - started);
+    }
+    assert.ok(best < 200, `12,000 spans: ${best.toFixed(1)} ms`);
+  }
 });

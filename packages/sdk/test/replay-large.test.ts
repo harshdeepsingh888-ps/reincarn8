@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { performance } from "node:perf_hooks";
 import { test } from "node:test";
 
 import { failurePoint } from "../src/replay/failure-point";
@@ -9,6 +8,7 @@ import { missingCall, siblingPositions, type SourceNode } from "../src/replay/se
 import type { Cassette, CassetteSpan, ReplayStep } from "../src/replay/types";
 import type { Reincarn8 } from "../src/types";
 import { toCassette } from "./helpers/cassette";
+import { MAX_SCALING_RATIO, STRICT_PERF, scaling } from "./helpers/scaling";
 import { createTestTrace } from "./helpers/test-trace";
 
 /*
@@ -19,8 +19,11 @@ import { createTestTrace } from "./helpers/test-trace";
  *   filtered and sorted a node's siblings for every missed call;
  * - findBreak's default candidates and top-level tool calls
  *   (find-break.ts), which walked every span's ancestors.
- * Then bounds: a 10,000-step replay that diverges at step 3, and a
- * 3,000-deep recording's candidates.
+ * Then how they grow (helpers/scaling.ts): a replay that diverges at step
+ * 3, at 2,500 and 10,000 steps, and a recording's candidates at 750 and
+ * 3,000 deep, each at most MAX_SCALING_RATIO slower at 4n than at n. With
+ * REINCARN8_PERF=1, on a quiet machine, also the absolute bounds: 1 s and
+ * 200 ms at the larger size.
  */
 
 /** A small, seeded generator, so a failure names the seed that made it. */
@@ -232,9 +235,10 @@ test("on 500 generated recordings, findBreak's candidates and top-level tool cal
   }
 });
 
-test("a 3,000-deep recording's findBreak candidates in under 200 ms", () => {
+/** One chain of `n` spans, each failed with the one below: the failure point is the deepest. */
+function deepChain(n: number): CassetteSpan[] {
   const spans: CassetteSpan[] = [];
-  for (let index = 0; index < 3000; index += 1) {
+  for (let index = 0; index < n; index += 1) {
     spans.push({
       spanId: id(index + 1),
       parentSpanId: index === 0 ? null : id(index),
@@ -244,15 +248,24 @@ test("a 3,000-deep recording's findBreak candidates in under 200 ms", () => {
       // Each level failed with the one below: the failure point is the deepest.
       status: "error",
       startTime: time(index),
-      endTime: time(10_000 - index),
+      endTime: time(4 * n - index),
       error: { type: "Error", message: "boom" },
     } as unknown as CassetteSpan);
   }
-  const started = performance.now();
-  const result = defaultCandidates(replayableSpans(asCassette(spans)));
-  const elapsed = performance.now() - started;
-  assert.equal(result.candidates.at(-1)?.spanId, id(3000));
-  assert.ok(elapsed < 200, `${elapsed.toFixed(1)} ms`);
+  return spans;
+}
+
+test(`a deep recording's findBreak candidates grow linearly with its depth${STRICT_PERF ? ", 3,000 deep in under 200 ms" : ""}`, async (t) => {
+  const chains = new Map([750, 3000].map((n) => [n, asCassette(deepChain(n))]));
+  const candidates = (n: number) => defaultCandidates(replayableSpans(chains.get(n) as Cassette));
+  assert.equal(candidates(3000).candidates.at(-1)?.spanId, id(3000));
+
+  const measured = await scaling(750, candidates);
+  t.diagnostic(measured.text);
+  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  if (STRICT_PERF) {
+    assert.ok(measured.large < 200, measured.text);
+  }
 });
 
 /** A flat agent of `n` lookup tools; `changed` gives the step whose input differs. */
@@ -267,18 +280,27 @@ function lookupAgent(at: Reincarn8, n: number, changed = -1) {
     });
 }
 
-test("a 10,000-step replay that diverges at step 3 finishes in under 1 s, with every missed call reported", async () => {
+async function recordLookups(n: number): Promise<Cassette> {
+  const recording = createTestTrace({ maxQueueSize: 4 * n });
+  await lookupAgent(recording.at, n)();
+  return toCassette(await recording.sent());
+}
+
+test(`a replay that diverges at step 3 grows linearly with the recording, every missed call reported${STRICT_PERF ? "; 10,000 steps in under 1 s" : ""}`, async (t) => {
   const steps = 10_000;
-  const recording = createTestTrace();
-  await lookupAgent(recording.at, steps)();
-  const cassette = toCassette(await recording.sent());
+  const cassettes = new Map<number, Cassette>();
+  for (const n of [steps / 4, steps]) {
+    cassettes.set(n, await recordLookups(n));
+  }
+  const replay = async (n: number) => {
+    const { at } = createTestTrace({ maxQueueSize: 5 * n });
+    return at.replay({ cassette: cassettes.get(n) as Cassette }, lookupAgent(at, n, 2));
+  };
+  const cassette = cassettes.get(steps) as Cassette;
   const lookups = cassette.spans.filter((span) => span.name === "lookup");
   assert.equal(lookups.length, steps);
 
-  const { at } = createTestTrace({ maxQueueSize: 50_000 });
-  const started = performance.now();
-  const result = await at.replay({ cassette }, lookupAgent(at, steps, 2));
-  const elapsed = performance.now() - started;
+  const result = await replay(steps);
 
   assert.equal(result.outcome.ok, false);
   const missing = result.divergences.filter((divergence) => divergence.kind === "missing_call");
@@ -286,5 +308,11 @@ test("a 10,000-step replay that diverges at step 3 finishes in under 1 s, with e
   assert.equal(missing.length, steps - 3);
   assert.equal(missing.at(-1)?.sourceSpanId, lookups.at(-1)?.spanId);
   assert.match(missing.at(-1)?.message ?? "", /\(10000th\)|10000/);
-  assert.ok(elapsed < 1000, `${elapsed.toFixed(1)} ms`);
+
+  const measured = await scaling(steps / 4, replay);
+  t.diagnostic(measured.text);
+  assert.ok(measured.ratio <= MAX_SCALING_RATIO, measured.text);
+  if (STRICT_PERF) {
+    assert.ok(measured.large < 1000, measured.text);
+  }
 });
