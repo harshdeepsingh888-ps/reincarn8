@@ -15,6 +15,14 @@ export function runSummary(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): string[] {
+  if (stats.exportedSpans === 0) {
+    // No link to a trace the server never got.
+    return [
+      `Trace ID: ${traceId} (0 spans sent, ${stats.droppedSpans} dropped)`,
+      "",
+      `Nothing reached the server at ${serverUrl(env)}. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?`,
+    ];
+  }
   return [
     `Trace ID: ${traceId} (${stats.exportedSpans} spans sent, ${stats.droppedSpans} dropped)`,
     "",

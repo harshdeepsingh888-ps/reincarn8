@@ -92,7 +92,8 @@ repository root.
 
    On its first start it prints an API key **once**, on the line
    `Reincarn8: your first API key (shown once, save it now): at_...`, and on the next line a link that
-   opens the viewer already connected. Only the key's hash is stored, so copy it now. Then add it to
+   opens the viewer already connected. (Without the build from step 3, the server says so: run
+   `npm run build`, then restart it.) Only the key's hash is stored, so copy it now. Then add it to
    `.env`:
 
    ```bash

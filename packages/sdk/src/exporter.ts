@@ -352,7 +352,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
           report(
             "export_failed",
             `Could not send spans to ${config.endpoint} as the process exited (${outcome.problem}); ` +
-              `the ${count} span(s) still queued were dropped`,
+              `the ${count} span(s) still queued were dropped.${unreachable(outcome.problem)}`,
           );
           return;
         }
@@ -360,7 +360,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         report(
           "export_failed",
           `Could not send ${batch.length} span(s) to ${config.endpoint} after ` +
-            `${MAX_ATTEMPTS} attempts (${outcome.problem}); they were dropped`,
+            `${MAX_ATTEMPTS} attempts (${outcome.problem}); they were dropped.${unreachable(outcome.problem)}`,
         );
         return;
     }
@@ -477,4 +477,12 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       return { queuedSpans: queue.length, exportedSpans: exported, droppedSpans: dropped };
     },
   };
+}
+
+/**
+ * The hint for a send that got no HTTP answer at all (the server is down,
+ * or REINCARN8_BASE_URL points elsewhere); nothing for an HTTP error.
+ */
+function unreachable(problem: string): string {
+  return problem.startsWith("HTTP ") ? "" : " Is the server running? Is REINCARN8_BASE_URL right?";
 }

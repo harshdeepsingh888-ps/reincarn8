@@ -225,7 +225,7 @@ test("429 honors Retry-After in seconds or as a date, capped at 30 s", async () 
 });
 
 test("after 3 failed attempts the batch is dropped and reported", async () => {
-  const { exporter, clock, transport, problems } = setup();
+  const { exporter, clock, transport, problems, messages } = setup();
   transport.fallback = reply(500, "boom");
 
   exporter.enqueue(span("doomed"));
@@ -237,6 +237,21 @@ test("after 3 failed attempts the batch is dropped and reported", async () => {
   assert.equal(transport.requests.length, 3);
   assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 2 });
   assert.deepEqual(problems, ["export_failed"]);
+  // The server answered: no hint that it is down.
+  assert.doesNotMatch(messages[0] ?? "", /Is the server running/);
+});
+
+test("a server that never answers: the message asks whether it is running", async () => {
+  const { exporter, clock, transport, problems, messages } = setup();
+  transport.fallback = new TypeError("fetch failed");
+
+  exporter.enqueue(span("lost"));
+  const flushed = exporter.flush();
+  await clock.advance(60_000);
+  await flushed;
+
+  assert.deepEqual(problems, ["export_failed"]);
+  assert.match(messages[0] ?? "", /they were dropped\. Is the server running\? Is REINCARN8_BASE_URL right\?$/);
 });
 
 test("400 is not retried: the batch is dropped with the server's message, later spans still go", async () => {
