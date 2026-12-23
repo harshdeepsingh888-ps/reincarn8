@@ -119,6 +119,9 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages and bet
 - **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
   its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
   a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.
+  Its body is the served value as the API's JSON, read as the live response reads it: `read()`, `text()`, `json()`,
+  and `iter_bytes()`, `iter_text()` and `iter_lines()` (awaitable, and async iterators, from an async client). A
+  served stream has no body: reading or iterating it raises `TypeError`; iterate `parse()` instead.
 - **Structured outputs:** `chat.completions.parse`, `beta.chat.completions.parse` and `responses.parse`, sync, async
   and through `with_raw_response`, are recorded as `create` is. The input is the request body sent, with the
   `response_format` or `text_format` class as its JSON schema; the output is what `create` records for the same
@@ -189,7 +192,9 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
   When that type is a built-in exception (`ValueError`, `KeyError`, `TimeoutError`), the error is also an instance of
   it, so `except ValueError` catches it in a replay as it did live.
   A failed API call's HTTP status is recorded too, and set again as `status_code` and `status`, so a retry policy
-  that reads it (a 400 is not retried, a 429 is) decides as it did live.
+  that reads it (a 400 is not retried, a 429 is) decides as it did live. `is_replayed_error(error)` tells such an
+  error apart from your code's own errors and from the replay's (`ReplayDivergenceError`, `ReplayBlockedError`,
+  `ReplaySetupError`).
 - **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
   decorated functions or LLM wrappers.
 
