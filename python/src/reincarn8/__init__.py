@@ -8,6 +8,7 @@
         ...
 """
 
+from ._agno import AgnoRunError, agno_tool_hook, raise_agno_error
 from ._crewai import trace_crewai_tools, wrap_crewai_llm
 from ._exporter import Response, Stats
 from ._find_break import FindBreakAttempt, FindBreakFound, FindBreakResult, FindBreakSkipped, FindBreakStep
@@ -33,6 +34,7 @@ __version__ = SDK_VERSION
 
 __all__ = [
     "SDK_VERSION",
+    "AgnoRunError",
     "ClaudeAgentReplayError",
     "Divergence",
     "FindBreakAttempt",
@@ -54,6 +56,8 @@ __all__ = [
     "SpanHandle",
     "Stats",
     "__version__",
+    "agno_tool_hook",
+    "raise_agno_error",
     "trace_claude_agent",
     "trace_crewai_tools",
     "trace_langchain_tools",

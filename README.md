@@ -420,6 +420,10 @@ with its function tool traced.
 [CrewAI](https://www.crewai.com) agents record and replay through `wrap_crewai_llm` and
 `trace_crewai_tools`, or export CrewAI's own traces over OTLP: see [docs/CREWAI.md](docs/CREWAI.md).
 
+[Agno](https://www.agno.com) agents record and replay with their model clients wrapped
+by `wrap_openai` or `wrap_anthropic` and `agno_tool_hook()` in their `tool_hooks`: see
+[docs/AGNO.md](docs/AGNO.md).
+
 Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
