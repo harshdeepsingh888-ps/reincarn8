@@ -435,6 +435,10 @@ def _verdict(
     thrown = _run_threw(replay) or (_threw_itself(replay) if outcome else None)
     if thrown is not None:
         problems.insert(0, f"the run threw {_error_text(thrown)}")
+    elif not replay.outcome.ok and not problems:
+        # A run that fails as its recording did: the test fails with the run's error, worded as cassetteTest's
+        # report words it.
+        problems.append(f"the run threw {_error_text(replay.outcome.error)}")
     elif not replay.outcome.ok:
         problems.append(_error_text(replay.outcome.error))
     problems.extend(failures)
