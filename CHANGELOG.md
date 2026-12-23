@@ -178,7 +178,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- **Make this a test** gives Python the cassette path the `reincarn8_cassette` fixture reads since #140, `tests/cassettes/<test file stem>/<test name>.json`. Its `pull` command wrote `tests/cassettes/<test name>.json`, so the generated test found no cassette. (#PR)
+- **Make this a test** gives Python the cassette path the `reincarn8_cassette` fixture reads since #140, `tests/cassettes/<test file stem>/<test name>.json`. Its `pull` command wrote `tests/cassettes/<test name>.json`, so the generated test found no cassette. (#144)
 - **Replay from here** gave TypeScript code that did not parse as pasted (`() => /* call your agent's entry point */,`). It now calls `runAgent()` under a TODO line, as the Python code and the cassette test do. (#116)
 - **Make this a test** makes tests that pass. Its output check now applies only to text the run returned: `outputMatches` of the first line, and never `outputEquals` of a whole value, which can hold a trace id that changes every run. A run whose output was set with `setOutput` gets `compareOutput: true` in TypeScript and a `satisfies` stub instead. The Python test makes a `Reincarn8(enabled=False)` and passes it to the fixture: before, pytest failed with "cassette_test needs a Reincarn8". The pull command runs the CLI from a clone of Reincarn8 (`node <reincarn8>/packages/cli/bin/reincarn8.js pull`), and the dialog says how to get the CLI and the Python package while they are not on npm or PyPI. (#104)
 - Connect no longer blames CORS when the served viewer is pointed at another server; it says the CSP blocks it. (#4)
