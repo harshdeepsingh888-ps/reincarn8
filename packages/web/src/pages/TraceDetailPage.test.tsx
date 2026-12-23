@@ -375,7 +375,7 @@ describe("the trace detail page", () => {
     }
   });
 
-  test("a span 2,000 levels deep keeps room for its name: the indent stops at 24 levels, and a marker gives its depth", async () => {
+  test("a span 2,000 levels deep keeps room for its name: the indent stops at 4 levels, and a marker in it gives its depth", async () => {
     const restoreScrolling = fakeTreeScrolling();
     try {
       const id = (index: number) => (0x1000 + index).toString(16).padStart(16, "0");
@@ -417,9 +417,9 @@ describe("the trace detail page", () => {
       });
       expect(deepest).toHaveAttribute("aria-level", "2000");
       const cell = deepest.firstElementChild as HTMLElement;
-      expect(cell.style.paddingLeft).toBe("340px");
+      expect(cell.style.paddingLeft).toBe("60px");
       expect(cell).toHaveTextContent("step 1999");
-      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("depth 1,999");
+      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("↳1,999");
     } finally {
       restoreScrolling();
     }
@@ -430,7 +430,7 @@ describe("the trace detail page", () => {
     const tree = await screen.findByRole("tree", { name: "Spans" });
     for (const item of within(tree).getAllByRole("treeitem")) {
       const depth = Number(item.getAttribute("aria-level")) - 1;
-      expect((item.firstElementChild as HTMLElement).style.paddingLeft).toBe(`${4 + depth * 14}px`);
+      expect((item.firstElementChild as HTMLElement).style.paddingLeft).toBe(`${4 + Math.min(depth, 4) * 14}px`);
       expect(item.querySelector("[data-depth-marker]")).toBeNull();
     }
   });

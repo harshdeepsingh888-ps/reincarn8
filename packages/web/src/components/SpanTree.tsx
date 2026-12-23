@@ -172,7 +172,7 @@ export function SpanTree({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex border-b border-gray-200 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        <div className="w-[45%] shrink-0 px-2 py-1">Span</div>
+        <div className="w-[max(45%,min(340px,70%))] shrink-0 px-2 py-1">Span</div>
         <div className="relative flex-1 py-1" aria-hidden="true">
           {ticks.map((tick, index) => (
             <span
@@ -299,7 +299,7 @@ function SpanTreeRow({
       }`}
     >
       <div
-        className="flex w-[45%] shrink-0 items-center gap-1.5 pr-2"
+        className="relative flex w-[max(45%,min(340px,70%))] shrink-0 items-center gap-1.5 pr-2"
         style={{ paddingLeft: indentPx(depth) }}
       >
         {row.hasChildren ? (

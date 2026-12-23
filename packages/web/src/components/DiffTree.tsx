@@ -279,7 +279,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
+      <div className="relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
         {visible.hasChildren ? (
           <button
             type="button"
@@ -372,7 +372,7 @@ function NotRunRow({
         active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(visible.depth) }}>
+      <div className="relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(visible.depth) }}>
         <button
           type="button"
           tabIndex={-1}

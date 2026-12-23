@@ -1,12 +1,13 @@
 /**
  * How far a tree row is indented: INDENT_PX a level, up to MAX_INDENT_DEPTH
- * levels. Past that, every row is indented the same and shows its depth in a
- * marker (DepthMarker), so it keeps room for its name: uncapped, a row 2,000
- * levels deep was padded 28,000 px and showed nothing. aria-level keeps the
- * true depth.
+ * levels (60 px). Past that, every row is indented the same, and a marker in
+ * the indent (DepthMarker) gives its depth, so the name always keeps its room:
+ * uncapped, a row 2,000 levels deep was padded 28,000 px and showed nothing,
+ * and at 1024 px wide the trace page's Span column has room for about 60 px of
+ * indent beside a 120 px name. aria-level keeps the true depth.
  */
 export const INDENT_PX = 14;
-export const MAX_INDENT_DEPTH = 24;
+export const MAX_INDENT_DEPTH = 4;
 
 /** The row's left padding, in px, for a depth counted from 0. */
 export function indentPx(depth: number): number {

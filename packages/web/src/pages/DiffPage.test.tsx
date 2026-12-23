@@ -492,7 +492,7 @@ describe("the diff page", () => {
     expect(within(tree()).getAllByRole("treeitem").length).toBeLessThan(60);
   });
 
-  test("a row 300 levels deep keeps room for its name: the indent stops at 24 levels, and a marker gives its depth", async () => {
+  test("a row 300 levels deep keeps room for its name: the indent stops at 4 levels, and a marker in it gives its depth", async () => {
     const restoreScrolling = fakeTreeScrolling();
     try {
       const user = userEvent.setup();
@@ -506,7 +506,7 @@ describe("the diff page", () => {
       });
 
       const shallow = within(await screen.findByRole("tree", { name: "Aligned spans" })).getAllByRole("treeitem");
-      for (const item of shallow.filter((element) => Number(element.getAttribute("aria-level")) <= 25)) {
+      for (const item of shallow.filter((element) => Number(element.getAttribute("aria-level")) <= 5)) {
         const depth = Number(item.getAttribute("aria-level")) - 1;
         expect((item.firstElementChild as HTMLElement).style.paddingLeft).toBe(`${4 + depth * 14}px`);
         expect(item.querySelector("[data-depth-marker]")).toBeNull();
@@ -520,9 +520,9 @@ describe("the diff page", () => {
       });
       expect(deepest).toHaveAttribute("aria-level", "301");
       const cell = deepest.firstElementChild as HTMLElement;
-      expect(cell.style.paddingLeft).toBe("340px");
+      expect(cell.style.paddingLeft).toBe("60px");
       expect(cell).toHaveTextContent("step-300");
-      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("depth 300");
+      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("↳300");
     } finally {
       restoreScrolling();
     }
