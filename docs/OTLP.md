@@ -156,8 +156,9 @@ registerTelemetry(new OpenTelemetry());
 ```
 
 Every call then exports spans, with or without a per-call option. The per-call `telemetry` option (AI SDK 7's name
-for `experimental_telemetry`, which still works but is deprecated) still decides what content goes in them:
-`telemetry: { recordInputs: false, recordOutputs: false }` leaves prompts and responses out.
+for `experimental_telemetry`, which still works but is deprecated) now only narrows that:
+`telemetry: { isEnabled: false }` leaves a call out, and `telemetry: { recordInputs: false, recordOutputs: false }`
+leaves its prompts and responses out of the spans.
 
 The spans follow the OpenTelemetry GenAI conventions (instrumentation scope `gen_ai`, no `ai.*` attributes). Each call
 becomes a trace of:
