@@ -184,16 +184,18 @@ its binaries are compared by length only.
 An `input_mismatch` message names the call and the first difference:
 
 ```text
-The 3rd llm "chat.completions.create" call (step 5 of 200, recorded span ad5d47209986c30c) has another input than the recording: at [1][0].content, recorded "You are a helper" vs now "You are a careful helper" (+2 more differences)
+The llm "chat gpt-4o-mini" call (step 1 of 1, recorded span 0019fca25eb2dcca) has another input than the recording: at messages[0].content, recorded "You are a helper" vs now "You are a careful helper" (+1 more difference)
 ```
 
-- **Which call:** "the 3rd" is its place among its parent's calls of that kind and name, left out for the first or
-  only one. "Step 5 of 200" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
+- **Which call:** its place among its parent's calls of that kind and name ("the 3rd llm …"), left out for the first or
+  only one, as here. "Step 1 of 1" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
   included, in the order they started (agent and function spans are not counted, and have no step).
 - **Where:** the first JSON path where the two inputs differ, walking object keys in canonical order (by UTF-16 code
-  units) and array indices. A wrapped function's input is its list of arguments, so the path starts at the
-  argument's index (`[0]` is the first argument; above, `[1][0].content` is the `content` of the second argument's
-  first element). `at the top level` means the whole input differs, and `(absent)`
+  units) and array indices. An LLM call traced by `wrapOpenAI` or `wrapAnthropic` (`wrap_openai`, `wrap_anthropic`)
+  has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
+  first message's content, the system prompt (the other difference is its `temperature`). A function wrapped with
+  `r8.wrap` has its list of arguments as its input, so the path starts at the argument's index (`[0]` is the first
+  argument). `at the top level` means the whole input differs, and `(absent)`
   means a key or element only the other side has. Each side is the value's canonical JSON, the text the input hash
   is taken of, cut to 120 code points with `…` appended when cut. `(+N more differences)` counts the other places
   the inputs differ.
