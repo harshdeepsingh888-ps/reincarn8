@@ -136,6 +136,21 @@ the region of the recorded span: `after` when it was recorded after the
 point, `before` otherwise. A test that replays a recording should fail on
 `before` and `point` divergences only.
 
+**After a divergence throws, the replay stops making calls.** Every later
+`llm`, `tool` or `retrieval` call in that replay throws `ReplayDivergenceError`
+too, with the first divergence as its `divergence` and a message that says
+the call was not run (`llm "chat" was not run: the replay already
+diverged at llm "chat" (…)`). It is not served, not run, matched to no
+recording and adds no divergence; its span has `reincarn8.replay.mode`
+`"blocked"` and `reincarn8.replay.blocked_reason` `"after_divergence"`.
+`agent` and `function` spans still run. Without this, a retry of the call
+that diverged (a framework's, such as CrewAI's task retry, or your own)
+would be matched to the next recorded call, could start the replay point
+and run live from there, and the replay would end as a success. Code that
+catches the error and goes on can make no more model or tool calls in that
+replay. A `ReplayBlockedError` does not do this: a blocked tool is handed
+back to the model, and the run goes on.
+
 **The side-effect gate.** After the point, a `tool` call with an input the
 recording does not have would do something new: send another email, charge
 another card. It throws `ReplayBlockedError` instead, unless the tool is in
@@ -468,7 +483,7 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | Error | When |
 | --- | --- |
 | `ReplaySetupError` | `r8.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
-| `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`. `divergence` describes it |
+| `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`, and then at every later model, tool or retrieval call of the replay, which does not run. `divergence` describes the first |
 | `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it |
 
 | `ReplaySetupError.code` | Meaning |
