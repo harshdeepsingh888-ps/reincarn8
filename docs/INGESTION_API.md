@@ -531,7 +531,7 @@ The API never confirms that a trace exists outside the caller's project.
 **200 OK.**
 
 ```json
-{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ], "signals": [ <signal>, ... ] }
+{ "trace": <trace summary>, "spans": [ <span node>, ... ], "orphans": [ <span node>, ... ], "signals": [ <signal>, ... ], "failureSpanId": <span id> | null, "recoveredSpanIds": [ <span id>, ... ] }
 ```
 
 | Field | Meaning |
@@ -540,6 +540,8 @@ The API never confirms that a trace exists outside the caller's project.
 | `spans` | Root spans (no `parentSpanId`), each with its subtree |
 | `orphans` | Spans whose parent has not arrived (yet), each with its subtree. Spans are never dropped: once the parent arrives, they move into the tree |
 | `signals` | [Failure signals](#failure-signals): rule-based flags on the trace's spans, often empty. The same with and without `payloads=false` |
+| `failureSpanId` | Where the run failed: its [failure point](#failure-point), past failed calls the run recovered from. `null` when no root span failed. The same with and without `payloads=false` |
+| `recoveredSpanIds` | The failed spans the run recovered from (see [failure point](#failure-point)), in the order they started; often empty. The same with and without `payloads=false` |
 
 **Span nodes:**
 
@@ -589,12 +591,35 @@ started.
 | --- | --- |
 | `repeated_tool_call` | One tool called 3 or more times in a row under one parent with identical input, each call succeeding and starting after the one before it ended. A retry after a failure, and calls that overlap, do not count |
 | `repeated_llm_call` | The same: an `llm` span's identical input sent 3 or more times in a row under one parent (a stuck loop) |
-| `provider_error` | `llm` spans that failed on the provider, not the agent: a rate limit (429), an overloaded provider (529), a 5xx, a timeout, a content filter or a refusal. Read from `error.type` (the provider SDKs' class names, such as `RateLimitError` and `OverloadedError`, module prefix ignored), else from `error.message`. One signal per kind of failure, listing every such span |
+| `provider_error` | `llm` spans that failed on the provider, not the agent: a rate limit (429), an overloaded provider (529), a 5xx, a timeout, a content filter or a refusal. Read from `error.type` (the provider SDKs' class names, such as `RateLimitError` and `OverloadedError`, module prefix ignored), else from `error.message`. Only failures the run did not recover from: a call followed by a later call under the same parent (a retry) is left out, as the [failure point](#failure-point) rule says. One signal per kind of failure, listing every such span; its message counts the recovered attempts of the same kind before them under the same parent ("…after 2 retries") |
 | `turn_limit` | A run stopped by its framework's turn or step limit: `MaxTurnsExceeded` / `MaxTurnsExceededError` (OpenAI Agents SDK, "Max turns (N) exceeded"), `GraphRecursionError` (LangGraph, "Recursion limit of N reached"); a failed span whose `claude_agent.result_subtype` attribute is `error_max_turns` (a Claude Agent SDK run, as `traceClaudeAgent` / `trace_claude_agent` record it). The deepest span with the error comes first |
 | `malformed_tool_arguments` | Tool-call arguments that should be JSON and are not: a text `arguments` in an `llm` span's output (OpenAI Chat, Responses, GenAI `tool_call` parts), or a `tool` span's text input that starts with `{` or `[`. Empty arguments, free-text tool input and truncated payloads are not flagged |
 
 An input truncated by the SDK without the whole input's `sha256` is
 never compared, since two different inputs could share a preview.
+
+#### Failure point
+
+Where a failed run failed, telling a failed call the run recovered from
+(a retried 429, a tool error the model was shown) apart from one that
+ended it. The SDKs' `findBreak` / `find_break` use the same rule, and
+all three check the cases in `fixtures/contract/failure-point.json`.
+
+- A failed span is **recovered** when a later span with the same parent
+  (a higher `sequence`) started at or after it ended. When either span
+  has no `sequence` (OTLP), the times alone decide. Otherwise it is
+  **terminal**.
+- From the failed root span that ended last (a span whose parent has not
+  arrived counts as a root), go down through terminal failed children,
+  taking the one that ended last (ties: the higher `sequence`). Where
+  none remain, that span is the failure point: a call that ended the run,
+  or the agent's own code when it failed after only recovered failures.
+
+Times are compared in whole milliseconds, so a parallel call that started
+in the millisecond a failed call ended, though before it ended, makes that
+call read as recovered. A framework that catches an error, makes another
+call, then raises the same error again makes the real failure read as
+recovered too; the failure point is then its parent.
 
 ### Cost notes
 

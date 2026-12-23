@@ -229,10 +229,15 @@ server URL defaults to the page's own address.
   seconds while the tab is visible.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
-  red; **Jump to first error** goes to the earliest one. A **Signals**
+  red. A failed call the run recovered from (retried, or followed by more
+  work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
+  failure** goes to where it failed, past the calls it recovered from; in a
+  run that finished, **Jump to first error** goes to the earliest failed
+  span. A **Signals**
   strip above the tree flags what is worth a look, with no LLM: a tool or
-  model call repeated in a loop, provider failures (rate limits, outages,
-  content filters), a turn limit hit, tool arguments that are not JSON.
+  model call repeated in a loop, provider failures the run did not recover
+  from (rate limits, outages, content filters), a turn limit hit, tool
+  arguments that are not JSON.
   Click one to select its span. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and
   output, and its attributes. LLM calls read as a transcript (OpenAI Chat
