@@ -869,7 +869,7 @@ base order. Each row:
 | `added` | Only in the head |
 | `removed` | Only in the base |
 | `skipped` | Only in the base, under a `cached` row: never reached, because its parent was served |
-| `not_run` | In a replay only: the run stopped before it. Only in the base and after the last row that has a head span (in row order), or a call the replay blocked (`replayMode` `"blocked"`, `ReplayDivergenceError` or `ReplayBlockedError`) with the recorded input. Not counted in `removed` and has no divergence class. Unmatched base spans between matched ones stay `removed` |
+| `not_run` | In a replay only: the run stopped before it. Only in the base and after the last row that has a head span (in row order), when the head's run ended in an error (its root arrived and failed: a replay stop or the agent's own crash; a run that succeeded with fewer calls took another path, and those rows stay `removed`); or a call the replay blocked (`replayMode` `"blocked"`, `ReplayDivergenceError` or `ReplayBlockedError`) with the recorded input. Not counted in `removed` and has no divergence class. Unmatched base spans between matched ones stay `removed` |
 
 Input and output are compared by their JSON value (key order does not
 count), and only when both sides recorded them; a model only when both

@@ -451,8 +451,8 @@ test("a head-only row sits under its head parent; base-only rows keep their base
     "  removed two",
     "  same three",
     "    added new",
-    // After the last row the replay reached: the run stopped before it.
-    "  not_run four",
+    // After the last row the replay reached, but the run did not fail: another path, not a stop.
+    "  removed four",
   ]);
 });
 
@@ -652,4 +652,85 @@ test("only a replay: the same traces unrelated keep removed rows and status dive
   assert.equal(diff.relation, "unrelated");
   assert.equal(diff.summary.counts.not_run, 0);
   assert.equal(diff.summary.divergences.arguments, 0);
+});
+
+test("a replay that succeeded with fewer calls took another path: its trailing unmatched rows stay removed", () => {
+  // As the agents example: the fixed call succeeds, so the retry and the answer after it are never made.
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    span("b000000000000002", "b000000000000001", "chat", 1, { kind: "llm" }),
+    span("b000000000000003", "b000000000000001", "get_weather", 2, { status: "error", errorType: "TimeoutError", errorMessage: "timed out" }),
+    span("b000000000000004", "b000000000000001", "get_weather", 3),
+    span("b000000000000005", "b000000000000001", "chat", 4, { kind: "llm" }),
+  ]);
+  const from = (source: string, mode: string) => ({ replaySourceSpanId: source, replayMode: mode });
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 10, { kind: "agent", ...from("b000000000000001", "live") }),
+      span("c000000000000002", "c000000000000001", "chat", 11, { kind: "llm", ...from("b000000000000002", "cached") }),
+      span("c000000000000003", "c000000000000001", "get_weather", 12, from("b000000000000003", "live")),
+    ],
+    { replayOf: { traceId: BASE, spanId: "b000000000000003" } },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.head.status, "ok");
+  assert.deepEqual(outline(diff.rows).slice(3), ["  removed get_weather", "  removed chat"]);
+  assert.equal(diff.summary.counts.not_run, 0);
+  assert.equal(diff.summary.counts.removed, 2);
+  assert.equal(diff.summary.divergences.path, 2);
+});
+
+test("a replay whose agent crashed on its own: the crash is a status divergence, the calls after it were not run", () => {
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    ...[2, 3, 4, 5, 6].map((n) => span(`b00000000000000${n}`, "b000000000000001", `call${n}`, n)),
+  ]);
+  const crash = { status: "error" as const, errorType: "TypeError", errorMessage: "x is undefined" };
+  const from = (source: string) => ({ replaySourceSpanId: source, replayMode: "live" });
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000001", null, "agent", 10, { kind: "agent", ...crash, ...from("b000000000000001") }),
+      span("c000000000000002", "c000000000000001", "call2", 11, from("b000000000000002")),
+      span("c000000000000003", "c000000000000001", "call3", 12, { ...crash, ...from("b000000000000003") }),
+    ],
+    { replayOf: { traceId: BASE, spanId: null } },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.head.status, "error");
+  assert.equal(row(diff.rows, "b000000000000003:c000000000000003").divergence, "status");
+  assert.deepEqual(outline(diff.rows).slice(3), ["  not_run call4", "  not_run call5", "  not_run call6"]);
+  assert.equal(diff.summary.counts.not_run, 3);
+  assert.equal(diff.summary.counts.removed, 0);
+  assert.equal(diff.summary.divergences.path, 0);
+});
+
+test("a replay whose root has not arrived has not ended, even with a failed span: its trailing unmatched rows stay removed", () => {
+  const base = trace(BASE, [
+    span("b000000000000001", null, "agent", 0, { kind: "agent" }),
+    span("b000000000000002", "b000000000000001", "first", 1),
+    span("b000000000000003", "b000000000000001", "second", 2),
+  ]);
+  // The root has not arrived: only its first child, which failed. Such a
+  // trace counts as failed (any failed span), but its run has not ended.
+  const head = trace(
+    HEAD,
+    [
+      span("c000000000000002", "c000000000000001", "first", 11, {
+        status: "error",
+        errorType: "TimeoutError",
+        errorMessage: "timed out",
+        replaySourceSpanId: "b000000000000002",
+        replayMode: "live",
+      }),
+    ],
+    { replayOf: { traceId: BASE, spanId: null }, rootSpanId: null, status: "error" },
+  );
+  const diff = diffTraces(base, head);
+
+  assert.equal(diff.summary.counts.not_run, 0);
+  assert.equal(row(diff.rows, "b000000000000003:-").state, "removed");
 });

@@ -252,7 +252,9 @@ name, status, error, input, output, model), `added` (only in the head),
 `removed` (only in the base), `cached` (served from the recording) or
 `skipped` (recorded under a span that was served, so never reached) or
 `not_run` (the replay stopped before it: a recorded span after the last
-one the replay reached, or a call it blocked with the recorded input). A
+one the replay reached, when the head's run ended in an error, or a call
+it blocked with the recorded input; a replay that succeeded with fewer
+calls took another path, so those spans stay `removed`). A
 call the replay blocked because its input differed is an `arguments`
 divergence, and the agent that failed only because of it is not counted
 again. The

@@ -110,7 +110,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- `GET /v1/diff` of a replay that stopped says where and why. A call the replay blocked (`ReplayDivergenceError` or `ReplayBlockedError`) is an `arguments` divergence when its input differs, and its ancestors that failed with the same error are no longer counted as `status` divergences. The recorded spans it never reached are the new state `not_run` (counted in `counts.not_run`), not `removed` path divergences; a blocked call with the recorded input is `not_run` too. (#143)
+- `GET /v1/diff` of a replay that stopped says where and why. A call the replay blocked (`ReplayDivergenceError` or `ReplayBlockedError`) is an `arguments` divergence when its input differs, and its ancestors that failed with the same error are no longer counted as `status` divergences. When the replay's run ended in an error, the recorded spans it never reached are the new state `not_run` (counted in `counts.not_run`), not `removed` path divergences; a blocked call with the recorded input is `not_run` too. (#143)
 - A trace's `status` is its root span's status, so an agent that recovered from a failed tool call is `ok`, while `errorCount` still shows the failure. Until the root arrives, the status is `error` if any span received so far failed. (#1)
 - **The server listens on `127.0.0.1` by default** when run from source. It used to accept connections from the whole network. Set `HOST=0.0.0.0` to get that back. The Docker image sets it already. (#45)
 - Every `/v1` and `/otlp` response has `Cache-Control: no-store`, so browsers and proxies keep no copy of your traces. (#45)

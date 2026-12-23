@@ -356,13 +356,16 @@ const REPLAY_STOP_ERRORS: ReadonlySet<string> = new Set(["ReplayDivergenceError"
  *   not a status one; with the recorded input it was not run (not_run).
  * - Its head ancestors that failed with the same error only carried it up:
  *   still drawn as changed, but not counted as divergences.
- * - Base spans with no head counterpart after the last row that has a head
- *   span were never reached: not_run, not removed. Those under a served
- *   span stay skipped; unmatched spans between matched ones stay removed.
+ * - When the head's run ended in an error (`runFailed`: a replay stop, or
+ *   the agent's own crash), base spans with no head counterpart after the
+ *   last row that has a head span were never reached: not_run, not
+ *   removed. Those under a served span stay skipped; unmatched spans
+ *   between matched ones stay removed. A run that succeeded (or has not
+ *   ended) and made fewer calls took another path: those stay removed.
  *
  * One pass each way: an ancestor walk stops at a row already cleared.
  */
-function attributeReplayStop(rows: DiffRow[], parentIndex: readonly number[]): void {
+function attributeReplayStop(rows: DiffRow[], parentIndex: readonly number[], runFailed: boolean): void {
   const cleared = new Uint8Array(rows.length);
   rows.forEach((row, index) => {
     const error = row.head?.error;
@@ -392,6 +395,9 @@ function attributeReplayStop(rows: DiffRow[], parentIndex: readonly number[]): v
       ancestor.divergence = null;
     }
   });
+  if (!runFailed) {
+    return;
+  }
   let lastWithHead = -1;
   rows.forEach((row, index) => {
     if (row.head !== null) {
@@ -500,7 +506,9 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
   }
 
   if (relation === "replay") {
-    attributeReplayStop(rows, parentIndex);
+    // Ended in an error: its root arrived and failed. Before the root arrives a
+    // trace counts as failed if any span did, but its run has not ended.
+    attributeReplayStop(rows, parentIndex, head.trace.rootSpanId !== null && head.trace.status === "error");
   }
   for (const row of rows) {
     counts[row.state] += 1;
