@@ -53,14 +53,26 @@ export interface TokenUsage {
 }
 
 /**
+ * OpenTelemetry's gen_ai.provider.name values for Google, which put the
+ * provider after "gcp.": the price table names them without it, as
+ * google-genai's own instrumentation does ("gemini", "vertex_ai").
+ */
+const PROVIDER_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["gcp.gemini", "gemini"],
+  ["gcp.vertex_ai", "vertex_ai"],
+]);
+
+/**
  * The span's provider as the price table names it: lowercased, up to the
- * first "." (the Vercel AI SDK reports "openai.chat"). Null when unset.
+ * first "." (the Vercel AI SDK reports "openai.chat"), after the aliases
+ * above. Null when unset.
  */
 export function normalizeProvider(provider: string | null): string | null {
   if (provider === null) {
     return null;
   }
-  const name = provider.trim().toLowerCase().split(".")[0] ?? "";
+  const lowered = provider.trim().toLowerCase();
+  const name = PROVIDER_ALIASES.get(lowered) ?? lowered.split(".")[0] ?? "";
   return name === "" ? null : name;
 }
 

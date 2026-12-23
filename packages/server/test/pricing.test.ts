@@ -32,6 +32,8 @@ import type { JsonObject } from "../src/shared/json";
 const OFFICIAL_SOURCES: Record<string, string> = {
   anthropic: "https://platform.claude.com/docs/en/about-claude/pricing",
   openai: "https://developers.openai.com/api/docs/pricing",
+  gemini: "https://ai.google.dev/gemini-api/docs/pricing",
+  vertex_ai: "https://cloud.google.com/vertex-ai/generative-ai/pricing",
 };
 
 const index = createPriceIndex(BUILT_IN_PRICES.models);
@@ -72,14 +74,17 @@ function llmSpan(overrides: Partial<IngestSpan> = {}, attributes: JsonObject = {
 
 // The built-in table
 
-test("the built-in table: official sources, a check date on every entry, and the two providers only", () => {
+test("the built-in table: official sources, and a check date on every entry, the latest being the table's", () => {
   assert.match(BUILT_IN_PRICES.tableDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.ok(BUILT_IN_PRICES.models.length >= 50, "every current text model of both pages");
   for (const price of BUILT_IN_PRICES.models) {
     const label = `${price.provider} ${price.model}`;
     assert.equal(price.source, OFFICIAL_SOURCES[price.provider], `${label}: source`);
-    assert.equal(price.verifiedOn, BUILT_IN_PRICES.tableDate, `${label}: verifiedOn`);
+    assert.match(price.verifiedOn ?? "", /^\d{4}-\d{2}-\d{2}$/, `${label}: verifiedOn`);
+    assert.ok((price.verifiedOn ?? "") <= BUILT_IN_PRICES.tableDate, `${label}: verifiedOn after the table date`);
   }
+  const latest = BUILT_IN_PRICES.models.map((price) => price.verifiedOn ?? "").sort().at(-1);
+  assert.equal(latest, BUILT_IN_PRICES.tableDate);
 });
 
 test("the built-in table has the models the examples use, at their list prices", () => {
@@ -160,6 +165,13 @@ test("providers are named like the table: lowercased, up to the first dot", () =
   assert.equal(normalizeProvider("OpenAI"), "openai");
   assert.equal(normalizeProvider("anthropic.messages"), "anthropic");
   assert.equal(normalizeProvider("azure.ai.openai"), "azure");
+  // OpenTelemetry's names for Google's two APIs, and google-genai's own.
+  assert.equal(normalizeProvider("gcp.gemini"), "gemini");
+  assert.equal(normalizeProvider("GCP.Vertex_AI"), "vertex_ai");
+  assert.equal(normalizeProvider("gemini"), "gemini");
+  assert.equal(normalizeProvider("vertex_ai"), "vertex_ai");
+  // Which API gcp.gen_ai means is not said: no alias, so no price matches it.
+  assert.equal(normalizeProvider("gcp.gen_ai"), "gcp");
   assert.equal(normalizeProvider(""), null);
   assert.equal(normalizeProvider(null), null);
 });
@@ -233,6 +245,39 @@ test("tiers: every OpenAI long-context tier starts over 272,000 tokens", () => {
   for (const price of openai) {
     assert.equal(price.longContext?.fromInputTokens, 272_001, price.model);
   }
+});
+
+test("tiers: Gemini prompts over 200,000 tokens pay the long-context prices on every token", () => {
+  // The Vertex AI page: "If a query input context is longer than 200K tokens, all tokens (input and output) are
+  // charged at long context rates."
+  const pro = entry("gemini", "gemini-3.1-pro-preview");
+  // 200,000 × $2 + 1,000 × $12.
+  assert.equal(computeCost(pro, usage(200_000, 1000)), 0.412);
+  // 200,001 × $4 + 1,000 × $18.
+  assert.equal(computeCost(pro, usage(200_001, 1000)), 0.818004);
+  // Cache reads count toward the threshold and pay the long cache price: 200,000 × $4 + 50,000 × $0.40.
+  assert.equal(computeCost(pro, usage(250_000, 0, 50_000)), 0.82);
+  // 200,001 × $2.50.
+  assert.equal(computeCost(entry("vertex_ai", "gemini-2.5-pro"), usage(200_001, 0)), 0.5000025);
+  assert.equal(computeCost(entry("vertex_ai", "gemini-2.5-flash"), usage(1_000_000, 1_000_000)), 2.8);
+});
+
+test("tiers: every Google long-context tier starts over 200,000 tokens and has input, output and cache prices", () => {
+  const google = BUILT_IN_PRICES.models.filter(
+    (price) => (price.provider === "gemini" || price.provider === "vertex_ai") && price.longContext,
+  );
+  assert.ok(google.length >= 4);
+  for (const price of google) {
+    assert.equal(price.longContext?.fromInputTokens, 200_001, price.model);
+    assert.ok(price.longContext?.input && price.longContext.output && price.longContext.cacheRead, price.model);
+  }
+});
+
+test("lookup: the Gemini API and Vertex AI are priced apart; a shared id needs the provider", () => {
+  assert.equal(index.find("gemini", "gemini-3.1-pro-preview")?.source, OFFICIAL_SOURCES.gemini);
+  assert.equal(index.find("vertex_ai", "gemini-3.1-pro-preview")?.source, OFFICIAL_SOURCES.vertex_ai);
+  assert.equal(index.find(normalizeProvider("gcp.vertex_ai"), "gemini-2.5-pro")?.model, "gemini-2.5-pro");
+  assert.equal(index.find(null, "gemini-3.1-pro-preview"), null);
 });
 
 test("tiers: above a threshold the page has no prices for, no estimate", () => {

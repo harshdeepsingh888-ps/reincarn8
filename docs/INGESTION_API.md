@@ -875,13 +875,13 @@ viewer shows the dates next to estimated costs.
 **200 OK.**
 
 ```json
-{ "estimating": true, "tableDate": "2026-12-14", "overridesTableDate": null }
+{ "estimating": true, "tableDate": "2026-12-23", "overridesTableDate": null }
 ```
 
 | Field | Meaning |
 | --- | --- |
 | `estimating` | `false` when `REINCARN8_ESTIMATE_COSTS=false` |
-| `tableDate` | When the built-in list prices were checked, YYYY-MM-DD |
+| `tableDate` | When the built-in list prices were last checked (the latest entry's date), YYYY-MM-DD |
 | `overridesTableDate` | The `tableDate` of the server's own prices file (`REINCARN8_PRICES_FILE`), or `null` |
 
 See [docs/COSTS.md](COSTS.md).
