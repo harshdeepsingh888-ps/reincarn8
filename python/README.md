@@ -431,7 +431,8 @@ print(await ask("Do I need an umbrella in Oslo?"))
 - **Tools:** the functions are traced, not the tools, so LlamaIndex builds each `ToolOutput` itself, served or not. A
   `FunctionTool`, an agent or an `AgentWorkflow` is traced in place. The workflow `Context` a tool takes is left out of
   the recorded input, a tool error is served as the same error, and `AgentWorkflow`'s `handoff` is never traced.
-- **A served tool does not write to the `Context`.** To run one that does, replay from its span.
+- **A served tool does not write to the `Context`.** Leave a tool that does untraced (and trace the calls it makes),
+  or replay from its span; `live_tools` does not run it before the replay point.
 
 The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
 

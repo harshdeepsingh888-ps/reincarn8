@@ -83,6 +83,10 @@ llm = trace_llama_index_llm(Anthropic(model="claude-sonnet-4-5"), reincarn8=r8)
 exist yet. It relies on those private attributes, which a test pins. With `reuse_client=False` it leaves the LLM
 as it is, and logs why.
 
+**LlamaIndex's Anthropic LLM needs `anthropic<1`** at the time of writing: llama-index-llms-anthropic 0.13.2 passes
+`temperature` to `messages.create`, which anthropic 1.x and 2.x no longer take, so every call fails in LlamaIndex
+itself, with or without Reincarn8 (anthropic 0.125.0 works; 1.17.0, read, and 2.25.0, run, do not).
+
 Anthropic's structured output (`structured_predict`, an agent's `output_cls`) calls `beta.messages.parse`, which
 `wrap_anthropic` does not wrap: that call is neither recorded nor served. Its token counter
 (`beta.messages.count_tokens`) is not either.
@@ -124,8 +128,34 @@ do its writes to the workflow `Context`**. `await ctx.store.set(...)`, including
 prompt, does not happen, and events it would write to the stream are not written. If the rest of the run depends on
 them, the replay can take another path than the recording did.
 
-To run such a tool in a replay, replay from its span, or from an earlier one: a tool call at or after the replay point
-runs live (if it is in `live_tools`, when its arguments are new). `handoff` always runs.
+`live_tools` does not change this: it only lets a tool run at or after the replay point. To have such a tool run in a
+replay:
+
+- **Leave it untraced**, and trace the outside calls it makes instead. A tool `trace_llama_index_tools` hasn't traced
+  runs in every replay, so its `Context` writes happen; a lookup inside it traced with `r8.wrap(kind="tool")` (or a
+  wrapped model client) is still served. Give the agent the tools you trace as a list
+  (`trace_llama_index_tools([...])` plus the untraced one); tracing the agent itself traces all of its tools.
+
+  ```python
+  @r8.wrap(kind="tool")
+  def look_up_station(city: str) -> str:
+      return stations.find(city)
+
+
+  async def remember_station(ctx: Context, city: str) -> str:
+      await ctx.store.set("station", look_up_station(city))
+      return "saved"
+
+
+  agent = FunctionAgent(tools=[*trace_llama_index_tools([get_weather], reincarn8=r8), remember_station], llm=llm)
+  ```
+
+- **Or replay from its span**, or from an earlier one: a tool call at or after the replay point runs live (if it is in
+  `live_tools`, when its arguments are new).
+
+`r8.wrap(kind="tool", replay="rerun")` does not help with a `Context` tool: it records the `Context` in the call's
+input, as it is after the call, so the replay's call, made with the `Context` before its writes, has another input
+and diverges. `handoff` always runs.
 
 ## Retries
 
