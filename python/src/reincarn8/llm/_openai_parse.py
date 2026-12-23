@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 
 from .._tracer import RecordingSpan, Tracer
@@ -164,8 +164,17 @@ class ParseAdapter:
 
 def _untraced_report(tracer: Tracer) -> None:
     tracer.report(
-        "internal", "Could not read a parse() request; the call ran untraced", RuntimeError("no request body")
+        "internal",
+        "Could not read a parse() request; it was not recorded as a parse() call (an openai release whose parse()"
+        " calls create is still recorded through create)",
+        RuntimeError("no request body"),
     )
+
+
+def _materialized(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The arguments with each one-shot iterator (messages, input or tools as a generator) made a list: the call
+    is read once before it is made, and must not consume what it sends."""
+    return {key: list(value) if isinstance(value, Iterator) else value for key, value in kwargs.items()}
 
 
 def patch_parse(resource: Any, adapter: ParseAdapter, reincarn8: Any) -> None:
@@ -193,6 +202,7 @@ def patch_parse(resource: Any, adapter: ParseAdapter, reincarn8: Any) -> None:
             tracer = _resolve_tracer(reincarn8)
             if tracer is None or not tracer.active or args:
                 return await original(*args, **kwargs)
+            kwargs = _materialized(kwargs)
             request = _ParseRequest()
             try:
                 await unbound(_capturing_resource(request, True), **kwargs)
@@ -215,6 +225,7 @@ def patch_parse(resource: Any, adapter: ParseAdapter, reincarn8: Any) -> None:
             tracer = _resolve_tracer(reincarn8)
             if tracer is None or not tracer.active or args:
                 return original(*args, **kwargs)
+            kwargs = _materialized(kwargs)
             request = _ParseRequest()
             try:
                 unbound(_capturing_resource(request, False), **kwargs)

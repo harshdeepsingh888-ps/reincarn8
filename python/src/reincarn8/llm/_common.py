@@ -189,7 +189,7 @@ def _observe_raw(
         nonlocal settled
         if not settled:
             settled = True
-            span.end(False, error=error)
+            _end_failed(adapter, tracer, span, error)
 
     if _parse_is_async(mode, is_async):
 
