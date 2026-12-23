@@ -317,8 +317,11 @@ def test_a_handoff_runs_in_a_replay_and_is_not_traced() -> None:
 
     def build(mock: MockLlm) -> Any:
         client = responses_client(r8, mock)
-        triage = Agent(client, "Route weather questions.", name="triage")
-        forecaster = Agent(client, "Answer weather questions.", name="forecaster", tools=tools)
+        # Agent Framework requires this of every handoff participant (HandoffBuilder raises otherwise).
+        triage = Agent(client, "Route weather questions.", name="triage",
+                       require_per_service_call_history_persistence=True)
+        forecaster = Agent(client, "Answer weather questions.", name="forecaster", tools=tools,
+                           require_per_service_call_history_persistence=True)
         return (
             orchestrations.HandoffBuilder(participants=[triage, forecaster])
             .with_start_agent(triage)

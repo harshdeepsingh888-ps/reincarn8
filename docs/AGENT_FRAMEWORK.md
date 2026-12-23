@@ -118,7 +118,8 @@ with the model's arguments as its input.
 - **Handoff tools are never traced.** `HandoffBuilder` adds `handoff_to_<agent>` tools that a middleware answers
   before they run, so a handoff happens in a replay too. They are recognized by where their function is defined, so
   a tool of your own named `handoff_to_...` is traced like any other. Trace your tools before you build the
-  workflow.
+  workflow. Agent Framework itself requires every handoff participant to be built with
+  `Agent(..., require_per_service_call_history_persistence=True)`; `HandoffBuilder` raises otherwise.
 - A call the replay refuses (a tool after the replay point that is not in `live_tools`) raises, so the model sees it
   as a tool error.
 - Tracing twice changes nothing, and a function already traced with `r8.wrap(kind="tool")` is not traced again.
