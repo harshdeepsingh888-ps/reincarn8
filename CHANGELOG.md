@@ -163,6 +163,7 @@ If you ran it before the rename:
 - A replay whose source trace is gone says that it may have been deleted. (#31)
 - Trace detail: on a run that finished with failed spans along the way (all recovered), the jump button is neutral, not red, and reads **Jump to first failed span**; it selects the earliest failed span by start time, then sequence. A failed run keeps **Jump to failure**, and a trace with no failed span shows no jump. The span panel of a failed span the run recovered from shows the tree's amber **↻ recovered** marker beside its Error pill. (#90)
 - Usage that is a total over the spans below (an agent span summing its model calls) is marked Σ in the span panel and the diff, and the replay dialog counts it once. (#118)
+- The trace detail and diff pages load on first visit, in their own chunks: the first page loads about 396 kB of JavaScript instead of 515 kB. A page that can no longer be loaded, because the server was upgraded while the tab was open, asks for a reload instead of showing an error. (#120)
 
 #### Fixed
 
