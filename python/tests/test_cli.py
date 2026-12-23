@@ -342,7 +342,8 @@ def test_inspect_says_what_is_wrong_with_a_cassette(run, tmp_path: Path, text: s
 
 def test_inspect_fails_with_exit_1_on_a_missing_file_or_bad_json(run, tmp_path: Path) -> None:
     missing = run("inspect", "nope.json")
-    assert missing.code == 1 and missing.stderr.startswith("reincarn8: Could not read nope.json: ")
+    # The OS error's reason alone: its str() would name the file a second time.
+    assert (missing.code, missing.stderr) == (1, "reincarn8: Could not read nope.json: No such file or directory\n")
     (tmp_path / "bad.json").write_text("{ nope", encoding="utf-8")
     bad = run("inspect", "bad.json")
     assert bad.code == 1 and bad.stderr.startswith("reincarn8: bad.json is not JSON: ")

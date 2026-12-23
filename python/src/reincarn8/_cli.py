@@ -431,9 +431,15 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
         with open(file, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(js_stringify(body) + "\n")
     except (OSError, ValueError) as error:
-        raise CliError(f"Could not write {file}: {error}", FAILED) from None
+        raise CliError(f"Could not write {file}: {_os_reason(error)}", FAILED) from None
     count = len(cassette["spans"])
     return f"Saved trace {trace_id} ({count} span{'' if count == 1 else 's'}) to {file}"
+
+
+def _os_reason(error: BaseException) -> str:
+    """An OS error's reason alone ("No such file or directory"), without the file name its str() repeats."""
+    reason = getattr(error, "strerror", None)
+    return reason if isinstance(reason, str) and reason else str(error)
 
 
 def inspect(args: Sequence[str]) -> str:
@@ -445,7 +451,7 @@ def inspect(args: Sequence[str]) -> str:
         with open(file, encoding="utf-8") as handle:
             text = handle.read()
     except (OSError, ValueError) as error:
-        raise CliError(f"Could not read {file}: {error}", FAILED) from None
+        raise CliError(f"Could not read {file}: {_os_reason(error)}", FAILED) from None
     try:
         value = parse_json(text)
     except ValueError as error:

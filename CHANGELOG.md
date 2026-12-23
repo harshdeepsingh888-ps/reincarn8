@@ -336,6 +336,7 @@ If you ran it before the rename:
 - The `reincarn8_cassette` fixture keeps each test's cassette at `cassettes/<test file stem>/<Class.>test_name.json`. It used only the test's name, so `test_a.py::test_happy_path` and `test_b.py::test_happy_path` (or two classes' `test_run`) shared one cassette: the second recorded nothing and replayed the first's. The name keeps `[`, `]` and `=` (`test_x[celsius].json`), is cut to 100 characters, and gets 8 hex digits of its SHA-256 when characters were replaced or cut, so `[a b]` and `[a_b]` no longer share a file either. `cassette_path_for` takes `class_name`; `cassette_file_name` is new. Move a cassette recorded by the fixture into its test file's folder. (#PR)
 - A failing `cassette_test`, `acassette_test` or `reincarn8_cassette` shows pytest the test's line and the message, without the SDK's frames: about 30 lines of `testing.py` source and arguments came first. (#PR)
 - `python -m reincarn8 inspect` draws a recording of any depth: a 2,000-deep chain of spans printed `reincarn8: maximum recursion depth exceeded`. The tree is the same, byte for byte. (#PR)
+- `python -m reincarn8 inspect` says `Could not read <file>: No such file or directory`, and `pull` `Could not write <file>: <reason>`, without the OS error's repeat of the file name. (#PR)
 
 ### Examples and docs
 
