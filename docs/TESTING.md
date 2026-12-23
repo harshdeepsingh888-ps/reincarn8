@@ -25,6 +25,19 @@ test("the weather agent", async () => {
 });
 ```
 
+In Python, with pytest:
+
+```python
+from reincarn8.testing import cassette_test
+
+def test_weather_agent():
+    run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
+    assert "umbrella" in run.value.lower()
+
+def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
+    assert reincarn8_cassette(lambda: agent("Umbrella?")).value
+```
+
 1. **Record once.** Run the test with `REINCARN8_RECORD=missing`. The run
    is live: it calls your real model and tools. Its first trace is written
    to the cassette file.
@@ -35,10 +48,12 @@ test("the weather agent", async () => {
      - a call whose input changed (`input_mismatch`, naming the span);
      - a call the recording does not have (`unexpected_call`);
      - a recorded call the run no longer makes (`missing_call`).
-   - **Another outcome:** the recorded root span succeeded and the replayed
+   - **Another outcome** (TypeScript; the Python SDK gets the same check
+     next): the recorded root span succeeded and the replayed
      one failed, or the other way round, or the two failed with another
      error name or message.
-   - **Another output:** the root span's output differs, compared as
+   - **Another output** (TypeScript; the Python SDK gets the same check
+     next): the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
      `compareOutput: false`.
 
@@ -46,6 +61,8 @@ test("the weather agent", async () => {
    first, are one line (`then the run stopped: the recording's 195 later
    calls were not made (…)`), and the message lists at most 20 lines, then
    how many more there are. The error's `failures` keeps every one.
+   [When a replay or cassette test fails](REPLAY.md#when-a-replay-or-cassette-test-fails)
+   says what each message means and what to do.
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
@@ -57,20 +74,13 @@ Send the model a window of recent messages, or keep such tests to short
 runs. Lowering `maxPayloadBytes` (`max_payload_bytes`) is no fix: a call
 whose output was cut cannot be served.
 
-A divergence stops the run at the call that diverged. That call never runs
-live, and neither does any later model, tool or retrieval call of the run:
-each throws the same `ReplayDivergenceError`, with a message that says it
-was not run. So a failing test stays offline, and a framework's retry of the
-diverged call can't be served the next recorded call and pass. See
-[REPLAY.md](REPLAY.md#concepts).
+A divergence stops the run at the call that diverged: no later model, tool
+or retrieval call runs, so a failing test stays offline (see
+[REPLAY.md](REPLAY.md#concepts)).
 
-A call that failed in the recording fails again in the replay, as the same
-kind of error where the SDK can rebuild it (the provider client's error
-class, the AI SDK's `APICallError`, a Python built-in exception). When a
-framework retried it live and each attempt was recorded as its own call
-(the AI SDK's `maxRetries`, for one), the replay retries it the same way,
-each attempt served from its recording.
-See [recorded failures](REPLAY.md#a-call-that-failed-in-the-recording).
+A call that failed in the recording fails again in the replay, each recorded
+retry served in turn: see
+[recorded failures](REPLAY.md#a-call-that-failed-in-the-recording).
 
 `cassetteTest` is a plain async function that throws. It works the same
 under `node:test`, vitest and jest. Its options are a `CassetteTestOptions`:
@@ -167,7 +177,7 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 `output_equals`, `output_matches` (a string, or a compiled `re` pattern),
 `tool_called(name, times=)`, `tool_not_called` and `satisfies`. Only
 `acassette_test` awaits an async check. Python has no outcome or output
-comparison of its own: a run that raises fails the test with its error, and
+comparison yet: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
 `allow_divergences=True`. Its first line says the cause in parentheses, so
@@ -285,9 +295,6 @@ not in CI. See [REPLAY.md](REPLAY.md).
   TypeScript, or SIGKILL in either language, which cannot be caught) can
   leave that `.tmp` file: the old cassette is intact, and the `.tmp` can be
   deleted.
-- `fromSpanId` (TypeScript) replays from one span instead of the whole run.
-  That span and what follows run live. Use `liveTools` to allow tools to run
-  after it.
 
 ## Scripts that work in PowerShell and on Linux
 
