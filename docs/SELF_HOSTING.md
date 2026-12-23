@@ -158,7 +158,7 @@ docker compose -f docker-compose.full.yml cp ./reincarn8.dump postgres:/tmp/rein
 docker compose -f docker-compose.full.yml exec postgres pg_restore -U postgres -d reincarn8 --clean --if-exists /tmp/reincarn8.dump
 ```
 
-Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_restore --clean --if-exists -d "$DATABASE_URL" reincarn8.dump` against your database instead.
+Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_restore --clean --if-exists -d "$DATABASE_URL" reincarn8.dump` against your database instead. In PowerShell, write `$env:DATABASE_URL` for `$DATABASE_URL`.
 
 If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
@@ -214,8 +214,8 @@ What deletion means for the rest of Reincarn8:
    ```
 
 Without Docker, in the clone: back up, stop the server, then run `git pull`, `npm install` and
-`npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (or run `npm run db:migrate`
-first, then `npm start`). The migrations' result is in the server's output.
+`npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (in PowerShell,
+`$env:MIGRATE_ON_START = "1"; npm start`), or run `npm run db:migrate` first, then `npm start`. The migrations' result is in the server's output.
 
 To go back to an older version:
 - Restore the backup taken before the upgrade.
