@@ -177,6 +177,7 @@ If you ran it before the rename:
 - Trace detail: in a failed run, **Jump to failure** goes to the server's failure point instead of the first failed span, which could be a call the run recovered from (a retried 429, a tool error the model was shown). A run that finished keeps **Jump to first error**. A failed span the run recovered from is amber with a visible **↻ recovered** label and a "Failed, then the run continued" tooltip, not red. (#85)
 - The empty trace list suggested `REINCARN8_BASE_URL=http://localhost:4000` when the viewer was opened at localhost; it now gives `127.0.0.1`, as Python on Windows tries `::1` first. (#105)
 - The SDK snippet on the empty trace list runs in an `async main()`: its top-level `await` failed in a `.ts` file of a default CommonJS project. (#108)
+- The trace tree's "no $" marker, and the header's jump to the first unpriced call, leave out an LLM span whose usage is a total over the spans below it, as the trace's count does. (#127)
 
 ### TypeScript SDK, CLI and GitHub Action
 
