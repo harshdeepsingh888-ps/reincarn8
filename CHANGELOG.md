@@ -293,6 +293,7 @@ If you ran it before the rename:
 
 #### Added
 
+- The cassette report contract (`fixtures/contract/cassette-reports.json`, #158) also runs every case through the `reincarn8_cassette` pytest fixture, in a pytester run, and each report must equal the one `cassette_test` writes. Tests only. (#160)
 - `trace_llama_index_tools`, `trace_adk_tools` and `trace_agent_framework_tools` take `rerun=["name", ...]`: those tools, named as the model sees them, are still recorded (without the framework's context in their input) but run again in every replay, before the replay point too, so a tool that changes the workflow `Context`, ADK's `tool_context.state` or other in-process state does so in a replay. A name that matches no tool, names a tool the helper leaves as it is, or a function traced already without `replay="rerun"` raises `ValueError` before anything is traced. The docs say to keep outside calls out of such a tool. (#119)
 - A Python SDK in `python/` (package `reincarn8`, Python 3.10+, no runtime dependencies) with the TypeScript SDK's wire format, reserved attributes, truncation marker and replay semantics: `Reincarn8`, and `trace` / `span` / `wrap` as context managers and decorators, sync and async. (#7)
 - `wrap_openai` (chat.completions, responses) and `wrap_anthropic` (messages), sync and async, streaming included. (#7)
