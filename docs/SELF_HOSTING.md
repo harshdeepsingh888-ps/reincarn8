@@ -13,7 +13,8 @@ Reincarn8 runs as one container, holding both the API and the web UI, next to a 
 
 ## Quick start
 
-You need Docker with Compose v2. Run these from a checkout of this repository.
+You need Docker with Compose v2. Run these from a checkout of this repository. Without Docker, see
+[Without Docker](#without-docker).
 
 1. Choose a database password before the first start. The database keeps it.
 
@@ -30,8 +31,10 @@ You need Docker with Compose v2. Run these from a checkout of this repository.
 2. Build and start the stack:
 
    ```bash
-   docker compose -f docker-compose.full.yml up -d --build
+   docker compose -f docker-compose.full.yml up -d --build --wait
    ```
+
+   `--wait` returns once the database and the server pass their health checks.
 
 3. Copy the first API key from the server's log:
 
@@ -63,6 +66,31 @@ What happens on start:
 4. ingests `examples/trace.json`;
 5. reads the trace back;
 6. removes the stack and its volume.
+
+## Without Docker
+
+Run the server from a clone of this repository, with Node.js `^20.19.0 || >=22.12.0`, against a PostgreSQL 16
+you already run:
+
+1. Create an empty database (`createdb reincarn8`), or use any empty database.
+2. Set `DATABASE_URL` to it, in the environment or in the repository's `.env` (copy `.env.example`).
+3. Build, then start with the migrations applied first:
+
+   ```bash
+   npm install
+   npm run build
+   MIGRATE_ON_START=1 npm start
+   ```
+
+   In PowerShell:
+
+   ```powershell
+   $env:MIGRATE_ON_START = "1"
+   npm start
+   ```
+
+The server listens on `127.0.0.1:4000` (set `HOST` and `PORT` to change it), serves the built UI, and prints the
+first API key as above. Run it under a process manager (systemd, pm2, a service) to restart it.
 
 ## Environment variables
 
