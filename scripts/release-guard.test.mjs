@@ -4,11 +4,13 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { preReleaseNotes, trackedFiles } from "./release-guard.mjs";
+import { malformedMarkers, preReleaseNotes, trackedFiles } from "./release-guard.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const GUARD = join(root, "scripts", "release-guard.mjs");
@@ -58,13 +60,62 @@ test("only a marker line counts: the name in prose, in backticks or after code i
         `- Each note has a \`<!-- ${NOTE}: npm -->\` marker on the line before it.`,
         `The ${NOTE}: npm marker is checked by release.yml.`,
         `const marker = "// ${NOTE}: npm";`,
-        `<!-- ${NOTE}: npm --> and more text after it`,
-        `<!-- ${NOTE}: -->`,
       ].join("\n"),
     },
   ];
   assert.deepEqual(preReleaseNotes(prose, "npm"), []);
   assert.deepEqual(preReleaseNotes(prose, "pypi"), []);
+});
+
+test("a malformed marker (a typo, no release, extra text) is reported, and named by no release", () => {
+  const typos = [
+    {
+      path: "README.md",
+      text: [
+        `<!-- ${NOTE}: nmp -->`,
+        `<!-- ${NOTE}: -->`,
+        `# ${NOTE}`,
+        `// ${NOTE}: npm, pypi`,
+        `{/* ${NOTE}: npm pip */}`,
+        `<!-- ${NOTE}s: npm -->`,
+        `<!-- ${NOTE}: npm --> and more text after it`,
+        `<!-- ${NOTE}: npm pypi -->`,
+      ].join("\n"),
+    },
+  ];
+  assert.deepEqual(
+    malformedMarkers(typos).map((marker) => marker.line),
+    [1, 2, 3, 4, 5, 6, 7],
+  );
+  assert.deepEqual(preReleaseNotes(typos, "npm").map((note) => note.line), [8]);
+  assert.deepEqual(malformedMarkers(marked), []);
+  assert.deepEqual(malformedMarkers(released), []);
+});
+
+test("a malformed marker fails the guard for either release, with an annotation naming it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "reincarn8-guard-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    writeFileSync(join(dir, "README.md"), `# Title\n\n<!-- ${NOTE}: nmp -->\nNot on npm yet.\n`);
+    execFileSync("git", ["add", "README.md"], { cwd: dir });
+    for (const release of ["npm", "pypi"]) {
+      assert.throws(
+        () => execFileSync(process.execPath, [GUARD, release, dir], { encoding: "utf8", stdio: "pipe" }),
+        (error) => error.status === 1 && error.stdout.includes("::error file=README.md,line=3::A malformed"),
+      );
+    }
+    writeFileSync(join(dir, "README.md"), "# Title\n");
+    for (const release of ["npm", "pypi"]) {
+      const out = execFileSync(process.execPath, [GUARD, release, dir], { encoding: "utf8", stdio: "pipe" });
+      assert.equal(out.trim(), `No pre-release notes for ${release}.`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("every marker in the repository is well-formed", () => {
+  assert.deepEqual(malformedMarkers(trackedFiles(root)), []);
 });
 
 test("an unknown release is an error, not a pass", () => {
