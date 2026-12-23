@@ -10,21 +10,33 @@ fixtures/contract/canonical.json holds the vectors that keep both sides equal.
 from __future__ import annotations
 
 import hashlib
-import json
 import math
 import re
+from json.encoder import encode_basestring as _encode_basestring
+from json.encoder import encode_basestring_ascii as _encode_basestring_ascii
 from typing import Any
 
 #: The largest integer a JavaScript number holds exactly.
 MAX_SAFE_INTEGER = 2**53 - 1
 
-_SURROGATE = re.compile("[\ud800-\udfff]")
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def has_surrogate(text: str) -> bool:
+    """Whether text holds a surrogate code point. ASCII text cannot (isascii is O(1) in CPython), and other text
+    can only if UTF-8 cannot encode it, which is much faster to try than a regex scan of a long string."""
+    if text.isascii():
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 def combine_surrogates(text: str) -> str:
     """Joins high/low surrogate code points that form a pair, as JavaScript reads them."""
-    if _SURROGATE.search(text) is None:
+    if not has_surrogate(text):
         return text
     return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "surrogatepass")
 
@@ -81,9 +93,18 @@ def _escape_lone(match: re.Match[str]) -> str:
 
 
 def js_quote(text: str) -> str:
-    """JSON.stringify of a string: lone surrogates come out as \\udxxx escapes."""
+    """JSON.stringify of a string: lone surrogates come out as \\udxxx escapes.
+
+    encode_basestring is what json.dumps(text, ensure_ascii=False) calls, without building an encoder per string.
+    It escapes what JSON.stringify escapes: the quote, the backslash and the control characters below U+0020
+    (\\b \\f \\n \\r \\t by name, the rest as lowercase \\u00xx). For ASCII text without DEL (U+007F), its _ascii
+    twin writes the same bytes and is about 2.5 times faster; it escapes DEL, which JSON.stringify leaves as it is."""
+    if text.isascii() and "\x7f" not in text:
+        return _encode_basestring_ascii(text)
+    if not has_surrogate(text):
+        return _encode_basestring(text)
     text = combine_surrogates(text)
-    quoted = json.dumps(text, ensure_ascii=False)
+    quoted = _encode_basestring(text)
     if _LONE_SURROGATE.search(quoted) is not None:
         quoted = _LONE_SURROGATE.sub(_escape_lone, quoted)
     return quoted

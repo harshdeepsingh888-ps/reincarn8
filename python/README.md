@@ -266,6 +266,8 @@ print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.a
   `divergences`, `calls`, `usage` and `duration_ms`.
 - Options: `source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`, `strategy` (`"linear"`, the
   default, or `"bisect"`) and `max_attempts` (default 8). It raises only `ReplaySetupError`, before any replay.
+- After each attempt it waits up to 30 seconds for that attempt's replay trace to be sent, so a long run's attempts
+  don't push each other's spans out of the queue.
 
 How it picks the candidates and the failure point: [docs/REPLAY.md](../docs/REPLAY.md#find-where-it-broke).
 

@@ -42,19 +42,77 @@ function byParent<S extends FailurePointSpan>(spans: readonly S[]): Map<SpanId |
   const children = new Map<SpanId | null, S[]>();
   for (const span of spans) {
     const parent = span.parentSpanId !== null && ids.has(span.parentSpanId) ? span.parentSpanId : null;
-    children.set(parent, [...(children.get(parent) ?? []), span]);
+    const siblings = children.get(parent);
+    if (siblings === undefined) children.set(parent, [span]);
+    else siblings.push(span);
   }
   return children;
 }
 
-function isLater(other: FailurePointSpan, span: FailurePointSpan): boolean {
-  if (other.spanId === span.spanId) return false;
-  return other.sequence === null || span.sequence === null || other.sequence > span.sequence;
+/** The larger of two times; a time that is not one (NaN) never wins, as it never compares. */
+function later(a: number, b: number): number {
+  return Number.isNaN(b) || b <= a ? a : b;
 }
 
-/** True for a failed span that a later sibling recovered from. */
-function recovered(span: FailurePointSpan, siblings: readonly FailurePointSpan[]): boolean {
-  return siblings.some((other) => isLater(other, span) && millis(other.startTime) >= millis(span.endTime));
+/**
+ * For each failed span among `siblings`, whether a later sibling recovered
+ * from it: one that started at or after it ended, where later means a
+ * higher sequence, or either of the two has none. Checking each failed
+ * span against every sibling took O(failed × siblings), which a flat run
+ * of thousands of retried calls made seconds; this is O(s log s): the
+ * latest start among siblings with no sequence, and among those with a
+ * sequence above each one.
+ */
+function recoveredAmong(siblings: readonly FailurePointSpan[]): Set<FailurePointSpan> {
+  const recovered = new Set<FailurePointSpan>();
+  const failed = siblings.filter((span) => span.status === "error");
+  if (failed.length === 0) return recovered;
+
+  // Spans with no sequence are later than every other sibling: the two
+  // latest starts among them, so one of them can leave itself out.
+  let unsequenced: Array<{ span: FailurePointSpan; start: number }> = [];
+  for (const span of siblings) {
+    if (span.sequence !== null) continue;
+    const start = millis(span.startTime);
+    if (Number.isNaN(start)) continue;
+    unsequenced.push({ span, start });
+    unsequenced = unsequenced.sort((a, b) => b.start - a.start).slice(0, 2);
+  }
+  const latestUnsequencedBesides = (span: FailurePointSpan) =>
+    unsequenced.find((entry) => entry.span !== span)?.start ?? Number.NEGATIVE_INFINITY;
+
+  // The latest start among siblings with a sequence above a given one.
+  const sequenced = siblings
+    .filter((span) => span.sequence !== null)
+    .map((span) => ({ sequence: span.sequence as number, start: millis(span.startTime) }))
+    .sort((a, b) => a.sequence - b.sequence);
+  const latestAbove = new Array<number>(sequenced.length + 1).fill(Number.NEGATIVE_INFINITY);
+  for (let index = sequenced.length - 1; index >= 0; index -= 1) {
+    latestAbove[index] = later(latestAbove[index + 1] as number, (sequenced[index] as { start: number }).start);
+  }
+  /** The first index with a sequence above `sequence`. */
+  const firstAbove = (sequence: number) => {
+    let low = 0;
+    let high = sequenced.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((sequenced[middle] as { sequence: number }).sequence <= sequence) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+  // A span with no sequence: every sibling with one is later than it.
+  const latestSequenced = latestAbove[0] as number;
+
+  for (const span of failed) {
+    const end = millis(span.endTime);
+    const latest =
+      span.sequence === null
+        ? later(latestSequenced, latestUnsequencedBesides(span))
+        : later(latestAbove[firstAbove(span.sequence)] as number, latestUnsequencedBesides(span));
+    if (latest >= end) recovered.add(span);
+  }
+  return recovered;
 }
 
 /**
@@ -64,8 +122,9 @@ function recovered(span: FailurePointSpan, siblings: readonly FailurePointSpan[]
 export function terminalFailures<S extends FailurePointSpan>(spans: readonly S[]): Set<SpanId> {
   const terminal = new Set<SpanId>();
   for (const [parent, siblings] of byParent(spans)) {
+    const recovered = parent === null ? new Set<FailurePointSpan>() : recoveredAmong(siblings);
     for (const span of siblings) {
-      if (span.status === "error" && (parent === null || !recovered(span, siblings))) terminal.add(span.spanId);
+      if (span.status === "error" && !recovered.has(span)) terminal.add(span.spanId);
     }
   }
   return terminal;
@@ -93,12 +152,15 @@ export function failurePoint<S extends FailurePointSpan>(spans: readonly S[]): S
  */
 export function failureOutline<S extends FailurePointSpan>(spans: readonly S[]): { failureSpanId: SpanId | null; recoveredSpanIds: SpanId[] } {
   const terminal = terminalFailures(spans);
+  // Each start parsed once, not in every comparison.
+  const recovered = spans
+    .filter((span) => span.status === "error" && !terminal.has(span.spanId))
+    .map((span) => ({ span, start: millis(span.startTime) }));
   return {
     failureSpanId: failurePoint(spans)?.spanId ?? null,
-    recoveredSpanIds: spans
-      .filter((span) => span.status === "error" && !terminal.has(span.spanId))
-      .sort((x, y) => millis(x.startTime) - millis(y.startTime) || (x.sequence ?? -1) - (y.sequence ?? -1))
-      .map((span) => span.spanId),
+    recoveredSpanIds: recovered
+      .sort((x, y) => x.start - y.start || (x.span.sequence ?? -1) - (y.span.sequence ?? -1))
+      .map(({ span }) => span.spanId),
   };
 }
 

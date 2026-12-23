@@ -220,7 +220,7 @@ function statusCode(message: string): number | null {
   return match?.[1] === undefined ? null : Number(match[1]);
 }
 
-type ProviderFailure = "rate_limit" | "overloaded" | "server_error" | "timeout" | "content_filter" | "refusal";
+export type ProviderFailure = "rate_limit" | "overloaded" | "server_error" | "timeout" | "content_filter" | "refusal";
 
 /**
  * What a provider failure looks like. Error class names were checked in
@@ -311,11 +311,77 @@ function plural(count: number, one: string, many: string): string {
   return count === 1 ? one : many;
 }
 
+/** The terminal provider failures of one kind, and the recovered attempts before them. */
+export interface ProviderErrorGroup {
+  failure: ProviderFailure;
+  failed: SignalSpan[];
+  retries: number;
+}
+
+/**
+ * The LLM calls that failed on the provider and ended their caller, by
+ * failure, in span order. Each counts as its retries the recovered calls
+ * under the same parent that failed the same way and started no later.
+ * Counted by a binary search in those calls' sorted start times, per
+ * (parent, failure): filtering every span for each failed call was
+ * O(failed × spans), seconds for a flat run of thousands of calls.
+ */
+export function providerErrorGroups(spans: readonly SignalSpan[], terminal: ReadonlySet<SpanId>): ProviderErrorGroup[] {
+  const failures = new Map<SignalSpan, ProviderFailure | null>();
+  for (const span of spans) {
+    failures.set(span, span.kind === "llm" && span.status === "error" && span.error !== null ? providerFailure(span.error) : null);
+  }
+  const key = (parent: SpanId | null, failure: ProviderFailure) => `${parent === null ? "" : `p${parent}`}\u0000${failure}`;
+
+  // The start times of the recovered attempts, per (parent, failure), sorted.
+  const attempts = new Map<string, number[]>();
+  for (const span of spans) {
+    const failure = failures.get(span) ?? null;
+    const start = Date.parse(span.startTime);
+    if (failure === null || terminal.has(span.spanId) || Number.isNaN(start)) continue;
+    const k = key(span.parentSpanId, failure);
+    const starts = attempts.get(k);
+    if (starts === undefined) attempts.set(k, [start]);
+    else starts.push(start);
+  }
+  for (const starts of attempts.values()) starts.sort((a, b) => a - b);
+  /** How many of `starts` are at or before `time`. */
+  const atOrBefore = (starts: readonly number[], time: number) => {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((starts[middle] as number) <= time) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  };
+
+  const groups = new Map<ProviderFailure, ProviderErrorGroup>();
+  for (const span of spans) {
+    const failure = terminal.has(span.spanId) ? (failures.get(span) ?? null) : null;
+    if (failure === null) continue;
+    const start = Date.parse(span.startTime);
+    const starts = attempts.get(key(span.parentSpanId, failure)) ?? [];
+    const retries = Number.isNaN(start) ? 0 : atOrBefore(starts, start);
+    const group = groups.get(failure);
+    if (group === undefined) groups.set(failure, { failure, failed: [span], retries });
+    else {
+      group.failed.push(span);
+      group.retries += retries;
+    }
+  }
+  return [...groups.values()];
+}
+
 /** The signals of a trace's spans, in the order their first span started. */
 export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
   const signals: Array<Signal & { at: number }> = [];
   const add = (kind: SignalKind, flagged: SignalSpan[], message: string) => {
-    signals.push({ kind, spanIds: flagged.map((span) => span.spanId), message, at: Math.min(...flagged.map((span) => Date.parse(span.startTime))) });
+    // A loop, not Math.min(...): a spread of many thousands of spans can overflow the stack.
+    let at = Number.POSITIVE_INFINITY;
+    for (const span of flagged) at = Math.min(at, Date.parse(span.startTime));
+    signals.push({ kind, spanIds: flagged.map((span) => span.spanId), message, at });
   };
 
   for (const run of repeatedRuns(spans, (span) => (span.kind === "tool" ? `${span.name}\u0000${span.inputKey}` : null))) {
@@ -329,24 +395,7 @@ export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
   // by more work under the same parent, is part of a normal run (see
   // failure-point.ts). Each flagged call counts the recovered attempts of the
   // same kind before it under its parent as its retries.
-  const terminal = terminalFailures(spans);
-  const failureOf = (span: SignalSpan) =>
-    span.kind === "llm" && span.status === "error" && span.error !== null ? providerFailure(span.error) : null;
-  const byFailure = new Map<ProviderFailure, { failed: SignalSpan[]; retries: number }>();
-  for (const span of spans) {
-    const failure = terminal.has(span.spanId) ? failureOf(span) : null;
-    if (failure === null) continue;
-    const retries = spans.filter(
-      (other) =>
-        other.parentSpanId === span.parentSpanId &&
-        !terminal.has(other.spanId) &&
-        Date.parse(other.startTime) <= Date.parse(span.startTime) &&
-        failureOf(other) === failure,
-    ).length;
-    const group = byFailure.get(failure) ?? { failed: [], retries: 0 };
-    byFailure.set(failure, { failed: [...group.failed, span], retries: group.retries + retries });
-  }
-  for (const [failure, { failed, retries }] of byFailure) {
+  for (const { failure, failed, retries } of providerErrorGroups(spans, terminalFailures(spans))) {
     const after = retries === 0 ? "" : `, after ${retries} ${plural(retries, "retry", "retries")}`;
     add(
       "provider_error",
@@ -366,7 +415,9 @@ export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
       for (let id = span.parentSpanId; id !== null && level <= spans.length; id = parents.get(id) ?? null) level += 1;
       return level;
     };
-    const ordered = [...limited].sort((a, b) => depth(b) - depth(a));
+    // Each depth once, not in every comparison.
+    const depths = new Map(limited.map((span) => [span, depth(span)]));
+    const ordered = [...limited].sort((a, b) => (depths.get(b) as number) - (depths.get(a) as number));
     add("turn_limit", ordered, "The run hit its framework's turn or step limit before finishing.");
   }
 

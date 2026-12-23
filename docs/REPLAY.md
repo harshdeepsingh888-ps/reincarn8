@@ -279,7 +279,12 @@ Python result is the same, in snake case (`FindBreakResult`,
 `expect_failures`, `blocked_tools`, and `usage` as `input_tokens`,
 `output_tokens` and `cost_usd`. Options are keyword arguments:
 `source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`,
-`strategy` and `max_attempts`.
+`strategy` and `max_attempts`. After each attempt, Python's `find_break`
+waits up to 30 seconds for that attempt's replay trace to be sent before it
+starts the next one: a replay serves recorded calls in about a millisecond
+each, so the attempts of a long run would otherwise end spans faster than
+they are sent, and the oldest would be dropped from the queue, leaving the
+replay traces the result links to incomplete.
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
 order they started, that ran before the run failed. The run failed at its

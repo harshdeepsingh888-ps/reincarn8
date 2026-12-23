@@ -27,6 +27,7 @@ from ._json import (
     canonical_sha256,
     combine_surrogates,
     dumps,
+    has_surrogate,
     js_number,
     js_quote,
     utf8_length,
@@ -63,7 +64,8 @@ UNDEFINED: Any = _Undefined()
 
 def sanitize_text(text: str) -> str:
     """Replaces NUL characters and lone surrogates with U+FFFD."""
-    if _UNSTORABLE.search(text) is None:
+    # The common case without a regex scan: `in` is a C memchr, has_surrogate is O(1) for ASCII.
+    if "\x00" not in text and not has_surrogate(text):
         return text
     return _UNSTORABLE.sub(REPLACEMENT_CHARACTER, combine_surrogates(text))
 

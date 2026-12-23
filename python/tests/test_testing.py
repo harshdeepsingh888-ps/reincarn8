@@ -478,3 +478,42 @@ def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> N
     with pytest.raises(CassetteMismatch, match=r"\Athe run threw TypeError: client is None\n") as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", allow_divergences=True)
     assert isinstance(raised.value.__cause__, TypeError)
+
+
+def test_a_long_run_that_diverges_early_lists_twenty_divergences_and_keeps_them_all(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r8, _ = make_trace()
+    state = {"changed": False}
+
+    @r8.span(kind="tool")
+    def lookup(step: int) -> int:
+        return step
+
+    @r8.trace("agent")
+    def agent() -> int:
+        total = 0
+        for step in range(60):
+            # The third lookup's input changes: the replay stops there, and every later lookup is missing.
+            total += lookup(step + 1000 if state["changed"] and step == 2 else step)
+        return total
+
+    path = tmp_path / "long.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(agent, path, reincarn8=r8, record="all")
+    state["changed"] = True
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(agent, path, reincarn8=r8, record="none", name="long")
+
+    error = raised.value
+    divergences = error.result.divergences
+    assert len(divergences) > 20
+    # The error's own divergence (input_mismatch) and every missing call are in failures and in the report.
+    assert len(error.failures) >= len(divergences)
+    bullets = [line for line in str(error).splitlines() if line.startswith("- ")]
+    assert len(bullets) == 21
+    hidden = len(error.failures) - 20 - (1 if error.failures[0].startswith("the run threw") else 0)
+    assert bullets[-1] == f"- … and {hidden} more (all of them are in .failures)"
+    report = json.loads((reports / "long.json").read_text("utf-8"))
+    assert len(report["replay"]["divergences"]) == len(divergences)
