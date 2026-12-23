@@ -143,13 +143,27 @@ describe("cassetteTest", () => {
     assert.equal(agent.ran.chat, 0);
   });
 
+  test("with enabled: false, the recommended setup, a cassette test prints no disabled notice", async () => {
+    const problems: string[] = [];
+    const at = createReincarn8With(
+      { enabled: false, logger: (problem) => problems.push(problem.type) },
+      { env: {}, onBeforeExit: () => () => {} },
+    );
+    const file = cassettePath();
+    const recorded = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "all" });
+    assert.equal(recorded.recorded, true);
+    const replayed = await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, record: "none" });
+    assert.equal(replayed.recorded, false);
+    assert.equal(problems.length, 0);
+  });
+
   test("a removed tool call fails with missing_call", async () => {
     const file = cassettePath();
     await recordOnce(file);
     const at = keyless();
     const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run }));
     assert.deepEqual(error.failures.length, 1);
-    assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) was not called/);
+    assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) has no counterpart in the replay$/);
   });
 
   test("a run that throws: its error comes first, as the cause, before the divergences it led to", async () => {

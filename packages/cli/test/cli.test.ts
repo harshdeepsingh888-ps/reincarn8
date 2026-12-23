@@ -99,7 +99,8 @@ test("--help and --version exit 0; no command prints the help and exits 2", asyn
   const help = await run(["--help"]);
   assert.equal(help.code, 0);
   assert.match(help.stdout, /reincarn8 pull <traceId> \[-o <file>\]/);
-  assert.match(help.stdout, /REINCARN8_BASE_URL   the server \(default http:\/\/127\.0\.0\.1:4000\)/);
+  assert.match(help.stdout, /REINCARN8_BASE_URL   the server \(default http:\/\/127\.0\.0\.1:4000, or the\n\s+port PORT names\)/);
+  assert.match(help.stdout, /from the shell or else from the\n\.env in the current folder/);
   assert.match(help.stdout, /REINCARN8_API_KEY/);
 
   const version = await run(["--version"]);
@@ -165,6 +166,55 @@ test("wrong arguments and a missing key exit 2", async () => {
     assert.match(result.stderr, message);
   }
   const noKey = await run(["pull", TRACE_ID], { REINCARN8_API_KEY: "" });
+  assert.equal(noKey.code, 2);
+  assert.match(noKey.stderr, /REINCARN8_API_KEY is not set/);
+});
+
+test("pull reads REINCARN8_API_KEY and REINCARN8_BASE_URL from the .env in the current folder; the shell wins", async () => {
+  const dir = mkdtempSync(path.join(scratch, "env-"));
+  // export prefix, quotes, a comment, CRLF, and a key the CLI must not take.
+  writeFileSync(
+    path.join(dir, ".env"),
+    `# the clone's .env\r\nexport REINCARN8_API_KEY="${KEY}"\r\nREINCARN8_BASE_URL='${baseUrl}' # local\r\nDATABASE_URL=postgres://nope\r\n`,
+  );
+  const fromFile = await run(["pull", TRACE_ID, "-o", "a.json"], { REINCARN8_API_KEY: undefined, REINCARN8_BASE_URL: undefined }, dir);
+  assert.equal(fromFile.code, 0, fromFile.stderr);
+  assert.equal(fromFile.stderr, "", "nothing printed about the file");
+  assert.deepEqual(requests.at(-1), { url: `/v1/traces/${TRACE_ID}/cassette`, authorization: `Bearer ${KEY}` });
+
+  // The shell's values win over the file's.
+  writeFileSync(path.join(dir, ".env"), `REINCARN8_API_KEY=at_from_file\nREINCARN8_BASE_URL=http://127.0.0.1:9\n`);
+  const shell = await run(["pull", TRACE_ID, "-o", "b.json"], {}, dir);
+  assert.equal(shell.code, 0, shell.stderr);
+  assert.deepEqual(requests.at(-1)?.authorization, `Bearer ${KEY}`);
+});
+
+test("pull: without REINCARN8_BASE_URL, the server is 127.0.0.1 on the .env's PORT, else 4000", async () => {
+  const dir = mkdtempSync(path.join(scratch, "port-"));
+  const port = new URL(baseUrl).port;
+  writeFileSync(path.join(dir, ".env"), `PORT=${port}\nREINCARN8_API_KEY=${KEY}\n`);
+  const onPort = await run(["pull", TRACE_ID, "-o", "a.json"], { REINCARN8_API_KEY: undefined, REINCARN8_BASE_URL: undefined, PORT: undefined }, dir);
+  assert.equal(onPort.code, 0, onPort.stderr);
+
+  for (const bad of ["abc", "0", "70000"]) {
+    writeFileSync(path.join(dir, ".env"), `PORT=${bad}\n`);
+    const fallback = await run(["pull", TRACE_ID], { REINCARN8_BASE_URL: undefined, PORT: undefined }, dir);
+    assert.equal(fallback.code, 1, bad);
+    assert.match(fallback.stderr, /Could not reach the Reincarn8 server at http:\/\/127\.0\.0\.1:4000/, bad);
+  }
+});
+
+test("pull: a malformed or unreadable .env does not stop the CLI", async () => {
+  const dir = mkdtempSync(path.join(scratch, "bad-env-"));
+  writeFileSync(path.join(dir, ".env"), `=no key\n"unterminated\nREINCARN8_API_KEY\n\u0000\n`);
+  const malformed = await run(["pull", TRACE_ID, "-o", "a.json"], {}, dir);
+  assert.equal(malformed.code, 0, malformed.stderr);
+
+  const folder = mkdtempSync(path.join(scratch, "env-dir-"));
+  mkdirSync(path.join(folder, ".env"));
+  const unreadable = await run(["pull", TRACE_ID, "-o", "a.json"], {}, folder);
+  assert.equal(unreadable.code, 0, unreadable.stderr);
+  const noKey = await run(["pull", TRACE_ID], { REINCARN8_API_KEY: undefined }, folder);
   assert.equal(noKey.code, 2);
   assert.match(noKey.stderr, /REINCARN8_API_KEY is not set/);
 });

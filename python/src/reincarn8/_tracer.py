@@ -77,6 +77,9 @@ class Config:
     max_batch_size: int
     max_batch_bytes: int
     flush_interval: float
+    #: With enabled=False, the notice that says so. The tracer reports it at the first use outside r8.record and
+    #: r8.replay, not here: a cassette test, which runs inside them, is where enabled=False is recommended.
+    disabled_notice: str | None = None
 
 
 def _read_text(value: Any) -> str | None:
@@ -125,7 +128,7 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         flush_interval=DEFAULT_FLUSH_INTERVAL if interval is None else float(interval),
     )
     if not config.enabled:
-        report("disabled", "Reincarn8 is disabled (enabled=False): nothing is recorded")
+        config.disabled_notice = "Reincarn8 is disabled (enabled=False): nothing is recorded"
         return config
     if not config.api_key:
         report(
@@ -440,6 +443,8 @@ class Tracer:
         self.wall_ms = clock or (lambda: time.time() * 1000)
         self.monotonic_ms = monotonic or (lambda: time.perf_counter() * 1000)
         self.recording = config.enabled and exporter is not None
+        #: enabled=False's notice, until the first use outside r8.record and r8.replay reports it.
+        self._disabled_notice = config.disabled_notice
         self.storage: contextvars.ContextVar[SpanContext | None] = contextvars.ContextVar(
             "reincarn8_span", default=None
         )
@@ -459,8 +464,18 @@ class Tracer:
 
     @property
     def active(self) -> bool:
-        """Whether spans are made at all: recording, or inside a replay or r8.record."""
-        return self.recording or self.active_replays > 0 or self.active_captures > 0
+        """Whether spans are made at all: recording, or inside a replay or r8.record. Asked before every traced
+        call, so a false answer is where enabled=False's notice is reported, once."""
+        active = self.recording or self.active_replays > 0 or self.active_captures > 0
+        if not active:
+            self._report_disabled()
+        return active
+
+    def _report_disabled(self) -> None:
+        with self._lock:
+            notice, self._disabled_notice = self._disabled_notice, None
+        if notice is not None:
+            self.report("disabled", notice)
 
     def active_span(self) -> RecordingSpan | None:
         context = self.storage.get()
@@ -486,6 +501,8 @@ class Tracer:
             elif self.active_captures > 0:
                 capture = self._claim_capture()
             if replay is None and capture is None and not self.recording:
+                # A trace outside the r8.record or r8.replay in progress.
+                self._report_disabled()
                 return None
             trace = TraceState(trace_id, self.wall_ms(), self.monotonic_ms(), replay=replay, capture=capture)
             return self._create_span(request, trace, None)

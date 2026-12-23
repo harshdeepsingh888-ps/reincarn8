@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import builtins
 import copy
+import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -228,6 +229,33 @@ def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
 
 
 # -- the session ---------------------------------------------------------------
+
+
+def ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th, ..., 11th to 13th, 21st."""
+    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
+    return f"{n}{suffix}"
+
+
+def _missing_call_message(node: SourceNode, nodes: list[SourceNode]) -> str:
+    """A recorded call the replay has no counterpart for. When its parent recorded the same call more than once,
+    which one: "was not called" would read as a contradiction after that call ran live, when what is missing is,
+    say, the retry the recording needed. A call after one of the same name that failed is called its retry. The
+    TypeScript SDK's message is the same, byte for byte (the name as JSON, as JSON.stringify writes it)."""
+    span = node.span
+    kind, name, span_id = span["kind"], span["name"], span["spanId"]
+    candidates = node.parent.children if node.parent is not None else [other for other in nodes if other.parent is None]
+    siblings = sorted(
+        (other for other in candidates if other.span["kind"] == kind and other.span["name"] == name),
+        key=lambda other: other.span["sequence"],
+    )
+    index = next((i for i, other in enumerate(siblings) if other is node), -1)
+    quoted = json.dumps(name, ensure_ascii=False)
+    if index < 1:
+        return f"The recorded {kind} {quoted} ({span_id}) has no counterpart in the replay"
+    retry = "its retry, " if siblings[index - 1].span.get("status") == "error" else ""
+    which = f"The recording's {ordinal(index + 1)} {kind} {quoted} call"
+    return f"{which} ({retry}{span_id}) has no counterpart in the replay"
 
 
 class SourceNode:
@@ -663,8 +691,7 @@ class ReplaySession:
                         # Never made, so placed where it was recorded.
                         region="after" if self._region(node) == "after" else "before",
                         source_span_id=node.span["spanId"],
-                        message=f"The recorded {node.span['kind']} {node.span['name']!r} ({node.span['spanId']}) "
-                        "was not called in the replay",
+                        message=_missing_call_message(node, self.nodes),
                     ))
             if self.point is not None and not self.point_started:
                 point = self.point.span

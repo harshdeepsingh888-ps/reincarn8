@@ -445,11 +445,31 @@ export class Tracer {
     private readonly cassetteFetch?: CassetteFetch,
   ) {
     this.recording = config.enabled && exporter !== undefined;
+    this.disabledNotice = config.disabledNotice;
   }
 
-  /** Whether spans are made at all: recording, or inside r8.replay or r8.record. */
+  /** enabled: false's notice, until the first use outside r8.record and r8.replay reports it. */
+  private disabledNotice: string | undefined;
+
+  /**
+   * Whether spans are made at all: recording, or inside r8.replay or
+   * r8.record. Asked before every traced call, so a false answer is where
+   * enabled: false's notice is reported, once.
+   */
   get active(): boolean {
-    return this.recording || this.activeReplays > 0 || this.activeRecordings > 0;
+    const active = this.recording || this.activeReplays > 0 || this.activeRecordings > 0;
+    if (!active) {
+      this.reportDisabled();
+    }
+    return active;
+  }
+
+  private reportDisabled(): void {
+    const notice = this.disabledNotice;
+    if (notice !== undefined) {
+      this.disabledNotice = undefined;
+      this.report("disabled", notice);
+    }
   }
 
   get captureContent(): boolean {
@@ -483,6 +503,8 @@ export class Tracer {
         recorder = undefined; // A second trace in the recording: recorded as a normal one.
       }
       if (replay === undefined && recorder === undefined && !this.recording) {
+        // A trace outside the r8.record or r8.replay in progress.
+        this.reportDisabled();
         return undefined;
       }
       const trace: TraceState = {

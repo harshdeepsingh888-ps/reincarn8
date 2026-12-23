@@ -62,7 +62,9 @@ r8.flush()
 
 It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
 
-Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
+Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code. With
+`enabled=False`, the `disabled` message comes at the first traced call, and never inside `r8.record`, `r8.replay`
+or `cassette_test`.
 
 On Windows, write `127.0.0.1` rather than `localhost` in `REINCARN8_BASE_URL` when the server runs on your machine. It
 listens on IPv4 only by default, in Docker or from source, and Python tries `localhost` as `::1` first, which adds about 2 seconds to every request.

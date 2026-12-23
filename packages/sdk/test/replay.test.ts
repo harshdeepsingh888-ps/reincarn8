@@ -10,6 +10,7 @@ import {
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
 } from "../src/attributes";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "../src/index";
+import { ordinal } from "../src/replay/session";
 import type { CassetteFetch } from "../src/replay/cassette";
 import type { Cassette, CassetteSpan, ReplayOptions, ReplayResult } from "../src/replay/types";
 import { createReincarn8With } from "../src/tracer";
@@ -174,6 +175,11 @@ test("replay from the failed tool serves the steps before it and runs the rest l
   assert.deepEqual(
     result.divergences.map((divergence) => [divergence.kind, divergence.region, divergence.name, divergence.sourceSpanId]),
     [["missing_call", "after", "get_weather", source.retry.spanId]],
+  );
+  // Not "was not called": get_weather did run, live. What has no counterpart is the recording's retry.
+  assert.equal(
+    result.divergences[0]?.message,
+    `The recording's 2nd tool "get_weather" call (its retry, ${source.retry.spanId}) has no counterpart in the replay`,
   );
 
   const spans = replaySpans(await sent(), result);
@@ -1101,4 +1107,47 @@ test("binary inputs: matched by their sha256, and by length in a recording from 
   assert.equal(old.result.inputsVerified, true);
   const otherLength = await replay(legacy, Buffer.from("horse"));
   assert.ok(otherLength.result.divergences.some((d) => d.kind === "input_mismatch"));
+});
+
+test("ordinal: 1st, 2nd, 3rd, 4th, and 11th to 13th", () => {
+  const cases: Array<[number, string]> = [
+    [1, "1st"], [2, "2nd"], [3, "3rd"], [4, "4th"], [10, "10th"], [11, "11th"], [12, "12th"], [13, "13th"],
+    [21, "21st"], [22, "22nd"], [23, "23rd"], [101, "101st"], [111, "111th"], [112, "112th"], [113, "113th"],
+  ];
+  for (const [n, expected] of cases) {
+    assert.equal(ordinal(n), expected);
+  }
+});
+
+test("missing_call names which of a tool's recorded calls has no counterpart, and whether it was a retry", async () => {
+  const at = keyless();
+  const lookup = (city: string, fail = false) =>
+    at.span(`lookup`, { kind: "tool", input: { city } }, () => {
+      if (fail) {
+        throw new Error("timeout");
+      }
+      return `${city}: 12C`;
+    });
+  // Recorded: three lookups; the 2nd failed and the 3rd is its retry.
+  const recorded = await at.record(() =>
+    at.trace("agent", async () => {
+      await lookup("Oslo");
+      await lookup("Bergen", true).catch(() => undefined);
+      return lookup("Bergen");
+    }),
+  );
+  const [, second, third] = recorded.cassette.spans.filter((span) => span.name === "lookup");
+  assert.ok(second !== undefined && third !== undefined);
+
+  // The replay makes one lookup: the 2nd and 3rd recorded ones have no counterpart.
+  const result = await at.replay({ cassette: recorded.cassette, liveTools: "all" }, () =>
+    at.trace("agent", () => lookup("Oslo")),
+  );
+  assert.deepEqual(
+    result.divergences.map((divergence) => divergence.message),
+    [
+      `The recording's 2nd tool "lookup" call (${second.spanId}) has no counterpart in the replay`,
+      `The recording's 3rd tool "lookup" call (its retry, ${third.spanId}) has no counterpart in the replay`,
+    ],
+  );
 });

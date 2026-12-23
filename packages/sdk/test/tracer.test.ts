@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import test from "node:test";
 
-import { createReincarn8 } from "../src/index";
+import { createReincarn8, wrapOpenAI } from "../src/index";
 import { systemClock } from "../src/options";
 import { TRUNCATED_KEY } from "../src/serialize";
 import { createReincarn8With, TRUNCATED_FIELDS_ATTRIBUTE } from "../src/tracer";
@@ -501,17 +501,43 @@ test("disabled without an API key: one warning, functions still run, nothing is 
   );
 });
 
-test("enabled: false disables the SDK even with an API key", async () => {
+test("enabled: false disables the SDK even with an API key, and says so at its first use", async () => {
   const { at, transport, problems } = createTestTrace({ enabled: false });
+  // Not when created: in a cassette test, that is the recommended setup, and the notice would be noise.
+  assert.equal(problems.length, 0);
 
   assert.equal(await at.trace("agent", () => 1), 1);
+  assert.equal(await at.trace("agent", () => 2), 2);
   await at.flush();
 
   assert.equal(transport.requests.length, 0);
   assert.deepEqual(
-    problems.map((problem) => problem.type),
-    ["disabled"],
+    problems.map((problem) => [problem.type, problem.message]),
+    [["disabled", "Reincarn8 is disabled (enabled: false): nothing is recorded"]],
   );
+});
+
+test("enabled: false says nothing inside r8.record and r8.replay, as a cassette test runs them", async () => {
+  const { at, problems } = createTestTrace({ enabled: false });
+  const recorded = await at.record(() => at.trace("agent", () => at.span("step", () => 1)));
+  assert.equal(recorded.outcome.ok, true);
+  const replayed = await at.replay({ cassette: recorded.cassette }, () => at.trace("agent", () => at.span("step", () => 1)));
+  assert.equal(replayed.outcome.ok, true);
+  assert.equal(problems.length, 0);
+
+  // Used outside them, once.
+  await at.trace("agent", () => 1);
+  assert.deepEqual(problems.map((problem) => problem.type), ["disabled"]);
+});
+
+test("enabled: false is reported once for an app that only wraps its client", async () => {
+  const { at, problems } = createTestTrace({ enabled: false });
+  const client = { chat: { completions: { create: async (_params: unknown) => ({ id: "c", choices: [] }) } } };
+  const openai = wrapOpenAI(client, { reincarn8: at });
+  assert.equal(problems.length, 0);
+  await openai.chat.completions.create({ model: "gpt-test" });
+  await openai.chat.completions.create({ model: "gpt-test" });
+  assert.deepEqual(problems.map((problem) => problem.type), ["disabled"]);
 });
 
 test("the public createReincarn8 reads the key from REINCARN8_API_KEY", async () => {

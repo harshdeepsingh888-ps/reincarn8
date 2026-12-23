@@ -591,7 +591,7 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | --- | --- | --- | --- |
 | `apiKey` | `REINCARN8_API_KEY` | none | Your project's key. Without one the SDK is disabled |
 | `baseUrl` | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
-| `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs |
+| `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs. The `disabled` message comes at its first traced call, and never inside `r8.record`, `r8.replay` or `cassetteTest`, where `enabled: false` is the setup to use |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
 | `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
@@ -697,7 +697,7 @@ Problems go to `logger`, never to your code. Each has one of these types:
 
 | Type | Meaning |
 | --- | --- |
-| `disabled` | No API key, `enabled: false`, a bad `baseUrl`, or no `fetch` |
+| `disabled` | No API key, `enabled: false` (at the first traced call outside `r8.record` and `r8.replay`), a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
 | `span_already_ended` | A span handle was used after its span ended |
 | `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |
