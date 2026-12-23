@@ -342,7 +342,8 @@ def test_inspect_says_what_is_wrong_with_a_cassette(run, tmp_path: Path, text: s
 
 def test_inspect_fails_with_exit_1_on_a_missing_file_or_bad_json(run, tmp_path: Path) -> None:
     missing = run("inspect", "nope.json")
-    assert missing.code == 1 and missing.stderr.startswith("reincarn8: Could not read nope.json: ")
+    # The OS error's reason alone: its str() would name the file a second time.
+    assert (missing.code, missing.stderr) == (1, "reincarn8: Could not read nope.json: No such file or directory\n")
     (tmp_path / "bad.json").write_text("{ nope", encoding="utf-8")
     bad = run("inspect", "bad.json")
     assert bad.code == 1 and bad.stderr.startswith("reincarn8: bad.json is not JSON: ")
@@ -371,3 +372,85 @@ def test_slug() -> None:
     assert _cli.slug(None) == _cli.slug("!!!") == "trace"
     assert _cli.slug("a" * 59 + "-b") == "a" * 59
     assert _cli.slug("  Météo: 2 days  ") == "m-t-o-2-days"
+
+
+def old_render_tree(cassette: dict[str, Any]) -> list[str]:
+    """render_tree as it was, recursive: kept to check the iterative one against."""
+    trace, spans = cassette["trace"], cassette["spans"]
+    ids = {span["spanId"] for span in spans}
+    children: dict[str | None, list[dict[str, Any]]] = {}
+    for span in spans:
+        parent = span.get("parentSpanId")
+        key = parent if isinstance(parent, str) and parent in ids else None
+        children.setdefault(key, []).append(span)
+    duration_ms = trace.get("durationMs", _cli.UNDEFINED)
+    duration = "" if duration_ms is None else f"  {_cli.js_text(duration_ms)} ms"
+    name = trace.get("name")
+    status = trace.get("status")
+    count = trace.get("spanCount", _cli.UNDEFINED)
+    lines = [
+        f"Trace {trace['traceId']}  {'(no root)' if name is None else _cli.js_text(name)}  "
+        f"{'?' if status is None else _cli.js_text(status)}  {_cli.js_text(count)} span{'' if count == 1 else 's'}"
+        f"{duration}"
+    ]
+
+    def visit(span: dict[str, Any], prefix: str, last: bool) -> None:
+        model = span.get("model")
+        shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
+        lines.append(
+            f"{prefix}{'`- ' if last else '|- '}{span['kind']}  {span['name']}{shown_model}  "
+            f"{_cli.js_text(span.get('status', _cli.UNDEFINED))}{_cli._tokens(span)}"
+        )
+        kids = children.get(span["spanId"], [])
+        for index, child in enumerate(kids):
+            visit(child, f"{prefix}{'   ' if last else '|  '}", index == len(kids) - 1)
+
+    roots = children.get(None, [])
+    for index, root in enumerate(roots):
+        visit(root, "", index == len(roots) - 1)
+    return lines
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_the_tree_is_drawn_as_the_recursive_version_drew_it(seed: int) -> None:
+    import random
+
+    rng = random.Random(seed)
+    spans: list[dict[str, Any]] = []
+    for index in range(1 + rng.randrange(40)):
+        roll = rng.random()
+        parent = None if index == 0 or roll < 0.1 else "f" * 16 if roll < 0.2 else rng.choice(spans)["spanId"]
+        spans.append(cli_span(
+            index, parent, rng.choice(["chat", "search", "plan"]), rng.choice(["llm", "tool", "agent", "function"]),
+            rng.choice(["ok", "error"]), rng.choice([None, "", "gpt-4o"]),
+            (rng.choice([None, 12]), rng.choice([None, 3])),
+        ))
+        spans[-1]["spanId"] = f"{index:016x}"
+    cassette = {**CASSETTE, "spans": spans}
+    assert _cli.render_tree(cassette) == old_render_tree(cassette), f"seed {seed}"
+
+
+def test_inspect_ends_when_spans_share_an_id(run, tmp_path: Path) -> None:
+    # B has A's id and A as its parent, so it is its own child: each id's children are drawn once.
+    spans = [cli_span(1, None, "a", "agent"), cli_span(1, ROOT, "b", "tool")]
+    (tmp_path / "dup.json").write_text(json.dumps({**CASSETTE, "spans": spans}), encoding="utf-8")
+    result = run("inspect", "dup.json")
+    assert result.code == 0 and result.stdout.splitlines()[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+
+
+@pytest.mark.parametrize(("depth", "kinds"), [(2000, ("agent", "function")), (5000, ("function",))],
+                         ids=["2000-deep agent and function chain", "5000-deep"])
+def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple[str, ...]) -> None:
+    # The recursive version stopped at Python's recursion limit (about 1,000 levels): a real 2,000-deep chain of
+    # agent and function spans printed "maximum recursion depth exceeded".
+    spans = [cli_span(0, None, "agent", "agent")]
+    spans[0]["spanId"] = f"{0:016x}"
+    for index in range(1, depth):
+        spans.append(cli_span(index, f"{index - 1:016x}", f"level{index}", kinds[index % len(kinds)]))
+        spans[-1]["spanId"] = f"{index:016x}"
+    (tmp_path / "deep.json").write_text(json.dumps({**CASSETTE, "spans": spans}), encoding="utf-8")
+    result = run("inspect", "deep.json")
+    lines = result.stdout.splitlines()
+    assert result.code == 0 and len(lines) == depth + 1
+    last = depth - 1
+    assert lines[-1] == " " * (3 * last) + f"`- {kinds[last % len(kinds)]}  level{last}  ok"

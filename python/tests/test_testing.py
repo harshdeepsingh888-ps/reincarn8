@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 
@@ -12,6 +13,8 @@ from reincarn8.testing import (
     CassetteMismatch,
     RunOutcome,
     acassette_test,
+    cassette_file_name,
+    cassette_path_for,
     cassette_test,
     output_equals,
     output_matches,
@@ -618,4 +621,140 @@ def test_results_print_a_summary(tmp_path) -> None:
         "ReplayResult(ok=False, error=ReplayDivergenceError, divergences=18 (first: input_mismatch at llm \"chat\", "
         f"recorded span {result.divergences[0].source_span_id}), calls={{'cached': 2, 'live': 1, 'blocked': 1}}, "
         f"trace_id='{result.trace_id}')"
+    )
+
+
+AGENT_MODULE = """
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(enabled=False, logger=lambda p: None)
+
+
+@r8.span(kind="tool")
+def roll(label: str) -> str:
+    return label
+
+
+def agent(label: str):
+    return lambda: r8.trace("agent")(lambda: roll(label))()
+"""
+
+
+def test_tests_of_the_same_name_get_their_own_cassettes(pytester: pytest.Pytester, monkeypatch) -> None:
+    """Two files with a test of the same name, and two classes with a method of the same name, each record and
+    replay their own cassette (they shared one: the second replayed the first's and failed)."""
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
+    test = "def test_happy_path(reincarn8_cassette):\n    reincarn8_cassette(agent({label!r}), reincarn8=r8)\n"
+    pytester.makepyfile(
+        test_a="from r8_cassette_agent import agent, r8\n\n" + test.format(label="a"),
+        test_b="from r8_cassette_agent import agent, r8\n\n" + test.format(label="b"),
+        test_classes=(
+            "from r8_cassette_agent import agent, r8\n\n\nclass TestRain:\n    class TestHeavy:\n"
+            "        def test_run(self, reincarn8_cassette):\n"
+            "            reincarn8_cassette(agent('heavy'), reincarn8=r8)\n"
+            "\n\nclass TestSun:\n    def test_run(self, reincarn8_cassette):\n"
+            "        reincarn8_cassette(agent('sun'), reincarn8=r8)\n"
+        ),
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+    cassettes = pytester.path / "cassettes"
+    assert sorted(str(path.relative_to(cassettes)).replace("\\", "/") for path in cassettes.rglob("*.json")) == [
+        "test_a/test_happy_path.json",
+        "test_b/test_happy_path.json",
+        "test_classes/TestRain.TestHeavy.test_run.json",
+        "test_classes/TestSun.test_run.json",
+    ]
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+
+
+def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_frames(
+    pytester: pytest.Pytester, monkeypatch
+) -> None:
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
+    pytester.makepyfile(
+        test_weather=(
+            "import os\n\nimport pytest\n\nfrom r8_cassette_agent import agent, r8\n"
+            "from reincarn8.testing import output_equals\n\n\n"
+            "def test_weather(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n\n\n"
+            "@pytest.mark.asyncio\nasync def test_weather_async(reincarn8_cassette):\n"
+            "    async def run():\n        return agent(os.environ.get('LABEL', 'rain'))()\n"
+            "    await reincarn8_cassette.arun(run, reincarn8=r8)\n\n\n"
+            "def test_expect(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent('rain'), reincarn8=r8, expect=[output_equals('snow')])\n\n\n"
+            "def test_never_recorded(reincarn8_cassette):\n"
+            "    if os.environ.get('LABEL'):\n        reincarn8_cassette(agent('rain'), reincarn8=r8)\n"
+        )
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=3, failed=1)
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    monkeypatch.setenv("LABEL", "sun")
+    for style in ("long", "short"):
+        result = pytester.runpytest_inprocess("-p", "no:cacheprovider", f"--tb={style}")
+        result.assert_outcomes(failed=4)
+        output = result.stdout.str()
+        # The `E` lines only: the short summary repeats the message as far as the terminal is wide.
+        mismatches = re.findall(r"^E +reincarn8\.testing\.CassetteMismatch: the replay did not follow", output, re.M)
+        assert len(mismatches) == 2, output
+        assert "no cassette at " in output  # test_never_recorded
+        assert "does not meet its expectations" in output  # test_expect's outcome check
+        assert "reincarn8_cassette(agent(" in output and "await reincarn8_cassette.arun(run" in output
+        assert "testing.py" not in output, output
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("test_x[celsius]", "test_x[celsius]"),
+        ("TestRain.test_x[units=c]", "TestRain.test_x[units=c]"),
+        ("test_b[a b]", "test_b[a_b]-" + hashlib.sha256(b"test_b[a b]").hexdigest()[:8]),
+        ("test_b[a_b]", "test_b[a_b]"),
+    ],
+)
+def test_a_cassette_file_name_keeps_readable_names_and_hashes_changed_ones(name: str, expected: str) -> None:
+    assert cassette_file_name(name) == expected
+
+
+def test_params_that_differ_only_in_case_get_different_files() -> None:
+    # Windows and macOS file names ignore case. Only the [params] part is hashed for its capitals.
+    names = ["test_x[a]", "test_x[A]", "TestRain.test_X[Oslo]", "TestRain.test_X"]
+    files = [cassette_file_name(name) for name in names]
+    assert len({file.lower() for file in files}) == 4
+    assert files[0] == "test_x[a]" and files[3] == "TestRain.test_X"
+    assert files[1] == "test_x[A]-" + hashlib.sha256(b"test_x[A]").hexdigest()[:8]
+    assert files[2].startswith("TestRain.test_X[Oslo]-")
+
+
+def test_names_that_differ_only_in_replaced_characters_get_different_files() -> None:
+    names = ["test_b[a b]", "test_b[a/b]", "test_b[a_b]", "test_b[a\\b]", "test_b[a  b]"]
+    assert len({cassette_file_name(name) for name in names}) == len(names)
+
+
+@pytest.mark.parametrize("character", list(':*?"<>|'))
+def test_characters_windows_does_not_allow_in_file_names_are_replaced(character: str) -> None:
+    name = cassette_file_name(f"test_x[a{character}b]")
+    assert not set(':*?"<>|\\/') & set(name)
+    assert name.startswith("test_x[a_b]-") and len(name) == len("test_x[a_b]-") + 8
+
+
+def test_a_300_character_param_is_cut_to_100_characters_and_hashed() -> None:
+    one, two = (cassette_file_name(f"test_x[{'y' * 300}{end}]") for end in ("1", "2"))
+    assert len(one) == len(two) == 100 + 9
+    assert one[:100] == two[:100] and one != two
+
+
+def test_the_cassette_path_has_the_file_stem_and_the_class(tmp_path) -> None:
+    test_file = tmp_path / "tests" / "test_weather.py"
+    assert cassette_path_for(test_file, "test_rain[heavy]") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "test_rain[heavy].json"
+    )
+    assert cassette_path_for(test_file, "test_rain", "TestDaily.TestOslo") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "TestDaily.TestOslo.test_rain.json"
     )
