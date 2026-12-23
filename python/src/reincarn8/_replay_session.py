@@ -22,7 +22,7 @@ from ._attributes import (
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
-from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, legacy_binary_value, to_json_value
+from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
 MAX_LISTED_SPANS = 20
@@ -165,10 +165,16 @@ class RecordedCallError(Exception):
 
     reincarn8_replayed = True
 
-    def __init__(self, message: str, recorded_type: str, recorded_stack: str | None) -> None:
+    def __init__(
+        self, message: str, recorded_type: str, recorded_stack: str | None, status: int | None = None
+    ) -> None:
         super().__init__(message)
         self.recorded_type = recorded_type
         self.recorded_stack = recorded_stack
+        #: The recorded HTTP status, under both names openai, anthropic and httpx use, so a retry policy
+        #: decides as it did live; None when none was recorded.
+        self.status_code = status
+        self.status = status
 
 
 def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
@@ -176,7 +182,7 @@ def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
     name = recorded.get("type") if isinstance(recorded.get("type"), str) else "Error"
     message = recorded.get("message") if isinstance(recorded.get("message"), str) else "The recorded call failed"
     error_class = type(name, (RecordedCallError,), {})
-    return error_class(message, name, recorded.get("stack"))
+    return error_class(message, name, recorded.get("stack"), http_status(recorded.get("status")))
 
 
 # -- the session ---------------------------------------------------------------

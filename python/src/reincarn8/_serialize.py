@@ -418,8 +418,25 @@ def serialize_payload(value: Any, max_bytes: int) -> Payload | None:
     return Payload(_truncation_marker(converted, sha256, max_bytes), True)
 
 
+def http_status(value: Any) -> int | None:
+    """value when it is an HTTP status a span error may carry, an integer from 100 to 599."""
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
+def _error_status(error: BaseException) -> int | None:
+    """A failed API call's HTTP status: openai's and anthropic's APIStatusError have status_code."""
+    for attribute in ("status_code", "status"):
+        try:
+            status = http_status(getattr(error, attribute, None))
+        except Exception:
+            status = None
+        if status is not None:
+            return status
+    return None
+
+
 def describe_error(error: BaseException) -> dict[str, Any]:
-    """The span error for an exception: type, message and stack."""
+    """The span error for an exception: type, message, stack and, for a failed API call, its HTTP status."""
     result: dict[str, Any] = {
         "message": clamp_text(safe_string(error), MAX_ERROR_TEXT_LENGTH),
     }
@@ -432,6 +449,9 @@ def describe_error(error: BaseException) -> dict[str, Any]:
         stack = ""
     if stack:
         result["stack"] = clamp_text(stack, MAX_ERROR_TEXT_LENGTH)
+    status = _error_status(error)
+    if status is not None:
+        result["status"] = status
     return result
 
 
