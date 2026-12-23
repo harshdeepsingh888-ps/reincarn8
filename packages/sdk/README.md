@@ -13,15 +13,12 @@ server in the background.
 
 ## Install
 
-```bash
-npm install @reincarn8/sdk
-```
-
-> **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
+> **Note:** This package is not on npm yet, so `npm install @reincarn8/sdk` does not work until it is
+> published. Use it from a clone of the repository, as below.
 
 Inside the Reincarn8 repository it is a workspace package, and `npm
-install` at the root links it. To use a build of your checkout from
-another project, build it and install the folder:
+install` at the root links it. To use it from another project, build it in
+the clone and install the folder:
 
 ```bash
 npm run build -w @reincarn8/sdk
@@ -29,10 +26,16 @@ cd ../your-project
 npm install /path/to/reincarn8/packages/sdk
 ```
 
+Once it is published:
+
+```bash
+npm install @reincarn8/sdk
+```
+
 ## Quickstart
 
 Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart)), then set:
+[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set:
 
 ```bash
 export REINCARN8_API_KEY="at_..."
@@ -52,21 +55,29 @@ const searchDocs = r8.wrap(
   { name: "search_docs", kind: "retrieval" },
 );
 
-const answer = await r8.trace("support-agent", { input: { question } }, async () => {
-  const docs = await searchDocs(question);
-  const completion = await openai.chat.completions.create({
-    model: "gpt-4o-mini",
-    messages: [
-      { role: "system", content: `Answer from these documents:\n${docs.join("\n")}` },
-      { role: "user", content: question },
-    ],
+async function main() {
+  const answer = await r8.trace("support-agent", { input: { question } }, async () => {
+    const docs = await searchDocs(question);
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: `Answer from these documents:\n${docs.join("\n")}` },
+        { role: "user", content: question },
+      ],
+    });
+    return completion.choices[0]?.message.content;
   });
-  return completion.choices[0]?.message.content;
-});
+  console.log(answer);
 
-// In a script: send what is still queued before the process exits.
-await r8.shutdown();
+  // In a script: send what is still queued before the process exits.
+  await r8.shutdown();
+}
+
+main();
 ```
+
+It runs as a `.ts` file in a CommonJS or an ES module project. The other snippets below are
+fragments: run any `await` in them inside an async function like `main`, or in a `.mts` file.
 
 This records one trace: a `support-agent` span with two children,
 `search_docs` and `chat gpt-4o-mini`.

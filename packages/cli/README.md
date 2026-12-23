@@ -6,11 +6,22 @@ The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincar
 
 It runs on Node 20 or later and has no dependencies.
 
+> **Note:** This package is not on npm yet, so `npm install @reincarn8/cli` does not work until it is
+> published. Use it from a clone of the repository: inside the clone, `npm install` and `npm run build`
+> at the root, then `npx reincarn8` runs the workspace's own copy. To use it from another project, build
+> it in the clone and install the folder:
+>
+> ```bash
+> npm run build -w @reincarn8/cli
+> cd ../your-project
+> npm install --save-dev /path/to/reincarn8/packages/cli
+> ```
+
+Once it is published:
+
 ```bash
 npm install --save-dev @reincarn8/cli
 ```
-
-> **Note:** This package is not on npm yet. Until it is published, use it from a clone of the repository.
 
 ## Commands
 
