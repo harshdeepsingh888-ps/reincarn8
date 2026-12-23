@@ -296,7 +296,7 @@ If you ran it before the rename:
 - `docs/COSTS.md`: how costs are estimated, the price sources and date, overrides, service tiers and the limits. (#17, #20)
 - `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
 - `npm run claude-agent -w examples/basic-agent`: a recorded Claude Agent SDK run (the CLI's JSON, in `src/claude-agent-run.json`) streamed through `traceClaudeAgent` to the server, so a Claude Agent SDK trace can be viewed with no CLI, no SDK install and no Claude API key: a plan, a `Read`, a subagent whose `Grep` fails, and the answer. (#63)
-- `docs/INTEGRATIONS.md`: one table of every integration in both languages (how it connects, whether it records and replays or is inspect-only, its main limit, its guide and the versions checked), with "Which should I use?" and "Not supported yet". The README's per-framework paragraphs are shortened to a link to it. (#PR)
+- `docs/INTEGRATIONS.md`: one table of every integration in both languages (how it connects, whether it records and replays or is inspect-only, its main limit, its guide and the versions checked), with "Which should I use?" and "Not supported yet". The README's per-framework paragraphs are shortened to a link to it. (#94)
 
 #### Changed
 
