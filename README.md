@@ -429,6 +429,10 @@ with its function tool traced.
 by `wrap_openai` or `wrap_anthropic` and `agno_tool_hook()` in their `tool_hooks`: see
 [docs/AGNO.md](docs/AGNO.md).
 
+[Google ADK](https://google.github.io/adk-docs/) agents record and replay on `OpenAILlm` or
+`AnthropicLlm` with a client wrapped by `wrap_openai` or `wrap_anthropic`, and with their function
+tools wrapped by `trace_adk_tools`, or export ADK's own traces over OTLP: see [docs/ADK.md](docs/ADK.md).
+
 Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
