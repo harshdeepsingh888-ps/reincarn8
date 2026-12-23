@@ -25,6 +25,9 @@ Add `-e` (`pip install -e ./python`) to install it in editable mode. [Developmen
 pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
+`reincarn8.__version__` is the SDK's version (also exported as `SDK_VERSION`, the same value, as in the TypeScript
+SDK).
+
 ## Quick start
 
 This needs a running server and its API key (see the
@@ -98,14 +101,21 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
   - its output is the return value, unless `span.set_output()` chose another (recorded as
     `reincarn8.output.source = "set_output"`);
   - inside a decorated function, `r8.current_span()` gives the span handle.
+- **The span handle** (`as span`, or `r8.current_span()`) is a `SpanHandle`: `trace_id` and `span_id` (properties; all
+  zeros when nothing is recorded), `set_output(output)`, `set_usage(...)`, `set_model(model, provider=None)` and
+  `set_attributes(attributes)`. No method raises, and calls after the span ended are ignored.
 - **Exporting:**
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
-  - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s.
+  - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s;
+  - `r8.stats()` returns `Stats(queued_spans, exported_spans, dropped_spans)`: spans waiting to be sent, accepted by
+    the server, and given up on.
 
 Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
-`max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger`, `transport`.
+`max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger` (a callable given a
+`Problem(type, message, error)` for each problem inside the SDK; by default each type is logged once, as a warning,
+to the `reincarn8` logger), `transport`.
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
 were when it was called. A `set_output` value is serialized when it is set, a return value when the span ends;
 attributes are read when the span ends.
@@ -205,6 +215,14 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 (`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and `reached_replay_point`.
 `r8.replay` itself raises only `ReplaySetupError`, before `fn` runs.
 
+- **`steps`:** a `ReplayStep(span_id, parent_span_id, source_span_id, name, kind, mode, status, duration_ms)` per span
+  of the replay, in the order they started; `mode` is `"cached"` (served, its function not called), `"live"` or
+  `"blocked"`.
+- **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id)` each; `kind` is
+  `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call` or
+  `replay_point_not_reached`. [docs/REPLAY.md](../docs/REPLAY.md) explains each kind, with the same fields in camel
+  case as the server and the TypeScript SDK give them.
+
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
 - **A call that failed in the recording** raises a `RecordedCallError` subclass named after the recorded error type.
@@ -216,6 +234,32 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
   `ReplaySetupError`).
 - **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
   decorated functions or LLM wrappers.
+
+### Find where it broke
+
+`r8.find_break(fixed_agent, source_trace_id=...)` (`await r8.afind_break(...)` for an async agent) replays a failed
+run with your fix from one step after another, from the latest before the failure back toward the start, and stops
+at the first replay that succeeds (and passes `expect`, outcome matchers from `reincarn8.testing`):
+
+```python
+result = r8.find_break(fixed_agent, source_trace_id=trace_id, live_tools=["get_weather"])
+if result.found:
+    print(f"It broke at {result.found.name}; the fixed run is trace {result.found.replay_trace_id}")
+print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.attempts])
+```
+
+- **The result** is a `FindBreakResult`: `source_trace_id`, `strategy`, `found`, `candidates`, `skipped`, `attempts`
+  and `stopped_by` (`"found"`, `"exhausted"` or `"max_attempts"`).
+- **Steps** are `FindBreakStep(span_id, name, kind, full_replay)`, in two kinds: `found` is a `FindBreakFound` (with
+  the succeeding replay's `replay_trace_id`) or None, and `skipped` lists `FindBreakSkipped` (with a `reason`):
+  candidates not replayed because their tool may not run live.
+- **Each attempt** is a `FindBreakAttempt`: the step, then `status` (`succeeded`, `failed`, `expect_failed`,
+  `blocked`, `diverged` or `not_reached`), `replay_trace_id`, `error`, `expect_failures`, `blocked_tools`,
+  `divergences`, `calls`, `usage` and `duration_ms`.
+- Options: `source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`, `strategy` (`"linear"`, the
+  default, or `"bisect"`) and `max_attempts` (default 8). It raises only `ReplaySetupError`, before any replay.
+
+How it picks the candidates and the failure point: [docs/REPLAY.md](../docs/REPLAY.md#find-where-it-broke).
 
 ## Record and cassette tests
 
@@ -536,6 +580,21 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
   recorded run back, with no CLI, so your code around the agent can be tested offline, is planned.
 - **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any OTLP trace does
   ([docs/OTLP.md](../docs/OTLP.md)): it can be viewed, and it cannot be replayed.
+
+## Other frameworks
+
+Each has a doc of its own, with an example:
+
+- **Google ADK:** `LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))`, with
+  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](../docs/ADK.md).
+- **CrewAI:** `wrap_crewai_llm(LLM("openai/gpt-4.1"), reincarn8=r8)` and
+  `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](../docs/CREWAI.md).
+- **Pydantic AI:** `Agent(model, tools=[get_weather], capabilities=[trace_pydantic_ai_tools(reincarn8=r8)])`. See
+  [docs/PYDANTIC_AI.md](../docs/PYDANTIC_AI.md).
+- **Agno:** `Agent(..., tool_hooks=[agno_tool_hook(reincarn8=r8)])`, and `raise_agno_error(agent.run(...))`, which
+  raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](../docs/AGNO.md).
+
+Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](../docs/INTEGRATIONS.md).
 
 ## Command line
 
