@@ -618,10 +618,12 @@ MAX_CASSETTE_NAME = 100
 def cassette_file_name(name: str) -> str:
     """A test's name as a file name (without ".json"): letters, digits, "_", ".", "-", "[", "]" and "=" kept, so
     `test_x[celsius]` stays readable; any other run of characters replaced by "_", and the name cut to
-    MAX_CASSETTE_NAME characters. When either changed it, "-" and the first 8 hex digits of the SHA-256 of the whole
-    name follow, so names that differ only in replaced or cut characters get different files."""
+    MAX_CASSETTE_NAME characters. When either changed it, or its `[params]` part holds a capital letter, "-" and the
+    first 8 hex digits of the SHA-256 of the whole name follow, so names that differ only in replaced or cut
+    characters, or in the case of their params (which Windows and macOS file names ignore), get different files."""
     safe = _CASSETTE_NAME_REPLACED.sub("_", name)[:MAX_CASSETTE_NAME]
-    if safe != name:
+    bracket = name.find("[")
+    if safe != name or (bracket >= 0 and any("A" <= c <= "Z" for c in name[bracket:])):
         digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
         safe = f"{safe or 'cassette'}-{digest}"
     return safe or "cassette"

@@ -720,6 +720,16 @@ def test_a_cassette_file_name_keeps_readable_names_and_hashes_changed_ones(name:
     assert cassette_file_name(name) == expected
 
 
+def test_params_that_differ_only_in_case_get_different_files() -> None:
+    # Windows and macOS file names ignore case. Only the [params] part is hashed for its capitals.
+    names = ["test_x[a]", "test_x[A]", "TestRain.test_X[Oslo]", "TestRain.test_X"]
+    files = [cassette_file_name(name) for name in names]
+    assert len({file.lower() for file in files}) == 4
+    assert files[0] == "test_x[a]" and files[3] == "TestRain.test_X"
+    assert files[1] == "test_x[A]-" + hashlib.sha256(b"test_x[A]").hexdigest()[:8]
+    assert files[2].startswith("TestRain.test_X[Oslo]-")
+
+
 def test_names_that_differ_only_in_replaced_characters_get_different_files() -> None:
     names = ["test_b[a b]", "test_b[a/b]", "test_b[a_b]", "test_b[a\\b]", "test_b[a  b]"]
     assert len({cassette_file_name(name) for name in names}) == len(names)

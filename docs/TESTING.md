@@ -106,9 +106,12 @@ name in two files or two classes get two cassettes.
 The name keeps letters, digits, `_`, `.`, `-`, `[`, `]` and `=` as they are.
 Each run of any other characters becomes one `_`, and a name longer than 100
 characters is cut to 100, for Windows' 260-character paths. When either
-changed the name, `-` and the first 8 hex digits of the SHA-256 of the whole
-name follow, so names that differ only there still get different files:
-`test_b[a b]` reads `test_b[a_b]-<8 hex>.json`, apart from `test_b[a_b].json`.
+changed the name, or its `[params]` part holds a capital letter (Windows and
+macOS file names ignore case), `-` and the first 8 hex digits of the SHA-256
+of the whole name follow, so names that differ only there still get different
+files: `test_b[a b]` reads `test_b[a_b]-<8 hex>.json`, apart from
+`test_b[a_b].json`, and `test_x[A]` reads `test_x[A]-<8 hex>.json`, apart from
+`test_x[a].json`. Class and test names keep their capitals without a hash.
 `cassette_file_name(name)` gives the name without `.json`.
 
 ## Check the outcome, not every detail
