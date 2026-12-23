@@ -434,6 +434,10 @@ Pydantic AI agents record and replay with a wrapped client passed to their provi
 `trace_pydantic_ai_tools()` in their `capabilities`, or export Pydantic AI's own traces over OTLP: see
 [docs/PYDANTIC_AI.md](docs/PYDANTIC_AI.md).
 
+[Google ADK](https://google.github.io/adk-docs/) agents record and replay on `OpenAILlm` or
+`AnthropicLlm` with a client wrapped by `wrap_openai` or `wrap_anthropic`, and with their function
+tools wrapped by `trace_adk_tools`, or export ADK's own traces over OTLP: see [docs/ADK.md](docs/ADK.md).
+
 Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
