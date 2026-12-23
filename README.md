@@ -206,6 +206,10 @@ span, with `generateText` and `streamText` alike. Both replay from any
 step. Details, and what is not supported, are in
 [docs/AI_SDK.md](docs/AI_SDK.md).
 
+[Mastra](https://mastra.ai) agents record and replay the same way, through
+a wrapped model and `traceToolExecute`, or send their traces over OTLP
+with no code: see [docs/MASTRA.md](docs/MASTRA.md).
+
 ## Open the trace viewer
 
 Build once, then start the server. It serves the viewer and the API on
