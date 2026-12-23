@@ -95,6 +95,12 @@ is equal wins; if none has an equal input, the first one not yet used, and
 that is an `input_mismatch`. Calls run in parallel with the same name are
 told apart by their inputs.
 
+An input is taken when the call starts, before the function runs: a
+function that changes its arguments (appends to a messages list, writes into
+a state object) records them as it was called with them, so its replay
+still matches. The same holds for a wrapped LLM call whose messages list the
+caller appends to before reading the stream.
+
 Inputs are equal when the SHA-256 of their canonical JSON is: the value as
 the recorder serializes it (the same conversion of Dates, Maps, cycles and
 so on), keys sorted. Key order, number formatting and how PostgreSQL stores

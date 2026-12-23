@@ -106,6 +106,8 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
 Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
 `max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger`, `transport`.
+A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
+were when it was called; outputs are serialized when the span ends.
 
 ## LLM wrappers
 

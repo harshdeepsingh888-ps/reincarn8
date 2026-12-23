@@ -30,6 +30,7 @@ import {
   safeGet,
   safeString,
   serializePayload,
+  type Payload,
 } from "./serialize";
 import type {
   Reincarn8,
@@ -162,7 +163,13 @@ export class RecordingSpan {
   private readonly sequence: number;
   private readonly startWallMs: number;
   private readonly startMonotonicMs: number;
-  private readonly input: { value: unknown } | undefined;
+  /**
+   * The input, serialized when the call started: a function that mutates
+   * its arguments must not record their later state, which the replay
+   * (comparing the call-time input) would see as another input. Undefined
+   * when not captured, or when the span is never exported or replayed.
+   */
+  readonly inputPayload: Payload | undefined;
   private output: { value: unknown } | undefined;
   private readonly attributes: Record<string, unknown> = {};
   private readonly sdkAttributes: JsonObject = {};
@@ -199,7 +206,10 @@ export class RecordingSpan {
     trace.nextSequence += 1;
     this.startMonotonicMs = request.startMonotonicMs ?? tracer.config.monotonicNow();
     this.startWallMs = trace.wallAnchorMs + (this.startMonotonicMs - trace.monotonicAnchorMs);
-    this.input = request.input;
+    this.inputPayload =
+      request.input !== undefined && tracer.captureContent && (this.exported || trace.recorder !== undefined || trace.replay !== undefined)
+        ? snapshotInput(tracer, request.input.value)
+        : undefined;
     copyEntries(request.attributes, this.attributes);
     this.context = { trace, span: this };
 
@@ -321,14 +331,10 @@ export class RecordingSpan {
     const truncatedFields: string[] = [];
     if (captureContent) {
       const output = this.output ?? (outcome.ok ? { value: outcome.value } : undefined);
-      for (const [field, recorded] of [
-        ["input", this.input],
-        ["output", output],
+      for (const [field, payload] of [
+        ["input", this.inputPayload],
+        ["output", output === undefined ? undefined : serializePayload(output.value, maxPayloadBytes)],
       ] as const) {
-        if (recorded === undefined) {
-          continue;
-        }
-        const payload = serializePayload(recorded.value, maxPayloadBytes);
         if (payload !== undefined) {
           span[field] = payload.value;
           if (payload.truncated) {
@@ -418,6 +424,20 @@ function cleanSdkValue(value: JsonValue): JsonValue {
     return clean;
   }
   return value;
+}
+
+/**
+ * A call's input as the span records it, cut to the size limit, taken when
+ * the call starts. Never throws: a value that cannot be read is reported and
+ * recorded as no input.
+ */
+function snapshotInput(tracer: Tracer, value: unknown): Payload | undefined {
+  try {
+    return serializePayload(value, tracer.config.maxPayloadBytes);
+  } catch (error) {
+    tracer.report("internal", "Could not serialize a span input; it is recorded without one", error);
+    return undefined;
+  }
 }
 
 /** The part of a Reincarn8 the LLM wrappers build on. */
@@ -523,6 +543,7 @@ export class Tracer {
   }
 
   private createSpan(request: StartSpanRequest, trace: TraceState, parent: RecordingSpan | undefined): RecordingSpan {
+    // Its input is serialized here, before the function runs.
     const span = new RecordingSpan(this, request, trace, parent);
     if (trace.replay !== undefined) {
       span.replay = trace.replay.attach(
@@ -531,7 +552,7 @@ export class Tracer {
         {
           name: spanNameText(request.name),
           kind: request.kind,
-          input: request.input,
+          input: span.inputPayload,
           replay: request.replay,
           canServe: request.canServe === true,
         },

@@ -9,7 +9,14 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { legacyBinaryValue, safeGet, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import {
+  legacyBinaryValue,
+  safeGet,
+  TRUNCATED_KEY,
+  TRUNCATED_SHA256_KEY,
+  toJsonValue,
+  type Payload,
+} from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -49,7 +56,8 @@ export interface ReplayCall {
   /** The span's name as it is recorded (cut and defaulted like the exporter does). */
   name: string;
   kind: SpanKind;
-  input: { value: unknown } | undefined;
+  /** The input as the span records it: serialized when the call started, cut to the size limit. */
+  input: Payload | undefined;
   /** SpanOptions.replay / WrapOptions.replay. */
   replay: "cache" | "rerun" | undefined;
   /** Whether the caller can serve a recorded result without calling the function. */
@@ -166,6 +174,25 @@ export function liveInputHashes(input: { value: unknown } | undefined): { hash: 
   }
   const legacy = legacyBinaryValue(value);
   return { hash: canonicalSha256(value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
+}
+
+/**
+ * The hashes of a live call's input, from exactly what its span records:
+ * canonical SHA-256 of the serialized value, or, for a value over the size
+ * limit, the marker's sha256 of the whole value, as sourceHash reads a
+ * recorded one. Undefined (not verifiable) for a marker without one.
+ * `legacy` is as liveInputHashes gives it, for a value that was not cut.
+ */
+export function payloadHashes(payload: Payload | undefined): { hash: string; legacy: string | undefined } | undefined {
+  if (payload === undefined) {
+    return { hash: ABSENT, legacy: undefined };
+  }
+  if (payload.truncated) {
+    const sha256 = isTruncationMarker(payload.value) ? payload.value[TRUNCATED_SHA256_KEY] : undefined;
+    return typeof sha256 === "string" ? { hash: sha256, legacy: undefined } : undefined;
+  }
+  const legacy = legacyBinaryValue(payload.value);
+  return { hash: canonicalSha256(payload.value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
 }
 
 /**
@@ -532,7 +559,7 @@ export class ReplaySession {
     if (this.diverged !== undefined && parent !== undefined) {
       return this.afterDivergence(this.diverged, spanId, parentSpanId, call, sink);
     }
-    const hashes = this.settings.captureContent ? liveInputHashes(call.input) : undefined;
+    const hashes = this.settings.captureContent ? payloadHashes(call.input) : undefined;
     const liveHash = hashes?.hash;
     const legacyHash = hashes?.legacy;
     let source: SourceNode | undefined;
