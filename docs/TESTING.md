@@ -30,7 +30,7 @@ test("the weather agent", async () => {
    to the cassette file.
 2. **Commit the cassette.**
 3. **Test.** Every later run, in CI too, replays the cassette offline. It
-   fails with a `CassetteTestError` that lists every difference:
+   fails with a `CassetteTestError` that lists the differences:
    - **A divergence before the replay point:**
      - a call whose input changed (`input_mismatch`, naming the span);
      - a call the recording does not have (`unexpected_call`);
@@ -41,6 +41,11 @@ test("the weather agent", async () => {
    - **Another output:** the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
      `compareOutput: false`.
+
+   The recorded calls a run never reached, because it stopped or ended
+   first, are one line (`then the run stopped: the recording's 195 later
+   calls were not made (…)`), and the message lists at most 20 lines, then
+   how many more there are. The error's `failures` keeps every one.
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
    then review the cassette's diff like code.
 
@@ -202,7 +207,8 @@ The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
 Reincarn8 where `npm install` and `npm run build` have run once, and
 `python -m reincarn8` comes with the package installed from GitHub. Its
-cassette path is the one the test reads.
+cassette path is the one the test reads: for Python, the `reincarn8_cassette`
+fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
 - the tools the run called, `toolCalled` (`tool_called`);
