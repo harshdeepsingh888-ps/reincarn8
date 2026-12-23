@@ -21,7 +21,7 @@ export function AppLayout() {
           <span className="truncate text-xs text-gray-500 dark:text-gray-400">Demo: recorded runs</span>
           <a
             href={QUICK_START_URL}
-            className="ml-auto rounded-md border border-gray-300 px-3 py-1 text-sm hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
+            className="ml-auto shrink-0 whitespace-nowrap rounded-md border border-gray-300 px-2 py-1 text-sm hover:bg-gray-100 sm:px-3 dark:border-gray-700 dark:hover:bg-gray-800"
           >
             Run your own
           </a>
