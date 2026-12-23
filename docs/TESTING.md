@@ -111,7 +111,11 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`.
+`allow_divergences=True`. When the run also raised an error of its own (not
+one the replay raised to stop it), that error comes first: the message starts
+`the run threw <Type>: <message>`, the divergences follow as what it led to,
+and the `CassetteMismatch` is raised `from` the error, so pytest shows its
+traceback.
 
 `toolCalled` counts the tool calls a replay makes. A tool called inside
 another tool, LLM or retrieval call isn't counted, in a recorded run either:
