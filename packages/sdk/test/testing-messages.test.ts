@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, afterEach, test } from "node:test";
 
-import { CassetteTestError, MAX_LISTED_FAILURES, cassetteTest, loadCassette } from "../src/testing";
+import { CassetteTestError, cassetteTest, loadCassette } from "../src/testing";
 import { createReincarn8With } from "../src/tracer";
 import type { Reincarn8 } from "../src/types";
 
@@ -12,7 +12,7 @@ import type { Reincarn8 } from "../src/types";
  * A cassette test's message, as the Python SDK writes it
  * (python/tests/test_testing.py, the same cases): a changed input says where
  * and what; the recorded calls the run never reached are one line; skipped
- * calls keep their own; at most MAX_LISTED_FAILURES lines, after folding.
+ * calls keep their own; at most 20 lines, after folding.
  * .failures and the report keep everything.
  */
 
@@ -159,7 +159,7 @@ test("skipped calls keep their own lines, and the cap applies after folding", as
   assert.equal(error.failures.length, 30);
   // 29 skips and the stopped line, listed 20 at most.
   const bullets = error.message.split("\n").filter((line) => line.startsWith("  "));
-  assert.equal(bullets.length, MAX_LISTED_FAILURES + 1);
+  assert.equal(bullets.length, 20 + 1);
   assert.match(bullets[0] ?? "", /^ {2}missing_call: The recording's 2nd tool "lookup" call \(/);
   assert.match(bullets[19] ?? "", /^ {2}missing_call: The recording's 40th tool "lookup" call \(/);
   assert.equal(bullets.at(-1), "  \u2026 and 10 more (all of them are in .failures)");

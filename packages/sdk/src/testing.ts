@@ -526,7 +526,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
 }
 
 /** Failures listed in a CassetteTestError's message; `failures` and the report keep them all. */
-export const MAX_LISTED_FAILURES = 20;
+const MAX_LISTED_FAILURES = 20;
 
 /**
  * The lines as a message's indented list: the first MAX_LISTED_FAILURES,
