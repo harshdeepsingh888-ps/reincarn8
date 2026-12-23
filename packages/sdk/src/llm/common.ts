@@ -1,8 +1,10 @@
 import type { SpanReplay } from "../replay/session";
+import type { CassetteSpan } from "../replay/types";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
 import type { Reincarn8 } from "../types";
 import { recordedNumber, recordedString, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
+import { servedProviderError } from "./served-errors";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "reincarn8.stream.incomplete";
@@ -420,7 +422,7 @@ export function traceLlmCall(
   }
   const replay = span.replay;
   if (replay !== undefined && replay.action !== "run") {
-    return settleFromRecording(adapter, span, replay, params, streamed, args[1]);
+    return settleFromRecording(adapter, span, replay, params, streamed, args[1], thisArg);
   }
 
   const active = span;
@@ -462,13 +464,15 @@ export function serveLlmCall(
   span: RecordingSpan,
   replay: SpanReplay,
   provider: string,
+  servedError?: (error: unknown, recorded: CassetteSpan["error"]) => unknown,
 ): { ok: true; call: RecordedLlmCall } | { ok: false; error: unknown } {
   const source = replay.source;
   if (replay.action === "serve" && source !== undefined) {
     const outcome = replay.session.servedOutcome(source);
     if (!outcome.ok) {
-      span.end({ ok: false, error: outcome.error });
-      return outcome;
+      const error = servedError === undefined ? outcome.error : servedError(outcome.error, source.span.error);
+      span.end({ ok: false, error });
+      return { ok: false, error };
     }
     const recorded = source.span;
     span.setModel(recorded.model ?? undefined, recorded.provider ?? provider);
@@ -503,8 +507,13 @@ function settleFromRecording(
   params: Record<string, unknown> | undefined,
   streamed: boolean,
   transport: unknown,
+  resource: unknown,
 ): Promise<unknown> {
-  const served = serveLlmCall(span, replay, adapter.provider);
+  const served = serveLlmCall(span, replay, adapter.provider, (error, recorded) =>
+    // An openai or anthropic call that failed rejects with the SDK's own
+    // error class, built from the wrapped client's (resource._client).
+    servedProviderError(isObjectLike(resource) ? safeGet(resource, "_client") : undefined, error, recorded),
+  );
   if (!served.ok) {
     return servedApiPromise(Promise.reject(served.error));
   }
