@@ -67,6 +67,13 @@ export interface LlmAdapter {
    * recorded output.
    */
   replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[];
+  /**
+   * In a replay: the JSON body the API sent for a recorded call, which a
+   * served withResponse() or asResponse() response holds. Default: the
+   * response replayResponse rebuilds, when it adds nothing the API did not
+   * send.
+   */
+  replayBody?(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown;
 }
 
 type Method = (...args: unknown[]) => unknown;
@@ -508,10 +515,14 @@ function settleFromRecording(
   if (!served.ok) {
     return servedApiPromise(Promise.reject(served.error));
   }
-  const value = streamed
-    ? replayStream(adapter.replayEvents(served.call, params), transport)
-    : adapter.replayResponse(served.call, params);
-  return servedApiPromise(Promise.resolve(value));
+  if (streamed) {
+    return servedApiPromise(Promise.resolve(replayStream(adapter.replayEvents(served.call, params), transport)), {
+      kind: "stream",
+    });
+  }
+  const value = adapter.replayResponse(served.call, params);
+  const body = adapter.replayBody === undefined ? value : adapter.replayBody(served.call, params);
+  return servedApiPromise(Promise.resolve(value), { kind: "json", body });
 }
 
 function isObjectLike(value: unknown): value is object {
