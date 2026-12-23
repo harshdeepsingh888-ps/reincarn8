@@ -346,25 +346,29 @@ def test_a_handoff_runs_in_a_replay_and_is_not_traced() -> None:
     assert offline.requests == [] and RAN == [] and replay.divergences == []
 
 
-def test_agent_framework_s_own_telemetry_leaves_the_run_and_its_spans_as_they_are() -> None:
-    """With agent_framework.observability on and an OpenTelemetry tracer provider: the run records the same spans,
-    and Agent Framework's own spans (invoke_agent, chat, execute_tool) are made beside them."""
+def test_agent_framework_s_own_telemetry_leaves_the_run_and_its_spans_as_they_are(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With agent_framework.observability on (its default) and an OpenTelemetry tracer provider: the run records the
+    same spans, and Agent Framework's own spans (invoke_agent, chat, execute_tool) are made beside them. Agent
+    Framework asks opentelemetry.trace.get_tracer for a tracer when it starts a span, so the test points that at a
+    provider of its own, and sets nothing global."""
     sdk_trace = pytest.importorskip("opentelemetry.sdk.trace")
     export = pytest.importorskip("opentelemetry.sdk.trace.export.in_memory_span_exporter")
-    from agent_framework.observability import enable_instrumentation
+    from agent_framework.observability import OBSERVABILITY_SETTINGS
     from opentelemetry import trace
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 
     exporter = export.InMemorySpanExporter()
-    provider = trace.get_tracer_provider()
-    if not isinstance(provider, sdk_trace.TracerProvider):
-        provider = sdk_trace.TracerProvider()
-        trace.set_tracer_provider(provider)
-    provider = trace.get_tracer_provider()
-    if not isinstance(provider, sdk_trace.TracerProvider):
-        pytest.skip("another tracer provider is set for this process")
+    provider = sdk_trace.TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    enable_instrumentation()
+
+    def get_tracer(instrumenting_module_name: str, instrumenting_library_version: str | None = None,
+                   tracer_provider: Any = None, schema_url: str | None = None, attributes: Any = None) -> Any:
+        return provider.get_tracer(instrumenting_module_name, instrumenting_library_version, schema_url, attributes)
+
+    monkeypatch.setattr(trace, "get_tracer", get_tracer)
+    monkeypatch.setattr(OBSERVABILITY_SETTINGS, "enable_instrumentation", True)
 
     r8, _ = make_trace()
     tools = trace_agent_framework_tools([get_weather], reincarn8=r8)
@@ -389,9 +393,15 @@ def test_the_private_attributes_the_helper_touches_are_still_there() -> None:
     assert context_tool._instance is None and context_tool.func is remember_city
     assert trace_agent_framework_tools([context_tool], reincarn8=r8) == [context_tool]
     assert getattr(context_tool.func, "__reincarn8_tool__", False)
+    # Agent Framework builds the same schema from a traced function, and finds the same context parameter.
+    for fn in (get_weather, remember_city):
+        [traced] = trace_agent_framework_tools([fn], reincarn8=r8)
+        assert tool(traced).parameters() == tool(fn).parameters()
+        assert tool(traced)._context_parameter_name == tool(fn)._context_parameter_name
 
 
 # -- Claude through agent_framework_anthropic (beta) ---------------------------------------------------------------
+# agent-framework-anthropic 1.0.0b261215 requires anthropic>=1.11,<3, so there is no older anthropic to gate on.
 
 
 @pytest.mark.parametrize("streaming", [False, True], ids=["run", "streamed"])

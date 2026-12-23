@@ -47,7 +47,8 @@ class FunctionTool:
         self._context_parameter_name: str | None = None
         hints = typing.get_type_hints(func)
         for parameter in inspect.signature(func).parameters:
-            if hints.get(parameter) is FunctionInvocationContext:
+            hint = hints.get(parameter)
+            if hint is FunctionInvocationContext or FunctionInvocationContext in typing.get_args(hint):
                 self._context_parameter_name = parameter
 
     def bind(self, instance: Any) -> "FunctionTool":
@@ -133,6 +134,8 @@ def remember(city: str, ctx: FunctionInvocationContext) -> str:
 
 def remember_annotated_as_text(city: str, ctx: "FunctionInvocationContext | None" = None) -> str:
     """The context by a string annotation, in a union: Agent Framework reads it through its type hints."""
+    assert ctx is not None
+    ctx.metadata["city"] = city
     RAN.append(f"remember {city}")
     return "saved"
 
@@ -215,8 +218,7 @@ def test_the_context_is_passed_through_and_left_out_of_the_input(fn: Any) -> Non
     agent = Agent(trace_agent_framework_tools([fn], reincarn8=r8))
     context = FunctionInvocationContext()
     assert run_tools(r8, [(agent.tools[0], {"city": "Oslo"})], context=context)() == ["saved"]
-    if fn is remember:
-        assert context.metadata == {"city": "Oslo"}
+    assert agent.tools[0]._context_parameter_name == "ctx" and context.metadata == {"city": "Oslo"}
     r8.flush()
     assert [span["input"] for span in tool_spans(transport)] == [{"city": "Oslo"}]
 
