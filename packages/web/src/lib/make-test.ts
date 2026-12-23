@@ -150,8 +150,8 @@ const OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source";
  * (not one set with setOutput), its first line (up to EXCERPT_LENGTH
  * characters) as a contains check. Never an equals check of a whole value:
  * a returned object can hold what changes every run (a trace id, a time),
- * and the TypeScript test compares the root span's recorded output anyway
- * (compareOutput). Offline, the model's answers are served, so the output
+ * and both tests compare the root span's recorded output instead
+ * (compareOutput, compare_output). Offline, the model's answers are served, so the output
  * only changes when the agent's own code does.
  */
 export type OutputCheck = { kind: "contains"; text: string } | null;
@@ -280,10 +280,17 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
       "        # TODO: call it as the recorded run did, with the same input, and pass r8 to your agent.",
       "        lambda: run_agent(r8),",
       "        reincarn8=r8,",
+      ...(output === null
+        ? [
+            "        # What the run recorded as its output (its return value, or what it set with",
+            "        # set_output) must come out the same in the replay.",
+            "        compare_output=True,",
+          ]
+        : []),
       "        expect=[",
       ...pyChecks.map((check) => `            ${check},`),
       output === null
-        ? '            # Nothing checks the output yet: satisfies("the answer is right", lambda run: True),'
+        ? '            # Add a check of what it returns: satisfies("the answer is right", lambda run: True),'
         : '            # Add your own: satisfies("the answer is right", lambda run: True),',
       "        ],",
       "    )",

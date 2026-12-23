@@ -189,12 +189,14 @@ describe("makeTest", () => {
     expect(made.typescript.code).toContain('import { cassetteTest } from "@reincarn8/sdk/testing";');
   });
 
-  test("without an output check, the TypeScript test compares the recorded output, and both say how to add one", () => {
+  test("without an output check, both tests compare the recorded output, and both say how to add one", () => {
     const made = makeTest({ traceId: "ab".repeat(16), name: "x", tools: ["lookup"], output: null });
     expect(made.typescript.code).toContain("    compareOutput: true,\n");
     expect(made.typescript.code).toContain("// Add a check of what it returns: satisfies(");
     expect(made.typescript.code).not.toMatch(/outputEquals|outputMatches/);
-    expect(made.python.code).toContain("# Nothing checks the output yet: satisfies(");
+    expect(made.python.code).toContain("        reincarn8=r8,\n        # What the run recorded as its output");
+    expect(made.python.code).toContain("        compare_output=True,\n        expect=[\n");
+    expect(made.python.code).toContain("# Add a check of what it returns: satisfies(");
     expect(made.python.code).toContain("from reincarn8.testing import tool_called\n");
     expect(made.python.code).not.toMatch(/output_equals|output_matches/);
   });
@@ -207,5 +209,6 @@ describe("makeTest", () => {
     // With an output check, the exact compare is left to it.
     const checked = makeTest({ traceId: "ab".repeat(16), name: "x", tools: [], output: { kind: "contains", text: "hi" } });
     expect(checked.typescript.code).not.toContain("compareOutput");
+    expect(checked.python.code).not.toContain("compare_output");
   });
 });
