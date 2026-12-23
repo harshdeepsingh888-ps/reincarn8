@@ -122,6 +122,9 @@ If you ran it before the rename:
 - Every setting (`REINCARN8_PRICES_FILE`, `REINCARN8_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `Reincarn8 did not start: …`, and exits 1. (#17)
 - OTLP spans from `@traceloop/instrumentation-anthropic` 0.23.0–0.27.0 get `inputTokens` = `gen_ai.usage.input_tokens` + cache read + cache write, since that package reports Anthropic's count without the cache. (#20)
 - The server turns PostgreSQL's JIT off for its own connections. Its queries are short, and compiling the trace list's query took 350-400 ms per request for large traces. (#123)
+- A trace's outline and the diff read no payloads but the ones they return: what they need of each span's payloads (its size, the MD5 of its input and output, and a few facts about their shape) is stored with the span, as generated columns (migration 011). The outline of a 10,000-span trace with 20 KB model payloads went from about 1 s to about 20 ms in the database, and the diff's span query likewise. (#130)
+
+  > **Upgrade:** migration 011 rewrites the `spans` table once, holding a lock. Ingest waits meanwhile, so an SDK's batch can time out and be dropped if the migration takes longer than its retries. Measured: about a minute per 1.5 GB of `spans` table. It needs free disk about the size of that table. On a large database, stop your agents while the server upgrades, or accept the gap.
 
 #### Fixed
 
