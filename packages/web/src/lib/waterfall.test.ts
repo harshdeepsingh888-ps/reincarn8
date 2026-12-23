@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { axisTicks, barLayout, isOutsideParent, MIN_BAR_WIDTH_PCT, timeWindow } from "./waterfall";
+import { axisTicks, barLayout, isOutsideParent, labelsToShow, MIN_BAR_WIDTH_PCT, timeWindow } from "./waterfall";
 
 const at = (ms: number) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
 const span = (start: number, end: number) => ({ startTime: at(start), endTime: at(end) });
@@ -84,5 +84,43 @@ describe("axisTicks", () => {
 
   it("has one tick for a zero-duration trace", () => {
     expect(axisTicks(0)).toEqual([0]);
+  });
+});
+
+describe("labelsToShow", () => {
+  const box = (left: number, width: number) => ({ left, right: left + width });
+
+  it("shows every label when there is room", () => {
+    expect(labelsToShow([box(0, 40), box(100, 40), box(200, 40), box(300, 40), box(360, 40)])).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+  });
+
+  it("hides a label that would touch the one before it, and keeps the end", () => {
+    // On a narrow axis: 1 min 14 s over 1 min 39 s, as measured at 1024 px wide.
+    expect(labelsToShow([box(0, 20), box(150, 55), box(300, 55), box(495, 55), box(546, 57)])).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+  });
+
+  it("hides a label that would touch the last one", () => {
+    expect(labelsToShow([box(0, 20), box(60, 50), box(100, 50)])).toEqual([true, false, true]);
+  });
+
+  it("keeps only the start when even the end does not fit beside it", () => {
+    expect(labelsToShow([box(0, 50), box(20, 50), box(40, 50)])).toEqual([true, false, false]);
+  });
+
+  it("handles no labels and one label", () => {
+    expect(labelsToShow([])).toEqual([]);
+    expect(labelsToShow([box(0, 10)])).toEqual([true]);
   });
 });

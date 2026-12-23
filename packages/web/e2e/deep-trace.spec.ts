@@ -11,7 +11,8 @@ test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests."
  * jsdom has no layout, so only here can a test see the name's width. Uncapped,
  * the indent pushed the name out of its cell. Checked on the trace page and on
  * the diff page (a span row, and the row standing for the spans a replay never
- * ran), at a wide and a narrow viewport.
+ * ran), at a wide and a narrow viewport. The trace page's time axis, narrower
+ * beside the wider Span column, must not let its labels touch.
  */
 
 const DEPTH = 2000;
@@ -54,21 +55,52 @@ async function post(apiKey: string, spans: unknown[]) {
   }
 }
 
-/** The row's name: its width, and whether it lies inside the row's name cell. */
+/**
+ * The room the row gives its name, and whether it lies inside the row's name
+ * cell. A short name is narrower than its room, so for the measurement the
+ * name holds a long probe text, removed again before anything else runs.
+ */
 async function nameBox(row: Locator) {
   return row.evaluate((element) => {
     const cell = element.firstElementChild as HTMLElement;
     const name = cell.querySelector(":scope > span.truncate") as HTMLElement;
+    const text = name.textContent;
+    const probe = document.createElement("span");
+    probe.textContent = "W".repeat(300);
+    name.append(probe);
     const box = name.getBoundingClientRect();
     const bounds = cell.getBoundingClientRect();
+    probe.remove();
     return {
       level: element.getAttribute("aria-level"),
-      text: name.textContent,
+      text,
+      marker: cell.querySelector("[data-depth-marker]")?.textContent ?? null,
       width: Math.round(box.width),
       inside: box.left >= bounds.left - 0.5 && box.right <= bounds.right + 0.5,
     };
   });
 }
+
+/** The time axis's shown labels, left to right: no two may touch. */
+async function expectAxisLabelsApart(page: Page, label: string) {
+  const boxes = await page.locator("[data-axis-label]").evaluateAll((labels) =>
+    labels
+      .filter((element) => getComputedStyle(element).visibility !== "hidden")
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        return { text: element.textContent, left: Math.round(box.left), right: Math.round(box.right) };
+      })
+      .sort((a, b) => a.left - b.left),
+  );
+  expect(boxes.length, `${label}: ${JSON.stringify(boxes)}`).toBeGreaterThanOrEqual(2);
+  for (let index = 1; index < boxes.length; index += 1) {
+    const [before, after] = [boxes[index - 1], boxes[index]];
+    expect(after!.left, `${label}: ${JSON.stringify(boxes)}`).toBeGreaterThan(before!.right);
+  }
+}
+
+/** The marker a row shows past the indent cap (4 levels), or none. */
+const markerFor = (depth: number) => (depth > 4 ? `↳${depth.toLocaleString("en-US")}` : null);
 
 /** Moves the tree's active row (Home then down, End, or End then up one) and returns it. */
 async function rowAt(page: Page, tree: Locator, depth: number | "last" | "before last"): Promise<Locator> {
@@ -122,27 +154,28 @@ test("a span 2,000 levels deep keeps room for its name, on the trace page and th
     await page.goto(`/traces/${base}`);
     const spans = page.getByRole("tree", { name: "Spans" });
     await expect(spans.getByRole("treeitem").first()).toBeVisible();
+    await expectAxisLabelsApart(page, `trace page axis, ${size}`);
     for (const depth of [0, 10, 24] as const) {
       const box = await expectNameRoom(await rowAt(page, spans, depth), `trace page, ${size}, depth ${depth}`);
-      expect(box.level).toBe(String(depth + 1));
+      expect(box).toMatchObject({ level: String(depth + 1), marker: markerFor(depth) });
     }
     const deepest = await expectNameRoom(await rowAt(page, spans, "last"), `trace page, ${size}, depth ${DEPTH - 1}`);
-    expect(deepest).toMatchObject({ level: String(DEPTH), text: `step ${DEPTH - 1}` });
+    expect(deepest).toMatchObject({ level: String(DEPTH), text: `step ${DEPTH - 1}`, marker: markerFor(DEPTH - 1) });
 
     await page.goto(`/diff?base=${base}&head=${replay}`);
     const aligned = page.getByRole("tree", { name: "Aligned spans" });
     await expect(aligned.getByRole("treeitem").first()).toBeVisible();
     for (const depth of [0, 10, 24] as const) {
       const box = await expectNameRoom(await rowAt(page, aligned, depth), `diff page, ${size}, depth ${depth}`);
-      expect(box.level).toBe(String(depth + 1));
+      expect(box).toMatchObject({ level: String(depth + 1), marker: markerFor(depth) });
     }
     // The replay's deepest span, the row just above the not-run row.
     const replayed = await expectNameRoom(await rowAt(page, aligned, "before last"), `diff page, ${size}, depth ${REPLAYED - 1}`);
-    expect(replayed).toMatchObject({ level: String(REPLAYED), text: `step ${REPLAYED - 1}` });
+    expect(replayed).toMatchObject({ level: String(REPLAYED), text: `step ${REPLAYED - 1}`, marker: markerFor(REPLAYED - 1) });
     // The last row: the spans the replay never ran, as one row at the depth where they start.
     const notRun = await rowAt(page, aligned, "last");
     await expect(notRun).toHaveAttribute("data-state", "not_run");
     const stopped = await expectNameRoom(notRun, `diff page, ${size}, the not-run row`);
-    expect(stopped.level).toBe(String(REPLAYED + 1));
+    expect(stopped).toMatchObject({ level: String(REPLAYED + 1), marker: markerFor(REPLAYED) });
   }
 });
