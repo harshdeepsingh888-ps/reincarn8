@@ -216,6 +216,7 @@ If you ran it before the rename:
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
 - `npx reincarn8` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 - Error messages from `r8.replay` and `r8.record` called them `at.replay` and `at.record`, the name before the rename. (#43)
+- LangChain.js retried replay errors: its default `AsyncCaller`, which every `ChatAnthropic` call goes through, retries an error with no non-retryable status six times with backoff, so a replay diverging at a model call took minutes and, each retry meeting the next recorded call, ended with the wrong error. `ReplayDivergenceError`, `ReplayBlockedError` and `ReplaySetupError` now carry LangChain's `Symbol.for("langchain.errors.retryable")` set to `false`, non-enumerable, which `@langchain/core` 1.3.0 and newer honour by rethrowing at once. (#69)
 
 ### Python SDK
 
