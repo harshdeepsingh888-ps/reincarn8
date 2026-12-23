@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
+import { rerecordHint } from "../src/replay/messages";
 import {
   CassetteTestError,
   cassetteTest,
@@ -42,6 +43,8 @@ interface Change {
   suffix?: string;
   /** Throws after its calls, instead of answering. */
   fail?: boolean;
+  /** The message it throws with, when it fails. Default: "boom". */
+  failWith?: string;
 }
 
 /** The agent: plans, looks up the weather, answers. `ran` counts real calls. */
@@ -67,7 +70,7 @@ function weatherAgent(at: Reincarn8, change: Change = {}) {
       const weather = change.skipTool === true ? "sunny" : await getWeather("Paris");
       const answer = await chat(`answer: ${weather}`);
       if (change.fail === true) {
-        throw new Error("boom");
+        throw new Error(change.failWith ?? "boom");
       }
       return `${answer}${change.suffix ?? ""}`;
     });
@@ -213,6 +216,66 @@ describe("cassetteTest", () => {
       "outcome: the recording succeeded, the replay failed with Error: boom",
     ]);
     assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("the recording failed and the replay succeeded: an outcome line, with no error of the run's", async () => {
+    const file = cassettePath();
+    const recorder = keyless();
+    await assert.rejects(
+      cassetteTest({ reincarn8: recorder, cassette: file, run: weatherAgent(recorder, { fail: true }).run, record: "all" }),
+      /boom/,
+    );
+    const at = keyless();
+    const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run }));
+    assert.deepEqual(error.failures, ["outcome: the recording failed with Error: boom, the replay succeeded"]);
+    assert.equal(error.cause, undefined);
+    assert.match(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("another error message than recorded is an outcome line too", async () => {
+    const file = cassettePath();
+    const recorder = keyless();
+    await assert.rejects(
+      cassetteTest({
+        reincarn8: recorder,
+        cassette: file,
+        run: weatherAgent(recorder, { fail: true, failWith: "the city is unknown" }).run,
+        record: "all",
+      }),
+      /unknown/,
+    );
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true, failWith: "the city is missing" }).run }),
+    );
+    assert.deepEqual(error.failures, [
+      "the run threw Error: the city is missing",
+      "outcome: the recording failed with Error: the city is unknown, the replay with Error: the city is missing",
+    ]);
+  });
+
+  test("the re-record hint ends a changed replay, but not a thrown run or failed expectations", async () => {
+    const hint = "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
+    assert.equal(rerecordHint(), hint);
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const endsWithHint = (error: CassetteTestError) => error.message.endsWith(`\n${hint}`);
+    // Another output.
+    assert.ok(endsWithHint(await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { suffix: "!" }).run }))));
+    // A divergence.
+    const diverged = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { prompt: "plan: the weather in Rome?" }).run }),
+    );
+    assert.ok(endsWithHint(diverged));
+    // The run threw.
+    const threw = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true }).run }));
+    assert.doesNotMatch(threw.message, /REINCARN8_RECORD/);
+    // Only an expect check failed.
+    const expected = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, expect: [outputMatches(/snow/)] }),
+    );
+    assert.doesNotMatch(expected.message, /REINCARN8_RECORD/);
   });
 
   test("a divergence the replay raised is not reported as the run throwing", async () => {

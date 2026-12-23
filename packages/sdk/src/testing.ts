@@ -7,7 +7,19 @@ import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
 import { cassetteFileName } from "./replay/file-name";
-import { callLabel, divergenceCause, expectationsCause, stoppedLine } from "./replay/messages";
+import {
+  callLabel,
+  divergenceCause,
+  errorDescription,
+  expectationsCause,
+  lineDiff,
+  noTraceOutcomeLine,
+  outcomeLine,
+  outputDiffersMessage,
+  outputMismatchMessage,
+  rerecordHint,
+  stoppedLine,
+} from "./replay/messages";
 import { outermostServedAncestors } from "./replay/served-ancestors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
 import { describeError, toJsonValue } from "./serialize";
@@ -109,7 +121,10 @@ export function outputEquals(expected: unknown): OutcomeMatcher {
       if (same) {
         return undefined;
       }
-      return ["the output differs (- expected, + returned)", ...lineDiff(prettyCanonical(want), prettyCanonical(output))].join("\n");
+      return outputDiffersMessage(
+        want === undefined ? null : canonicalJson(want),
+        output === undefined ? null : canonicalJson(output),
+      );
     },
   };
 }
@@ -328,61 +343,8 @@ function recordedRoot(cassette: Cassette): CassetteSpan | undefined {
   return cassette.spans.find((span) => span.parentSpanId === null);
 }
 
-/** Pretty canonical JSON, for a line diff. */
-function prettyCanonical(value: JsonValue | undefined): string[] {
-  if (value === undefined) {
-    return ["(nothing)"];
-  }
-  return JSON.stringify(JSON.parse(canonicalJson(value)), null, 2).split("\n");
-}
-
-/**
- * A compact line diff: changed lines only, "-" as recorded and "+" as
- * replayed, with one line of context, at most `limit` lines.
- */
-export function lineDiff(recorded: readonly string[], replayed: readonly string[], limit = 30): string[] {
-  const n = recorded.length;
-  const m = replayed.length;
-  // Longest common subsequence; outputs are small, and a cap keeps it so.
-  if (n * m > 1_000_000) {
-    return [...recorded.slice(0, limit / 2).map((line) => `- ${line}`), ...replayed.slice(0, limit / 2).map((line) => `+ ${line}`)];
-  }
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i -= 1) {
-    for (let j = m - 1; j >= 0; j -= 1) {
-      const row = lcs[i] as number[];
-      row[j] = recorded[i] === replayed[j] ? (lcs[i + 1]?.[j + 1] ?? 0) + 1 : Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
-    }
-  }
-  const ops: Array<{ mark: " " | "-" | "+"; line: string }> = [];
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && recorded[i] === replayed[j]) {
-      ops.push({ mark: " ", line: recorded[i] as string });
-      i += 1;
-      j += 1;
-    } else if (i < n && (j === m || (lcs[i + 1]?.[j] ?? 0) >= (lcs[i]?.[j + 1] ?? 0))) {
-      ops.push({ mark: "-", line: recorded[i] as string });
-      i += 1;
-    } else {
-      ops.push({ mark: "+", line: replayed[j] as string });
-      j += 1;
-    }
-  }
-  const keep = ops.map((op, index) =>
-    op.mark !== " " || ops[index - 1]?.mark !== undefined && ops[index - 1]?.mark !== " " || (ops[index + 1]?.mark ?? " ") !== " ",
-  );
-  const lines: string[] = [];
-  ops.forEach((op, index) => {
-    if (keep[index]) {
-      lines.push(`${op.mark} ${op.line}`);
-    } else if (keep[index - 1]) {
-      lines.push("  ...");
-    }
-  });
-  return lines.length > limit ? [...lines.slice(0, limit), `  ... (${lines.length - limit} more lines)`] : lines;
-}
+/** The line diff cassetteTest's output mismatch (and outputEquals) shows; built in replay/messages.ts, as the Python SDK builds it. */
+export { lineDiff };
 
 /**
  * Runs `run` against a cassette file. Records it (r8.record) when the
@@ -484,16 +446,16 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     const replayedCassette = replayRecorder.cassette(new Date());
     const replayed = replayedCassette === undefined ? undefined : recordedRoot(replayedCassette);
     if (replayed === undefined) {
-      failures.push("outcome: the replay started no trace");
+      failures.push(noTraceOutcomeLine());
     } else if (root.status !== replayed.status) {
       failures.push(
         root.status === "ok"
-          ? `outcome: the recording succeeded, the replay failed with ${spanErrorText(replayed)}`
-          : `outcome: the recording failed with ${spanErrorText(root)}, the replay succeeded`,
+          ? outcomeLine(null, errorDescription(replayed.error))
+          : outcomeLine(errorDescription(root.error), null),
       );
     } else if (root.status === "error") {
       if (root.error?.type !== replayed.error?.type || root.error?.message !== replayed.error?.message) {
-        failures.push(`outcome: the recording failed with ${spanErrorText(root)}, the replay with ${spanErrorText(replayed)}`);
+        failures.push(outcomeLine(errorDescription(root.error), errorDescription(replayed.error)));
       }
     } else if (options.compareOutput ?? (options.expect === undefined || options.expect.length === 0)) {
       compareRecordedOutput(cassette, root, replayed, failures);
@@ -546,7 +508,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
         ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}${because}`
         : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations${because}`,
       ...listed(shown),
-      ...(intended ? ["If the change is intended, record the cassette again with REINCARN8_RECORD=all."] : []),
+      ...(intended ? [rerecordHint()] : []),
     ].join("\n");
     throw new CassetteTestError(message, failures, replay, thrown);
   }
@@ -681,20 +643,12 @@ function compareRecordedOutput(cassette: Cassette, root: CassetteSpan, replayed:
       : canonicalJson(recordedOutput) === canonicalJson(replayedOutput);
   if (!same) {
     failures.push(
-      [
-        "output: the run returned another value than it recorded",
-        ...lineDiff(prettyCanonical(recordedOutput), prettyCanonical(replayedOutput)).map((line) => `    ${line}`),
-      ].join("\n"),
+      outputMismatchMessage(
+        recordedOutput === undefined ? null : canonicalJson(recordedOutput),
+        replayedOutput === undefined ? null : canonicalJson(replayedOutput),
+      ),
     );
   }
-}
-
-function spanErrorText(span: CassetteSpan): string {
-  const error = span.error;
-  if (error === undefined) {
-    return "an error";
-  }
-  return error.type === undefined ? error.message : `${error.type}: ${error.message}`;
 }
 
 function outputOf(span: CassetteSpan): JsonValue | undefined {

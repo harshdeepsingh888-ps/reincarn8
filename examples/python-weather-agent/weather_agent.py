@@ -83,6 +83,11 @@ def with_retry(run: Callable[[], Any], attempts: int) -> Any:
     raise AssertionError("unreachable")
 
 
+def format_answer(content: str | None) -> str:
+    """The model's last reply as the agent's answer."""
+    return content or ""
+
+
 def run_agent(
     r8: Reincarn8, client: Any, question: str = QUESTION, weather_api: WeatherApi | None = None
 ) -> dict[str, str]:
@@ -106,7 +111,7 @@ def run_agent(
         messages.append(reply.model_dump(exclude_none=True))
         messages.append({"role": "tool", "tool_call_id": call.id, "content": json.dumps(weather)})
         second = chat.chat.completions.create(model=MODEL, messages=messages, tools=[WEATHER_TOOL])
-        answer = second.choices[0].message.content or ""
+        answer = format_answer(second.choices[0].message.content)
 
         span.set_output({"answer": answer})
         return {"trace_id": span.trace_id, "answer": answer}

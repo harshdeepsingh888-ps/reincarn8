@@ -22,7 +22,7 @@ The model is a scripted fake: a real `openai.OpenAI` client whose HTTP requests 
 | [`weather_agent.py`](weather_agent.py) | The agent, its weather API (flaky and fixed), and the fake model |
 | [`main.py`](main.py) | Runs the agent once, sends the trace to the server, prints the trace ID |
 | [`replay.py`](replay.py) | Replays a trace from the failed `get_weather` call with the API fixed, prints the diff link |
-| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Two cassette tests that replay committed cassettes offline: one with `cassette_test` and an explicit path, one with the pytest plugin's `reincarn8_cassette` fixture |
+| [`tests/test_weather_cassette.py`](tests/test_weather_cassette.py) | Cassette tests that replay committed cassettes offline: one with `cassette_test` and an explicit path, one with the pytest plugin's `reincarn8_cassette` fixture, and one that shows a changed answer failing |
 
 ## 1. Install
 
@@ -64,10 +64,12 @@ bash:
 ```
 
 It runs every test in `tests/`: the scripts' own tests (`test_scripts.py`, and `test_root_env.py` for how
-`config.py` reads the root `.env`) and two cassette tests. `test_the_weather_agent_still_does_what_its_cassette_recorded` replays
+`config.py` reads the root `.env`) and three cassette tests. `test_the_weather_agent_still_does_what_its_cassette_recorded` replays
 [`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json) with `cassette_test`:
 both model calls and the tool are served from the cassette, so no model is called. It fails if the
-agent makes another call, sends another input, or ends another way.
+agent makes another call, sends another input, ends another way, or returns another answer.
+`test_a_change_after_the_served_calls_fails_the_test` shows that last check: it changes how the agent
+formats the model's reply (`format_answer`), and the replay fails with a line diff of the answer.
 `test_the_fixture_names_the_cassette_after_the_test` does the same with the `reincarn8_cassette`
 fixture, which names the cassette after the test file and the test:
 [`tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json`](tests/cassettes/test_weather_cassette/test_the_fixture_names_the_cassette_after_the_test.json).

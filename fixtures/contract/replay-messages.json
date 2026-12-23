@@ -1378,6 +1378,365 @@
         "???"
       ],
       "expected": "_-a03b221c"
+    },
+    {
+      "name": "pretty_json: no value",
+      "message": "pretty_json",
+      "args": [
+        null
+      ],
+      "expected": [
+        "(nothing)"
+      ]
+    },
+    {
+      "name": "pretty_json: a string",
+      "message": "pretty_json",
+      "args": [
+        "\"It is sunny\""
+      ],
+      "expected": [
+        "\"It is sunny\""
+      ]
+    },
+    {
+      "name": "pretty_json: nested, with empty object and array",
+      "message": "pretty_json",
+      "args": [
+        "{\"a\":1,\"b\":[true,null,{}],\"c\":[]}"
+      ],
+      "expected": [
+        "{",
+        "  \"a\": 1,",
+        "  \"b\": [",
+        "    true,",
+        "    null,",
+        "    {}",
+        "  ],",
+        "  \"c\": []",
+        "}"
+      ]
+    },
+    {
+      "name": "pretty_json: array-index keys first, as JavaScript orders them",
+      "message": "pretty_json",
+      "args": [
+        "{\"01\":\"z\",\"10\":\"x\",\"2\":\"y\",\"4294967294\":\"last index\",\"4294967295\":\"not an index\",\"a\":1}"
+      ],
+      "expected": [
+        "{",
+        "  \"2\": \"y\",",
+        "  \"10\": \"x\",",
+        "  \"4294967294\": \"last index\",",
+        "  \"01\": \"z\",",
+        "  \"4294967295\": \"not an index\",",
+        "  \"a\": 1",
+        "}"
+      ]
+    },
+    {
+      "name": "pretty_json: numbers as canonical JSON wrote them",
+      "message": "pretty_json",
+      "args": [
+        "{\"n\":[1e+21,1.5e-7,-0.5,10,0]}"
+      ],
+      "expected": [
+        "{",
+        "  \"n\": [",
+        "    1e+21,",
+        "    1.5e-7,",
+        "    -0.5,",
+        "    10,",
+        "    0",
+        "  ]",
+        "}"
+      ]
+    },
+    {
+      "name": "pretty_json: string escapes kept",
+      "message": "pretty_json",
+      "args": [
+        "[\"line\\nbreak\",\"bell\\u0007\",\"half\\ud800\",\"☂   🌧\",\"quote \\\" back\\\\slash\"]"
+      ],
+      "expected": [
+        "[",
+        "  \"line\\nbreak\",",
+        "  \"bell\\u0007\",",
+        "  \"half\\ud800\",",
+        "  \"☂   🌧\",",
+        "  \"quote \\\" back\\\\slash\"",
+        "]"
+      ]
+    },
+    {
+      "name": "pretty_json: arrays in arrays",
+      "message": "pretty_json",
+      "args": [
+        "[[],{},[{\"a\":[1]}]]"
+      ],
+      "expected": [
+        "[",
+        "  [],",
+        "  {},",
+        "  [",
+        "    {",
+        "      \"a\": [",
+        "        1",
+        "      ]",
+        "    }",
+        "  ]",
+        "]"
+      ]
+    },
+    {
+      "name": "line_diff: one changed line, with context and elisions",
+      "message": "line_diff",
+      "args": [
+        [
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g"
+        ],
+        [
+          "a",
+          "b",
+          "c",
+          "X",
+          "e",
+          "f",
+          "g"
+        ],
+        30
+      ],
+      "expected": [
+        "  c",
+        "- d",
+        "+ X",
+        "  e",
+        "  ..."
+      ]
+    },
+    {
+      "name": "line_diff: added and removed lines",
+      "message": "line_diff",
+      "args": [
+        [
+          "a",
+          "b",
+          "c"
+        ],
+        [
+          "b",
+          "c",
+          "d"
+        ],
+        30
+      ],
+      "expected": [
+        "- a",
+        "  b",
+        "  c",
+        "+ d"
+      ]
+    },
+    {
+      "name": "line_diff: equal",
+      "message": "line_diff",
+      "args": [
+        [
+          "a",
+          "b"
+        ],
+        [
+          "a",
+          "b"
+        ],
+        30
+      ],
+      "expected": []
+    },
+    {
+      "name": "line_diff: cut at the limit",
+      "message": "line_diff",
+      "args": [
+        [
+          "1",
+          "2",
+          "3",
+          "4",
+          "5"
+        ],
+        [
+          "6",
+          "7",
+          "8",
+          "9",
+          "0"
+        ],
+        4
+      ],
+      "expected": [
+        "- 1",
+        "- 2",
+        "- 3",
+        "- 4",
+        "  ... (6 more lines)"
+      ]
+    },
+    {
+      "name": "line_diff: from nothing",
+      "message": "line_diff",
+      "args": [
+        [],
+        [
+          "a"
+        ],
+        30
+      ],
+      "expected": [
+        "+ a"
+      ]
+    },
+    {
+      "name": "line_diff: two changes far apart",
+      "message": "line_diff",
+      "args": [
+        [
+          "{",
+          "  \"city\": \"Oslo\",",
+          "  \"rain\": true,",
+          "  \"temp\": 14,",
+          "  \"wind\": 3",
+          "}"
+        ],
+        [
+          "{",
+          "  \"city\": \"Bergen\",",
+          "  \"rain\": true,",
+          "  \"temp\": 14,",
+          "  \"wind\": 4",
+          "}"
+        ],
+        30
+      ],
+      "expected": [
+        "  {",
+        "-   \"city\": \"Oslo\",",
+        "+   \"city\": \"Bergen\",",
+        "    \"rain\": true,",
+        "    \"temp\": 14,",
+        "-   \"wind\": 3",
+        "+   \"wind\": 4",
+        "  }"
+      ]
+    },
+    {
+      "name": "error_description: no error",
+      "message": "error_description",
+      "args": [
+        null
+      ],
+      "expected": "an error"
+    },
+    {
+      "name": "error_description: a type and a message",
+      "message": "error_description",
+      "args": [
+        {
+          "type": "TimeoutError",
+          "message": "hotel API timed out"
+        }
+      ],
+      "expected": "TimeoutError: hotel API timed out"
+    },
+    {
+      "name": "error_description: a message alone",
+      "message": "error_description",
+      "args": [
+        {
+          "message": "boom"
+        }
+      ],
+      "expected": "boom"
+    },
+    {
+      "name": "outcome_line: the replay failed",
+      "message": "outcome_line",
+      "args": [
+        null,
+        "Error: boom"
+      ],
+      "expected": "outcome: the recording succeeded, the replay failed with Error: boom"
+    },
+    {
+      "name": "outcome_line: the replay succeeded",
+      "message": "outcome_line",
+      "args": [
+        "TimeoutError: hotel API timed out",
+        null
+      ],
+      "expected": "outcome: the recording failed with TimeoutError: hotel API timed out, the replay succeeded"
+    },
+    {
+      "name": "outcome_line: another error",
+      "message": "outcome_line",
+      "args": [
+        "Error: boom",
+        "TypeError: x is undefined"
+      ],
+      "expected": "outcome: the recording failed with Error: boom, the replay with TypeError: x is undefined"
+    },
+    {
+      "name": "rerecord_hint",
+      "message": "rerecord_hint",
+      "args": [],
+      "expected": "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+    },
+    {
+      "name": "no_trace_outcome_line",
+      "message": "no_trace_outcome_line",
+      "args": [],
+      "expected": "outcome: the replay started no trace"
+    },
+    {
+      "name": "output_mismatch: a string",
+      "message": "output_mismatch",
+      "args": [
+        "\"It is sunny\"",
+        "\"It is sunny!\""
+      ],
+      "expected": "output: the run returned another value than it recorded\n    - \"It is sunny\"\n    + \"It is sunny!\""
+    },
+    {
+      "name": "output_mismatch: an object, one field",
+      "message": "output_mismatch",
+      "args": [
+        "{\"answer\":\"Take an umbrella\",\"city\":\"Oslo\",\"temp\":14}",
+        "{\"answer\":\"Take an umbrella.\",\"city\":\"Oslo\",\"temp\":14}"
+      ],
+      "expected": "output: the run returned another value than it recorded\n      {\n    -   \"answer\": \"Take an umbrella\",\n    +   \"answer\": \"Take an umbrella.\",\n        \"city\": \"Oslo\",\n      ..."
+    },
+    {
+      "name": "output_mismatch: no value recorded",
+      "message": "output_mismatch",
+      "args": [
+        null,
+        "{\"a\":1}"
+      ],
+      "expected": "output: the run returned another value than it recorded\n    - (nothing)\n    + {\n    +   \"a\": 1\n    + }"
+    },
+    {
+      "name": "output_differs",
+      "message": "output_differs",
+      "args": [
+        "{\"a\":1,\"b\":2}",
+        "{\"a\":1,\"b\":3}"
+      ],
+      "expected": "the output differs (- expected, + returned)\n    \"a\": 1,\n-   \"b\": 2\n+   \"b\": 3\n  }"
     }
-  ]
+]
 }
