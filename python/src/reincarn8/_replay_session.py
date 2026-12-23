@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import builtins
 import copy
-import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -25,6 +24,18 @@ from ._attributes import (
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
+from ._replay_messages import (
+    describe_span,
+    input_mismatch_message,
+    missing_call_message,
+    no_span_to_replay_from_message,
+    not_run_message,
+    point_not_reached_message,
+    root_name_mismatch_message,
+    unexpected_call_message,
+    unexpected_trace_message,
+    unservable_line,
+)
 from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
@@ -231,17 +242,9 @@ def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
 # -- the session ---------------------------------------------------------------
 
 
-def ordinal(n: int) -> str:
-    """1st, 2nd, 3rd, 4th, ..., 11th to 13th, 21st."""
-    suffix = "th" if 11 <= n % 100 <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
-    return f"{n}{suffix}"
-
-
-def _missing_call_message(node: SourceNode, nodes: list[SourceNode]) -> str:
-    """A recorded call the replay has no counterpart for. When its parent recorded the same call more than once,
-    which one: "was not called" would read as a contradiction after that call ran live, when what is missing is,
-    say, the retry the recording needed. A call after one of the same name that failed is called its retry. The
-    TypeScript SDK's message is the same, byte for byte (the name as JSON, as JSON.stringify writes it)."""
+def _missing_call(node: SourceNode, nodes: list[SourceNode]) -> str:
+    """A recorded call the replay has no counterpart for: which of its parent's calls of that kind and name it is,
+    and whether the one before it failed (then it is that call's retry)."""
     span = node.span
     kind, name, span_id = span["kind"], span["name"], span["spanId"]
     candidates = node.parent.children if node.parent is not None else [other for other in nodes if other.parent is None]
@@ -250,12 +253,8 @@ def _missing_call_message(node: SourceNode, nodes: list[SourceNode]) -> str:
         key=lambda other: other.span["sequence"],
     )
     index = next((i for i, other in enumerate(siblings) if other is node), -1)
-    quoted = json.dumps(name, ensure_ascii=False)
-    if index < 1:
-        return f"The recorded {kind} {quoted} ({span_id}) has no counterpart in the replay"
-    retry = "its retry, " if siblings[index - 1].span.get("status") == "error" else ""
-    which = f"The recording's {ordinal(index + 1)} {kind} {quoted} call"
-    return f"{which} ({retry}{span_id}) has no counterpart in the replay"
+    retry = index >= 1 and siblings[index - 1].span.get("status") == "error"
+    return missing_call_message(kind, name, span_id, max(index, 0) + 1, retry)
 
 
 class SourceNode:
@@ -377,8 +376,7 @@ class ReplaySession:
             if from_span_id not in by_id:
                 raise ReplaySetupError(
                     "span_not_found",
-                    f"The recording of trace {cassette['trace']['traceId']} has no span {from_span_id!r} "
-                    "to replay from",
+                    no_span_to_replay_from_message(cassette["trace"]["traceId"], from_span_id),
                 )
             point = node_by_id.get(from_span_id)
             if point is None:
@@ -449,7 +447,7 @@ class ReplaySession:
                 unusable.append((node, reason))
         if unusable:
             listed = "; ".join(
-                f"{node.span['kind']} {node.span['name']!r} ({node.span['spanId']}): {reason}"
+                unservable_line(node.span["kind"], node.span["name"], node.span["spanId"], reason)
                 for node, reason in unusable[:MAX_LISTED_SPANS]
             )
             more = f"; and {len(unusable) - MAX_LISTED_SPANS} more" if len(unusable) > MAX_LISTED_SPANS else ""
@@ -520,7 +518,7 @@ class ReplaySession:
         self._add_divergence(Divergence(
             kind="unexpected_trace", name=name, span_kind="agent",
             region="after" if self.point_started else "before",
-            message=f"A second trace, {name!r}, started inside the replayed function; it is recorded as a normal trace",
+            message=unexpected_trace_message(name),
         ))
         return False
 
@@ -545,15 +543,12 @@ class ReplaySession:
         comparison: str | None = None
 
         def describe(node: SourceNode) -> str:
-            return f"{node.span['kind']} {node.span['name']!r} ({node.span['spanId']})"
+            return describe_span(node.span["kind"], node.span["name"], node.span["spanId"])
 
         if parent is None:
             source = self.root
             if name != self.root.span["name"]:
-                divergence = (
-                    "name_mismatch",
-                    f"The replay's root is {name!r}, the recording's is {self.root.span['name']!r}",
-                )
+                divergence = ("name_mismatch", root_name_mismatch_message(name, self.root.span["name"]))
             elif live_hash is None:
                 comparison = "unverified"
             else:
@@ -568,14 +563,11 @@ class ReplaySession:
             if found is not None:
                 source, comparison = found
             elif not self.point_started:
-                divergence = (
-                    "unexpected_call",
-                    f"{kind} {name!r} has no recorded counterpart under {describe(parent_replay.source)}",
-                )
+                divergence = ("unexpected_call", unexpected_call_message(kind, name, describe(parent_replay.source)))
         if comparison == "unverified":
             self.inputs_verified = False
         elif comparison == "mismatch" and source is not None:
-            divergence = ("input_mismatch", f"{kind} {name!r} has another input than the recorded {describe(source)}")
+            divergence = ("input_mismatch", input_mismatch_message(kind, name, describe(source)))
         verified_equal = comparison == "equal"
         if source is not None:
             source.consumed = True
@@ -645,8 +637,8 @@ class ReplaySession:
         if not stop:
             return SpanReplay(self, None, "run", mode, None, step)
         span.set_sdk_attribute(REPLAY_BLOCKED_REASON_ATTRIBUTE, "after_divergence")
-        at = f"{first.span_kind} {first.name!r} ({first.source_span_id or first.span_id})"
-        error = ReplayDivergenceError(first, f"{kind} {name!r} was not run: the replay already diverged at {at}")
+        at = describe_span(first.span_kind, first.name, first.source_span_id or first.span_id or "")
+        error = ReplayDivergenceError(first, not_run_message(kind, name, at))
         return SpanReplay(self, None, "throw", mode, error, step)
 
     def _decide(
@@ -691,14 +683,14 @@ class ReplaySession:
                         # Never made, so placed where it was recorded.
                         region="after" if self._region(node) == "after" else "before",
                         source_span_id=node.span["spanId"],
-                        message=_missing_call_message(node, self.nodes),
+                        message=_missing_call(node, self.nodes),
                     ))
             if self.point is not None and not self.point_started:
                 point = self.point.span
                 self.divergences.append(Divergence(
                     kind="replay_point_not_reached", name=point["name"], span_kind=point["kind"], region="point",
                     source_span_id=point["spanId"],
-                    message=f"The replay never reached {point['kind']} {point['name']!r} ({point['spanId']})",
+                    message=point_not_reached_message(point["kind"], point["name"], point["spanId"]),
                 ))
             self.finished = True
         calls = {"cached": 0, "live": 0, "blocked": 0}

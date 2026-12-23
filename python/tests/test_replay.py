@@ -224,7 +224,7 @@ def test_missing_call_names_which_recorded_call_has_no_counterpart_and_whether_i
      (21, "21st"), (22, "22nd"), (23, "23rd"), (101, "101st"), (111, "111th"), (112, "112th"), (113, "113th")],
 )
 def test_ordinal(n: int, expected: str) -> None:
-    from reincarn8._replay_session import ordinal
+    from reincarn8._replay_messages import ordinal
 
     assert ordinal(n) == expected
 

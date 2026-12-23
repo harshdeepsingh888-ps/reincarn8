@@ -10,7 +10,7 @@ import {
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
 } from "../src/attributes";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "../src/index";
-import { ordinal } from "../src/replay/session";
+import { ordinal } from "../src/replay/messages";
 import type { CassetteFetch } from "../src/replay/cassette";
 import type { Cassette, CassetteSpan, ReplayOptions, ReplayResult } from "../src/replay/types";
 import { createReincarn8With } from "../src/tracer";

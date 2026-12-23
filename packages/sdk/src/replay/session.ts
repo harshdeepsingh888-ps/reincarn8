@@ -13,6 +13,19 @@ import { legacyBinaryValue, safeGet, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJson
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
+import {
+  describeSpan,
+  inputMismatchMessage,
+  missingCallMessage,
+  noSpanToReplayFromMessage,
+  notRunMessage,
+  pointNotReachedMessage,
+  rootNameMismatchMessage,
+  unexpectedCallMessage,
+  unexpectedTraceMessage,
+  unservableLine,
+} from "./messages";
+
 import type {
   Cassette,
   CassetteSpan,
@@ -87,32 +100,21 @@ export interface SourceNode {
 
 type Region = "point" | "ancestor" | "before" | "after";
 
-/** 1st, 2nd, 3rd, 4th, ..., 11th to 13th, 21st. */
-export function ordinal(n: number): string {
-  const lastTwo = n % 100;
-  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
-  return `${n}${suffix}`;
-}
-
 /**
  * A recorded call the replay has no counterpart for. When its parent
  * recorded the same call more than once, which one: "was not called"
  * would read as a contradiction after that call ran live, when what is
  * missing is, say, the retry the recording needed. A call after one of
- * the same name that failed is called its retry. Python's message is the
- * same, byte for byte.
+ * the same name that failed is called its retry.
  */
-function missingCallMessage(node: SourceNode, nodes: readonly SourceNode[]): string {
+function missingCall(node: SourceNode, nodes: readonly SourceNode[]): string {
   const { kind, name, spanId } = node.span;
   const siblings = (node.parent?.children ?? nodes.filter((other) => other.parent === undefined))
     .filter((other) => other.span.kind === kind && other.span.name === name)
     .sort((a, b) => a.span.sequence - b.span.sequence);
   const index = siblings.indexOf(node);
-  if (index < 1) {
-    return `The recorded ${kind} ${JSON.stringify(name)} (${spanId}) has no counterpart in the replay`;
-  }
-  const retry = siblings[index - 1]?.span.status === "error" ? "its retry, " : "";
-  return `The recording's ${ordinal(index + 1)} ${kind} ${JSON.stringify(name)} call (${retry}${spanId}) has no counterpart in the replay`;
+  const retry = index >= 1 && siblings[index - 1]?.span.status === "error";
+  return missingCallMessage(kind, name, spanId, Math.max(index, 0) + 1, retry);
 }
 
 function groupKey(kind: SpanKind, name: string): string {
@@ -315,7 +317,7 @@ export class ReplaySession {
     if (!isSpanId(fromSpanId) || !byId.has(fromSpanId)) {
       throw new ReplaySetupError(
         "span_not_found",
-        `The recording of trace ${cassette.trace.traceId} has no span ${JSON.stringify(fromSpanId)} to replay from`,
+        noSpanToReplayFromMessage(cassette.trace.traceId, fromSpanId),
       );
     }
     const point = nodeById.get(fromSpanId);
@@ -355,7 +357,7 @@ export class ReplaySession {
     if (unusable.length > 0) {
       const listed = unusable
         .slice(0, MAX_LISTED_SPANS)
-        .map(({ node, reason }) => `${node.span.kind} ${JSON.stringify(node.span.name)} (${node.span.spanId}): ${reason}`);
+        .map(({ node, reason }) => unservableLine(node.span.kind, node.span.name, node.span.spanId, reason));
       const more = unusable.length > MAX_LISTED_SPANS ? `; and ${unusable.length - MAX_LISTED_SPANS} more` : "";
       throw new ReplaySetupError(
         "not_replayable",
@@ -504,7 +506,7 @@ export class ReplaySession {
       region: this.pointStarted ? "after" : "before",
       name,
       spanKind: "agent",
-      message: `A second trace, ${JSON.stringify(name)}, started inside the replayed function; it is recorded as a normal trace`,
+      message: unexpectedTraceMessage(name),
     });
     return false;
   }
@@ -536,7 +538,7 @@ export class ReplaySession {
     let source: SourceNode | undefined;
     let divergence: { kind: ReplayDivergenceKind; message: string } | undefined;
     let comparison: "equal" | "unverified" | "mismatch" | undefined;
-    const describe = (node: SourceNode) => `${node.span.kind} ${JSON.stringify(node.span.name)} (${node.span.spanId})`;
+    const describe = (node: SourceNode) => describeSpan(node.span.kind, node.span.name, node.span.spanId);
 
     if (parent === undefined) {
       // The replay's root stands for the recorded root.
@@ -544,7 +546,7 @@ export class ReplaySession {
       if (call.name !== this.root.span.name) {
         divergence = {
           kind: "name_mismatch",
-          message: `The replay's root is ${JSON.stringify(call.name)}, the recording's is ${JSON.stringify(this.root.span.name)}`,
+          message: rootNameMismatchMessage(call.name, this.root.span.name),
         };
       } else if (liveHash === undefined) {
         comparison = "unverified";
@@ -561,7 +563,7 @@ export class ReplaySession {
       } else if (!this.pointStarted) {
         divergence = {
           kind: "unexpected_call",
-          message: `${call.kind} ${JSON.stringify(call.name)} has no recorded counterpart under ${describe(parent.source)}`,
+          message: unexpectedCallMessage(call.kind, call.name, describe(parent.source)),
         };
       }
     }
@@ -573,7 +575,7 @@ export class ReplaySession {
     } else if (comparison === "mismatch" && source !== undefined) {
       divergence = {
         kind: "input_mismatch",
-        message: `${call.kind} ${JSON.stringify(call.name)} has another input than the recorded ${describe(source)}`,
+        message: inputMismatchMessage(call.kind, call.name, describe(source)),
       };
     }
     const verifiedEqual = comparison === "equal";
@@ -689,11 +691,8 @@ export class ReplaySession {
       return { session: this, source: undefined, action: "run", mode, error: undefined, step };
     }
     sink.setSdkAttribute(REPLAY_BLOCKED_REASON_ATTRIBUTE, "after_divergence");
-    const at = `${first.spanKind} ${JSON.stringify(first.name)} (${first.sourceSpanId ?? first.spanId})`;
-    const error = new ReplayDivergenceError(
-      first,
-      `${call.kind} ${JSON.stringify(call.name)} was not run: the replay already diverged at ${at}`,
-    );
+    const at = describeSpan(first.spanKind, first.name, first.sourceSpanId ?? first.spanId ?? "");
+    const error = new ReplayDivergenceError(first, notRunMessage(call.kind, call.name, at));
     return { session: this, source: undefined, action: "throw", mode, error, step };
   }
 
@@ -781,7 +780,7 @@ export class ReplaySession {
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
-            message: missingCallMessage(node, this.nodes),
+            message: missingCall(node, this.nodes),
           });
         }
       }
@@ -793,7 +792,7 @@ export class ReplaySession {
           name: point.span.name,
           spanKind: point.span.kind,
           sourceSpanId: point.span.spanId,
-          message: `The replay never reached ${point.span.kind} ${JSON.stringify(point.span.name)} (${point.span.spanId})`,
+          message: pointNotReachedMessage(point.span.kind, point.span.name, point.span.spanId),
         });
       }
       this.finished = true;

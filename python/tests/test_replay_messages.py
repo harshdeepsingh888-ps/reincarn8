@@ -1,0 +1,42 @@
+"""fixtures/contract/replay-messages.json: the replay's messages, byte for byte the same in both SDKs
+(packages/sdk/test/replay-messages.test.ts checks the same cases). A change to one side fails the other's suite."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from reincarn8 import _replay_messages as messages
+
+FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "replay-messages.json"
+CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
+
+#: The fixture's message names, which the TypeScript suite maps to the same functions.
+BUILDERS: dict[str, Callable[..., str]] = {
+    "quoted": messages.quoted,
+    "ordinal": messages.ordinal,
+    "describe_span": messages.describe_span,
+    "unexpected_trace": messages.unexpected_trace_message,
+    "name_mismatch": messages.root_name_mismatch_message,
+    "unexpected_call": messages.unexpected_call_message,
+    "input_mismatch": messages.input_mismatch_message,
+    "not_run": messages.not_run_message,
+    "missing_call": messages.missing_call_message,
+    "replay_point_not_reached": messages.point_not_reached_message,
+    "no_span_to_replay_from": messages.no_span_to_replay_from_message,
+    "unservable_line": messages.unservable_line,
+}
+
+
+@pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
+def test_replay_message(case: dict[str, Any]) -> None:
+    assert BUILDERS[case["message"]](*case["args"]) == case["expected"]
+
+
+def test_every_case_has_a_unique_name_and_every_builder_is_covered() -> None:
+    assert len({case["name"] for case in CASES}) == len(CASES)
+    assert {case["message"] for case in CASES} == set(BUILDERS)
