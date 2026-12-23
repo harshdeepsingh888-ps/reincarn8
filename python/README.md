@@ -11,18 +11,23 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
-The SDK is not on PyPI yet. Install it from this repository:
+The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
+from a clone of this repository, from the repository root:
+
+```bash
+pip install ./python
+```
+
+Add `-e` (`pip install -e ./python`) to install it in editable mode. Without a clone, install it from GitHub:
 
 ```bash
 pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
-From a clone, install it in editable mode instead: `pip install -e python` from the repository root.
-
 ## Quick start
 
 This needs a running server and its API key (see the
-[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#60-second-quickstart)), the
+[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
 `openai` package (`pip install openai`) and an OpenAI API key in `OPENAI_API_KEY`.
 
 ```python
@@ -42,11 +47,15 @@ def agent(question: str) -> str:
     reply = client.chat.completions.create(
         model="gpt-4o-mini", messages=[{"role": "user", "content": f"{question} {weather}"}]
     )
+    trace_id = r8.current_span().trace_id
+    print(f"Trace {trace_id}: http://localhost:4000/traces/{trace_id}")
     return reply.choices[0].message.content
 
 agent("Do I need an umbrella?")
 r8.flush()
 ```
+
+It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code.
 
