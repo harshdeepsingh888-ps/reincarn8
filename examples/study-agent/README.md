@@ -24,7 +24,7 @@ The tools refuse any path outside `notes/` (for reading) or `out/` (for writing)
 
 `test/tools.test.ts` checks this.
 
-## Run it on Windows with Ollama
+## Run it with Ollama
 
 1. Install Ollama from https://ollama.com/download. It starts a server on `http://localhost:11434`.
 2. Pull a model that can call tools (PowerShell):

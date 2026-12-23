@@ -2,7 +2,7 @@
   "name": "reincarn8",
   "version": "0.1.0",
   "private": true,
-  "description": "Visual debugger for AI and LLM pipelines",
+  "description": "Replay-first debugger for AI agents",
   "workspaces": [
     "packages/sdk",
     "packages/cli",
