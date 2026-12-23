@@ -36,7 +36,17 @@ from typing import Any
 
 from ._atomic import write_atomic
 from ._json import canonical_json
-from ._replay_messages import call_label, divergence_cause, expectations_cause, stopped_line
+from ._replay_messages import (
+    call_label,
+    divergence_cause,
+    error_description,
+    expectations_cause,
+    no_trace_outcome_line,
+    outcome_line,
+    output_differs_message,
+    output_mismatch_message,
+    stopped_line,
+)
 from ._replay_session import (
     CACHED_KINDS,
     Divergence,
@@ -92,19 +102,13 @@ def _json_of(value: Any) -> Any:
     return None if converted is UNDEFINED else converted
 
 
-def _pretty(value: Any) -> list[str]:
-    return json.dumps(json.loads(canonical_json(value)), indent=2, ensure_ascii=False).split("\n")
-
-
 def output_equals(expected: Any) -> OutcomeMatcher:
     """The run returned this value, compared as canonical JSON (key order does not matter)."""
     want = _json_of(expected)
 
     def check(run: RunOutcome) -> str | None:
-        if canonical_json(want) == canonical_json(run.output):
-            return None
-        lines = [f"- {line}" for line in _pretty(want)] + [f"+ {line}" for line in _pretty(run.output)]
-        return "\n".join(["the output differs (- expected, + returned)", *lines[:30]])
+        expected, returned = canonical_json(want), canonical_json(run.output)
+        return None if expected == returned else output_differs_message(expected, returned)
 
     return OutcomeMatcher("the output equals the expected value", check)
 
@@ -347,10 +351,74 @@ def _run_threw(result: ReplayResult) -> BaseException | None:
 _REPLAY_ERRORS = (ReplayDivergenceError, ReplayBlockedError, ReplaySetupError)
 
 
-def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool) -> dict[str, Any]:
+def _threw_itself(result: ReplayResult) -> BaseException | None:
+    """The error the run threw itself, not one the replay raised to stop it: for an outcome line, as cassetteTest
+    puts the run's own error first."""
+    error = result.outcome.error
+    if result.outcome.ok or error is None or isinstance(error, _REPLAY_ERRORS):
+        return None
+    return error
+
+
+def _replay_options(cassette: dict[str, Any], live_tools: Any, on_divergence: str) -> dict[str, Any]:
+    """A full replay of the cassette, as Reincarn8.replay passes it on."""
+    return {
+        "source_trace_id": None,
+        "cassette": cassette,
+        "from_span_id": None,
+        "live_tools": live_tools,
+        "on_divergence": on_divergence,
+    }
+
+
+def _compares_output(compare_output: bool | None, expect: Sequence[OutcomeMatcher]) -> bool:
+    """compare_output, else on when no expect checks are given, as cassetteTest's compareOutput."""
+    return (not expect) if compare_output is None else compare_output
+
+
+def _root(spans: Sequence[dict[str, Any]]) -> dict[str, Any] | None:
+    """A trace's root span: the first span without a parent."""
+    return next((span for span in spans if span.get("parentSpanId") is None), None)
+
+
+def _compare_outcome(cassette: dict[str, Any], captured: Sequence[dict[str, Any]], compare_output: bool) -> list[str]:
+    """The recorded root span against the replay's, as cassetteTest (@reincarn8/sdk/testing) compares them: how
+    each ended (succeeded, or failed with which error type and message), then, with compare_output, what each
+    returned, as canonical JSON with a line diff. Only after a replay with no divergence: after one, the run
+    stopped there, so the roots say nothing more. The texts are _replay_messages', byte for byte TypeScript's."""
+    spans = cassette.get("spans", [])
+    root = _root(spans)
+    if root is None:
+        return []
+    replayed = _root(captured)
+    if replayed is None:
+        return [no_trace_outcome_line()]
+    if root.get("status") != replayed.get("status"):
+        if root.get("status") == "ok":
+            return [outcome_line(None, error_description(replayed.get("error")))]
+        return [outcome_line(error_description(root.get("error")), None)]
+    if root.get("status") == "error":
+        recorded_error, replayed_error = root.get("error") or {}, replayed.get("error") or {}
+        if (recorded_error.get("type"), recorded_error.get("message")) != (
+            replayed_error.get("type"),
+            replayed_error.get("message"),
+        ):
+            return [outcome_line(error_description(root.get("error")), error_description(replayed.get("error")))]
+        return []
+    # A cassette recorded with capture_content=False has no output to compare.
+    if not compare_output or not any("input" in span or "output" in span for span in spans):
+        return []
+    recorded = canonical_json(root["output"]) if "output" in root else None
+    returned = canonical_json(replayed["output"]) if "output" in replayed else None
+    return [] if recorded == returned else [output_mismatch_message(recorded, returned)]
+
+
+def _verdict(
+    run: CassetteRun, failures: Sequence[str], allow_divergences: bool, outcome: Sequence[str] = ()
+) -> dict[str, Any]:
     """The fields the replay-tests action reads, as cassetteTest (@reincarn8/sdk/testing) writes them: the status
-    ("passed", "failed" or "recorded"), the calls, the divergences and the first failure. A replay fails as _check
-    and the expectations make it fail."""
+    ("passed", "failed" or "recorded"), the calls, the divergences and the first failure. A replay fails as _check,
+    the outcome and output comparison, and the expectations make it fail."""
     if run.replay is None:
         record = run.record
         error = None if record is None or record.outcome.ok else _error_text(record.outcome.error)
@@ -362,7 +430,8 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
         }
     replay = run.replay
     problems = [] if allow_divergences else [_divergence_line(replay, d) for d in replay.divergences]
-    thrown = _run_threw(replay)
+    problems.extend(outcome)
+    thrown = _run_threw(replay) or (_threw_itself(replay) if outcome else None)
     if thrown is not None:
         problems.insert(0, f"the run threw {_error_text(thrown)}")
     elif not replay.outcome.ok:
@@ -438,12 +507,17 @@ def _report_raised(name: str, path: Path, started: float, error: BaseException) 
 
 
 def _report(
-    name: str, run: CassetteRun, started: float, failures: Sequence[str] = (), allow_divergences: bool = False
+    name: str,
+    run: CassetteRun,
+    started: float,
+    failures: Sequence[str] = (),
+    allow_divergences: bool = False,
+    outcome: Sequence[str] = (),
 ) -> None:
     if not os.environ.get("REINCARN8_REPORT_DIR"):
         return
     report: dict[str, Any] = {"name": name, "mode": run.mode, "cassette": str(run.cassette_path)}
-    report.update(_verdict(run, failures, allow_divergences))
+    report.update(_verdict(run, failures, allow_divergences, outcome))
     report["durationMs"] = _duration_ms(started)
     if failures:
         report["expectationFailures"] = list(failures)
@@ -537,10 +611,24 @@ def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> tuple
 
 
 def _check(
-    result: ReplayResult, allow_divergences: bool, path: Path, cassette: dict[str, Any] | None = None
+    result: ReplayResult,
+    allow_divergences: bool,
+    path: Path,
+    cassette: dict[str, Any] | None = None,
+    outcome: Sequence[str] = (),
 ) -> None:
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     lines = [_divergence_line(result, d) for d in result.divergences]
+    if outcome and not lines:
+        # As cassetteTest: no cause in the header for an outcome or output line, and an error the run threw
+        # itself comes first.
+        thrown = _threw_itself(result)
+        if thrown is not None:
+            first = f"the run threw {_error_text(thrown)}"
+            raise CassetteMismatch(
+                f"{first}\nreplaying {path}, it led to:\n" + _listed(list(outcome)), result, [first, *outcome]
+            ) from thrown
+        raise CassetteMismatch("the replay did not follow the cassette:\n" + _listed(list(outcome)), result, outcome)
     if result.outcome.ok and (allow_divergences or not lines):
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
@@ -572,6 +660,7 @@ def cassette_test(
     name: str | None = None,
     allow_divergences: bool = False,
     expect: Sequence[OutcomeMatcher] = (),
+    compare_output: bool | None = None,
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
@@ -591,16 +680,21 @@ def cassette_test(
         return run
     try:
         cassette = _load_cassette(path)
-        result = reincarn8.replay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
+        captured: list[dict[str, Any]] = []
+        result = reincarn8._tracer.replay(
+            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured
+        )
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
     run = CassetteRun("replayed", path, replay=result)
+    compared = _compares_output(compare_output, expect)
+    outcome = [] if result.divergences else _compare_outcome(cassette, captured, compared)
     failures: list[str] = []
-    if expect and result.outcome.ok and (allow_divergences or not result.divergences):
+    if expect and result.outcome.ok and not outcome and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
-    _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path, cassette)
+    _report(label, run, started, failures, allow_divergences, outcome)
+    _check(result, allow_divergences, path, cassette, outcome)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
@@ -617,6 +711,7 @@ async def acassette_test(
     name: str | None = None,
     allow_divergences: bool = False,
     expect: Sequence[OutcomeMatcher] = (),
+    compare_output: bool | None = None,
 ) -> CassetteRun:
     """cassette_test() for an async function."""
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
@@ -638,16 +733,21 @@ async def acassette_test(
         return run
     try:
         cassette = _load_cassette(path)
-        result = await reincarn8.areplay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
+        captured: list[dict[str, Any]] = []
+        result = await reincarn8._tracer.areplay(
+            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured
+        )
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
     run = CassetteRun("replayed", path, replay=result)
+    compared = _compares_output(compare_output, expect)
+    outcome = [] if result.divergences else _compare_outcome(cassette, captured, compared)
     failures: list[str] = []
-    if expect and result.outcome.ok and (allow_divergences or not result.divergences):
+    if expect and result.outcome.ok and not outcome and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
-    _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path, cassette)
+    _report(label, run, started, failures, allow_divergences, outcome)
+    _check(result, allow_divergences, path, cassette, outcome)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
