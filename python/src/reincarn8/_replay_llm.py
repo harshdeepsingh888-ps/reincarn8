@@ -10,6 +10,13 @@ from .llm._recorded import RecordedLlmCall
 _NO_METHOD = "reincarn8: a stream served from a replay recording has no {}; iterate it instead"
 
 
+class _ServedRequest:
+    """The `request` of a served stream's response: no request was sent."""
+
+    def __init__(self) -> None:
+        self.headers: dict[str, str] = {}
+
+
 class ServedHttpResponse:
     """The `response` of a served stream: there was no HTTP exchange, so the status is 200, the headers are empty
     and closing it closes the stream. The providers' stream helpers (chat.completions.stream, responses.stream)
@@ -20,6 +27,9 @@ class ServedHttpResponse:
     def __init__(self, stream: Any) -> None:
         self._stream = stream
         self.headers: dict[str, str] = {}
+        #: The request it answered, as anthropic's beta stream helper reads it (request.headers, for which beta
+        #: features were asked for): none was sent, so its headers are empty too.
+        self.request = _ServedRequest()
 
     def close(self) -> None:
         self._stream._closed = True
