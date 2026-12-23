@@ -1,0 +1,1436 @@
+[
+  {
+    "name": "a branchy tree, with an orphan at the top, models and tokens",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 8
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "weather-agent",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000001",
+          "name": "chat",
+          "kind": "llm",
+          "status": "ok",
+          "model": "gpt-4o-mini",
+          "usage": {
+            "inputTokens": 120,
+            "outputTokens": 30,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000001",
+          "name": "plan",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000004",
+          "parentSpanId": "0000000000000003",
+          "name": "get_weather",
+          "kind": "tool",
+          "status": "error",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000005",
+          "parentSpanId": "0000000000000003",
+          "name": "summarise",
+          "kind": "function",
+          "status": "ok",
+          "model": "",
+          "usage": {
+            "inputTokens": 40,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000006",
+          "parentSpanId": "0000000000000005",
+          "name": "format",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000007",
+          "parentSpanId": "0000000000000001",
+          "name": "chat",
+          "kind": "llm",
+          "status": "ok",
+          "model": "gpt-4o-mini",
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": 20,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000008",
+          "parentSpanId": "ffffffffffffffff",
+          "name": "late-callback",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 0,
+    "stdout": "Trace 4bf92f3577b34da6a3ce929d0e0e4736  Weather Agent  ok  8 spans  1500 ms\n|- agent  weather-agent  ok\n|  |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens\n|  |- agent  plan  ok\n|  |  |- tool  get_weather  error\n|  |  `- function  summarise  ok  40 in / ? out tokens\n|  |     `- function  format  ok\n|  `- llm  chat (gpt-4o-mini)  ok  ? in / 20 out tokens\n`- tool  late-callback  ok\n"
+  },
+  {
+    "name": "a 40-deep chain: from depth 33 a line keeps 32 levels of drawing and says its depth",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 40
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000000",
+          "parentSpanId": null,
+          "name": "level0",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": "0000000000000000",
+          "name": "level1",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000001",
+          "name": "level2",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000002",
+          "name": "level3",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000004",
+          "parentSpanId": "0000000000000003",
+          "name": "level4",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000005",
+          "parentSpanId": "0000000000000004",
+          "name": "level5",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000006",
+          "parentSpanId": "0000000000000005",
+          "name": "level6",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000007",
+          "parentSpanId": "0000000000000006",
+          "name": "level7",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000008",
+          "parentSpanId": "0000000000000007",
+          "name": "level8",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000009",
+          "parentSpanId": "0000000000000008",
+          "name": "level9",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000a",
+          "parentSpanId": "0000000000000009",
+          "name": "level10",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000b",
+          "parentSpanId": "000000000000000a",
+          "name": "level11",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000c",
+          "parentSpanId": "000000000000000b",
+          "name": "level12",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000d",
+          "parentSpanId": "000000000000000c",
+          "name": "level13",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000e",
+          "parentSpanId": "000000000000000d",
+          "name": "level14",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000f",
+          "parentSpanId": "000000000000000e",
+          "name": "level15",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000010",
+          "parentSpanId": "000000000000000f",
+          "name": "level16",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000011",
+          "parentSpanId": "0000000000000010",
+          "name": "level17",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000012",
+          "parentSpanId": "0000000000000011",
+          "name": "level18",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000013",
+          "parentSpanId": "0000000000000012",
+          "name": "level19",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000014",
+          "parentSpanId": "0000000000000013",
+          "name": "level20",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000015",
+          "parentSpanId": "0000000000000014",
+          "name": "level21",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000016",
+          "parentSpanId": "0000000000000015",
+          "name": "level22",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000017",
+          "parentSpanId": "0000000000000016",
+          "name": "level23",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000018",
+          "parentSpanId": "0000000000000017",
+          "name": "level24",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000019",
+          "parentSpanId": "0000000000000018",
+          "name": "level25",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001a",
+          "parentSpanId": "0000000000000019",
+          "name": "level26",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001b",
+          "parentSpanId": "000000000000001a",
+          "name": "level27",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001c",
+          "parentSpanId": "000000000000001b",
+          "name": "level28",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001d",
+          "parentSpanId": "000000000000001c",
+          "name": "level29",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001e",
+          "parentSpanId": "000000000000001d",
+          "name": "level30",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001f",
+          "parentSpanId": "000000000000001e",
+          "name": "level31",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000020",
+          "parentSpanId": "000000000000001f",
+          "name": "level32",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000021",
+          "parentSpanId": "0000000000000020",
+          "name": "level33",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000022",
+          "parentSpanId": "0000000000000021",
+          "name": "level34",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000023",
+          "parentSpanId": "0000000000000022",
+          "name": "level35",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000024",
+          "parentSpanId": "0000000000000023",
+          "name": "level36",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000025",
+          "parentSpanId": "0000000000000024",
+          "name": "level37",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000026",
+          "parentSpanId": "0000000000000025",
+          "name": "level38",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000027",
+          "parentSpanId": "0000000000000026",
+          "name": "level39",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 0,
+    "stdout": "Trace 4bf92f3577b34da6a3ce929d0e0e4736  Weather Agent  ok  40 spans  1500 ms\n`- agent  level0  ok\n   `- function  level1  ok\n      `- agent  level2  ok\n         `- function  level3  ok\n            `- agent  level4  ok\n               `- function  level5  ok\n                  `- agent  level6  ok\n                     `- function  level7  ok\n                        `- agent  level8  ok\n                           `- function  level9  ok\n                              `- agent  level10  ok\n                                 `- function  level11  ok\n                                    `- agent  level12  ok\n                                       `- function  level13  ok\n                                          `- agent  level14  ok\n                                             `- function  level15  ok\n                                                `- agent  level16  ok\n                                                   `- function  level17  ok\n                                                      `- agent  level18  ok\n                                                         `- function  level19  ok\n                                                            `- agent  level20  ok\n                                                               `- function  level21  ok\n                                                                  `- agent  level22  ok\n                                                                     `- function  level23  ok\n                                                                        `- agent  level24  ok\n                                                                           `- function  level25  ok\n                                                                              `- agent  level26  ok\n                                                                                 `- function  level27  ok\n                                                                                    `- agent  level28  ok\n                                                                                       `- function  level29  ok\n                                                                                          `- agent  level30  ok\n                                                                                             `- function  level31  ok\n                                                                                                `- agent  level32  ok\n                                                                                                `- [depth 33] function  level33  ok\n                                                                                                `- [depth 34] agent  level34  ok\n                                                                                                `- [depth 35] function  level35  ok\n                                                                                                `- [depth 36] agent  level36  ok\n                                                                                                `- [depth 37] function  level37  ok\n                                                                                                `- [depth 38] agent  level38  ok\n                                                                                                `- [depth 39] function  level39  ok\n"
+  },
+  {
+    "name": "siblings past the cap: the drawing stops at 32 levels, so level 33's continuation is not drawn",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 36
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000000",
+          "parentSpanId": null,
+          "name": "level0",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": "0000000000000000",
+          "name": "level1",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000001",
+          "name": "level2",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000002",
+          "name": "level3",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000004",
+          "parentSpanId": "0000000000000003",
+          "name": "level4",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000005",
+          "parentSpanId": "0000000000000004",
+          "name": "level5",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000006",
+          "parentSpanId": "0000000000000005",
+          "name": "level6",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000007",
+          "parentSpanId": "0000000000000006",
+          "name": "level7",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000008",
+          "parentSpanId": "0000000000000007",
+          "name": "level8",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000009",
+          "parentSpanId": "0000000000000008",
+          "name": "level9",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000a",
+          "parentSpanId": "0000000000000009",
+          "name": "level10",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000b",
+          "parentSpanId": "000000000000000a",
+          "name": "level11",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000c",
+          "parentSpanId": "000000000000000b",
+          "name": "level12",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000d",
+          "parentSpanId": "000000000000000c",
+          "name": "level13",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000e",
+          "parentSpanId": "000000000000000d",
+          "name": "level14",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000000f",
+          "parentSpanId": "000000000000000e",
+          "name": "level15",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000010",
+          "parentSpanId": "000000000000000f",
+          "name": "level16",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000011",
+          "parentSpanId": "0000000000000010",
+          "name": "level17",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000012",
+          "parentSpanId": "0000000000000011",
+          "name": "level18",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000013",
+          "parentSpanId": "0000000000000012",
+          "name": "level19",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000014",
+          "parentSpanId": "0000000000000013",
+          "name": "level20",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000015",
+          "parentSpanId": "0000000000000014",
+          "name": "level21",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000016",
+          "parentSpanId": "0000000000000015",
+          "name": "level22",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000017",
+          "parentSpanId": "0000000000000016",
+          "name": "level23",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000018",
+          "parentSpanId": "0000000000000017",
+          "name": "level24",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000019",
+          "parentSpanId": "0000000000000018",
+          "name": "level25",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001a",
+          "parentSpanId": "0000000000000019",
+          "name": "level26",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001b",
+          "parentSpanId": "000000000000001a",
+          "name": "level27",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001c",
+          "parentSpanId": "000000000000001b",
+          "name": "level28",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001d",
+          "parentSpanId": "000000000000001c",
+          "name": "level29",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001e",
+          "parentSpanId": "000000000000001d",
+          "name": "level30",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "000000000000001f",
+          "parentSpanId": "000000000000001e",
+          "name": "level31",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000020",
+          "parentSpanId": "000000000000001f",
+          "name": "level32",
+          "kind": "function",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000021",
+          "parentSpanId": "0000000000000020",
+          "name": "level33a",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000022",
+          "parentSpanId": "0000000000000021",
+          "name": "level34",
+          "kind": "llm",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000023",
+          "parentSpanId": "0000000000000020",
+          "name": "level33b",
+          "kind": "tool",
+          "status": "error",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 0,
+    "stdout": "Trace 4bf92f3577b34da6a3ce929d0e0e4736  Weather Agent  ok  36 spans  1500 ms\n`- agent  level0  ok\n   `- function  level1  ok\n      `- function  level2  ok\n         `- function  level3  ok\n            `- function  level4  ok\n               `- function  level5  ok\n                  `- function  level6  ok\n                     `- function  level7  ok\n                        `- function  level8  ok\n                           `- function  level9  ok\n                              `- function  level10  ok\n                                 `- function  level11  ok\n                                    `- function  level12  ok\n                                       `- function  level13  ok\n                                          `- function  level14  ok\n                                             `- function  level15  ok\n                                                `- function  level16  ok\n                                                   `- function  level17  ok\n                                                      `- function  level18  ok\n                                                         `- function  level19  ok\n                                                            `- function  level20  ok\n                                                               `- function  level21  ok\n                                                                  `- function  level22  ok\n                                                                     `- function  level23  ok\n                                                                        `- function  level24  ok\n                                                                           `- function  level25  ok\n                                                                              `- function  level26  ok\n                                                                                 `- function  level27  ok\n                                                                                    `- function  level28  ok\n                                                                                       `- function  level29  ok\n                                                                                          `- function  level30  ok\n                                                                                             `- function  level31  ok\n                                                                                                `- function  level32  ok\n                                                                                                |- [depth 33] tool  level33a  ok\n                                                                                                `- [depth 34] llm  level34  ok\n                                                                                                `- [depth 33] tool  level33b  error\n"
+  },
+  {
+    "name": "a span id three spans share: the first two positions (1-based) are named",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 4
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "a",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000001",
+          "name": "b",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": "0000000000000002",
+          "name": "c",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "d",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 1,
+    "stderr": "reincarn8: cassette.json: span id \"0000000000000001\" appears twice (spans 1 and 3)\n"
+  },
+  {
+    "name": "two spans in a parent cycle",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 3
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "root",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000003",
+          "name": "a",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000002",
+          "name": "b",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 1,
+    "stderr": "reincarn8: cassette.json: 2 spans never reach a root (their parents form a cycle): \"0000000000000002\", \"0000000000000003\"\n"
+  },
+  {
+    "name": "a span that is its own parent",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 2
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "root",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000002",
+          "name": "self",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 1,
+    "stderr": "reincarn8: cassette.json: 1 span never reaches a root (its parent chain is a cycle): \"0000000000000002\"\n"
+  },
+  {
+    "name": "five spans that never reach a root: three are named, then how many more",
+    "cassette": {
+      "format": "reincarn8.cassette",
+      "version": 1,
+      "exportedAt": "2026-05-01T09:00:02.000Z",
+      "trace": {
+        "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "name": "Weather Agent",
+        "status": "ok",
+        "startedAt": "2026-05-01T09:00:00.000Z",
+        "endedAt": "2026-05-01T09:00:01.500Z",
+        "durationMs": 1500,
+        "spanCount": 6
+      },
+      "spans": [
+        {
+          "spanId": "0000000000000001",
+          "parentSpanId": null,
+          "name": "root",
+          "kind": "agent",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000002",
+          "parentSpanId": "0000000000000003",
+          "name": "a",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000003",
+          "parentSpanId": "0000000000000002",
+          "name": "b",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000004",
+          "parentSpanId": "0000000000000003",
+          "name": "c",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000005",
+          "parentSpanId": "0000000000000004",
+          "name": "d",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        },
+        {
+          "spanId": "0000000000000006",
+          "parentSpanId": "0000000000000006",
+          "name": "e",
+          "kind": "tool",
+          "status": "ok",
+          "model": null,
+          "usage": {
+            "inputTokens": null,
+            "outputTokens": null,
+            "costUsd": null
+          }
+        }
+      ]
+    },
+    "code": 1,
+    "stderr": "reincarn8: cassette.json: 5 spans never reach a root (their parents form a cycle): \"0000000000000002\", \"0000000000000003\", \"0000000000000004\" and 2 more\n"
+  }
+]

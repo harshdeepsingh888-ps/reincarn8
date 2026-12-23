@@ -105,7 +105,7 @@ for (const { name, edit, nth, step, missing, stopped } of CASES) {
     assert.equal(
       error.message,
       [
-        `cassetteTest "chatty": the replay differs from ${file}`,
+        `cassetteTest "chatty": the replay differs from ${file} (input_mismatch at the ${nth} llm "chat" call, step ${step} of 20)`,
         `  input_mismatch: ${cause}`,
         `  then the run stopped: ${stopped}`,
         "If the change is intended, record the cassette again with REINCARN8_RECORD=all.",
@@ -154,12 +154,17 @@ test("skipped calls keep their own lines, and the cap applies after folding", as
   await cassetteTest({ reincarn8: recorder, cassette: file, run: agent(recorder, false), record: "all" });
 
   const at = keyless();
-  const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: agent(at, true) }));
+  const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: agent(at, true), name: "skips" }));
   assert.equal(error.replay?.divergences.length, 30);
   assert.equal(error.failures.length, 30);
   // 29 skips and the stopped line, listed 20 at most.
   const bullets = error.message.split("\n").filter((line) => line.startsWith("  "));
   assert.equal(bullets.length, 20 + 1);
+  // The header names what the first bullet is about.
+  assert.equal(
+    error.message.split("\n")[0],
+    `cassetteTest "skips": the replay differs from ${file} (missing_call at the 2nd tool "lookup" call)`,
+  );
   assert.match(bullets[0] ?? "", /^ {2}missing_call: The recording's 2nd tool "lookup" call \(/);
   assert.match(bullets[19] ?? "", /^ {2}missing_call: The recording's 40th tool "lookup" call \(/);
   assert.equal(bullets.at(-1), "  \u2026 and 10 more (all of them are in .failures)");
@@ -179,4 +184,107 @@ test("a replay from a span keeps the region in its lines", async () => {
     cassetteTest({ reincarn8: at, cassette: file, run: chatty(at, 1), fromSpanId: lastChat.spanId }),
   );
   assert.match(error.message, /\n {2}input_mismatch \(before\): The 2nd llm "chat" call \(step 3 of 20, /);
+});
+
+/** Three turns of chat then lookup; `turns` fewer ends early, `alert` adds a tool call after the first lookup. */
+function short(at: Reincarn8, turns = 3, alert = false) {
+  const chat = at.wrap(async (turn: number) => `reply${turn}`, { name: "chat", kind: "llm" });
+  const lookup = at.wrap(async (turn: number) => turn * 2, { name: "lookup", kind: "tool" });
+  const warn = at.wrap(async () => "sent", { name: "alert", kind: "tool" });
+  return () =>
+    at.trace("agent", async () => {
+      for (let turn = 0; turn < turns; turn += 1) {
+        await chat(turn);
+        await lookup(turn);
+        if (alert && turn === 0) {
+          await warn();
+        }
+      }
+      return "done";
+    });
+}
+
+test("the header's cause: a run that ended early stopped before the first call it never made", async () => {
+  const file = path.join(dir, "short-early.cassette.json");
+  const recorder = keyless();
+  await cassetteTest({ reincarn8: recorder, cassette: file, run: short(recorder), record: "all" });
+  const at = keyless();
+  const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: short(at, 1), name: "short" }));
+  assert.equal(
+    error.message.split("\n")[0],
+    `cassetteTest "short": the replay differs from ${file} (the run stopped before the 2nd llm "chat" call)`,
+  );
+});
+
+test("the header's cause: a new call has no recorded place", async () => {
+  const file = path.join(dir, "short-alert.cassette.json");
+  const recorder = keyless();
+  await cassetteTest({ reincarn8: recorder, cassette: file, run: short(recorder), record: "all" });
+  const at = keyless();
+  const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: short(at, 3, true), name: "alert" }));
+  assert.equal(
+    error.message.split("\n")[0],
+    `cassetteTest "alert": the replay differs from ${file} (unexpected_call at a new tool "alert" call)`,
+  );
+});
+
+test("the header's cause: only checks failed, the first one's description and how many more", async () => {
+  const file = path.join(dir, "short-checks.cassette.json");
+  const recorder = keyless();
+  await cassetteTest({ reincarn8: recorder, cassette: file, run: short(recorder), record: "all" });
+  const failing = (description: string) => ({ description, check: async () => "it did not" });
+  const at = keyless();
+  const error = await failure(
+    cassetteTest({
+      reincarn8: at,
+      cassette: file,
+      run: short(at),
+      name: "checks",
+      expect: [failing("it rains"), { description: "it ends", check: async () => undefined }, failing("it snows"), failing("it hails")],
+    }),
+  );
+  assert.equal(
+    error.message.split("\n")[0],
+    `cassetteTest "checks": the replay of ${file} does not meet its expectations (it rains, and 2 more checks)`,
+  );
+
+  // Recording: the same cause after the written file.
+  const fresh = path.join(dir, "short-checks-recorded.cassette.json");
+  const recording = keyless();
+  const recorded = await failure(
+    cassetteTest({ reincarn8: recording, cassette: fresh, run: short(recording), name: "checks", record: "all", expect: [failing("it rains")] }),
+  );
+  assert.equal(
+    recorded.message.split("\n")[0],
+    `cassetteTest "checks": the recorded run (${fresh} was written) does not meet its expectations (it rains)`,
+  );
+});
+
+test("a report lists the first 50 divergences and counts them all; failures keep them all", async () => {
+  const file = path.join(dir, "long.cassette.json");
+  const reports = path.join(dir, "reports-long");
+  const agent = (at: Reincarn8, changed: boolean) => {
+    const lookup = at.wrap(async (step: number) => step, { name: "lookup", kind: "tool" });
+    return () =>
+      at.trace("agent", async () => {
+        let sum = 0;
+        for (let step = 0; step < 80; step += 1) {
+          sum += await lookup(changed && step === 1 ? -1 : step);
+        }
+        return sum;
+      });
+  };
+  const recorder = keyless();
+  await cassetteTest({ reincarn8: recorder, cassette: file, run: agent(recorder, false), record: "all" });
+  process.env.REINCARN8_REPORT_DIR = reports;
+  const at = keyless();
+  const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: agent(at, true), name: "long" }));
+  // The 2nd lookup's input changed: it stopped there, and 78 recorded calls were never made.
+  assert.equal(error.replay?.divergences.length, 79);
+  assert.equal(error.failures.length, 79);
+  const report = JSON.parse(readFileSync(path.join(reports, "long.json"), "utf8"));
+  assert.deepEqual([report.format, report.version], ["reincarn8.cassette-report", 1]);
+  assert.equal(report.divergences.length, 50);
+  assert.equal(report.divergenceCount, 79);
+  assert.equal(report.divergences[0].kind, "input_mismatch");
 });

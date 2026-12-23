@@ -42,6 +42,14 @@ const answers = new Map<string, { status: number; body: unknown }>([
     "00000000000000000000000000000409",
     { status: 409, body: { error: { code: "trace_incomplete", message: "Trace has no root span yet, so it cannot be replayed." } } },
   ],
+  ["00000000000000000000000000000503", { status: 503, body: { error: { code: "unavailable", message: "Database is starting" } } }],
+  [
+    "000000000000000000000000000d0b1e",
+    {
+      status: 200,
+      body: { ...CASSETTE, spans: [CASSETTE.spans[0], CASSETTE.spans[1], { ...CASSETTE.spans[2], spanId: "a000000000000001" }] },
+    },
+  ],
 ]);
 
 let server: Server;
@@ -147,6 +155,18 @@ test("pull: 401, 404 and 409 fail with exit 1 and say why", async () => {
   assert.equal(existsSync(path.join(scratch, ".reincarn8")), false, "nothing is written on failure");
 });
 
+test("pull: another error status names the server it came from", async () => {
+  const unavailable = await run(["pull", "00000000000000000000000000000503"]);
+  assert.equal(unavailable.code, 1);
+  assert.equal(unavailable.stderr.trim(), `reincarn8: The server at ${baseUrl} answered 503: Database is starting`);
+});
+
+test("pull: an answer whose spans share an id is not a cassette", async () => {
+  const duplicate = await run(["pull", "000000000000000000000000000d0b1e"]);
+  assert.equal(duplicate.code, 1);
+  assert.match(duplicate.stderr, /The server's answer is not a cassette: span id "a000000000000001" appears twice \(spans 1 and 3\)/);
+});
+
 test("pull: an unreachable server fails with exit 1", async () => {
   const result = await run(["pull", TRACE_ID], { REINCARN8_BASE_URL: "http://127.0.0.1:9" });
   assert.equal(result.code, 1);
@@ -247,6 +267,56 @@ test("inspect fails with exit 1 on a missing file, bad JSON or another format", 
   const otherRun = await run(["inspect", other]);
   assert.equal(otherRun.code, 1);
   assert.match(otherRun.stderr, /not a Reincarn8 cassette/);
+});
+
+interface InspectCase {
+  name: string;
+  cassette: unknown;
+  code: number;
+  stdout?: string;
+  stderr?: string;
+}
+
+// The cases the Python CLI checks too (python/tests/test_cli.py): the same
+// output, byte for byte, from `inspect cassette.json`.
+const INSPECT_CASES = JSON.parse(
+  readFileSync(path.resolve("..", "..", "fixtures", "cli-inspect-cases.json"), "utf8"),
+) as InspectCase[];
+
+for (const [index, each] of INSPECT_CASES.entries()) {
+  test(`inspect, shared case: ${each.name}`, async () => {
+    const folder = path.join(scratch, `inspect-case-${index}`);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, "cassette.json"), JSON.stringify(each.cassette));
+    const result = await run(["inspect", "cassette.json"], {}, folder);
+    assert.equal(result.code, each.code, result.stderr);
+    assert.equal(result.stdout.replace(/\r\n/g, "\n"), each.stdout ?? "");
+    assert.equal(result.stderr.replace(/\r\n/g, "\n"), each.stderr ?? "");
+  });
+}
+
+test("inspect draws a 10,000-deep chain and a flat 20,000-span trace without overflowing", async () => {
+  const span = (index: number, parent: number | null) => ({
+    spanId: index.toString(16).padStart(16, "0"),
+    parentSpanId: parent === null ? null : parent.toString(16).padStart(16, "0"),
+    name: `s${index}`,
+    kind: "function",
+    status: "ok",
+  });
+  const deep = path.join(scratch, "deep.cassette.json");
+  writeFileSync(deep, JSON.stringify({ ...CASSETTE, spans: Array.from({ length: 10_000 }, (_, i) => span(i + 1, i === 0 ? null : i)) }));
+  const deepRun = await run(["inspect", deep]);
+  assert.equal(deepRun.code, 0, deepRun.stderr);
+  const lines = deepRun.stdout.trimEnd().split(/\r?\n/);
+  assert.equal(lines.length, 10_001);
+  assert.equal(lines.at(-1), `${" ".repeat(96)}\`- [depth 9999] function  s10000  ok`);
+  assert.ok(Math.max(...lines.map((line) => line.length)) < 140);
+
+  const flat = path.join(scratch, "flat.cassette.json");
+  writeFileSync(flat, JSON.stringify({ ...CASSETTE, spans: [span(1, null), ...Array.from({ length: 19_999 }, (_, i) => span(i + 2, 1))] }));
+  const flatRun = await run(["inspect", flat]);
+  assert.equal(flatRun.code, 0, flatRun.stderr);
+  assert.equal(flatRun.stdout.trimEnd().split(/\r?\n/).length, 20_001);
 });
 
 test("the command's file is committed, so npm links it in a fresh clone", () => {

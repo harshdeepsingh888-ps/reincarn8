@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from reincarn8 import _replay_messages as messages
+from reincarn8.testing import cassette_file_name
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "replay-messages.json"
 CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
@@ -42,6 +43,10 @@ BUILDERS: dict[str, Callable[..., str]] = {
     "replay_point_not_reached": messages.point_not_reached_message,
     "no_span_to_replay_from": messages.no_span_to_replay_from_message,
     "unservable_line": messages.unservable_line,
+    # A cassette test's header cause, and the file name of its cassette and report (reincarn8.testing).
+    "divergence_cause": messages.divergence_cause,
+    "expectations_cause": messages.expectations_cause,
+    "cassette_file_name": cassette_file_name,
 }
 
 

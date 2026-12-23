@@ -1051,6 +1051,333 @@
         "the 100th tool \"get_weather\""
       ],
       "expected": "then the run stopped: the recording's 1 later call was not made (the 100th tool \"get_weather\"); it is in .failures"
+    },
+    {
+      "name": "divergence_cause: input_mismatch, the 2nd call, step 3 of 200",
+      "message": "divergence_cause",
+      "args": [
+        "input_mismatch",
+        "llm",
+        "chat",
+        2,
+        3,
+        200
+      ],
+      "expected": "input_mismatch at the 2nd llm \"chat\" call, step 3 of 200"
+    },
+    {
+      "name": "divergence_cause: input_mismatch, the first call",
+      "message": "divergence_cause",
+      "args": [
+        "input_mismatch",
+        "tool",
+        "get_weather",
+        1,
+        1,
+        1
+      ],
+      "expected": "input_mismatch at the tool \"get_weather\" call, step 1 of 1"
+    },
+    {
+      "name": "divergence_cause: input_mismatch with no step (not a model, tool or retrieval call)",
+      "message": "divergence_cause",
+      "args": [
+        "input_mismatch",
+        "agent",
+        "plan",
+        1,
+        null,
+        4
+      ],
+      "expected": "input_mismatch at the agent \"plan\" call"
+    },
+    {
+      "name": "divergence_cause: a missing call the run skipped",
+      "message": "divergence_cause",
+      "args": [
+        "missing_call",
+        "tool",
+        "lookup",
+        4,
+        null,
+        null
+      ],
+      "expected": "missing_call at the 4th tool \"lookup\" call"
+    },
+    {
+      "name": "divergence_cause: the run stopped",
+      "message": "divergence_cause",
+      "args": [
+        "stopped",
+        "llm",
+        "chat",
+        2,
+        null,
+        null
+      ],
+      "expected": "the run stopped before the 2nd llm \"chat\" call"
+    },
+    {
+      "name": "divergence_cause: the run stopped before the first call of its name",
+      "message": "divergence_cause",
+      "args": [
+        "stopped",
+        "tool",
+        "lookup",
+        1,
+        null,
+        null
+      ],
+      "expected": "the run stopped before the tool \"lookup\" call"
+    },
+    {
+      "name": "divergence_cause: a new call has no recorded place",
+      "message": "divergence_cause",
+      "args": [
+        "unexpected_call",
+        "tool",
+        "alert",
+        null,
+        null,
+        null
+      ],
+      "expected": "unexpected_call at a new tool \"alert\" call"
+    },
+    {
+      "name": "divergence_cause: the root's name",
+      "message": "divergence_cause",
+      "args": [
+        "name_mismatch",
+        "agent",
+        "forecast",
+        null,
+        null,
+        null
+      ],
+      "expected": "name_mismatch at the root"
+    },
+    {
+      "name": "divergence_cause: a second trace",
+      "message": "divergence_cause",
+      "args": [
+        "unexpected_trace",
+        "agent",
+        "side",
+        null,
+        null,
+        null
+      ],
+      "expected": "unexpected_trace"
+    },
+    {
+      "name": "divergence_cause: the replay point not reached",
+      "message": "divergence_cause",
+      "args": [
+        "replay_point_not_reached",
+        "tool",
+        "search",
+        null,
+        null,
+        null
+      ],
+      "expected": "replay_point_not_reached"
+    },
+    {
+      "name": "divergence_cause: a name with a double quote",
+      "message": "divergence_cause",
+      "args": [
+        "unexpected_call",
+        "tool",
+        "say \"hi\"",
+        null,
+        null,
+        null
+      ],
+      "expected": "unexpected_call at a new tool \"say \\\"hi\\\"\" call"
+    },
+    {
+      "name": "divergence_cause: cut at 160 code points",
+      "message": "divergence_cause",
+      "args": [
+        "unexpected_call",
+        "tool",
+        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        null,
+        null,
+        null
+      ],
+      "expected": "unexpected_call at a new tool \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+    },
+    {
+      "name": "divergence_cause: an emoji is one code point, so the cut never splits it",
+      "message": "divergence_cause",
+      "args": [
+        "unexpected_call",
+        "tool",
+        "🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧",
+        null,
+        null,
+        null
+      ],
+      "expected": "unexpected_call at a new tool \"🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧🌧…"
+    },
+    {
+      "name": "expectations_cause: one check",
+      "message": "expectations_cause",
+      "args": [
+        "it rains",
+        0
+      ],
+      "expected": "it rains"
+    },
+    {
+      "name": "expectations_cause: one more",
+      "message": "expectations_cause",
+      "args": [
+        "it rains",
+        1
+      ],
+      "expected": "it rains, and 1 more check"
+    },
+    {
+      "name": "expectations_cause: two more",
+      "message": "expectations_cause",
+      "args": [
+        "the output equals the expected value",
+        2
+      ],
+      "expected": "the output equals the expected value, and 2 more checks"
+    },
+    {
+      "name": "expectations_cause: exactly 160 code points is not cut",
+      "message": "expectations_cause",
+      "args": [
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        0
+      ],
+      "expected": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+    },
+    {
+      "name": "expectations_cause: 161 code points is cut",
+      "message": "expectations_cause",
+      "args": [
+        "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+        0
+      ],
+      "expected": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…"
+    },
+    {
+      "name": "expectations_cause: the count is cut with the description",
+      "message": "expectations_cause",
+      "args": [
+        "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        3
+      ],
+      "expected": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé, and 3 mo…"
+    },
+    {
+      "name": "cassette_file_name: kept as it is",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[celsius]"
+      ],
+      "expected": "test_x[celsius]"
+    },
+    {
+      "name": "cassette_file_name: a class and = are kept",
+      "message": "cassette_file_name",
+      "args": [
+        "TestRain.test_x[units=c]"
+      ],
+      "expected": "TestRain.test_x[units=c]"
+    },
+    {
+      "name": "cassette_file_name: a space is replaced and hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_b[a b]"
+      ],
+      "expected": "test_b[a_b]-a7a58d9d"
+    },
+    {
+      "name": "cassette_file_name: the name it would otherwise share",
+      "message": "cassette_file_name",
+      "args": [
+        "test_b[a_b]"
+      ],
+      "expected": "test_b[a_b]"
+    },
+    {
+      "name": "cassette_file_name: a capital in the params is hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[A]"
+      ],
+      "expected": "test_x[A]-ebb68795"
+    },
+    {
+      "name": "cassette_file_name: capitals outside the params are not",
+      "message": "cassette_file_name",
+      "args": [
+        "TestRain.test_X"
+      ],
+      "expected": "TestRain.test_X"
+    },
+    {
+      "name": "cassette_file_name: a Windows-invalid character",
+      "message": "cassette_file_name",
+      "args": [
+        "test_c[a:b]"
+      ],
+      "expected": "test_c[a_b]-18c2c22f"
+    },
+    {
+      "name": "cassette_file_name: a pytest nodeid, as reports are named",
+      "message": "cassette_file_name",
+      "args": [
+        "tests/test_agent.py::test_weather_agent"
+      ],
+      "expected": "tests_test_agent.py_test_weather_agent-690584c2"
+    },
+    {
+      "name": "cassette_file_name: a non-ASCII letter is replaced (its UTF-8 is hashed)",
+      "message": "cassette_file_name",
+      "args": [
+        "test_été"
+      ],
+      "expected": "test__t_-2c8e4b7a"
+    },
+    {
+      "name": "cassette_file_name: a lone surrogate is hashed as U+FFFD",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[\udc00]"
+      ],
+      "expected": "test_x[_]-5b302e2a"
+    },
+    {
+      "name": "cassette_file_name: cut at 100 characters, then hashed",
+      "message": "cassette_file_name",
+      "args": [
+        "test_x[yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy]"
+      ],
+      "expected": "test_x[yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-4ba676df"
+    },
+    {
+      "name": "cassette_file_name: an empty name",
+      "message": "cassette_file_name",
+      "args": [
+        ""
+      ],
+      "expected": "cassette"
+    },
+    {
+      "name": "cassette_file_name: only replaced characters",
+      "message": "cassette_file_name",
+      "args": [
+        "???"
+      ],
+      "expected": "_-a03b221c"
     }
   ]
 }

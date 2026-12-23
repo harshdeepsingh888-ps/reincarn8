@@ -245,3 +245,52 @@ export function noSpanToReplayFromMessage(traceId: string, spanId: string): stri
 export function unservableLine(kind: string, name: string, spanId: string, reason: string): string {
   return `${describeSpan(kind, name, spanId)}: ${reason}`;
 }
+
+/**
+ * The most code points a cassette test's header shows of its cause; a longer
+ * one is cut, with "…" appended, so a test runner's one-line summary stays short.
+ */
+export const MAX_CAUSE_TEXT = 160;
+
+function cutCause(text: string): string {
+  const points = Array.from(text);
+  return points.length <= MAX_CAUSE_TEXT ? text : `${points.slice(0, MAX_CAUSE_TEXT).join("")}…`;
+}
+
+/**
+ * What a cassette test's header says in parentheses about its first listed
+ * line, a divergence or the stopped line (kind "stopped"). `nth` is which of
+ * its parent's recorded calls of that kind and name the call is, as
+ * callLabel takes it (null: the first); `step` and `total` are its place
+ * among the recording's calls, as an input_mismatch says it.
+ */
+export function divergenceCause(
+  kind: string,
+  spanKind: string,
+  name: string,
+  nth: number | null,
+  step: number | null,
+  total: number | null,
+): string {
+  const label = callLabel(spanKind, name, nth ?? 1);
+  let text: string;
+  if (kind === "stopped") {
+    text = `the run stopped before ${label} call`;
+  } else if (kind === "missing_call") {
+    text = `missing_call at ${label} call`;
+  } else if (kind === "input_mismatch") {
+    text = `input_mismatch at ${label} call${step === null ? "" : `, step ${step} of ${total ?? ""}`}`;
+  } else if (kind === "unexpected_call") {
+    text = `unexpected_call at a new ${spanKind} ${quoted(name)} call`;
+  } else if (kind === "name_mismatch") {
+    text = "name_mismatch at the root";
+  } else {
+    text = kind;
+  }
+  return cutCause(text);
+}
+
+/** The header's cause when only outcome checks failed: the first failed check's description, and how many more failed. */
+export function expectationsCause(description: string, more: number): string {
+  return cutCause(more === 0 ? description : `${description}, and ${more} more check${more === 1 ? "" : "s"}`);
+}
