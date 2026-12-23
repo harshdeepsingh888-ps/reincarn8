@@ -128,6 +128,8 @@ If you ran it before the rename:
 
 - A trace with thousands of failed calls opens in a fraction of the time: the failure point and the provider-error signal no longer compare every failed call with every other span under its parent. A flat trace of 12,000 spans went from about 3 s to under 0.4 s in the server. Same results, checked against the previous code on random traces. (#131)
 
+- Large `/v1` answers go gzipped to clients that accept it: a body of 16 KiB or more, at level 1 on the thread pool. A 10,000-span trace outline of 5.4 MB is about 0.36 MB on the wire, for about 30 ms of compression. Clients that do not ask, such as Python's `urllib` (the Python SDK and the examples), get the body as before. See docs/INGESTION_API.md, "Conventions". (#133)
+
 #### Fixed
 
 - `npm start` without a build stops with `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` (exit 1) instead of Node's `MODULE_NOT_FOUND`: a dependency-free `prestart` check in `packages/server/scripts/check-built.mjs`. The Docker image deletes the hook, as its `CMD` runs `node dist/server.js` and its `dist/` is always built. (#128)
