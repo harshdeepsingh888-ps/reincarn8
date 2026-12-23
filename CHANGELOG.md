@@ -126,6 +126,8 @@ If you ran it before the rename:
 
   > **Upgrade:** migration 011 rewrites the `spans` table once, holding a lock. Ingest waits meanwhile, so an SDK's batch can time out and be dropped if the migration takes longer than its retries. Measured: about a minute per 1.5 GB of `spans` table. It needs free disk about the size of that table. On a large database, stop your agents while the server upgrades, or accept the gap.
 
+- A trace with thousands of failed calls opens in a fraction of the time: the failure point and the provider-error signal no longer compare every failed call with every other span under its parent. A flat trace of 12,000 spans went from about 3 s to under 0.4 s in the server. Same results, checked against the previous code on random traces. (#131)
+
 #### Fixed
 
 - `npm start` without a build stops with `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` (exit 1) instead of Node's `MODULE_NOT_FOUND`: a dependency-free `prestart` check in `packages/server/scripts/check-built.mjs`. The Docker image deletes the hook, as its `CMD` runs `node dist/server.js` and its `dist/` is always built. (#128)
