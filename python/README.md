@@ -116,21 +116,14 @@ def test_umbrella_agent(reincarn8_cassette):
 
 ### Record it, replay it, break it
 
-1. Record the cassette. PowerShell:
-
-   ```powershell
-   $env:REINCARN8_RECORD = "missing"; pytest; Remove-Item Env:REINCARN8_RECORD
-   ```
-
-   bash:
+1. Record the cassette, in PowerShell or bash:
 
    ```bash
-   REINCARN8_RECORD=missing pytest
+   pytest --reincarn8-record=missing
    ```
 
-   A PowerShell variable stays set for the rest of the session, and every later `pytest` would then record instead of
-   replaying, so the line removes it again. The run is recorded to `cassettes/test_agent/test_umbrella_agent.json`,
-   beside the test. Commit it with the test.
+   pytest's header says `reincarn8: recording cassettes (missing, from --reincarn8-record)`. The run is recorded to
+   `cassettes/test_agent/test_umbrella_agent.json`, beside the test. Commit it with the test.
 2. Run `pytest`. The test passes: it replays the cassette, and serves the tool and the model from it.
 3. In `agent.py`, change `Do I need an umbrella?` to `Should I take an umbrella?`, and run `pytest` again. The model
    now gets another prompt than the one recorded, and the test fails:
@@ -138,10 +131,10 @@ def test_umbrella_agent(reincarn8_cassette):
    ```text
    reincarn8.testing.CassetteMismatch: the replay did not follow the cassette (input_mismatch at the llm "model" call, step 2 of 2):
    - input_mismatch: The llm "model" call (step 2 of 2, recorded span e652afe4d38ec2e4) has another input than the recording: at [0], recorded "It is 14 degrees with light rain in Oslo. Do I need an umbrella?" vs now "It is 14 degrees with light rain in Oslo. Should I take an umbrella?"
-   If the change is intended, record the cassette again with REINCARN8_RECORD=all.
+   If the change is intended, record the cassette again with REINCARN8_RECORD=all (or pytest --reincarn8-record=all).
    ```
 
-   If the change is intended, record again with `REINCARN8_RECORD=all` in place of `missing` in step 1.
+   The span id is your run's. If the change is intended, record again with `pytest --reincarn8-record=all`.
 
 The same works with a real model: wrap your client with `wrap_openai` or `wrap_anthropic` (see
 [LLM wrappers](#llm-wrappers)), record once with your key, and the test replays without it.
@@ -429,7 +422,10 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 
-`REINCARN8_RECORD` picks the mode:
+pytest's `--reincarn8-record` option picks the mode for one run, `pytest --reincarn8-record=missing`, and the
+`REINCARN8_RECORD` environment variable for every run that sees it, as in CI. The option wins over the variable, and
+a test's own `record=` wins over both. While a run records, pytest's header says so and where the mode came from:
+`reincarn8: recording cassettes (missing, from REINCARN8_RECORD)`.
 
 | Mode | Behaviour |
 | --- | --- |

@@ -672,8 +672,8 @@ def test_try_it_offline_walks_as_written(pytester: pytest.Pytester, monkeypatch:
     (agent_code,) = blocks[f"{OFFLINE} / The agent"]
     (test_code,) = blocks[f"{OFFLINE} / The test"]
     # The commands, as the section gives them.
-    assert '$env:REINCARN8_RECORD = "missing"; pytest; Remove-Item Env:REINCARN8_RECORD' in section
-    assert "REINCARN8_RECORD=missing pytest" in section
+    assert "```bash\n   pytest --reincarn8-record=missing\n   ```" in section
+    assert "`reincarn8: recording cassettes (missing, from --reincarn8-record)`" in section
     assert "`cassettes/test_agent/test_umbrella_agent.json`" in section
     before, after = re.search(r"change `([^`]+)` to `([^`]+)`", section).groups()
     quoted = re.search(r"```text\n(.*?)\n *```", section, re.S).group(1)
@@ -694,9 +694,9 @@ def test_try_it_offline_walks_as_written(pytester: pytest.Pytester, monkeypatch:
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
     pytester.makepyfile(agent=agent_code, test_agent=test_code)
 
-    monkeypatch.setenv("REINCARN8_RECORD", "missing")
-    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
-    monkeypatch.delenv("REINCARN8_RECORD")
+    recorded = pytester.runpytest_inprocess("-p", "no:cacheprovider", "--reincarn8-record=missing")
+    recorded.assert_outcomes(passed=1)
+    assert "reincarn8: recording cassettes (missing, from --reincarn8-record)" in recorded.stdout.lines
     assert (pytester.path / "cassettes" / "test_agent" / "test_umbrella_agent.json").exists()
 
     pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
@@ -712,7 +712,10 @@ def test_try_it_offline_walks_as_written(pytester: pytest.Pytester, monkeypatch:
     assert [span_id.sub("recorded span <id>", line) for line in printed] == [
         span_id.sub("recorded span <id>", line) for line in expected
     ]
-    assert printed[-1] == "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+    assert printed[-1] == (
+        "If the change is intended, record the cassette again with REINCARN8_RECORD=all"
+        " (or pytest --reincarn8-record=all)."
+    )
     assert connects == []
 
 

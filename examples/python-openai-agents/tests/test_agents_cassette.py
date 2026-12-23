@@ -3,8 +3,7 @@ replayed offline and must still match. No server, no API key, no model: the cass
 
 After an intended change, record it again (it overwrites the cassette):
 
-    REINCARN8_RECORD=all python -m pytest          # bash
-    $env:REINCARN8_RECORD="all"; python -m pytest  # PowerShell
+    python -m pytest --reincarn8-record=all
 """
 
 from __future__ import annotations

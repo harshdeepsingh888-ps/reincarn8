@@ -76,11 +76,11 @@ fixture, which names the cassette after the test file and the test:
 After an intended change, record both cassettes again:
 
 ```powershell
-$env:REINCARN8_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:REINCARN8_RECORD
+.venv\Scripts\python.exe -m pytest --reincarn8-record=all
 ```
 
 ```bash
-REINCARN8_RECORD=all .venv/bin/python -m pytest
+.venv/bin/python -m pytest --reincarn8-record=all
 ```
 
 ## 3. Record a run to the server
