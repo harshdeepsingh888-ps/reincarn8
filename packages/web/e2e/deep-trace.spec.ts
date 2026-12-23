@@ -27,8 +27,18 @@ const VIEWPORTS = [
 const at = (ms: number) => new Date(Date.UTC(2026, 3, 1, 10, 0, 0) + ms).toISOString();
 const spanId = (prefix: string, index: number) => `${prefix}${index.toString(16).padStart(15, "0")}`;
 
-/** A chain: each span the only child of the one before, `count` levels. */
-function chain(traceId: string, prefix: string, count: number, root: Record<string, unknown> = {}) {
+/**
+ * A chain: each span the only child of the one before, `count` levels. With
+ * `replayOf`, a replay of that chain as the SDK writes one: each span names
+ * the recorded span it replays (agent and function spans run live).
+ */
+function chain(
+  traceId: string,
+  prefix: string,
+  count: number,
+  root: Record<string, unknown> = {},
+  replayOf?: { traceId: string; prefix: string },
+) {
   return Array.from({ length: count }, (_, index) => ({
     traceId,
     spanId: spanId(prefix, index),
@@ -39,8 +49,15 @@ function chain(traceId: string, prefix: string, count: number, root: Record<stri
     startTime: at(index),
     endTime: at(2 * DEPTH - index),
     sequence: index,
-    attributes: {},
     ...(index === 0 ? root : {}),
+    attributes:
+      replayOf === undefined
+        ? {}
+        : {
+            ...(index === 0 ? { "reincarn8.replay.source_trace_id": replayOf.traceId } : {}),
+            "reincarn8.replay.source_span_id": spanId(replayOf.prefix, index),
+            "reincarn8.replay.mode": "live",
+          },
   }));
 }
 
@@ -134,11 +151,13 @@ test("a span 2,000 levels deep keeps room for its name, on the trace page and th
   // A replay of it that stopped REPLAYED levels down: the diff shows the rest as one "not run" row.
   await post(
     apiKey,
-    chain(replay, "e", REPLAYED, {
-      status: "error",
-      error: { type: "ReplayDivergenceError", message: "the replay stopped" },
-      attributes: { "reincarn8.replay.source_trace_id": base },
-    }),
+    chain(
+      replay,
+      "e",
+      REPLAYED,
+      { status: "error", error: { type: "ReplayDivergenceError", message: "the replay stopped" } },
+      { traceId: base, prefix: "d" },
+    ),
   );
 
   await page.goto(`/traces/${base}`);
