@@ -232,10 +232,40 @@ test("on a phone, every row of the replay's diff shows its span's name in full, 
     const size = `${viewport.width}×${viewport.height}`;
     await page.setViewportSize(viewport);
     await page.goto(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`);
-    const rows = page.getByRole("tree", { name: "Aligned spans" }).getByRole("treeitem");
+    const tree = page.getByRole("tree", { name: "Aligned spans" });
+    const rows = tree.getByRole("treeitem");
     await expect(rows.first()).toBeVisible();
+
+    // Guard: the checks below find what they check. Every row of a span (not a
+    // run of spans not run) has a name, and a row with both sides shows its change.
+    const counts = await tree.evaluate((element) => {
+      const items = Array.from(element.querySelectorAll("[role='treeitem']"));
+      const named = items.filter((item) => item.getAttribute("data-state") !== "not_run");
+      const paired = named.filter((item) =>
+        ["same", "changed", "cached"].includes(item.getAttribute("data-state") ?? ""),
+      );
+      const shown = (item: Element) =>
+        Array.from(item.querySelectorAll("[data-duration]")).filter(
+          (cell) => getComputedStyle(cell).display !== "none" && (cell.textContent ?? "") !== "",
+        ).length;
+      return {
+        named: named.length,
+        names: element.querySelectorAll("[data-span-name]").length,
+        paired: paired.length,
+        pairedWithoutDuration: paired
+          .filter((item) => shown(item) === 0)
+          .map((item) => item.getAttribute("aria-label")),
+      };
+    });
+    const guard = `${size}: ${JSON.stringify(counts)}`;
+    expect(counts.named, guard).toBeGreaterThanOrEqual(5);
+    expect(counts.names, guard).toBe(counts.named);
+    expect(counts.paired, guard).toBeGreaterThan(0);
+    expect(counts.pairedWithoutDuration, guard).toEqual([]);
+
     for (const row of await rows.all()) {
-      // What is on top at a point, so a badge lying over a name or a duration shows, clipped or not.
+      // What is on top at a point, so a badge lying over a name or a duration shows, clipped or not;
+      // and the width of the text against its box, to the sub-pixel, so a cut of 0.2 px shows too.
       const report = await row.evaluate((element) => {
         element.scrollIntoView({ block: "center" });
         const centre = (box: DOMRect) => ({ x: box.left + box.width / 2, y: box.top + box.height / 2 });
@@ -246,37 +276,41 @@ test("on a phone, every row of the replay's diff shows its span's name in full, 
           range.selectNodeContents(node);
           return range.getBoundingClientRect();
         };
-        const name = element.querySelector<HTMLElement>("[data-span-name]");
-        let nameReport = null;
-        if (name !== null) {
-          const box = name.getBoundingClientRect();
-          const point = centre(box);
+        const measure = (node: HTMLElement) => {
+          const box = node.getBoundingClientRect();
+          const text = textBox(node);
+          const point = centre(text);
           const hit = document.elementFromPoint(point.x, point.y);
-          nameReport = {
-            text: name.textContent,
-            width: Math.round(box.width),
-            scrollWidth: name.scrollWidth,
-            clientWidth: name.clientWidth,
-            onTop: hit !== null && name.contains(hit),
+          return {
+            text: node.textContent,
+            boxWidth: box.width,
+            textWidth: text.width,
+            onTop: hit !== null && node.contains(hit),
             hit: describe(hit),
           };
-        }
+        };
+        const name = element.querySelector<HTMLElement>("[data-span-name]");
         const durations = Array.from(element.querySelectorAll<HTMLElement>("[data-duration]"))
           .filter((cell) => getComputedStyle(cell).display !== "none" && (cell.textContent ?? "") !== "")
           .map((cell) => {
-            const point = centre(textBox(cell));
-            const hit = document.elementFromPoint(point.x, point.y);
-            return { text: cell.textContent, onTop: hit !== null && cell.contains(hit), hit: describe(hit) };
+            // The cell has padding: its text must fit its content box.
+            const style = getComputedStyle(cell);
+            const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+            const measured = measure(cell);
+            return { ...measured, boxWidth: measured.boxWidth - padding };
           });
-        return { label: element.getAttribute("aria-label"), name: nameReport, durations };
+        return { label: element.getAttribute("aria-label"), name: name === null ? null : measure(name), durations };
       });
       const label = `${size}: ${JSON.stringify(report)}`;
-      for (const duration of report.durations) expect(duration.onTop, label).toBe(true);
+      for (const duration of report.durations) {
+        expect(duration.onTop, label).toBe(true);
+        expect(duration.textWidth, label).toBeLessThanOrEqual(duration.boxWidth + 0.01);
+      }
       // Rows of spans not run have no span name: they say what the replay never reached.
       if (report.name === null) continue;
-      expect(report.name.width, label).toBeGreaterThan(0);
+      expect(report.name.boxWidth, label).toBeGreaterThan(0);
       expect(report.name.onTop, label).toBe(true);
-      expect(report.name.scrollWidth, label).toBeLessThanOrEqual(report.name.clientWidth);
+      expect(report.name.textWidth, label).toBeLessThanOrEqual(report.name.boxWidth + 0.01);
     }
   }
 });

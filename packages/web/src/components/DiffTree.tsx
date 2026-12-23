@@ -281,7 +281,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       }`}
     >
       {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
-      {/* Clipped, so a badge never lies over the durations; the name keeps at least 3rem. */}
+      {/* Clipped, so a badge never lies over the durations; the name is cut only when it alone is too wide. */}
       <div
         className="@container relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2"
         style={{ paddingLeft: indentPx(depth) }}
@@ -303,11 +303,11 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           <span className="w-4 shrink-0" />
         )}
         <DepthMarker depth={depth} />
-        {/* The badges give way before the name does: they shrink a hundred times faster, clipped. */}
+        {/* The badges take all the shrinking, clipped: the name loses nothing until they are gone. */}
         <span
           aria-hidden="true"
           data-badges=""
-          className="flex min-w-4 shrink-[100] items-center gap-1.5 overflow-hidden"
+          className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden"
         >
           {muted ? (
             <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
@@ -323,7 +323,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         </span>
         <span
           data-span-name=""
-          className={`min-w-12 truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
+          className={`max-w-full shrink-0 truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
           title={name}
         >
           {row.base !== null && row.head !== null && row.base.name !== row.head.name ? (
@@ -365,9 +365,23 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         data-duration=""
         className="w-16 shrink-0 whitespace-nowrap px-2 text-right text-xs tabular-nums text-gray-600 sm:w-24 dark:text-gray-400"
       >
-        {row.base !== null && row.head !== null ? formatDelta(row.deltas.durationMs, formatDuration) : ""}
+        {row.base !== null && row.head !== null ? <DurationChange delta={row.deltas.durationMs} /> : ""}
       </div>
     </div>
+  );
+}
+
+/** A row's change in duration; below sm "no change" is "±0", to fit the narrow column. */
+function DurationChange({ delta }: { delta: number | null }) {
+  const text = formatDelta(delta, formatDuration);
+  if (text !== "no change") {
+    return text;
+  }
+  return (
+    <span title={text}>
+      <span className="sm:hidden">±0</span>
+      <span className="hidden sm:inline">{text}</span>
+    </span>
   );
 }
 

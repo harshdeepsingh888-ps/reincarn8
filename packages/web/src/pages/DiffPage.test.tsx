@@ -717,7 +717,7 @@ describe("the diff on a phone", () => {
     ]);
     const name = item.querySelector("[data-span-name]") as HTMLElement;
     expect(name).toHaveTextContent("get_weather");
-    expect(name).toHaveClass("min-w-12", "truncate");
+    expect(name).toHaveClass("shrink-0", "max-w-full", "truncate");
     expect(name.parentElement).toHaveClass("overflow-hidden", "min-w-0");
   });
 
@@ -793,8 +793,24 @@ describe("the diff tree's badges on a phone", () => {
     expect(within(changed).getByText("changed")).not.toHaveAttribute("title");
 
     const badges = served.querySelector("[data-badges]");
-    expect(badges).toHaveClass("shrink-[100]", "overflow-hidden", "min-w-4");
+    // They take all the shrinking: the name does not shrink.
+    expect(badges).toHaveClass("shrink", "min-w-0", "overflow-hidden");
     expect(badges).toHaveAttribute("aria-hidden", "true");
+  });
+
+  test("below sm the tree's \"no change\" is ±0, to fit its column; the words on hover and from sm", async () => {
+    renderApp(PATH, {
+      fetchImpl: diffServer(
+        diffFixture({}, [row(0, "same", brief("a000000000000001", "weather-agent", { kind: "agent" }), brief("b000000000000001", "weather-agent", { kind: "agent" }))]),
+      ),
+      storage: connectedStorage(),
+    });
+
+    const item = within(await screen.findByRole("tree", { name: "Aligned spans" })).getByRole("treeitem");
+    const change = [...item.querySelectorAll("[data-duration]")].at(-1) as HTMLElement;
+    expect(within(change).getByTitle("no change")).toBeInTheDocument();
+    expect(within(change).getByText("±0")).toHaveClass("sm:hidden");
+    expect(within(change).getByText("no change")).toHaveClass("hidden", "sm:inline");
   });
 
   test("the line under Head shows only a real change, never — or no change", async () => {
