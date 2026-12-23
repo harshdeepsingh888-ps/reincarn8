@@ -22,6 +22,7 @@ export interface SpanError {
   type?: string;
   message: string;
   stack?: string;
+  status?: number;
 }
 
 /**

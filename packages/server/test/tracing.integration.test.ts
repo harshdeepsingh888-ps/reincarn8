@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import type { AddressInfo } from "node:net";
 import { performance } from "node:perf_hooks";
 import { after, before, describe, test } from "node:test";
 
 import { Pool } from "pg";
 
+import { createApp } from "../src/app";
 import { MIGRATIONS_DIR, runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
+import { findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { validateSpanBatch } from "../src/modules/tracing/span-validation";
 import { decodeCursor, traceFilterKey } from "../src/modules/tracing/cursor";
 import {
@@ -20,10 +23,12 @@ import {
   type TracingRepository,
 } from "../src/modules/tracing/tracing.repo";
 import {
+  getCassette,
   getDiff,
   getSpan,
   getTraceDetail,
   getTraceOutline,
+  ingestSpans,
   listTraces,
 } from "../src/modules/tracing/tracing.service";
 import {
@@ -639,6 +644,51 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.deepEqual(toolNode?.error, { type: "HTTPError", message: "503" });
     assert.equal(toolNode?.costUsd, 0.0000001);
     assert.equal(toolNode?.durationMs, 4500);
+  });
+
+  test("an error's HTTP status survives POST /v1/spans and GET the cassette; a string status is dropped", async () => {
+    const { key, keyHash, keyPrefix } = generateApiKey();
+    await apiKeys.createApiKey(`integration-${randomUUID()}`, { keyHash, keyPrefix });
+    const deps = { repository: tracing };
+    const notUsed = () => Promise.reject(new Error("not used"));
+    const server = createApp({
+      v1: {
+        findProjectIdByApiKey: (candidate) => findProjectIdByApiKey(candidate, { repository: apiKeys }),
+        ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, deps),
+        getCassette: (projectId, traceId) => getCassette(projectId, traceId, deps),
+        listTraces: notUsed,
+        getTraceDetail: notUsed,
+        getTraceOutline: notUsed,
+        getSpan: notUsed,
+        getDiff: notUsed,
+        ingestMaxBodyBytes: 1024 * 1024,
+      },
+    }).listen(0, "127.0.0.1");
+    await new Promise<void>((resolve) => server.once("listening", resolve));
+    try {
+      const baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+      const traceId = newTraceId();
+      const [root, llm, tool] = reincarn8(traceId);
+      // A cassette needs every span numbered, as the SDKs do.
+      const spans = [
+        { ...root, sequence: 0 },
+        { ...llm, sequence: 1, status: "error", error: { type: "BadRequestError", message: "400 bad request", status: 400 } },
+        { ...tool, sequence: 2, status: "error", error: { type: "HTTPError", message: "400", status: "400" } },
+      ];
+      const posted = await fetch(`${baseUrl}/v1/spans`, { method: "POST", headers, body: JSON.stringify({ spans }) });
+      assert.equal(posted.status, 200, await posted.clone().text());
+
+      const response = await fetch(`${baseUrl}/v1/traces/${traceId}/cassette`, { headers });
+      assert.equal(response.status, 200, await response.clone().text());
+      const cassette = (await response.json()) as { spans: Array<{ spanId: string; error: unknown }> };
+      const errorOf = (spanId: unknown) => cassette.spans.find((span) => span.spanId === spanId)?.error;
+      assert.deepEqual(errorOf(llm?.spanId), { type: "BadRequestError", message: "400 bad request", status: 400 });
+      assert.deepEqual(errorOf(tool?.spanId), { type: "HTTPError", message: "400" });
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   test("sequence is stored, read back, and orders spans that start in the same millisecond", async () => {

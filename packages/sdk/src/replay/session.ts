@@ -139,7 +139,7 @@ export function liveInputHashes(input: { value: unknown } | undefined): { hash: 
 
 /**
  * Rebuilds the error a recorded span ended with, to throw it again: its
- * name, message and stack as recorded, marked reincarn8Replayed. It is a
+ * name, message, stack and HTTP status as recorded, marked reincarn8Replayed. It is a
  * plain Error, so instanceof checks on the original class do not hold.
  */
 export function replayedError(recorded: CassetteSpan["error"]): Error {
@@ -147,6 +147,16 @@ export function replayedError(recorded: CassetteSpan["error"]): Error {
   error.name = recorded?.type ?? "Error";
   error.stack = recorded?.stack ?? `${error.name}: ${error.message}`;
   Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable: true });
+  // The recorded HTTP status, where openai's and anthropic's errors keep it,
+  // so a retry policy (LangChain.js's, the client's) decides as it did live.
+  if (recorded?.status !== undefined) {
+    Object.defineProperty(error, "status", {
+      value: recorded.status,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
   return error;
 }
 

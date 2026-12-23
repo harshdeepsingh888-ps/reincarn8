@@ -180,6 +180,8 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 - **Served LLM calls** come back in the provider's own types: a `ChatCompletion`, a `Response` with `output_text`, an
   Anthropic `Message`. A served stream yields the provider's chunk or event types.
 - **A call that failed in the recording** raises a `RecordedCallError` subclass named after the recorded error type.
+  A failed API call's HTTP status is recorded too, and set again as `status_code` and `status`, so a retry policy
+  that reads it (a 400 is not retried, a 429 is) decides as it did live.
 - **A `with` block** cannot be skipped, so it is never served from the recording. Put calls you want served in
   decorated functions or LLM wrappers.
 
