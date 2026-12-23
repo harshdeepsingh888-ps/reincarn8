@@ -223,7 +223,8 @@ def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/te
 | `all` | Always record, overwriting the cassette |
 
 - **A replay calls no provider.** Every recorded llm, tool and retrieval call is served, and any divergence fails
-  the test with `CassetteMismatch`.
+  the test with `CassetteMismatch`. If the run raised an error of its own, such as a `TypeError` in your code, the
+  message starts with `the run threw TypeError: ...`, and the error is chained as its cause.
 - **Reports:** with `REINCARN8_REPORT_DIR` set, each run writes a JSON report there.
 - **Async:** use `acassette_test`, or `await reincarn8_cassette.arun(fn)`.
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
