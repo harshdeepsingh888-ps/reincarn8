@@ -28,7 +28,7 @@ import typing
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from ._tool_call import TRACED_MARK, traced_tool_call
+from ._tool_call import TRACED_MARK, RerunNames, traced_tool_call
 
 _CONTEXT_CLASS = "FunctionInvocationContext"
 #: Where HandoffBuilder defines its handoff tools' function (orchestrations/_handoff.py _create_handoff_tool).
@@ -102,30 +102,69 @@ def _is_handoff(fn: Any) -> bool:
     return str(getattr(fn, "__module__", "") or "").startswith(_HANDOFF_MODULE)
 
 
-def _trace_function_tool(tool: Any, reincarn8: Any) -> None:
-    """Traces a FunctionTool's function in place. A tool wrapping another FunctionTool has the inner one traced."""
+_HANDOFF = "handoff tools are never traced"
+
+
+def _trace_function_tool(tool: Any, reincarn8: Any, names: RerunNames, apply: bool) -> None:
+    """Traces a FunctionTool's function in place. A tool wrapping another FunctionTool has the inner one traced. With
+    apply False, only notes the tool in names."""
     inner = tool.func
     if _is_function_tool(inner):
-        _trace_function_tool(inner, reincarn8)
+        _trace_function_tool(inner, reincarn8, names, apply)
+        return
+    if not apply:
+        if not callable(inner):
+            names.note(tool.name, untraced="it is a declaration only, with no function to run")
+        elif _is_handoff(inner):
+            names.note(tool.name, untraced=_HANDOFF)
+        else:
+            names.note(tool.name, inner)
         return
     if not callable(inner) or getattr(inner, TRACED_MARK, False) or _is_handoff(inner):
         return  # declaration only, traced already, or a handoff
     context_name = getattr(tool, "_context_parameter_name", None)
-    tool.func = traced_tool_call(tool.name, inner, _input_of(inner, context_name), reincarn8)
+    tool.func = traced_tool_call(
+        tool.name, inner, _input_of(inner, context_name), reincarn8, replay=names.replay(tool.name)
+    )
 
 
-def _trace_one(tool: Any, reincarn8: Any) -> Any:
+def _trace_one(tool: Any, reincarn8: Any, names: RerunNames, apply: bool) -> Any:
     if _is_function_tool(tool):
-        _trace_function_tool(tool, reincarn8)
+        _trace_function_tool(tool, reincarn8, names, apply)
         return tool
     if inspect.isfunction(tool) or inspect.ismethod(tool):
-        if _is_handoff(tool):
+        name = tool.__name__
+        if not apply:
+            if _is_handoff(tool):
+                names.note(name, untraced=_HANDOFF)
+            else:
+                names.note(name, tool)
             return tool
-        return traced_tool_call(tool.__name__, tool, _input_of(tool), reincarn8)
+        if _is_handoff(tool) or getattr(tool, TRACED_MARK, False):
+            return tool
+        return traced_tool_call(name, tool, _input_of(tool), reincarn8, replay=names.replay(name))
+    if not apply:
+        names.note(getattr(tool, "name", None), untraced="only function tools (@tool, or a plain function) are traced")
     return tool
 
 
-def trace_agent_framework_tools(tools: Any, reincarn8: Any = None) -> Any:
+def _walk(tools: Any, reincarn8: Any, names: RerunNames, apply: bool) -> Any:
+    if isinstance(tools, list):
+        return [_trace_one(tool, reincarn8, names, apply) for tool in tools]
+    if _is_function_tool(tools):
+        _trace_function_tool(tools, reincarn8, names, apply)
+        return tools
+    options = getattr(tools, "default_options", None)
+    if isinstance(options, dict):
+        for tool in options.get("tools") or ():
+            if _is_function_tool(tool):
+                _trace_function_tool(tool, reincarn8, names, apply)
+            elif not apply:
+                names.note(getattr(tool, "name", None), untraced="only function tools are traced")
+    return tools
+
+
+def trace_agent_framework_tools(tools: Any, reincarn8: Any = None, *, rerun: Iterable[str] = ()) -> Any:
     """Records each call of Agent Framework function tools as a "tool" span named after the tool, with the model's
     arguments (by name, without the FunctionInvocationContext a tool may take) as its input. In a replay, a call
     before the replay point is served from the recording, so the function does not run; after it, a call with new
@@ -138,18 +177,21 @@ def trace_agent_framework_tools(tools: Any, reincarn8: Any = None) -> Any:
     Given a list: a plain function, sync or async, comes back wrapped (functools.wraps, so Agent Framework reads the
     same schema), and a FunctionTool (from @tool) is traced in place and comes back as it is. Anything else (an MCP
     tool, a hosted tool, a dict) is returned unchanged. Given an Agent, the function tools in its
-    default_options["tools"] are traced in place. Handoff tools are never traced. Tracing twice changes nothing."""
-    if isinstance(tools, (list, tuple)):
-        return [_trace_one(tool, reincarn8) for tool in tools]
-    if _is_function_tool(tools):
-        _trace_function_tool(tools, reincarn8)
-        return tools
-    options = getattr(tools, "default_options", None)
-    if isinstance(options, dict):
-        for tool in options.get("tools") or ():
-            if _is_function_tool(tool):
-                _trace_function_tool(tool, reincarn8)
-        return tools
-    if isinstance(tools, Iterable) and not isinstance(tools, (str, bytes, dict)):
-        return [_trace_one(tool, reincarn8) for tool in tools]
-    return tools
+    default_options["tools"] are traced in place. Handoff tools are never traced. Tracing twice changes nothing.
+
+    rerun names tools, as the model sees them (a FunctionTool's name, a function's __name__), that a replay runs
+    again instead of serving: in every replay, before the replay point too, as @r8.span(replay="rerun"). For a tool
+    whose work is a change to in-process state, which a served result would not make. A name that matches none of
+    the tools, or one that this helper does not trace, raises ValueError before anything is traced."""
+    names = RerunNames(rerun, "trace_agent_framework_tools")
+    if isinstance(tools, tuple) or (
+        not isinstance(tools, (list, str, bytes, dict))
+        and not _is_function_tool(tools)
+        and not isinstance(getattr(tools, "default_options", None), dict)
+        and isinstance(tools, Iterable)
+    ):
+        tools = list(tools)
+    if names.names:
+        _walk(tools, reincarn8, names, apply=False)
+        names.check()
+    return _walk(tools, reincarn8, names, apply=True)

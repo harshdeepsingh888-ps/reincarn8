@@ -436,8 +436,9 @@ print(await ask("Do I need an umbrella in Oslo?"))
 - **Tools:** the functions are traced, not the tools, so LlamaIndex builds each `ToolOutput` itself, served or not. A
   `FunctionTool`, an agent or an `AgentWorkflow` is traced in place. The workflow `Context` a tool takes is left out of
   the recorded input, a tool error is served as the same error, and `AgentWorkflow`'s `handoff` is never traced.
-- **A served tool does not write to the `Context`.** Leave a tool that does untraced (and trace the calls it makes),
-  or replay from its span; `live_tools` does not run it before the replay point.
+- **A served tool does not write to the `Context`.** Name a tool that does in `rerun`
+  (`trace_llama_index_tools([...], reincarn8=r8, rerun=["remember_city"])`): it runs in every replay, so keep outside
+  calls out of it. `live_tools` does not run it before the replay point.
 
 The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
 
@@ -480,7 +481,8 @@ print(await ask("Do I need an umbrella in Oslo?"))
 - **Tools:** the functions are traced, not the tools, so Agent Framework validates the arguments and builds each
   tool result itself, served or not. A `FunctionTool` or an `Agent` is traced in place. The
   `FunctionInvocationContext` a tool takes is left out of the recorded input, a tool error is served as the same
-  error, and `HandoffBuilder`'s handoff tools are never traced.
+  error, and `HandoffBuilder`'s handoff tools are never traced. `rerun=["name"]` runs a tool that changes in-process
+  state again in every replay.
 - **Streaming:** read the answer from `await stream.get_final_response()`; with `OpenAIChatClient`, joining every
   update's text doubles it.
 

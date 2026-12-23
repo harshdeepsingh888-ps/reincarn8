@@ -124,6 +124,8 @@ with the model's arguments as its input.
   recorded and served like any other.
 - A call the replay refuses (a tool after the replay point that is not in `live_tools`) raises, so the model sees it
   as a tool error.
+- **`rerun=["name", ...]`** names tools a replay runs again instead of serving: see
+  [A served tool does not touch the session](#a-served-tool-does-not-touch-the-session).
 - Tracing twice changes nothing, and a function already traced with `r8.wrap(kind="tool")` is not traced again.
 
 Return values the cassette can hold as they are (strings, numbers, lists and dicts of them) are served as the same
@@ -137,9 +139,27 @@ In a replay, a tool call before the replay point is served from the recording: t
 run. If the rest of the run depends on them, the replay can take another path than the recording did.
 
 `live_tools` does not change this: it only lets a tool run at or after the replay point. To have such a tool run in a
-replay, leave it out of `trace_agent_framework_tools` and trace the outside calls it makes instead (with
-`r8.wrap(kind="tool")`, or a wrapped client): an untraced tool runs in every replay, so its effects happen, and the
-calls inside it are still served. Or replay from its span, or from an earlier one.
+replay, name it in `rerun`:
+
+```python
+tools = trace_agent_framework_tools([remember_city, get_weather], reincarn8=r8, rerun=["remember_city"])
+```
+
+It is still recorded, with the model's arguments (not the `FunctionInvocationContext`) as its input, but in a replay
+it runs again, so its effects happen; the other tools and the model calls are still served. Names are the ones the
+model sees: a `FunctionTool`'s `name`, a plain function's `__name__`. A name that matches none of the tools, a
+handoff tool, or a function traced already with `r8.wrap` or `@r8.span` (set `replay="rerun"` there instead) raises
+`ValueError` before anything is traced.
+
+> **A `rerun` tool runs in every replay, before the replay point too:** a full replay, a replay from a later span,
+> each attempt of `find_break` (which is what you want for state), and cassette tests in CI. Use it for a tool that
+> only changes in-process state. A tool that also calls an outside service would make that call in every replay and
+> test: split it, so the outside call is a function of its own traced with `r8.wrap(kind="tool")` (served), and only
+> the state change is left to run.
+
+The other ways: leave the tool out of `trace_agent_framework_tools` and trace the outside calls it makes instead
+(with `r8.wrap(kind="tool")`, or a wrapped client): an untraced tool runs in every replay, and the calls inside it are
+still served. Or replay from its span, or from an earlier one.
 
 ## 2. Over OTLP
 

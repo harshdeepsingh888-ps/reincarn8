@@ -353,7 +353,9 @@ checks](TESTING.md) of cassette tests: `outputEquals`, `outputMatches`,
 attempt reports it in `blockedTools` with status `blocked`. A replay runs
 its starting step live, so a tool not in `liveTools` is never a
 candidate: it is listed in `skipped` instead. A tool you did not allow
-never runs.
+never runs, except one marked `replay: "rerun"` (in Python, also one named
+in a framework helper's `rerun=` list), which runs in every attempt, as in
+every replay: state it writes is there each time.
 
 **Cost.** At most `maxAttempts` replays (default 8), one at a time; the
 search stops there with `stoppedBy: "max_attempts"`. A bisect stopped

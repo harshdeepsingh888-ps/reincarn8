@@ -29,7 +29,7 @@ import inspect
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from ._tool_call import TRACED_MARK, traced_tool_call
+from ._tool_call import TRACED_MARK, RerunNames, traced_tool_call
 from ._tracer import get_default_tracer
 
 
@@ -89,14 +89,19 @@ def _tool_name(tool: Any) -> str:
     return str(get_name() if callable(get_name) else metadata.name)
 
 
-def _trace_function_tool(tool: Any, reincarn8: Any) -> None:
+def _trace_function_tool(tool: Any, reincarn8: Any, names: RerunNames, apply: bool) -> None:
     """Traces a FunctionTool's functions in place: _async_fn (acall, what the agents call) and _fn (call). Each call
     goes through one of them, so it is recorded once. A tool built from a function traced already (its _real_fn, or
-    one of the pair, is) is left as it is: its generated twin calls the traced function."""
-    functions = (getattr(tool, attribute, None) for attribute in ("_real_fn", "_fn", "_async_fn"))
-    if any(getattr(fn, TRACED_MARK, False) for fn in functions):
-        return
+    one of the pair, is) is left as it is: its generated twin calls the traced function. With apply False, only
+    notes the tool in names."""
     name = _tool_name(tool)
+    functions = [getattr(tool, attribute, None) for attribute in ("_real_fn", "_fn", "_async_fn")]
+    marked = next((fn for fn in functions if getattr(fn, TRACED_MARK, False)), None)
+    if not apply:
+        names.note(name, marked)
+        return
+    if marked is not None:
+        return
     context_name = getattr(tool, "ctx_param_name", None)
     # The real function's signature names the arguments; the generated sync_to_async or async_to_sync twin has none.
     real = getattr(tool, "_real_fn", None) or tool._fn
@@ -104,18 +109,53 @@ def _trace_function_tool(tool: Any, reincarn8: Any) -> None:
     for attribute in ("_async_fn", "_fn"):
         fn = getattr(tool, attribute)
         if not getattr(fn, TRACED_MARK, False):
-            setattr(tool, attribute, traced_tool_call(name, fn, input_of, reincarn8))
+            setattr(tool, attribute, traced_tool_call(name, fn, input_of, reincarn8, replay=names.replay(name)))
 
 
-def _trace_one(tool: Any, reincarn8: Any) -> Any:
+def _other_name(tool: Any) -> Any:
+    """The name of a tool this helper leaves as it is, if it has one: a BaseTool's metadata.name."""
+    try:
+        return _tool_name(tool)
+    except Exception:
+        return None
+
+
+def _trace_one(tool: Any, reincarn8: Any, names: RerunNames, apply: bool) -> Any:
     if inspect.isfunction(tool) or inspect.ismethod(tool):
-        return traced_tool_call(tool.__name__, tool, _input_of(tool), reincarn8)
+        if not apply:
+            names.note(tool.__name__, tool)
+            return tool
+        if getattr(tool, TRACED_MARK, False):
+            return tool
+        return traced_tool_call(tool.__name__, tool, _input_of(tool), reincarn8, replay=names.replay(tool.__name__))
     if _is_function_tool(tool):
-        _trace_function_tool(tool, reincarn8)
+        _trace_function_tool(tool, reincarn8, names, apply)
+    elif not apply:
+        names.note(_other_name(tool), untraced="only function tools (FunctionTool, or a plain function) are traced")
     return tool
 
 
-def trace_llama_index_tools(tools: Any, reincarn8: Any = None) -> Any:
+def _walk(tools: Any, reincarn8: Any, names: RerunNames, apply: bool) -> Any:
+    if isinstance(tools, list):
+        return [_trace_one(tool, reincarn8, names, apply) for tool in tools]
+    agents = getattr(tools, "agents", None)
+    if isinstance(agents, dict):
+        for agent in agents.values():
+            _walk(agent, reincarn8, names, apply)
+        return tools
+    if hasattr(tools, "tools") and not isinstance(tools, (str, bytes, dict)):
+        own = tools.tools
+        if isinstance(own, (list, tuple)):  # None for an agent with no tools of its own
+            for tool in own:
+                if _is_function_tool(tool):
+                    _trace_function_tool(tool, reincarn8, names, apply)
+                elif not apply:
+                    names.note(_other_name(tool), untraced="only function tools are traced")
+        return tools
+    return tools
+
+
+def trace_llama_index_tools(tools: Any, reincarn8: Any = None, *, rerun: Iterable[str] = ()) -> Any:
     """Records each call of LlamaIndex function tools as a "tool" span named after the tool, with the model's
     arguments (by name, without the workflow Context a tool may take) as its input. In a replay, a call before the
     replay point is served from the recording, so the function does not run; after it, a call with new arguments runs
@@ -128,24 +168,24 @@ def trace_llama_index_tools(tools: Any, reincarn8: Any = None) -> Any:
     schema), and a FunctionTool is traced in place (its functions are wrapped) and comes back as it is. Anything else
     is returned unchanged. Given an agent, its tools are traced in place; given an AgentWorkflow, every agent's. The
     workflow's handoff tool is never traced, and tools a tool_retriever finds are traced only if you traced them
-    before indexing them. Tracing twice changes nothing."""
-    if isinstance(tools, (list, tuple)):
-        return [_trace_one(tool, reincarn8) for tool in tools]
-    agents = getattr(tools, "agents", None)
-    if isinstance(agents, dict):
-        for agent in agents.values():
-            trace_llama_index_tools(agent, reincarn8)
-        return tools
-    if hasattr(tools, "tools") and not isinstance(tools, (str, bytes, dict)):
-        own = tools.tools
-        if isinstance(own, (list, tuple)):  # None for an agent with no tools of its own
-            for tool in own:
-                if _is_function_tool(tool):
-                    _trace_function_tool(tool, reincarn8)
-        return tools
-    if isinstance(tools, Iterable) and not isinstance(tools, (str, bytes, dict)):
-        return [_trace_one(tool, reincarn8) for tool in tools]
-    return tools
+    before indexing them. Tracing twice changes nothing.
+
+    rerun names tools, as the model sees them (a FunctionTool's metadata.name, a function's __name__), that a replay
+    runs again instead of serving: in every replay, before the replay point too, as @r8.span(replay="rerun"). For a
+    tool whose work is a change to the workflow Context, which a served result would not make. A name that matches
+    none of the tools, or one that this helper does not trace, raises ValueError before anything is traced."""
+    names = RerunNames(rerun, "trace_llama_index_tools")
+    if isinstance(tools, tuple) or (
+        not isinstance(tools, (list, str, bytes, dict))
+        and not isinstance(getattr(tools, "agents", None), dict)
+        and not hasattr(tools, "tools")
+        and isinstance(tools, Iterable)
+    ):
+        tools = list(tools)
+    if names.names:
+        _walk(tools, reincarn8, names, apply=False)
+        names.check()
+    return _walk(tools, reincarn8, names, apply=True)
 
 
 def _report(reincarn8: Any, problem: str, message: str, error: BaseException | None = None) -> None:

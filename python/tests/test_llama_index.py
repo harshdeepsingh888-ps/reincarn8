@@ -354,6 +354,60 @@ def test_an_untraced_context_tool_runs_in_every_replay_and_its_traced_lookup_is_
     del transport
 
 
+def test_rerun_runs_a_context_tool_in_every_replay_so_its_state_is_written() -> None:
+    r8, _ = make_trace()
+    agent = Agent([remember, get_weather])
+    trace_llama_index_tools(agent, reincarn8=r8, rerun=["remember"])
+    calls = [(agent.tools[0], {"city": "Oslo"}), (agent.tools[1], {"city": "Oslo"})]
+    recorded = r8.record(run_tools(r8, calls))
+    assert RAN == ["remember Oslo", "Oslo"]
+    remember_span = next(span for span in recorded.cassette["spans"] if span["name"] == "remember")
+    assert remember_span["input"] == {"city": "Oslo"}  # the Context is left out
+
+    RAN.clear()
+    replay_ctx = Context()
+    replay = r8.replay(run_tools(r8, calls, replay_ctx), cassette=recorded.cassette)
+    # A full replay: remember runs and writes the state; get_weather is served.
+    assert replay.outcome.value == [("saved", False), ("Oslo: 14°C", False)]
+    assert replay_ctx.store == {"city": "Oslo"} and RAN == ["remember Oslo"]
+    assert replay.divergences == [] and replay.calls["cached"] == 1
+
+
+def test_rerun_matches_the_name_the_model_sees_across_a_workflow() -> None:
+    r8, _ = make_trace()
+    named = FunctionTool(remember, name="save_city")
+    workflow = AgentWorkflow([Agent([get_weather]), Agent([named])])
+    trace_llama_index_tools(workflow, reincarn8=r8, rerun=["save_city"])
+    recorded = r8.record(run_tools(r8, [(named, {"city": "Oslo"})]))
+    RAN.clear()
+    replay_ctx = Context()
+    replay = r8.replay(run_tools(r8, [(named, {"city": "Oslo"})], replay_ctx), cassette=recorded.cassette)
+    assert replay_ctx.store == {"city": "Oslo"} and RAN == ["remember Oslo"] and replay.divergences == []
+
+
+def test_a_rerun_name_matching_no_tool_raises_before_anything_is_traced() -> None:
+    r8, _ = make_trace()
+    agent = Agent([remember, get_weather])
+    before = (agent.tools[0]._fn, agent.tools[0]._async_fn)
+    with pytest.raises(ValueError, match=r"'remembr', which matches none of its tools.*'remember', 'get_weather'"):
+        trace_llama_index_tools(agent, reincarn8=r8, rerun=["remembr"])
+    assert (agent.tools[0]._fn, agent.tools[0]._async_fn) == before
+    with pytest.raises(TypeError, match=r"rerun=\['remember'\], not a string"):
+        trace_llama_index_tools(agent, reincarn8=r8, rerun="remember")
+
+
+def test_rerun_naming_a_function_traced_already_raises_and_tracing_twice_with_it_does_not() -> None:
+    r8, _ = make_trace()
+    wrapped = r8.wrap(kind="tool")(get_weather)
+    with pytest.raises(ValueError, match=r"traced already.*replay='rerun'"):
+        trace_llama_index_tools([FunctionTool.from_defaults(wrapped)], reincarn8=r8, rerun=["get_weather"])
+    tool = FunctionTool.from_defaults(remember)
+    trace_llama_index_tools([tool], reincarn8=r8, rerun=["remember"])
+    traced = tool._async_fn
+    trace_llama_index_tools([tool], reincarn8=r8, rerun=["remember"])
+    assert tool._async_fn is traced
+
+
 def test_an_agent_with_no_tools_comes_back_as_it_is() -> None:
     agent = Agent(None)
     assert trace_llama_index_tools(agent) is agent and agent.tools is None
