@@ -152,6 +152,55 @@ def test_expect_checks_the_outcome_not_the_exact_output(tmp_path) -> None:
     assert run.value == "20 degrees" and state["calls"] == 1
 
 
+def test_reports_carry_the_fields_the_replay_tests_action_reads(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """status, calls, divergences and failure, as cassetteTest (@reincarn8/sdk/testing) writes them."""
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+
+    def read(name: str) -> dict:
+        report = json.loads((reports / f"{name}.json").read_text("utf-8"))
+        return {key: report[key] for key in ("name", "status", "calls", "divergences", "failure")}
+
+    with pytest.raises(AssertionError, match="no cassette"):
+        cassette_test(build(r8, state), path, reincarn8=r8, name="missing", record="none")
+    missing = read("missing")
+    assert (missing["status"], missing["calls"], missing["divergences"]) == ("failed", None, [])
+    assert missing["failure"].startswith("no cassette at ")
+
+    cassette_test(build(r8, state), path, reincarn8=r8, name="recorded", record="all")
+    assert read("recorded") == {"name": "recorded", "status": "recorded", "calls": None, "divergences": [],
+                                "failure": None}
+
+    cassette_test(build(r8, state), path, reincarn8=r8, name="passed", record="none")
+    assert read("passed") == {"name": "passed", "status": "passed",
+                              "calls": {"cached": 1, "live": 1, "blocked": 0}, "divergences": [], "failure": None}
+
+    state["city"] = "Berlin"
+    with pytest.raises(CassetteMismatch):
+        cassette_test(build(r8, state), path, reincarn8=r8, name="diverged", record="none")
+    diverged = read("diverged")
+    assert diverged["status"] == "failed"
+    assert [(d["kind"], d["region"], d["name"]) for d in diverged["divergences"]] == [
+        ("input_mismatch", "before", "lookup")
+    ]
+    assert diverged["failure"].startswith("input_mismatch (before): ")
+
+    # A divergence the test allows passes, and is still listed.
+    cassette_test(build(r8, state), path, reincarn8=r8, name="allowed", record="none", allow_divergences=True,
+                  on_divergence="live", live_tools=["lookup"])
+    allowed = read("allowed")
+    assert (allowed["status"], allowed["failure"]) == ("passed", None) and allowed["divergences"]
+
+    with pytest.raises(CassetteMismatch):
+        cassette_test(build(r8, state), path, reincarn8=r8, name="missed", record="none", allow_divergences=True,
+                      on_divergence="live", live_tools=["lookup"], expect=[output_equals("21 degrees")])
+    missed = read("missed")
+    assert missed["status"] == "failed" and missed["failure"].startswith("expect: ")
+
+
 def test_each_failing_expectation_is_listed(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     r8, _ = make_trace()
     state = {"calls": 0, "city": "Paris"}
