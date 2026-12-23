@@ -6,6 +6,7 @@ test-results/
 playwright-report/
 examples/study-agent/out/
 .reincarn8/reports/
+.reincarn8/cassettes/
 
 # Python SDK virtual environments
 python/.venv/

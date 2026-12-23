@@ -84,6 +84,9 @@ repository root.
    npm run db:migrate
    ```
 
+   (Or skip `npm run db:migrate` and start the server in step 4 with `MIGRATE_ON_START=1`, which applies
+   the migrations as it starts.)
+
 4. **Start the server** on port 4000:
 
    ```bash
@@ -113,8 +116,8 @@ repository root.
    once and is retried. What it records is in [Trace an agent with the SDK](#trace-an-agent-with-the-sdk).
 
 6. **Open the viewer.** Open the link the server printed in step 4, or open http://localhost:4000 and
-   paste the key. Open the run: its first `get_weather` call failed with `WeatherTimeoutError`, and is marked
-   **↻ recovered**, because the retry succeeded. More in
+   paste the key. Open the run, and select its first `get_weather` span: it failed with
+   `WeatherTimeoutError`, and is marked **↻ recovered**, because the retry succeeded. More in
    [Open the trace viewer](#open-the-trace-viewer).
 
 7. **Replay the run** from the failed call, with the weather API fixed:
@@ -128,7 +131,9 @@ repository root.
    [Replay a run from any step](#replay-a-run-from-any-step).
 
 8. **Compare the two runs.** Open the link the replay prints. The diff page shows the two runs side by
-   side, and **Jump to first divergence** selects `get_weather`, which changed from error to ok.
+   side, and **Jump to first divergence** selects `get_weather`: the first span that differs between the
+   two runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
+   the replay printed "No divergences", because every call before the replay point matched.
 
 9. **Make it a test.** The example's cassette test replays a recorded run offline, with no server and
    no model:
@@ -317,7 +322,9 @@ Compare it with the recording in the web UI:
 
 The first LLM call was served from the recording: no network, no tokens.
 `get_weather` and everything after it ran live. The tool succeeded this
-time, so the retry the recording has never happened. Open the printed link
+time, so the retry the recording has never happened. The diff page marks
+`get_weather` as the first divergence: the first span where the two runs
+differ, which here is the fix, not a divergence of the replay. Open the printed link
 (the server from [Open the trace viewer](#open-the-trace-viewer) serves it)
 to compare the two runs:
 
@@ -372,8 +379,12 @@ ends another way. No model is called. Record or re-record the cassette with
 - [`examples/study-agent`](examples/study-agent/README.md).
 
 To turn a trace from the viewer into a test, pull it with the CLI.
-`@reincarn8/cli` is not on npm yet, so run it in the clone, after
-`npm install` and `npm run build`; `npx` finds the workspace's own copy:
+`@reincarn8/cli` is not published yet. Run it from your own project once
+you have installed it from the clone (see
+[Use the SDK in your own project](#use-the-sdk-in-your-own-project)), or
+inside the clone after `npm install` and `npm run build`, where `npx` finds
+the workspace's own copy. (Outside both, `npx reincarn8` runs an unrelated
+placeholder package.)
 
 ```bash
 npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.json
@@ -469,6 +480,9 @@ pip install /path/to/reincarn8/python
 pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 ```
 
+Then follow the [SDK's quickstart](packages/sdk/README.md#quickstart) or the
+[Python quick start](python/README.md#quick-start).
+
 ## Self-hosting
 
 One container serves the API and the UI, beside PostgreSQL 16:
@@ -478,12 +492,13 @@ docker compose -f docker-compose.full.yml up -d --build --wait
 docker compose -f docker-compose.full.yml logs server
 ```
 
-The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `npm run keys:create` makes more. `GET /healthz` checks the database.
+The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` makes more. `GET /healthz` checks the database.
 
 Without Docker, run it from a clone against your own PostgreSQL 16: set `DATABASE_URL` (in `.env` or
 the environment), then run `npm install`, `npm run build` and `MIGRATE_ON_START=1 npm start` (in
-PowerShell, `$env:MIGRATE_ON_START = "1"` first, then `npm start`). It listens on `127.0.0.1` unless
-you set `HOST`.
+PowerShell, `$env:MIGRATE_ON_START = "1"` first, then `npm start`), or run `npm run db:migrate` and then
+`npm start`. It listens on `127.0.0.1` unless you set `HOST`. `npm run keys:create -- --project <name>`
+makes more keys. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker).
 
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
 - the environment variables;
@@ -565,6 +580,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
 | `GET /health` | none | Liveness check |
+| `GET /healthz` | none | Readiness check: whether the server reaches its database |
 | `GET /`, `/connect`, `/traces/...`, `/diff` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
 
 Every field, limit and status code is in
@@ -714,7 +730,7 @@ it delegates to the right package.
 | `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
 | `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
-| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent`) |
+| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent -w examples/basic-agent`) |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
