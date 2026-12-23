@@ -510,7 +510,7 @@ makes more keys. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker)
 
 ## OpenTelemetry
 
-Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's `experimental_telemetry`. Configure the exporter with:
+Any OpenTelemetry exporter can send traces to `POST /otlp/v1/traces`. This includes the Vercel AI SDK's telemetry (on AI SDK 7, register `@ai-sdk/otel`'s integration first: see [docs/OTLP.md](docs/OTLP.md#vercel-ai-sdk-telemetry)). Configure the exporter with:
 
 ```bash
 OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://127.0.0.1:4000/otlp/v1/traces

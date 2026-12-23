@@ -141,16 +141,35 @@ What else the server can answer is in [What the server answers](#what-the-server
 
 ### Vercel AI SDK telemetry
 
-With an OpenTelemetry SDK started as above, turn on the AI SDK's telemetry per call:
+**AI SDK 7** (`ai` 7.x) moved its OpenTelemetry support into a separate package. The per-call option alone exports
+nothing: register the integration once, with an OpenTelemetry SDK started as above:
 
-```ts
-await generateText({ model, prompt, tools, experimental_telemetry: { isEnabled: true } });
+```bash
+npm install @ai-sdk/otel
 ```
 
-Each `ai.generateText` call becomes a trace:
-- an agent span;
-- an `llm` span for each model call (`doGenerate` / `doStream`);
-- a `tool` span for each tool call.
+```ts
+import { OpenTelemetry } from "@ai-sdk/otel";
+import { registerTelemetry } from "ai";
+
+registerTelemetry(new OpenTelemetry());
+```
+
+Every call then exports spans, with or without a per-call option. The per-call `telemetry` option (AI SDK 7's name
+for `experimental_telemetry`, which still works but is deprecated) still decides what content goes in them:
+`telemetry: { recordInputs: false, recordOutputs: false }` leaves prompts and responses out.
+
+The spans follow the OpenTelemetry GenAI conventions (instrumentation scope `gen_ai`, no `ai.*` attributes). Each call
+becomes a trace of:
+- `invoke_agent <model>`: an `agent` span;
+- `step 1`, `step 2`, ... (`agent_step`): `function` spans, one per step;
+- `chat <model>`: an `llm` span for each model call, with its tokens;
+- `execute_tool <name>`: a `tool` span for each tool call.
+
+**AI SDK 5 and 6** export with the per-call option alone (`experimental_telemetry: { isEnabled: true }`), and their
+spans carry `ai.*` attributes instead: `ai.generateText` (or `ai.streamText`, ...) is an `agent` span, each model call
+(`ai.generateText.doGenerate` / `doStream`) an `llm` span, and each `ai.toolCall` a `tool` span (see the `kind` row in
+[How spans are mapped](#how-spans-are-mapped)).
 
 To also replay these runs, use [`reincarn8Middleware` and `traceTools`](AI_SDK.md) instead. OTLP traces cannot be replayed (see below).
 
@@ -233,7 +252,7 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 | `startTime`, `endTime` | `startTimeUnixNano`, `endTimeUnixNano`, stored to the millisecond |
 | `status` | `status.code` 2 (ERROR) → `error`; OK and UNSET → `ok` |
 | `error` | The `exception` event: `exception.type`, `exception.message` and `exception.stacktrace`. With no such event, a failed span's `status.message` |
-| `kind` | `gen_ai.operation.name` ([semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai) v0.1.0): `chat`, `text_completion`, `generate_content` and `realtime_inference` → `llm`; `execute_tool` → `tool`; `invoke_agent`, `create_agent` and `invoke_workflow` → `agent`; `embeddings`, `retrieval` and `search_memory` → `retrieval`. The other values (`plan`, `invoke_runner`, `fetch_response`, `user_speech`, the memory operations such as `create_memory` and `delete_memory_store`, an `invoke_{framework_entrypoint}` name) → `function`, as does any value not listed. With no operation name, the AI SDK's `ai.operationId`: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. With neither (or an `ai.operationId` not listed), OpenInference's `openinference.span.kind`: `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. Anything else, `CHAIN` included → `function` |
+| `kind` | `gen_ai.operation.name` ([semantic-conventions-genai](https://github.com/open-telemetry/semantic-conventions-genai) v0.1.0): `chat`, `text_completion`, `generate_content` and `realtime_inference` → `llm`; `execute_tool` → `tool`; `invoke_agent`, `create_agent` and `invoke_workflow` → `agent`; `embeddings`, `retrieval` and `search_memory` → `retrieval`. The other values (`plan`, `invoke_runner`, `fetch_response`, `user_speech`, the memory operations such as `create_memory` and `delete_memory_store`, an `invoke_{framework_entrypoint}` name) → `function`, as does any value not listed. (AI SDK 7's spans have operation names: `invoke_agent`, `chat`, `execute_tool`, and `agent_step`, which is a `function`.) With no operation name, the `ai.operationId` of AI SDK 5 and 6: `*.doGenerate` and `*.doStream` → `llm`, `ai.toolCall` → `tool`, `*.doEmbed` → `retrieval`, `ai.generateText`, `ai.streamText`, `ai.generateObject` and `ai.streamObject` → `agent`. With neither (or an `ai.operationId` not listed), OpenInference's `openinference.span.kind`: `LLM` → `llm`, `TOOL` → `tool`, `AGENT` → `agent`, `RETRIEVER`, `EMBEDDING` and `RERANKER` → `retrieval`. Anything else, `CHAIN` included → `function` |
 | `model` | `gen_ai.request.model`, else `gen_ai.response.model`, else `ai.model.id`, else OpenInference's `llm.model_name`, `llm.response.model_name` or `llm.request.model_name` |
 | `provider` | `gen_ai.provider.name`, else `gen_ai.system`, else `ai.model.provider`, else OpenInference's `llm.provider` (the host, such as `azure`), else `llm.system` |
 | `inputTokens`, `outputTokens` | `gen_ai.usage.input_tokens` / `output_tokens`, else the older `prompt_tokens` / `completion_tokens`, else `ai.usage.promptTokens` / `completionTokens`, else OpenInference's `llm.token_count.prompt` / `completion`. For OpenLLMetry's Anthropic instrumentation, whose input count leaves the cache parts out, `inputTokens` adds them: see [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp) |
