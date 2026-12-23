@@ -1024,6 +1024,30 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       ],
     );
     assert.deepEqual(outline.signals, detail.signals);
+    assert.deepEqual([outline.failureSpanId, detail.failureSpanId], [null, null]);
+  });
+
+  test("failureSpanId: past a retried 429 to the tool that ended the run, the same in both forms", async () => {
+    const projectId = await newProject();
+    const traceId = newTraceId();
+    const [rootId, retriedId, llmId, toolId] = [newSpanId(), newSpanId(), newSpanId(), newSpanId()];
+    const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds)).toISOString();
+    const rateLimit = { type: "RateLimitError", message: "Error code: 429" };
+    const spans = [
+      { traceId, spanId: rootId, name: "agent", kind: "agent", status: "error", error: { message: "no such city" }, sequence: 0, startTime: at(0), endTime: at(10) },
+      { traceId, spanId: retriedId, parentSpanId: rootId, name: "chat", kind: "llm", status: "error", error: rateLimit, sequence: 1, startTime: at(1), endTime: at(2) },
+      { traceId, spanId: llmId, parentSpanId: rootId, name: "chat", kind: "llm", status: "ok", sequence: 2, startTime: at(2), endTime: at(3) },
+      { traceId, spanId: toolId, parentSpanId: rootId, name: "book", kind: "tool", status: "error", error: { message: "no such city" }, sequence: 3, startTime: at(4), endTime: at(5) },
+    ];
+    await tracing.ingestSpans(projectId, validated(spans));
+
+    const outline = await getTraceOutline(projectId, traceId, { repository: tracing });
+    const detail = await getTraceDetail(projectId, traceId, { repository: tracing });
+    assert.ok(outline !== null && detail !== null);
+    assert.deepEqual([outline.failureSpanId, detail.failureSpanId], [toolId, toolId]);
+    assert.deepEqual([outline.recoveredSpanIds, detail.recoveredSpanIds], [[retriedId], [retriedId]]);
+    // The retried 429 is not a provider failure of the run.
+    assert.deepEqual([outline.signals, detail.signals], [[], []]);
   });
 
   test("getSpan reads one span by id, only within its trace and project", async () => {
