@@ -48,7 +48,10 @@ export class ReplaySetupError extends Error {
 
 /**
  * Thrown at a call during replay, before the replay point, that differs
- * from the recording (with onDivergence "error", the default).
+ * from the recording (with onDivergence "error", the default); and then at
+ * every later model, tool or retrieval call of that replay, which does not
+ * run: `divergence` is always the first one, and the message says the call
+ * was not run.
  */
 export class ReplayDivergenceError extends Error {
   override name = "ReplayDivergenceError";
@@ -56,8 +59,8 @@ export class ReplayDivergenceError extends Error {
   declare readonly isRetryable: false;
   readonly divergence: ReplayDivergence;
 
-  constructor(divergence: ReplayDivergence) {
-    super(divergence.message);
+  constructor(divergence: ReplayDivergence, message: string = divergence.message) {
+    super(message);
     this.divergence = divergence;
     markNotRetryable(this);
   }

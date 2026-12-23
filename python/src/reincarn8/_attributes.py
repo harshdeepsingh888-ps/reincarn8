@@ -12,6 +12,9 @@ OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source"
 REPLAY_MODE_ATTRIBUTE = "reincarn8.replay.mode"
 REPLAY_SOURCE_SPAN_ATTRIBUTE = "reincarn8.replay.source_span_id"
 REPLAY_DIVERGENCE_ATTRIBUTE = "reincarn8.replay.divergence"
+#: Why a "blocked" call of a replay did not run: "after_divergence" when the replay had already diverged (the call
+#: itself may not differ). Without it, a blocked call is a tool kept from running live with new input.
+REPLAY_BLOCKED_REASON_ATTRIBUTE = "reincarn8.replay.blocked_reason"
 #: On the replay's root span only.
 REPLAY_SOURCE_TRACE_ATTRIBUTE = "reincarn8.replay.source_trace_id"
 REPLAY_FROM_SPAN_ATTRIBUTE = "reincarn8.replay.from_span_id"
