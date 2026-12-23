@@ -308,6 +308,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `r8.find_break`'s default candidates and the tool calls an `expect` check counts are found in one pass over the spans, as in the TypeScript SDK. Both walked every span's ancestors: a recording 3,000 levels deep with a tool call at each level took 12.9 s to plan and 5 s to count its tool calls; now 46 ms and 15 ms. (#PR)
 - Large runs replay in linear time. A replay that diverges early in a long recording used to sort the missed calls' siblings again for each missed call, quadratic in the steps: 4,000 steps took 3.1 s against 0.56 s fully served, about 20 s at 10,000. Each missed call's position is now computed once per replay, with the same messages in the same order. (#132)
 - A `CassetteMismatch` lists the first 20 divergences and says how many more there are, instead of every one: a 2,000-step run that diverged at step 3 raised a 231 KB message. Its `failures` and the report keep them all. (#132)
 - `r8.find_break` and `r8.afind_break` wait, for up to 30 seconds after each attempt, until its replay trace is sent. Replays end spans faster than they're sent, so a long run's attempts pushed each other's spans out of the queue: 75% of 9,000-step attempts' replay spans were dropped, leaving the traces the result links to incomplete. Explicit `candidates` are de-duplicated with a set instead of a scan per ID. (#132)
