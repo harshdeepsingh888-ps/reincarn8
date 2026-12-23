@@ -20,6 +20,8 @@ interface SpanSpec {
   error?: SpanError;
   id?: string;
   attributes?: { [key: string]: JsonValue };
+  /** An LLM call's model; left out, none is recorded. */
+  model?: string | null;
 }
 
 function span(spec: SpanSpec): SignalSpan {
@@ -37,6 +39,7 @@ function span(spec: SpanSpec): SignalSpan {
     sequence: spec.at,
     name: spec.name ?? (kind === "llm" ? "chat gpt-4o-mini" : "get_weather"),
     kind,
+    ...(spec.model === undefined ? {} : { model: spec.model }),
     status: spec.error === undefined ? "ok" : "error",
     startTime: new Date(BASE + spec.at * 1000).toISOString(),
     endTime: new Date(BASE + (spec.at + (spec.seconds ?? 1)) * 1000).toISOString(),
@@ -157,6 +160,26 @@ describe("failure signals", () => {
         message: "The model was sent the same input 3 times in a row: the agent may be stuck in a loop.",
       },
     ]);
+  });
+
+  test("repeated_llm_call: one input sent to several models in turn is not a loop; to one model, or with none recorded, it is", () => {
+    const call = (id: string, at: number, model?: string | null) =>
+      span({ id, kind: "llm", at, input: messages("Summarize the notes"), ...(model === undefined ? {} : { model }) });
+    const kinds = (spans: SignalSpan[]) => traceSignals(spans).map((signal) => [signal.kind, signal.spanIds]);
+
+    // An ensemble, a judge, a comparison: three models, one prompt.
+    assert.deepEqual(kinds([root(), call("a", 1, "claude-sonnet-5-5"), call("b", 3, "gpt-5.4-mini"), call("c", 5, "gemini-3.5-flash-lite")]), []);
+    // The same model three times.
+    assert.deepEqual(kinds([root(), call("a", 1, "gpt-5.4-mini"), call("b", 3, "gpt-5.4-mini"), call("c", 5, "gpt-5.4-mini")]), [
+      ["repeated_llm_call", ["a", "b", "c"]],
+    ]);
+    // No model recorded, as before: the input alone.
+    assert.deepEqual(kinds([root(), call("a", 1), call("b", 3), call("c", 5)]), [["repeated_llm_call", ["a", "b", "c"]]]);
+    assert.deepEqual(kinds([root(), call("a", 1, null), call("b", 3, null), call("c", 5, null)]), [
+      ["repeated_llm_call", ["a", "b", "c"]],
+    ]);
+    // A, A, B: two of one model is not a run of three.
+    assert.deepEqual(kinds([root(), call("a", 1, "gpt-5.4-mini"), call("b", 3, "gpt-5.4-mini"), call("c", 5, "gemini-3.5-flash-lite")]), []);
   });
 
   test("repeated_llm_call: an input truncated without the whole one's hash is never compared", () => {

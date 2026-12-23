@@ -99,8 +99,8 @@ export async function getTraceDetail(
 
 /** The fields of a span the failure signals read, besides its payload facts. */
 function signalSpan(span: Omit<SignalSpan, keyof SignalFacts>): Omit<SignalSpan, keyof SignalFacts> {
-  const { spanId, parentSpanId, sequence, name, kind, status, startTime, endTime, error } = span;
-  return { spanId, parentSpanId, sequence, name, kind, status, startTime, endTime, error };
+  const { spanId, parentSpanId, sequence, name, kind, model, status, startTime, endTime, error } = span;
+  return { spanId, parentSpanId, sequence, name, kind, model, status, startTime, endTime, error };
 }
 
 /**

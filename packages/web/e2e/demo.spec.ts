@@ -187,3 +187,36 @@ test("on a phone, the banner's link and Run your own stay on one line", async ({
   await expect.poll(() => page.getByRole("note", { name: "Demo" }).getByRole("link").evaluate(oneLine)).toBe(true);
   await expect.poll(() => page.getByRole("link", { name: "Run your own", exact: true }).evaluate(oneLine)).toBe(true);
 });
+
+test("at every width, the cost run's page and the replay's diff fit without sideways scroll; the cost run shows no loop", async ({
+  page,
+}) => {
+  const pages = [
+    { name: "the cost run", url: `${DEMO_BASE}traces/${COST_RUN}`, ready: page.getByRole("tree", { name: "Spans" }) },
+    {
+      name: "the replay's diff",
+      url: `${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`,
+      ready: page.getByRole("table", { name: "Totals" }),
+    },
+  ];
+  for (const viewport of WIDTHS) {
+    await page.setViewportSize(viewport);
+    for (const { name, url, ready } of pages) {
+      await page.goto(url);
+      await expect(ready).toBeVisible();
+      const widths = await page.evaluate(() => ({
+        page: document.documentElement.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      expect(
+        widths.page,
+        `${name} at ${viewport.width}×${viewport.height}: ${JSON.stringify(widths)}`,
+      ).toBeLessThanOrEqual(widths.viewport);
+    }
+  }
+
+  // Three models given each note's steps, each its own prompt: not a loop.
+  await page.goto(`${DEMO_BASE}traces/${COST_RUN}`);
+  await expect(page.getByRole("tree", { name: "Spans" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Repeated LLM call/ })).toHaveCount(0);
+});

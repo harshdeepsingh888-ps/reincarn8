@@ -82,10 +82,36 @@ function costRunSpans(): unknown[] {
       output: { summary: "Three themes run through the notes: (synthetic demo text)." },
     },
   ];
+  // Each step has its own prompt, as a real agent's would: the same prompt
+  // three times in a row reads as a loop.
   const calls = [
-    { name: "plan", model: "claude-sonnet-5-5", provider: "anthropic", inputTokens: 2400, outputTokens: 320 },
-    { name: "summarize", model: "gpt-5.4-mini", provider: "openai", inputTokens: 5200, outputTokens: 610 },
-    { name: "check", model: "gemini-3.5-flash-lite", provider: "gemini", inputTokens: 1800, outputTokens: 90 },
+    {
+      name: "plan",
+      model: "claude-sonnet-5-5",
+      provider: "anthropic",
+      inputTokens: 2400,
+      outputTokens: 320,
+      prompt: (note: number) => `Plan the summary of note ${note}.`,
+      answer: (note: number) => `Note ${note}: three points, then a one-line verdict.`,
+    },
+    {
+      name: "summarize",
+      model: "gpt-5.4-mini",
+      provider: "openai",
+      inputTokens: 5200,
+      outputTokens: 610,
+      prompt: (note: number) => `Summarize note ${note}.`,
+      answer: (note: number) => `Note ${note}: a short synthetic summary.`,
+    },
+    {
+      name: "check",
+      model: "gemini-3.5-flash-lite",
+      provider: "gemini",
+      inputTokens: 1800,
+      outputTokens: 90,
+      prompt: (note: number) => `Check the summary of note ${note}.`,
+      answer: () => "Consistent with the note.",
+    },
   ];
   for (let note = 0; note < 9; note += 1) {
     const offset = 1_000 + note * 10_000;
@@ -113,8 +139,8 @@ function costRunSpans(): unknown[] {
         status: "ok",
         startTime: at(begin),
         endTime: at(begin + 2_500),
-        input: [{ role: "user", content: `Summarize the attached notes, part ${note + 1}.` }],
-        output: [{ role: "assistant", content: `Part ${note + 1}: a short synthetic summary.` }],
+        input: [{ role: "user", content: call.prompt(note + 1) }],
+        output: [{ role: "assistant", content: call.answer(note + 1) }],
         model: call.model,
         provider: call.provider,
         inputTokens: call.inputTokens + note * 100,
