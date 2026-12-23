@@ -314,6 +314,7 @@ If you ran it before the rename:
 - `examples/python-openai-agents`, an OpenAI Agents SDK weather agent: `main.py` records a run in which the tool times out once, `replay.py <trace_id>` replays it from the failed tool call with the tool fixed and prints the diff link, and a committed cassette test replays it offline. It runs on a scripted fake model, with no network and no OpenAI key, and pins `openai-agents` 0.27.0 and `openai` 3.69.0. (#29)
 - `npm run claude-agent -w examples/basic-agent`: a recorded Claude Agent SDK run (the CLI's JSON, in `src/claude-agent-run.json`) streamed through `traceClaudeAgent` to the server, so a Claude Agent SDK trace can be viewed with no CLI, no SDK install and no Claude API key: a plan, a `Read`, a subagent whose `Grep` fails, and the answer. (#63)
 - `docs/INTEGRATIONS.md`: one table of every integration in both languages (how it connects, whether it records and replays or is inspect-only, its main limit, its guide and the versions checked), with "Which should I use?" and "Not supported yet". The README's per-framework paragraphs are shortened to a link to it. (#94)
+- `actions/replay-tests/README.md`: the action's inputs, complete TypeScript and Python workflows that install the SDK from the repository (it is not published yet), and what the job summary shows. `examples/basic-agent/README.md`: its files, and `start` (`npm run example`), `replay`, `test:replay` and `record`, with their output. (#109)
 
 #### Changed
 
@@ -321,6 +322,7 @@ If you ran it before the rename:
 - The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
 - `docs/CREWAI.md`: Anthropic streaming (`messages.stream()`) is recorded and served since #78, so its caveat is gone; `messages.count_tokens` still runs live, streaming or not; over OTLP, a CrewAI tool span is stored as `call tool <name>` since #79. (#80)
 - `docs/REPLAY.md` and `docs/TESTING.md` brought up to date with this week's changes: what a served recorded failure throws in each SDK (the default `Error`, the provider client's class, the AI SDK's `APICallError`, Python's `RecordedCallError`) and what `isReplayedError` tells apart; that replay errors have `isRetryable: false`; the failure point's exact rule and where the server and viewer show it; that calls after a divergence don't run, in tests too; and every field of the test reports, which Python writes too. (#99)
+- `docs/OTLP.md`: the Python and JavaScript exporter snippets set up a provider but made no span and never shut it down, so pasted as they were they sent nothing. Each is now a complete example that sends a GenAI `chat` span, shuts the provider down and prints the trace's link; a curl example sends the same span as OTLP/JSON. (#109)
 
 #### Fixed
 
