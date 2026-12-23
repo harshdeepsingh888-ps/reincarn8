@@ -183,6 +183,7 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
         ) : null}{" "}
         set in your shell (or in a <code>.env</code> file in the folder you run it from):
       </p>
+      {/* pre-release-note: npm pypi */}
       <p className="text-xs text-gray-600 dark:text-gray-400" data-install-note="">
         The packages aren&apos;t on npm or PyPI yet.{" "}
         {language === "typescript" ? (

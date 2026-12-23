@@ -22,6 +22,7 @@ The summary step runs `summary.mjs` with the runner's Node.js, so a Python job n
 
 ## The SDK must be installable in CI
 
+<!-- pre-release-note: npm pypi -->
 `@reincarn8/sdk` and the Python SDK are not published to npm or PyPI yet. Your CI has to install them the way you
 do locally, from the Reincarn8 repository. The workflows below do that. Once the packages are published, a plain
 `npm ci` or `pip install -r requirements.txt` does it, and those steps go.
@@ -43,6 +44,7 @@ jobs:
           cache: npm
       - run: npm ci
 
+      # pre-release-note: npm
       # @reincarn8/sdk is not on npm yet: build it from the Reincarn8 repository.
       - uses: actions/checkout@v7
         with:
@@ -76,6 +78,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt
 
+      # pre-release-note: pypi
       # reincarn8 is not on PyPI yet: install it from the Reincarn8 repository.
       - run: python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
 

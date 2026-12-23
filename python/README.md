@@ -11,6 +11,7 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
+<!-- pre-release-note: pypi -->
 The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
 from a clone of this repository into a virtual environment, from the repository root.
 
@@ -32,6 +33,7 @@ Microsoft Store's placeholder ("Python was not found") even where `py` and `pip`
 `.venv\Scripts\python.exe` needs no `Activate.ps1`, which PowerShell's default execution policy blocks. In this README,
 `python` means that Python: `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere.
 
+<!-- pre-release-note: pypi -->
 Add `-e` (`-m pip install -e ./python`) to install it in editable mode. [Development](#development) installs
 `"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub, into an
 environment made the same way:

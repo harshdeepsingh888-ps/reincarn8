@@ -164,6 +164,7 @@ export function outputCheck(output: JsonValue | undefined, attributes?: JsonObje
   return text === "" ? null : { kind: "contains", text };
 }
 
+// pre-release-note: npm
 /**
  * Where the CLI is while the packages are not on npm: in a clone of
  * Reincarn8, built once. The pull commands name it with this placeholder.
