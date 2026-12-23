@@ -19,6 +19,11 @@ written here is not part of the contract.
 - Every `/v1` route needs an API key. Data is scoped to the key's project.
   No request can read or write another project's data.
 - Request and response bodies are JSON in UTF-8.
+- A `/v1` response body of 16 KiB or more is gzipped when the request's
+  `Accept-Encoding` allows gzip, with `Content-Encoding: gzip`. Every
+  `/v1` response carries `Vary: Accept-Encoding`. Without `Accept-Encoding`,
+  or with `identity`, as Python's `urllib` sends, bodies are not compressed.
+  `fetch` asks for gzip and decompresses on its own.
 - IDs use the OpenTelemetry formats. A **trace ID** is 32 lowercase hex
   characters. A **span ID** is 16 lowercase hex characters. Neither may be
   all zeros.
