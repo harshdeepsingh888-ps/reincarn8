@@ -6,9 +6,8 @@
 1. **Record and replay:** give the agent's LLM a client wrapped with `wrap_openai` (or wrap an Anthropic LLM's
    clients with `trace_llama_index_llm`), and trace its function tools with `trace_llama_index_tools`. Runs are
    recorded like any other, and replay from any step.
-2. **Over OTLP:** LlamaIndex has no OpenTelemetry export of its own, but OpenInference's
-   `openinference-instrumentation-llama-index` exports to the server's OTLP endpoint. You can inspect these traces,
-   but not replay them.
+2. **Over OTLP:** OpenInference's `openinference-instrumentation-llama-index` exports to the server's OTLP endpoint.
+   You can inspect these traces, but not replay them.
 
 Written against llama-index-core 0.14.26, llama-index-llms-openai 0.9.1 and llama-index-llms-anthropic 0.13.2.
 CI does not install LlamaIndex: the tests run it against stand-ins of its classes, and against the real packages
@@ -101,7 +100,9 @@ with the model's arguments as its input.
 - **The function is traced, not the tool's `acall`.** LlamaIndex still builds the `ToolOutput` from what the function
   returns, served or not, so `return_direct`, callbacks and what the model is shown are the same as in a live run.
 - **The workflow `Context`** a tool takes (a parameter annotated `Context`) is still passed to it, and left out of
-  the recorded input.
+  the recorded input. LlamaIndex finds that parameter by its annotation object, so in a module with
+  `from __future__ import annotations` (where annotations are strings) it is not found, by LlamaIndex or by
+  Reincarn8.
 - **A tool that raises** is recorded as a failed span. In a replay the served call raises again, so LlamaIndex shows
   the model the same error (`ToolOutput(is_error=True)`), as it did live.
 - **`AgentWorkflow`'s `handoff` tool is never traced.** It makes no outside call, and its effect, switching agents
