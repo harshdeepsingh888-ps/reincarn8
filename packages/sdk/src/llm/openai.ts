@@ -4,6 +4,7 @@ import {
   asArray,
   FINISH_REASONS_ATTRIBUTE,
   isRecord,
+  patchCopies,
   patchMethod,
   readNumber,
   readString,
@@ -340,5 +341,6 @@ export const openAIAdapter: LlmAdapter = {
 export function wrapOpenAI<T extends OpenAIClientLike>(client: T, options?: LlmWrapperOptions): T {
   patchMethod(resourceAt(client, ["chat", "completions"]), "create", openAIAdapter, options);
   patchMethod(resourceAt(client, ["responses"]), "create", openAIResponsesAdapter, options);
+  patchCopies(client, (copy) => wrapOpenAI(copy as T, options));
   return client;
 }

@@ -477,6 +477,34 @@ async def trace_llm_call_async(
     return result
 
 
+#: The client methods that return a configured copy: openai's and anthropic's with_options, and copy, its alias.
+_COPY_METHODS = ("with_options", "copy")
+
+
+def patch_copies(client: Any, wrap: Callable[[Any], Any]) -> None:
+    """Makes the copies client.with_options() and client.copy() return wrapped too, by wrap, so a caller that
+    sends a request through a copy (Pydantic AI does, for a per-request max_retries) is still recorded. A copy
+    builds its resources afresh, without this instance's traced methods. Idempotent."""
+    for method in _COPY_METHODS:
+        original = safe_getattr(client, method)
+        if not callable(original) or getattr(original, _WRAPPED_MARK, False):
+            continue
+
+        def wrapped_copy(*args: Any, _original: Any = original, **kwargs: Any) -> Any:
+            copy = _original(*args, **kwargs)
+            try:
+                return wrap(copy)
+            except Exception:
+                return copy
+
+        functools.update_wrapper(wrapped_copy, original)
+        setattr(wrapped_copy, _WRAPPED_MARK, True)
+        try:
+            setattr(client, method, wrapped_copy)
+        except Exception:
+            pass  # an unexpected client shape: leave its copies untraced rather than break it
+
+
 def resource_at(root: Any, path: tuple[str, ...]) -> Any:
     current = root
     for key in path:
