@@ -99,7 +99,7 @@ from openai import OpenAI
 
 from reincarn8 import wrap_anthropic, wrap_openai
 
-openai_client = wrap_openai(OpenAI(), reincarn8=r8)           # chat.completions.create, responses.create
+openai_client = wrap_openai(OpenAI(), reincarn8=r8)           # chat.completions and responses: create, parse, stream
 anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create, beta.messages.create
 ```
 
@@ -116,6 +116,15 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create,
 - **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
   its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
   a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.
+- **Structured outputs:** `chat.completions.parse`, `beta.chat.completions.parse` and `responses.parse`, sync, async
+  and through `with_raw_response`, are recorded as `create` is. The input is the request body sent, with the
+  `response_format` or `text_format` class as its JSON schema; the output is what `create` records for the same
+  reply. Served, the call returns a `ParsedChatCompletion` or `ParsedResponse` made from the recorded reply by the
+  SDK's own parser, so `parsed` and parsed tool arguments come back as they do live. A call the parser refuses live
+  (`LengthFinishReasonError`, `ContentFilterFinishReasonError`) keeps its token usage on its failed span; replayed,
+  it raises as any failed call does, a `RecordedCallError` subclass with the same name. The `stream()` helpers
+  (`chat.completions.stream`, `beta.chat.completions.stream`, `responses.stream`) call `create`, so they are recorded
+  and served too.
 - **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
   `1.0`, key order), under the reserved key `reincarn8.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches

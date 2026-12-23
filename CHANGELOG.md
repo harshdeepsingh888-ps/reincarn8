@@ -244,6 +244,7 @@ If you ran it before the rename:
 #### Fixed
 
 - A call made through `with_raw_response` or `with_streaming_response` recorded the raw HTTP response as its output, with no tokens, and a replay handed back the served value where a raw response was expected. The span now reads the value `parse()` returns, and a served call returns a stand-in whose `parse()` gives the served value. (#25)
+- `wrap_openai` missed OpenAI's structured-output helpers: `chat.completions.parse`, `beta.chat.completions.parse` and `responses.parse` post directly rather than calling `create`, so they sent no span and went live in a replay, and the whole `beta.chat.completions` resource (with its `stream()`) was unwrapped. They are now recorded as `create` is, with the request body sent (the `response_format` or `text_format` class as its JSON schema) as the input, and served as the `ParsedChatCompletion` or `ParsedResponse` the SDK's own parser makes from the recorded reply. A served stream's `response` is now a stand-in that closes it rather than `None`, so the `stream()` helpers, which call `create`, also work when served. A parse call the parser refuses keeps its token usage. (#66)
 
 ### Examples and docs
 
