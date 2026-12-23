@@ -23,7 +23,7 @@ def _difference(found: messages.Difference | None) -> list[Any] | None:
 
 
 #: The fixture's message names, which the TypeScript suite maps to the same functions.
-BUILDERS: dict[str, Callable[..., str]] = {
+BUILDERS: dict[str, Callable[..., Any]] = {
     "quoted": messages.quoted,
     "ordinal": messages.ordinal,
     "describe_span": messages.describe_span,
@@ -47,6 +47,14 @@ BUILDERS: dict[str, Callable[..., str]] = {
     "divergence_cause": messages.divergence_cause,
     "expectations_cause": messages.expectations_cause,
     "cassette_file_name": cassette_file_name,
+    # A cassette test's outcome and output lines (reincarn8.testing), and output_equals' diff.
+    "pretty_json": messages.pretty_json_lines,
+    "line_diff": messages.line_diff,
+    "error_description": messages.error_description,
+    "outcome_line": messages.outcome_line,
+    "no_trace_outcome_line": messages.no_trace_outcome_line,
+    "output_mismatch": messages.output_mismatch_message,
+    "output_differs": messages.output_differs_message,
 }
 
 
@@ -58,3 +66,11 @@ def test_replay_message(case: dict[str, Any]) -> None:
 def test_every_case_has_a_unique_name_and_every_builder_is_covered() -> None:
     assert len({case["name"] for case in CASES}) == len(CASES)
     assert {case["message"] for case in CASES} == set(BUILDERS)
+
+
+def test_line_diff_past_its_size_cap_lists_the_first_lines_of_each_side() -> None:
+    """Past 1,000,000 compared pairs (too large for the fixture), the diff is the first limit // 2 lines of each
+    side, as packages/sdk/test/replay-messages.test.ts checks."""
+    recorded = [f"r{i}" for i in range(1001)]
+    replayed = [f"p{i}" for i in range(1001)]
+    assert messages.line_diff(recorded, replayed, 31) == [f"- r{i}" for i in range(15)] + [f"+ p{i}" for i in range(15)]
