@@ -1206,10 +1206,17 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     };
   }
 
+  /** A full replay's root: a source, no from_span_id. */
+  function fullReplayAttributes(source: string): Record<string, unknown> {
+    return { "reincarn8.replay.source_trace_id": source, "reincarn8.replay.mode": "live" };
+  }
+
   test("lineage comes from the root span's replay attributes, and malformed values are ignored", async () => {
     const projectId = await newProject();
     const source = newTraceId();
-    const [good, badTrace, badSpan, upper, childOnly, late] = Array.from({ length: 6 }, () => newTraceId());
+    const [good, badTrace, badSpan, upper, childOnly, late, full, nullSpan, badFull] = Array.from({ length: 9 }, () =>
+      newTraceId(),
+    );
 
     await tracing.ingestSpans(
       projectId,
@@ -1219,6 +1226,11 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
         rootSpan(badSpan, lineageAttributes(source, "d00000000000000")),
         rootSpan(upper, lineageAttributes(source.toUpperCase().replace(/^./, "A"), "d00000000000000a")),
         rootSpan(childOnly, {}),
+        // A full replay: no from_span_id at all.
+        rootSpan(full, fullReplayAttributes(source)),
+        // Present but not an id: no lineage, as with any malformed value.
+        rootSpan(nullSpan, { ...fullReplayAttributes(source), "reincarn8.replay.from_span_id": null }),
+        rootSpan(badFull, fullReplayAttributes("not-a-trace")),
         {
           ...rootSpan(childOnly, lineageAttributes(source, "d00000000000000a"), "d000000000000002"),
           parentSpanId: "d000000000000001",
@@ -1237,7 +1249,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       source_trace_id: source,
       replayed_from_span_id: "d00000000000000a",
     });
-    for (const traceId of [badTrace, badSpan, upper, childOnly]) {
+    assert.deepEqual(await readLineage(projectId, full), { source_trace_id: source, replayed_from_span_id: null });
+    for (const traceId of [badTrace, badSpan, upper, childOnly, nullSpan, badFull]) {
       assert.deepEqual(await readLineage(projectId, traceId), { source_trace_id: null, replayed_from_span_id: null });
     }
     assert.deepEqual(await readLineage(projectId, late), {
@@ -1252,7 +1265,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(kept?.attributes["reincarn8.replay.source_trace_id"], "not-a-trace");
   });
 
-  test("the traces table rejects malformed lineage and half a pair", async () => {
+  test("the traces table rejects malformed lineage, and a replay point without a source", async () => {
     const projectId = await newProject();
     const traceId = newTraceId();
     await tracing.ingestSpans(projectId, validated([rootSpan(traceId, {})]));
@@ -1264,7 +1277,9 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
 
     await assert.rejects(set("XYZ", "d000000000000001"), /traces_source_trace_id_chk/);
     await assert.rejects(set(newTraceId(), "D000000000000001"), /traces_replayed_from_span_id_chk/);
-    await assert.rejects(set(newTraceId(), null), /traces_lineage_pair_chk/);
+    await assert.rejects(set(null, "d000000000000001"), /traces_lineage_source_chk/);
+    // A full replay: a source and no replay point (migration 012).
+    await set(newTraceId(), null);
     await set(newTraceId(), "d000000000000001");
   });
 
@@ -1306,6 +1321,75 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       replayed_from_span_id: "d00000000000000a",
     });
     assert.deepEqual(await readLineage(projectId, plain), { source_trace_id: null, replayed_from_span_id: null });
+  });
+
+  test("migration 012's backfill links full replays stored before it, only those, and a second run writes nothing", async () => {
+    const projectId = await newProject();
+    const source = newTraceId();
+    const [full, fromSpan, plain, malformed] = [newTraceId(), newTraceId(), newTraceId(), newTraceId()];
+    await tracing.ingestSpans(
+      projectId,
+      validated([
+        rootSpan(full, fullReplayAttributes(source)),
+        rootSpan(fromSpan, lineageAttributes(source, "d00000000000000a")),
+        rootSpan(plain, {}),
+        rootSpan(malformed, { ...fullReplayAttributes(source), "reincarn8.replay.from_span_id": "nope" }),
+      ]),
+    );
+    const migration = fs.readFileSync(path.join(MIGRATIONS_DIR, "012_full_replay_lineage.sql"), "utf8");
+    const backfill = migration.slice(migration.indexOf("UPDATE traces AS t"));
+    assert.match(backfill, /^UPDATE traces AS t[\s\S]+;\s*$/);
+
+    // As a database before 012 holds a full replay: unlinked.
+    await pool.query("UPDATE traces SET source_trace_id = NULL WHERE project_id = $1 AND trace_id = $2", [projectId, full]);
+    assert.deepEqual(await readLineage(projectId, full), { source_trace_id: null, replayed_from_span_id: null });
+    // xmin changes whenever a row is written.
+    const versions = async () =>
+      (
+        await pool.query<{ trace_id: string; xmin: string }>(
+          "SELECT trace_id, xmin::text FROM traces WHERE project_id = $1 ORDER BY trace_id",
+          [projectId],
+        )
+      ).rows;
+
+    const before = await versions();
+    await pool.query(backfill);
+    const after = await versions();
+    assert.deepEqual(await readLineage(projectId, full), { source_trace_id: source, replayed_from_span_id: null });
+    assert.deepEqual(
+      after.filter((row, index) => row.xmin !== before[index]?.xmin).map((row) => row.trace_id),
+      [full],
+    );
+    assert.deepEqual(await readLineage(projectId, fromSpan), { source_trace_id: source, replayed_from_span_id: "d00000000000000a" });
+    assert.deepEqual(await readLineage(projectId, plain), { source_trace_id: null, replayed_from_span_id: null });
+    assert.deepEqual(await readLineage(projectId, malformed), { source_trace_id: null, replayed_from_span_id: null });
+
+    await pool.query(backfill);
+    assert.deepEqual(await versions(), after);
+  });
+
+  test("a full replay is a replay everywhere: its detail, the source's ?replayOf= list and the diff", async () => {
+    const projectId = await newProject();
+    const [source, replay] = [newTraceId(), newTraceId()];
+    await tracing.ingestSpans(
+      projectId,
+      validated([rootSpan(source, {}), rootSpan(replay, fullReplayAttributes(source))]),
+    );
+
+    const detail = await getTraceDetail(projectId, replay, { repository: tracing });
+    assert.deepEqual(detail?.trace.replayOf, { traceId: source, spanId: null });
+    const page = await listTraces(
+      projectId,
+      { limit: 10, after: null, filter: { ...NO_TRACE_FILTER, replayOf: source } },
+      { repository: tracing },
+    );
+    assert.deepEqual(
+      page.traces.map((trace) => [trace.traceId, trace.replayOf]),
+      [[replay, { traceId: source, spanId: null }]],
+    );
+    const diff = await getDiff(projectId, source, replay, { repository: tracing });
+    assert.ok(diff.ok);
+    assert.equal(diff.diff.relation, "replay");
   });
 
   test("listTraces filters by replayOf and pages it through its cursor", async () => {

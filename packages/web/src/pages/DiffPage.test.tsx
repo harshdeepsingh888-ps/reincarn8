@@ -206,6 +206,17 @@ describe("the diff page", () => {
     );
   });
 
+  test("a full replay says so: no replay point, every recorded call served", async () => {
+    const full = diffFixture();
+    full.head = { ...full.head, replayOf: { traceId: BASE, spanId: null } };
+    renderApp(PATH, { fetchImpl: diffServer(full), storage: connectedStorage() });
+
+    expect(
+      await screen.findByText(/Head is a full replay of base, every recorded call served: spans are matched/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Unrelated traces/)).not.toBeInTheDocument();
+  });
+
   test("estimated costs are marked ≈ in the saving, the totals and the row panel, with the price date", async () => {
     const fixture = diffFixture();
     const estimated = diffFixture({

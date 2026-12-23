@@ -846,6 +846,18 @@ test("r8.replay inside a trace replays as a trace of its own", async () => {
   assert.equal(attribute(root, REPLAY_SOURCE_TRACE_ATTRIBUTE), source.cassette.trace.traceId);
 });
 
+test("a full replay's root names its source trace and has no from_span_id: it has no replay point", async () => {
+  const source = await recordWeather();
+  const { at, sent } = createTestTrace();
+  const result = await at.replay({ cassette: source.cassette }, () =>
+    at.span("agent", { input: { question: QUESTION } }, () => "ran"),
+  );
+  const root = only(replaySpans(await sent(), result), "agent");
+  assert.equal(attribute(root, REPLAY_SOURCE_TRACE_ATTRIBUTE), source.cassette.trace.traceId);
+  // The server reads an absent from_span_id as a full replay (replayOf.spanId null).
+  assert.equal(Object.hasOwn(root.attributes ?? {}, REPLAY_FROM_SPAN_ATTRIBUTE), false);
+});
+
 test("r8.replay inside a replay rejects with nested_replay", async () => {
   const source = await recordWeather();
   const { at } = createTestTrace();
