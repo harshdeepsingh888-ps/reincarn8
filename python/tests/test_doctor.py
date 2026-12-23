@@ -349,3 +349,83 @@ def test_the_help_lists_doctor_and_doctor_help_prints_it(tmp_path: Path, monkeyp
     head, tail = _cli.HELP.split("Exit codes:")
     assert out.startswith(head) and out.endswith("Exit codes:" + tail)
     assert call(["doctor", "-h"], {}, FakeServer(), tmp_path, monkeypatch)[1] == out
+
+
+# -- the real fetch, against servers on this machine ---------------------------------------------------------------
+
+
+@pytest.fixture
+def redirecting():
+    """Two servers on this machine: the first answers every request with a 302 to the second, which records the
+    Authorization header of anything that reaches it."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen: list[str | None] = []
+
+    class Catch(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+            self.send_header("Content-Length", "15")
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+    catch = HTTPServer(("127.0.0.1", 0), Catch)
+
+    class Redirect(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:
+            pass
+
+        def do_GET(self) -> None:
+            if self.path == "/health":
+                Catch.do_GET(self)  # type: ignore[arg-type]
+                seen.pop()
+                return
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{catch.server_port}{self.path}")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    redirect = HTTPServer(("127.0.0.1", 0), Redirect)
+    for server in (catch, redirect):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{redirect.server_port}", seen
+    for server in (catch, redirect):
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_real_fetch_reports_a_redirect_and_never_follows_it_with_the_key(tmp_path: Path, redirecting) -> None:
+    from reincarn8._doctor import urllib_fetch
+
+    url, seen = redirecting
+    assert urllib_fetch(f"{url}/v1/pricing", {"Authorization": f"Bearer {KEY}"})[0] == 302
+    lines, code = doctor([], {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": url}, str(tmp_path), urllib_fetch)
+    assert code == 1
+    assert m.doctor_line(m.FAIL, m.KEY_ACCEPTED, m.key_check_status_detail(302, None)) in lines
+    assert seen == [], "the key never reached the redirect's target"
+
+
+def test_a_password_in_the_url_is_masked_in_the_real_fetchs_error(tmp_path: Path) -> None:
+    from reincarn8._doctor import urllib_fetch
+
+    # urllib reads "pw123@host" as the port and quotes it in its error; no request is made.
+    env = {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": "https://me:pw123@r8host.invalid/"}
+    lines, _ = doctor([], env, str(tmp_path), urllib_fetch)
+    output = "\n".join(lines)
+    assert "pw123" not in output
+    assert "[password]" in output
+
+
+def test_a_key_with_non_ascii_characters_is_masked_before_the_ascii_pass(tmp_path: Path) -> None:
+    key = "kq7ZxéWv3Tm2中Pj8Lc5"
+    server = FakeServer({m.KEY_CHECK_PATH: (401, json.dumps({"error": {"message": f"bad key {key}"}}))})
+    lines, _ = doctor([], {"REINCARN8_API_KEY": key}, str(tmp_path), server)
+    output = "\n".join(lines)
+    assert "[REINCARN8_API_KEY]" in output
+    ascii_key = key.encode("ascii", "replace").decode()
+    assert [piece for piece in slices(ascii_key) if piece in output] == []

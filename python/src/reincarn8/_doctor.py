@@ -27,11 +27,23 @@ Fetch = Callable[[str, dict[str, str]], tuple[int, str]]
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Report a redirect as the answer instead of following it: urllib would send the Authorization header on to the
+    new location, whatever its host or scheme, past the transport check."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirects)
+
+
 def urllib_fetch(url: str, headers: dict[str, str]) -> tuple[int, str]:
-    """GET url, waiting TIMEOUT_SECONDS: (status, body). An HTTP error status is an answer; no answer raises."""
+    """GET url, waiting TIMEOUT_SECONDS, without following redirects: (status, body). An HTTP status, a 3xx included,
+    is an answer; no answer raises."""
     request = urllib.request.Request(url, headers=headers, method="GET")
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+        with _OPENER.open(request, timeout=TIMEOUT_SECONDS) as response:
             return response.status, response.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as error:
         try:
@@ -90,6 +102,13 @@ def _shown_url(url: str) -> str:
     if parts.port is not None:
         netloc += f":{parts.port}"
     return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
+def _password(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).password or ""
+    except ValueError:
+        return ""
 
 
 def _reason(error: BaseException) -> str:
@@ -231,10 +250,14 @@ def doctor(
     say(m.OK, m.VERSIONS, m.versions_detail(SDK_VERSION, platform.python_version()))
 
     lines.append(m.doctor_summary(counts[m.FAIL], counts[m.WARN]))
-    # The key can't be in a line (no builder takes it), and a server's message or a reason is not trusted to leave
-    # it out: wherever it appears after the ASCII pass, it is replaced.
+    # No builder takes the key, but a server's message or an error's reason is not trusted to leave it, or the URL's
+    # password, out (urllib's own errors quote the URL). Both are replaced wherever they appear, before the ASCII
+    # pass could change them.
+    secrets = [(key, "[REINCARN8_API_KEY]"), (_password(url), "[password]")]
     safe = []
     for line in lines:
-        line = _ascii(line)
-        safe.append(line.replace(key, "[REINCARN8_API_KEY]") if key else line)
+        for secret, mask in secrets:
+            if secret:
+                line = line.replace(secret, mask)
+        safe.append(_ascii(line))
     return safe, (1 if counts[m.FAIL] else 0)
