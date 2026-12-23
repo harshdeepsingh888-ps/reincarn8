@@ -12,6 +12,7 @@ import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
 import { LongText } from "./LongText";
 import { ReplayDialog } from "./ReplayDialog";
+import { RecoveredBadge } from "./RecoveredBadge";
 import { StatusBadge } from "./StatusBadge";
 import { TranscriptView } from "./TranscriptView";
 
@@ -234,6 +235,8 @@ interface SpanPanelProps {
   span: SpanOutlineNode;
   /** What a replay from this span would do; omitted where replay is not offered. */
   replay?: ReplayPlan;
+  /** A failed span the run recovered from: its Error pill is marked so. */
+  recovered?: boolean;
 }
 
 function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOutlineNode; plan: ReplayPlan }) {
@@ -267,7 +270,7 @@ function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOu
  * shows at once; input, output and attributes are fetched for this span
  * only.
  */
-export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
+export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPanelProps) {
   const detail = useSpanDetail(traceId, span.spanId);
 
   return (
@@ -276,8 +279,9 @@ export function SpanPanel({ traceId, span, replay }: SpanPanelProps) {
         <h2 className="flex items-center gap-2 text-base font-semibold">
           <KindIcon kind={span.kind} />
           <span className="min-w-0 break-words">{span.name}</span>
-          <span className="ml-auto shrink-0">
+          <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <StatusBadge status={span.status} />
+            {recovered && span.status === "error" && <RecoveredBadge />}
           </span>
         </h2>
         {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} plan={replay} />}

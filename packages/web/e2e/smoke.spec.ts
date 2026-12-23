@@ -59,10 +59,11 @@ test("connect, open the example trace, and find why get_weather failed", async (
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // Jump to first error hands focus to the tree, on the failed span's row,
+  // Jump to first failed span (the run finished: its failed call was retried)
+  // hands focus to the tree, on the failed span's row,
   // so the arrow keys go on from there without a click.
   const failedRowId = await tree.getByRole("treeitem", { name: /^get_weather, tool, failed/ }).getAttribute("id");
-  await page.getByRole("button", { name: "Jump to first error" }).click();
+  await page.getByRole("button", { name: "Jump to first failed span" }).click();
   await expect(tree).toBeFocused();
   await expect(tree).toHaveAttribute("aria-activedescendant", failedRowId ?? "");
   await page.keyboard.press("ArrowDown");

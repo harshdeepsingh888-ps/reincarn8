@@ -107,7 +107,7 @@ describe("the trace detail page", () => {
     expect(await within(panel).findByText("reincarn8.sdk")).toBeInTheDocument();
   });
 
-  test("Jump to first error selects the failed span, even inside a collapsed parent", async () => {
+  test("Jump to first failed span selects the failed span, even inside a collapsed parent", async () => {
     const user = userEvent.setup();
     const { router } = renderApp(`/traces/${TRACE_ID}`, {
       fetchImpl: traceServer(exampleOutline()),
@@ -117,7 +117,7 @@ describe("the trace detail page", () => {
     await user.click(await screen.findByRole("button", { name: "Collapse weather-agent" }));
     expect(within(screen.getByRole("tree")).getAllByRole("treeitem")).toHaveLength(1);
 
-    await user.click(screen.getByRole("button", { name: "Jump to first error" }));
+    await user.click(screen.getByRole("button", { name: "Jump to first failed span" }));
 
     expect(within(screen.getByRole("tree")).getAllByRole("treeitem")).toHaveLength(5);
     expect(router.state.location.search).toBe("?span=a000000000000003");
@@ -158,25 +158,70 @@ describe("the trace detail page", () => {
     expect(treeRow(new RegExp(`^openai.chat.completions.create, llm, failed,`))).toHaveAttribute("aria-selected", "true");
   });
 
-  test("a run that finished keeps Jump to first error, and marks the failed span it recovered from", async () => {
+  test("a run that finished: a neutral Jump to first failed span, and the recovered span marked in the tree and the panel", async () => {
+    const user = userEvent.setup();
     const outline = exampleOutline();
     outline.failureSpanId = null;
     outline.recoveredSpanIds = ["a000000000000003"];
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
 
-    expect(await screen.findByRole("button", { name: "Jump to first error" })).toBeInTheDocument();
+    const jump = await screen.findByRole("button", { name: "Jump to first failed span" });
+    expect(jump.className).not.toContain("bg-red-600");
     expect(screen.queryByRole("button", { name: "Jump to failure" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Jump to first error" })).toBeNull();
     expect(within(treeRow(/get_weather, tool, failed, recovered/)).getByText("↻ recovered")).toBeInTheDocument();
+
+    await user.click(jump);
+    // The panel: the Error pill, and the same amber marker beside it.
+    const panel = screen.getByRole("region", { name: "Selected span" });
+    expect(within(panel).getByText("Error")).toBeInTheDocument();
+    expect(within(panel).getByText("↻ recovered")).toHaveAttribute("title", "Failed, then the run continued");
   });
 
-  test("Jump to first error moves focus to the tree, so the arrow keys go on from the failed span", async () => {
+  test("the first failed span is the earliest by start time, then sequence", async () => {
+    const outline = exampleOutline();
+    const root = outline.spans[0] as SpanOutlineNode;
+    // A second failed call with a higher sequence that started earlier: the start time decides.
+    root.children = root.children.map((child) =>
+      child.spanId === "a000000000000004"
+        ? { ...child, status: "error", error: { message: "again" }, startTime: at(1200), sequence: 30 }
+        : child,
+    );
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Jump to first failed span" }));
+    expect(router.state.location.search).toBe("?span=a000000000000004");
+  });
+
+  test("a failed span the run did not recover from has no marker in the panel", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    outline.recoveredSpanIds = [];
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("treeitem", { name: /get_weather, tool, failed/ }));
+    const panel = screen.getByRole("region", { name: "Selected span" });
+    expect(within(panel).getByText("Error")).toBeInTheDocument();
+    expect(within(panel).queryByText("↻ recovered")).toBeNull();
+  });
+
+  test("a failed run from a server before the failure point keeps the red Jump to first error", async () => {
+    const outline = exampleOutline();
+    outline.trace = { ...outline.trace, status: "error" };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    expect((await screen.findByRole("button", { name: "Jump to first error" })).className).toContain("bg-red-600");
+  });
+
+  test("Jump to first failed span moves focus to the tree, so the arrow keys go on from the failed span", async () => {
     const user = userEvent.setup();
     renderApp(`/traces/${TRACE_ID}`, {
       fetchImpl: traceServer(exampleOutline()),
       storage: connectedStorage(),
     });
 
-    const jump = await screen.findByRole("button", { name: "Jump to first error" });
+    const jump = await screen.findByRole("button", { name: "Jump to first failed span" });
     await user.click(jump);
 
     const tree = screen.getByRole("tree", { name: "Spans" });
@@ -324,7 +369,10 @@ describe("the trace detail page", () => {
     const rendered = within(tree).getAllByRole("treeitem").length;
     expect(rendered).toBeGreaterThan(0);
     expect(rendered).toBeLessThan(100);
-    expect(screen.queryByRole("button", { name: "Jump to first error" })).toBeNull();
+    // No failed span: no jump of any kind.
+    for (const name of ["Jump to failure", "Jump to first error", "Jump to first failed span"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
   });
 
   test("an unknown trace says it was not found", async () => {
