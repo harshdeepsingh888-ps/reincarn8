@@ -1,6 +1,6 @@
 """The replay's messages: its divergences, the error a call after a divergence raises, and the setup errors that
 name recorded spans. The TypeScript SDK builds the same text, byte for byte (packages/sdk/src/replay/messages.ts):
-both suites check these functions against fixtures/replay-messages.json. Names are quoted as JSON."""
+both suites check these functions against fixtures/contract/replay-messages.json. Names are quoted as JSON."""
 
 from __future__ import annotations
 
