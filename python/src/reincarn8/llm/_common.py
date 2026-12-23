@@ -135,25 +135,39 @@ def _parse_is_async(mode: str, is_async: bool) -> bool:
 
 def _served_body(value: Any) -> Any:
     """The JSON body a served value stands for, as the API returned it: the providers' models give their API
-    field names and only the fields that were set; None for a value with no JSON body, such as a stream."""
+    field names and only the fields that were set, with pydantic's serializer warnings off (as #67: a
+    ParsedChatCompletion's parsed field warns); None for a value with no JSON body, such as a stream."""
     to_dict = safe_getattr(value, "to_dict")
     if callable(to_dict):
         try:
-            return to_dict()
-        except Exception:
+            return to_dict(mode="json", warnings=False)
+        except TypeError:
             pass
     model_dump = safe_getattr(value, "model_dump")
     if callable(model_dump):
-        return model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return model_dump(mode="json", by_alias=True, exclude_unset=True, warnings=False)
     if isinstance(value, (dict, list)):
         return value
     return None
 
 
+def _served_text(value: Any) -> str:
+    body = _served_body(value)
+    if body is None:
+        raise TypeError("a served stream has no body to read; iterate parse() instead")
+    return json.dumps(body, ensure_ascii=False)
+
+
 class ServedRawResponse:
     """Stands in for the raw HTTP response of a call served from a recording, for code that called
     with_raw_response or with_streaming_response: parse() returns the served value. There was no HTTP exchange,
-    so there is no request ID, the headers are empty and the status is 200."""
+    so there is no request ID, the headers are empty and the status is 200.
+
+    The body is the served value as the API's JSON, read the way the live response of that mode reads it:
+    read(), text() and json() methods (awaitable from an async client) for with_streaming_response and the newer
+    with_raw_response (anthropic 2.x). Frameworks read it before parse(): CrewAI (1.15.54) checks the text for a
+    gateway error returned with status 200. It is serialized only when read. A served stream has no body: reading
+    it raises; iterate parse() instead."""
 
     request_id: str | None = None
     status_code = 200
@@ -167,6 +181,9 @@ class ServedRawResponse:
         if async_parse:
             self.parse = self._parse_async  # type: ignore[method-assign]
             self.close = self._close_async  # type: ignore[method-assign]
+            self.read = self._read_async  # type: ignore[method-assign]
+            self.text = self._text_async  # type: ignore[method-assign]
+            self.json = self._json_async  # type: ignore[method-assign]
 
     def parse(self, *, to: Any = None) -> Any:
         return self._value
@@ -180,41 +197,60 @@ class ServedRawResponse:
     async def _close_async(self) -> None:
         self.is_closed = True
 
+    def read(self) -> bytes:
+        return _served_text(self._value).encode("utf-8")
 
-class ServedLegacyRawResponse(ServedRawResponse):
-    """with_raw_response's response, served: also has the body, as text and content properties and json(), which
-    give the served value as the API's JSON (its field names, only the fields that were set). Frameworks read it
-    before parse(): CrewAI (1.15.54) checks raw.text for a gateway error returned with status 200.
-    with_streaming_response's response reads its body through methods instead, and is left without one.
-    A served stream has no body to read: iterate parse() instead."""
+    def text(self) -> str:
+        return _served_text(self._value)
 
-    def __init__(self, value: Any, async_parse: bool) -> None:
-        super().__init__(value, async_parse)
-        if _served_body(value) is not None:
-            self.headers["content-type"] = "application/json"
+    def json(self) -> Any:
+        return json.loads(_served_text(self._value))
 
-    def _body(self) -> Any:
-        body = _served_body(self._value)
-        if body is None:
-            raise TypeError("a served stream has no body to read; iterate parse() instead")
-        return body
+    async def _read_async(self) -> bytes:
+        return _served_text(self._value).encode("utf-8")
+
+    async def _text_async(self) -> str:
+        return _served_text(self._value)
+
+    async def _json_async(self) -> Any:
+        return json.loads(_served_text(self._value))
+
+
+class ServedLegacyRawResponse:
+    """with_raw_response's legacy response (openai, and anthropic before 2.x), served: as the live
+    LegacyAPIResponse, text and content are properties and there is no json(); parse() is synchronous, even from
+    an async client. The body is serialized only when read; a served stream's raises."""
+
+    request_id: str | None = None
+    status_code = 200
+    http_response: Any = None
+    retries_taken = 0
+
+    def __init__(self, value: Any) -> None:
+        self._value = value
+        self.headers: dict[str, str] = {}
+        self.is_closed = False
+
+    def parse(self, *, to: Any = None) -> Any:
+        return self._value
+
+    def close(self) -> None:
+        self.is_closed = True
 
     @property
     def text(self) -> str:
-        return json.dumps(self._body(), ensure_ascii=False)
+        return _served_text(self._value)
 
     @property
     def content(self) -> bytes:
-        return self.text.encode("utf-8")
-
-    def json(self) -> Any:
-        return json.loads(self.text)
+        return _served_text(self._value).encode("utf-8")
 
 
-def _served_raw(served: Any, mode: str, is_async: bool) -> ServedRawResponse:
-    """The raw response of a served call: with its body for with_raw_response ("true")."""
-    kind = ServedLegacyRawResponse if mode == "true" else ServedRawResponse
-    return kind(served, _parse_is_async(mode, is_async))
+def _served_raw(served: Any, mode: str, is_async: bool) -> ServedRawResponse | ServedLegacyRawResponse:
+    """The raw response of a served call, shaped as the live one of its mode: legacy ("true") or not."""
+    if mode == "true":
+        return ServedLegacyRawResponse(served)
+    return ServedRawResponse(served, _parse_is_async(mode, is_async))
 
 
 def _observe_raw(
