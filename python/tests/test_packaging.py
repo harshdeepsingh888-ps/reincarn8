@@ -1,10 +1,12 @@
-"""What gets published: the version the SDK reports (User-Agent) is the one pyproject.toml publishes, and the pages
-PyPI and npm show (the READMEs) link to places that exist."""
+"""What gets published: the version the SDK reports (User-Agent) is the one pyproject.toml publishes; the pages
+PyPI and npm show (the READMEs) link to places that exist; and the sdist holds the package and nothing else."""
 
 from __future__ import annotations
 
+import os
 import re
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -75,3 +77,31 @@ def test_a_published_readmes_links_into_the_repository_exist(readme: str) -> Non
         elif anchor and path.suffix == ".md" and anchor not in _anchors(path.read_text("utf-8")):
             broken.append(f"{target}: {match.group(1)} has no heading #{anchor}")
     assert broken == []
+
+
+@pytest.fixture
+def sdist(tmp_path: Path) -> Path:
+    built = PYPROJECT.parent / "dist" / f"reincarn8-{SDK_VERSION}.tar.gz"
+    if built.is_file():
+        return built
+    hatchling_build = pytest.importorskip("hatchling.build", reason="hatchling builds the sdist; CI checks dist/'s")
+    cwd = Path.cwd()
+    os.chdir(PYPROJECT.parent)
+    try:
+        return tmp_path / hatchling_build.build_sdist(str(tmp_path))
+    finally:
+        os.chdir(cwd)
+
+
+def test_the_sdist_holds_the_package_and_nothing_else(sdist: Path) -> None:
+    root = f"reincarn8-{SDK_VERSION}/"
+    with tarfile.open(sdist) as archive:
+        names = {name.removeprefix(root) for name in archive.getnames() if archive.getmember(name).isfile()}
+    package = {
+        str(p.relative_to(PYPROJECT.parent).as_posix())
+        for p in (PYPROJECT.parent / "src" / "reincarn8").rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts
+    }
+    # hatchling force-includes the repository's .gitignore in every sdist (sdist.py's get_default_build_data), whatever
+    # exclude or ignore-vcs say; it is harmless.
+    assert names == package | {"LICENSE", "README.md", "pyproject.toml", "PKG-INFO", ".gitignore"}
