@@ -36,6 +36,7 @@ from ._serialize import (
     MAX_LABEL_LENGTH,
     MAX_NAME_LENGTH,
     UNDEFINED,
+    Payload,
     clamp_cost_usd,
     clamp_label,
     clamp_text,
@@ -285,8 +286,23 @@ def clean_sdk_value(value: Any) -> Any:
     return value
 
 
+def _snapshot_payload(tracer: Tracer, value: Any, field: str) -> Payload | None:
+    """A value as the span records it, cut to the size limit, taken now: a call's input when it starts, a
+    set_output value when it is set.
+
+    Never raises: a value that cannot be read is reported and recorded as none.
+    """
+    try:
+        return serialize_payload(value, tracer.config.max_payload_bytes)
+    except Exception as error:
+        tracer.report("internal", f"Could not serialize a span {field}; it is recorded without one", error)
+        return None
+
+
 class RecordingSpan:
-    """One span between start and end. What user code hands over is serialized once, at the end."""
+    """One span between start and end. Its input is serialized when the call starts (a function that mutates
+    its arguments must not record their later state, which a replay comparing the call-time input would see
+    as another input); its output and attributes once, at the end."""
 
     def __init__(
         self, tracer: Tracer, request: StartSpanRequest, trace: TraceState, parent: RecordingSpan | None
@@ -302,8 +318,16 @@ class RecordingSpan:
         self.sequence = min(next(trace.sequence), MAX_INT4)
         self.start_monotonic_ms = tracer.monotonic_ms()
         self.start_wall_ms = trace.wall_anchor_ms + (self.start_monotonic_ms - trace.monotonic_anchor_ms)
-        self.input = request.input
-        self.output: tuple[Any] | None = None
+        #: The input, serialized now; None when not captured, or when the span is never exported or replayed.
+        self.input_payload: Payload | None = (
+            _snapshot_payload(tracer, request.input[0], "input")
+            if request.input is not None
+            and tracer.config.capture_content
+            and (self.exported or trace.replay is not None or trace.capture is not None)
+            else None
+        )
+        #: The set_output value, serialized when it was set: (payload,), the payload None when none is recorded.
+        self.output: tuple[Payload | None] | None = None
         self.attributes: dict[str, Any] = {}
         _copy_entries(request.attributes, self.attributes)
         self.sdk_attributes: dict[str, Any] = {}
@@ -327,7 +351,10 @@ class RecordingSpan:
                 self.usage[key] = usage[key]
 
     def set_output(self, output: Any) -> None:
-        self.output = (output,)
+        # Serialized now, as the input is at the start: a value the caller mutates after setting it records its
+        # set-time state.
+        record = self.tracer.config.capture_content and (self.exported or self.context.trace.capture is not None)
+        self.output = (_snapshot_payload(self.tracer, output, "output") if record else None,)
 
     def set_sdk_attribute(self, key: str, value: Any) -> None:
         self.sdk_attributes[key] = clean_sdk_value(value)
@@ -370,11 +397,14 @@ class RecordingSpan:
             span["parentSpanId"] = self.parent_span_id
         truncated: list[str] = []
         if config.capture_content:
-            output = self.output if self.output is not None else ((value,) if ok else None)
-            for name, recorded in (("input", self.input), ("output", output)):
-                if recorded is None:
-                    continue
-                payload = serialize_payload(recorded[0], config.max_payload_bytes)
+            output = (
+                self.output[0]
+                if self.output is not None
+                else serialize_payload(value, config.max_payload_bytes)
+                if ok
+                else None
+            )
+            for name, payload in (("input", self.input_payload), ("output", output)):
                 if payload is not None:
                     span[name] = payload.value
                     if payload.truncated:

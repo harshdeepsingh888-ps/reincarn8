@@ -678,6 +678,11 @@ without throwing:
 PostgreSQL cannot store NUL characters or unpaired UTF-16 surrogates, so
 they become `U+FFFD`.
 
+A span's input is serialized when the call starts, so a function that
+mutates its arguments records them as they were when it was called. A
+`setOutput` value is serialized when it is set, a return value when the span
+ends. Attributes are read when the span ends.
+
 A value over `maxPayloadBytes` is replaced by
 `{ "reincarn8.truncated": true, limitBytes, preview }`. The span then lists
 the field in its `reincarn8.truncated_fields` attribute.

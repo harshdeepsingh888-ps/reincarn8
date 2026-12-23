@@ -9,7 +9,13 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { legacyBinaryValue, safeGet, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import {
+  legacyBinaryValue,
+  safeGet,
+  TRUNCATED_KEY,
+  TRUNCATED_SHA256_KEY,
+  type Payload,
+} from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -49,7 +55,8 @@ export interface ReplayCall {
   /** The span's name as it is recorded (cut and defaulted like the exporter does). */
   name: string;
   kind: SpanKind;
-  input: { value: unknown } | undefined;
+  /** The input as the span records it: serialized when the call started, cut to the size limit. */
+  input: Payload | undefined;
   /** SpanOptions.replay / WrapOptions.replay. */
   replay: "cache" | "rerun" | undefined;
   /** Whether the caller can serve a recorded result without calling the function. */
@@ -141,31 +148,25 @@ function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNod
 }
 
 /**
- * The hash of a live call's input, computed exactly as the recorder
- * serializes it: the same conversion (sanitized text, cycles, Maps, Dates
- * and so on), then SHA-256 of the canonical JSON. A recorded value cut by
- * the size limit carries the same hash of its whole value in its marker.
+ * The hashes of a live call's input, from exactly what its span records:
+ * canonical SHA-256 of the serialized value, or, for a value over the size
+ * limit, the marker's sha256 of the whole value, as sourceHash reads a
+ * recorded one. Undefined (not verifiable) for a marker without one.
+ * `legacy`, for a value that was not cut and holds binary data: the hash of
+ * it as a recording from before binary hashes holds it ("[Binary N bytes]").
+ * A recorded input equal to either is the same input, so an old recording
+ * still matches, its binaries compared by length only.
  */
-export function liveInputHash(input: { value: unknown } | undefined): string {
-  return liveInputHashes(input).hash;
-}
-
-/**
- * liveInputHash, and `legacy`: the hash of the input as a recording from
- * before binary hashes holds it ("[Binary N bytes]"), when the input has
- * binary data. A recorded input equal to either is the same input, so an
- * old recording still matches, its binaries compared by length only.
- */
-export function liveInputHashes(input: { value: unknown } | undefined): { hash: string; legacy: string | undefined } {
-  if (input === undefined) {
+export function payloadHashes(payload: Payload | undefined): { hash: string; legacy: string | undefined } | undefined {
+  if (payload === undefined) {
     return { hash: ABSENT, legacy: undefined };
   }
-  const value = toJsonValue(input.value);
-  if (value === undefined) {
-    return { hash: ABSENT, legacy: undefined };
+  if (payload.truncated) {
+    const sha256 = isTruncationMarker(payload.value) ? payload.value[TRUNCATED_SHA256_KEY] : undefined;
+    return typeof sha256 === "string" ? { hash: sha256, legacy: undefined } : undefined;
   }
-  const legacy = legacyBinaryValue(value);
-  return { hash: canonicalSha256(value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
+  const legacy = legacyBinaryValue(payload.value);
+  return { hash: canonicalSha256(payload.value), legacy: legacy === undefined ? undefined : canonicalSha256(legacy) };
 }
 
 /**
@@ -532,7 +533,7 @@ export class ReplaySession {
     if (this.diverged !== undefined && parent !== undefined) {
       return this.afterDivergence(this.diverged, spanId, parentSpanId, call, sink);
     }
-    const hashes = this.settings.captureContent ? liveInputHashes(call.input) : undefined;
+    const hashes = this.settings.captureContent ? payloadHashes(call.input) : undefined;
     const liveHash = hashes?.hash;
     const legacyHash = hashes?.legacy;
     let source: SourceNode | undefined;

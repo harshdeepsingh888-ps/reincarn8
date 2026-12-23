@@ -297,24 +297,21 @@ def _is_marker(value: Any) -> bool:
     return isinstance(value, dict) and value.get(TRUNCATED_KEY) is True
 
 
-def live_input_hash(input: tuple[Any] | None) -> str:
-    """The hash of a live call's input, computed exactly as the recorder serializes it."""
-    return live_input_hashes(input)[0]
+def payload_hashes(payload: Any) -> tuple[str | None, str | None]:
+    """The hashes of a live call's input, from exactly what its span records.
 
-
-def live_input_hashes(input: tuple[Any] | None) -> tuple[str, str | None]:
-    """live_input_hash, and the hash of the input as a recording from before binary hashes holds it.
-
-    The second is None when the input has no binary data. A recorded input equal to either is the
-    same input, so an old recording still matches, its binaries compared by length only.
+    Canonical SHA-256 of the serialized value; for a value over the size limit, the marker's sha256 of the
+    whole value, as _source_hash reads a recorded one ((None, None), not verifiable, for a marker without
+    one). The second, for a value that was not cut and holds binary data: its hash as a recording from before
+    binary hashes holds it, so an old recording still matches, its binaries compared by length only.
     """
-    if input is None:
+    if payload is None:
         return ABSENT, None
-    value = to_json_value(input[0])
-    if value is UNDEFINED:
-        return ABSENT, None
-    legacy = legacy_binary_value(value)
-    return canonical_sha256(value), None if legacy is UNDEFINED else canonical_sha256(legacy)
+    if payload.truncated:
+        sha256 = payload.value.get(TRUNCATED_SHA256_KEY) if _is_marker(payload.value) else None
+        return (sha256, None) if isinstance(sha256, str) else (None, None)
+    legacy = legacy_binary_value(payload.value)
+    return canonical_sha256(payload.value), None if legacy is UNDEFINED else canonical_sha256(legacy)
 
 
 class ReplaySession:
@@ -537,7 +534,7 @@ class ReplaySession:
         if self.diverged is not None and parent is not None:
             return self._after_divergence(self.diverged, span, parent, name, kind)
         parent_replay = parent.replay if parent is not None else None
-        live_hash, legacy_hash = live_input_hashes(request.input) if self.capture_content else (None, None)
+        live_hash, legacy_hash = payload_hashes(span.input_payload) if self.capture_content else (None, None)
         source: SourceNode | None = None
         divergence: tuple[str, str] | None = None
         comparison: str | None = None
