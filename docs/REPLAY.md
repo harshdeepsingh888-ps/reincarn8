@@ -99,10 +99,26 @@ An input is taken when the call starts, before the function runs: a
 function that changes its arguments (appends to a messages list, writes into
 a state object) records them as it was called with them, and its replay call
 compares equal. The same holds for a wrapped LLM call whose messages list the
-caller appends to before reading the stream. A served call does not run, so
-it does not make those changes again: a later call that reads them gets
-another input than in the recording (an `input_mismatch`), unless the
-function that makes them is `replay: "rerun"`.
+caller appends to before reading the stream.
+
+A served call does not run, so it does not make those changes again: a
+later call that reads them gets another input than in the recording. You
+see it as an `input_mismatch` on that later call, not on the one that
+made the changes:
+
+```text
+input_mismatch: tool "plain" has another input than the recorded tool "plain" (4c56feb587e52bbe)
+```
+
+To fix it, in this order:
+
+1. A function that only changes in-process state (it calls nothing
+   outside) needs no caching. Give it a kind that always runs in a replay,
+   `function` or `agent`, or do not trace it. Only `llm`, `tool` and
+   `retrieval` calls are served.
+2. Otherwise, mark it `replay: "rerun"` (TypeScript `wrap`/`span`
+   option, Python `replay="rerun"`): it runs again in a replay, makes its
+   changes, and is still matched against its recorded input.
 
 Inputs are equal when the SHA-256 of their canonical JSON is: the value as
 the recorder serializes it (the same conversion of Dates, Maps, cycles and

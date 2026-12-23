@@ -170,7 +170,8 @@ export class RecordingSpan {
    * when not captured, or when the span is never exported or replayed.
    */
   readonly inputPayload: Payload | undefined;
-  private output: { value: unknown } | undefined;
+  /** The setOutput value, serialized when it was set (undefined payload: none recorded). */
+  private output: { payload: Payload | undefined } | undefined;
   private readonly attributes: Record<string, unknown> = {};
   private readonly sdkAttributes: JsonObject = {};
   private model: unknown;
@@ -208,7 +209,7 @@ export class RecordingSpan {
     this.startWallMs = trace.wallAnchorMs + (this.startMonotonicMs - trace.monotonicAnchorMs);
     this.inputPayload =
       request.input !== undefined && tracer.captureContent && (this.exported || trace.recorder !== undefined || trace.replay !== undefined)
-        ? snapshotInput(tracer, request.input.value)
+        ? snapshotPayload(tracer, request.input.value, "input")
         : undefined;
     copyEntries(request.attributes, this.attributes);
     this.context = { trace, span: this };
@@ -272,7 +273,12 @@ export class RecordingSpan {
   }
 
   setOutput(output: unknown): void {
-    this.output = { value: output };
+    // Serialized now, as the input is at the start: a value the caller
+    // mutates after setting it records its set-time state.
+    const { captureContent } = this.tracer.config;
+    this.output = {
+      payload: captureContent && (this.exported || this.recorder !== undefined) ? snapshotPayload(this.tracer, output, "output") : undefined,
+    };
   }
 
   /**
@@ -330,10 +336,15 @@ export class RecordingSpan {
 
     const truncatedFields: string[] = [];
     if (captureContent) {
-      const output = this.output ?? (outcome.ok ? { value: outcome.value } : undefined);
+      const output =
+        this.output !== undefined
+          ? this.output.payload
+          : outcome.ok
+            ? serializePayload(outcome.value, maxPayloadBytes)
+            : undefined;
       for (const [field, payload] of [
         ["input", this.inputPayload],
-        ["output", output === undefined ? undefined : serializePayload(output.value, maxPayloadBytes)],
+        ["output", output],
       ] as const) {
         if (payload !== undefined) {
           span[field] = payload.value;
@@ -427,15 +438,15 @@ function cleanSdkValue(value: JsonValue): JsonValue {
 }
 
 /**
- * A call's input as the span records it, cut to the size limit, taken when
- * the call starts. Never throws: a value that cannot be read is reported and
- * recorded as no input.
+ * A value as the span records it, cut to the size limit, taken now: a call's
+ * input when it starts, a setOutput value when it is set. Never throws: a
+ * value that cannot be read is reported and recorded as none.
  */
-function snapshotInput(tracer: Tracer, value: unknown): Payload | undefined {
+function snapshotPayload(tracer: Tracer, value: unknown, field: "input" | "output"): Payload | undefined {
   try {
     return serializePayload(value, tracer.config.maxPayloadBytes);
   } catch (error) {
-    tracer.report("internal", "Could not serialize a span input; it is recorded without one", error);
+    tracer.report("internal", `Could not serialize a span ${field}; it is recorded without one`, error);
     return undefined;
   }
 }

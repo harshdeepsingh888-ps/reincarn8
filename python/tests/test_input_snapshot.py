@@ -244,3 +244,29 @@ def test_a_recorded_input_is_read_once_when_the_call_starts() -> None:
     r8.flush()
     assert reads_at_call == [1]
     assert value.reads == 1
+
+
+def test_a_value_mutated_after_set_output_records_its_state_when_it_was_set() -> None:
+    r8, _ = make_trace()
+
+    @r8.trace("agent")
+    def agent() -> None:
+        with r8.span("step", kind="tool") as span:
+            result = {"status": "draft"}
+            span.set_output(result)
+            result["status"] = "sent"
+
+    rec = r8.record(agent)
+    assert span_named(rec.cassette, "step")["output"] == {"status": "draft"}
+
+
+def test_a_root_input_mutated_inside_the_trace_records_the_call_time_value() -> None:
+    r8, _ = make_trace()
+    state = {"turns": ["hi"]}
+
+    def agent() -> None:
+        with r8.trace("agent", input=state):
+            state["turns"].append("bye")
+
+    rec = r8.record(agent)
+    assert span_named(rec.cassette, "agent")["input"] == {"turns": ["hi"]}

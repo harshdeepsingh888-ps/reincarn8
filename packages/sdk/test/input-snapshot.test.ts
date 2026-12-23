@@ -254,3 +254,29 @@ test("a span that is never exported does not serialize its input", async () => {
   await sent();
   assert.equal(reads, 1);
 });
+
+test("a value mutated after setOutput records its state when it was set", async () => {
+  const at = keyless();
+  const recorded = await at.record(() =>
+    at.trace("agent", async () => {
+      await at.span("step", { kind: "tool" }, (span) => {
+        const result = { status: "draft" };
+        span.setOutput(result);
+        result.status = "sent";
+        return "ignored";
+      });
+    }),
+  );
+  assert.deepEqual(spanNamed(recorded.cassette.spans, "step").output, { status: "draft" });
+});
+
+test("a root input mutated inside the trace records the call-time value", async () => {
+  const at = keyless();
+  const state: { turns: string[] } = { turns: ["hi"] };
+  const recorded = await at.record(() =>
+    at.trace("agent", { input: state }, () => {
+      state.turns.push("bye");
+    }),
+  );
+  assert.deepEqual(spanNamed(recorded.cassette.spans, "agent").input, { turns: ["hi"] });
+});
