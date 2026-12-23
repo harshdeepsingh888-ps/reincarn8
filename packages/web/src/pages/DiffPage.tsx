@@ -110,18 +110,22 @@ function amount(numbers: DiffNumbers, key: Amount, format: (value: number) => st
 
 function Totals({ diff }: { diff: TraceDiff }) {
   const { totals } = diff.summary;
+  // Tight below sm, so the four columns fit a phone; a change never wraps
+  // inside its value (≈−$0.00002 stays whole).
+  const pad = "px-1.5 text-right sm:px-3";
+  const change = `${pad} whitespace-nowrap`;
   return (
     <table aria-label="Totals" className="text-sm">
       <thead className="text-xs text-gray-500 dark:text-gray-400">
         <tr>
           <td />
-          <th scope="col" className="px-3 text-right font-medium">
+          <th scope="col" className={`${pad} font-medium`}>
             Base
           </th>
-          <th scope="col" className="px-3 text-right font-medium">
+          <th scope="col" className={`${pad} font-medium`}>
             Head
           </th>
-          <th scope="col" className="px-3 text-right font-medium">
+          <th scope="col" className={`${pad} font-medium`}>
             Change
           </th>
         </tr>
@@ -129,27 +133,27 @@ function Totals({ diff }: { diff: TraceDiff }) {
       <tbody className="tabular-nums">
         {TOTALS.map(({ label, key, format }) => (
           <tr key={key}>
-            <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
+            <th scope="row" className="pr-1.5 text-left font-normal sm:pr-3 text-gray-500 dark:text-gray-400">
               {label}
             </th>
-            <td className="px-3 text-right">{amount(totals.base, key, format)}</td>
-            <td className="px-3 text-right">{amount(totals.head, key, format)}</td>
-            <td className="px-3 text-right">{formatDelta(totals.delta[key], format)}</td>
+            <td className={pad}>{amount(totals.base, key, format)}</td>
+            <td className={pad}>{amount(totals.head, key, format)}</td>
+            <td className={change}>{formatDelta(totals.delta[key], format)}</td>
           </tr>
         ))}
         <tr>
-          <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
+          <th scope="row" className="pr-1.5 text-left font-normal sm:pr-3 text-gray-500 dark:text-gray-400">
             Cost
           </th>
-          <td className="px-3 text-right">
+          <td className={pad}>
             <Cost usd={totals.base.costUsd} source={totals.base.costSource} />
             <UnpricedCalls trace={diff.base} compact />
           </td>
-          <td className="px-3 text-right">
+          <td className={pad}>
             <Cost usd={totals.head.costUsd} source={totals.head.costSource} />
             <UnpricedCalls trace={diff.head} compact />
           </td>
-          <td className="px-3 text-right">
+          <td className={change}>
             <CostDelta delta={totals.delta.costUsd} source={totals.delta.costSource} />
           </td>
         </tr>
