@@ -644,13 +644,14 @@ def test_tests_of_the_same_name_get_their_own_cassettes(pytester: pytest.Pyteste
     """Two files with a test of the same name, and two classes with a method of the same name, each record and
     replay their own cassette (they shared one: the second replayed the first's and failed)."""
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
-    pytester.makepyfile(agents=AGENT_MODULE)
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
     test = "def test_happy_path(reincarn8_cassette):\n    reincarn8_cassette(agent({label!r}), reincarn8=r8)\n"
     pytester.makepyfile(
-        test_a="from agents import agent, r8\n\n" + test.format(label="a"),
-        test_b="from agents import agent, r8\n\n" + test.format(label="b"),
+        test_a="from r8_cassette_agent import agent, r8\n\n" + test.format(label="a"),
+        test_b="from r8_cassette_agent import agent, r8\n\n" + test.format(label="b"),
         test_classes=(
-            "from agents import agent, r8\n\n\nclass TestRain:\n    class TestHeavy:\n"
+            "from r8_cassette_agent import agent, r8\n\n\nclass TestRain:\n    class TestHeavy:\n"
             "        def test_run(self, reincarn8_cassette):\n"
             "            reincarn8_cassette(agent('heavy'), reincarn8=r8)\n"
             "\n\nclass TestSun:\n    def test_run(self, reincarn8_cassette):\n"
@@ -674,10 +675,11 @@ def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_fram
     pytester: pytest.Pytester, monkeypatch
 ) -> None:
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
-    pytester.makepyfile(agents=AGENT_MODULE)
+    # A module name nothing installs: an installed `agents` (the OpenAI Agents SDK) would be imported instead.
+    pytester.makepyfile(r8_cassette_agent=AGENT_MODULE)
     pytester.makepyfile(
         test_weather=(
-            "import os\n\nimport pytest\n\nfrom agents import agent, r8\n"
+            "import os\n\nimport pytest\n\nfrom r8_cassette_agent import agent, r8\n"
             "from reincarn8.testing import output_equals\n\n\n"
             "def test_weather(reincarn8_cassette):\n"
             "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n\n\n"
