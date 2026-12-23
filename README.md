@@ -465,7 +465,10 @@ The [Python SDK](python/README.md) records the same spans as the TypeScript SDK,
 clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
-The server and the viewer are Node.js, so a Python agent still needs them running: from source, as in the
+To start without a server or an API key, [Try it offline](python/README.md#try-it-offline) records a small agent and
+replays it as a pytest test in two minutes.
+
+The server and the viewer are Node.js, so a Python agent that sends traces still needs them running: from source, as in the
 [quickstart](#quickstart-the-first-10-minutes) (Node.js and PostgreSQL), or with
 [Docker](#or-the-60-second-path-with-docker).
 
