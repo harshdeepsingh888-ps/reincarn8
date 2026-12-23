@@ -110,6 +110,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- `GET /v1/diff` of a replay that stopped says where and why. A call the replay blocked (`ReplayDivergenceError` or `ReplayBlockedError`) is an `arguments` divergence when its input differs, and its ancestors that failed with the same error are no longer counted as `status` divergences. The recorded spans it never reached are the new state `not_run` (counted in `counts.not_run`), not `removed` path divergences; a blocked call with the recorded input is `not_run` too. (#143)
 - A trace's `status` is its root span's status, so an agent that recovered from a failed tool call is `ok`, while `errorCount` still shows the failure. Until the root arrives, the status is `error` if any span received so far failed. (#1)
 - **The server listens on `127.0.0.1` by default** when run from source. It used to accept connections from the whole network. Set `HOST=0.0.0.0` to get that back. The Docker image sets it already. (#45)
 - Every `/v1` and `/otlp` response has `Cache-Control: no-store`, so browsers and proxies keep no copy of your traces. (#45)
@@ -170,6 +171,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed. The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
 - A replay whose source trace is gone says that it may have been deleted. (#31)
 - Trace detail: on a run that finished with failed spans along the way (all recovered), the jump button is neutral, not red, and reads **Jump to first failed span**; it selects the earliest failed span by start time, then sequence. A failed run keeps **Jump to failure**, and a trace with no failed span shows no jump. The span panel of a failed span the run recovered from shows the tree's amber **↻ recovered** marker beside its Error pill. (#90)
