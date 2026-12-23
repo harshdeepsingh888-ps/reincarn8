@@ -271,6 +271,33 @@ test("inspect fails with exit 1 on a missing file, bad JSON or another format", 
   assert.match(otherRun.stderr, /not a Reincarn8 cassette/);
 });
 
+interface HelpCase {
+  name: string;
+  argv: string[];
+  code: number;
+  help: boolean;
+}
+
+// The cases the Python CLI checks too (python/tests/test_cli.py): which
+// arguments print the help (the same text as --help alone) and exit how.
+const HELP_CASES = JSON.parse(
+  readFileSync(path.resolve("..", "..", "fixtures", "cli-help-cases.json"), "utf8"),
+) as HelpCase[];
+
+for (const each of HELP_CASES) {
+  test(`help, shared case: ${each.name}`, async () => {
+    const help = (await run(["--help"])).stdout;
+    const result = await run(each.argv);
+    assert.equal(result.code, each.code, result.stderr);
+    if (each.help) {
+      assert.equal(result.stdout, help);
+      assert.equal(result.stderr, "");
+    } else {
+      assert.equal(result.stdout, "");
+    }
+  });
+}
+
 interface InspectCase {
   name: string;
   cassette: unknown;

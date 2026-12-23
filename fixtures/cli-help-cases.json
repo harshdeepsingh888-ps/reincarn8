@@ -1,0 +1,11 @@
+[
+  { "name": "--help", "argv": ["--help"], "code": 0, "help": true },
+  { "name": "-h", "argv": ["-h"], "code": 0, "help": true },
+  { "name": "help", "argv": ["help"], "code": 0, "help": true },
+  { "name": "no command: the help, exit 2", "argv": [], "code": 2, "help": true },
+  { "name": "pull --help", "argv": ["pull", "--help"], "code": 0, "help": true },
+  { "name": "inspect -h", "argv": ["inspect", "-h"], "code": 0, "help": true },
+  { "name": "-h after a trace id", "argv": ["pull", "4bf92f3577b34da6a3ce929d0e0e4736", "-h"], "code": 0, "help": true },
+  { "name": "--help after -- is a file name, not the help", "argv": ["inspect", "--", "--help"], "code": 1, "help": false },
+  { "name": "help after a command is an argument, not the help", "argv": ["inspect", "help"], "code": 1, "help": false }
+]

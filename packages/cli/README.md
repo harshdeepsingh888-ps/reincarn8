@@ -39,8 +39,8 @@ npx reincarn8 --version
 ```
 
 - `-o <file>` is short for `--output <file>`.
-- `--help` (or `-h`, or `help`) prints the help. With no command at all, the help is printed and the exit code is
-  `2`.
+- `--help` (or `-h`, or `help`) prints the help, and so does `--help` or `-h` after `pull` or `inspect` (before a
+  `--`, after which it is an argument). With no command at all, the help is printed and the exit code is `2`.
 - `--version` (or `-v`) prints this package's version.
 
 A folder install puts `reincarn8` in `node_modules/.bin`, not on your `PATH`: run it with `npx`, or from an npm

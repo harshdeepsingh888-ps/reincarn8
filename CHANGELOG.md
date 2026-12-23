@@ -3,8 +3,8 @@
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
 `@reincarn8/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Nothing has been published
-yet, so everything is under Unreleased; a release moves its entries into a section of its own (see
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). No release has been
+published (npm holds empty placeholders; see docs/RELEASING.md), so everything is under Unreleased; a release moves its entries into a section of its own (see
 [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md)).
 
 ## [Unreleased]
@@ -228,6 +228,7 @@ If you ran it before the rename:
 #### Changed
 
 - `reincarn8 pull` writes the cassette as it encodes it, about 1 MB at a time, as the Python CLI does, and keeps the response text only until it is parsed: the whole file's text is never held in memory. The bytes are the same as before. A 10,000-span cassette (a 23 MB response) peaked at 172 MB and now at 146 MB. (#147)
+- `reincarn8 pull --help` and `inspect -h` print the help and exit 0, as `--help` does, instead of an "Unknown option" error with exit code 2. A `--help` after `--` is still an argument. Both CLIs run the cases in `fixtures/cli-help-cases.json`. (#148)
 - `reincarn8 inspect` draws at most 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind, as the Python CLI does. It draws with a stack, so a 10,000-deep recording no longer overflows the call stack, and a flat trace no longer takes quadratic time. A cassette whose spans share an id (`span id "<id>" appears twice (spans <i> and <j>)`) or whose parents form a cycle (`… never reaches a root …`) is rejected by `inspect` and `pull`, with exit 1. (#142)
 - `reincarn8 pull` says which server answered an unexpected status: `The server at <url> answered 503: …`. (#142)
 - A failed `cassetteTest`'s first line says its cause, as the Python SDK's does: `cassetteTest "<name>": the replay differs from <file> (input_mismatch at the 2nd llm "chat" call, step 3 of 200)`, or the call the run stopped before, a skipped or new call, or the first failed check and how many more. (#142)
@@ -309,6 +310,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- `python -m reincarn8 pull --help` and `inspect -h` print the help and exit 0, as `--help` does, instead of an "Unknown option" error with exit code 2. A `--help` after `--` is still an argument. (#148)
 - `python -m reincarn8 inspect` draws at most 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind. A 1,500-deep recording printed lines of up to 4,500 characters. A cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`) or never reach a root, because their parents form a cycle, is refused with one line instead of being drawn in part. `fixtures/cli-inspect-cases.json` holds the cases both CLIs print the same. (#142)
 - `python -m reincarn8 pull` says which server answered a 5xx: `The server at <url> answered 500`. (#142)
 - A failed cassette test's first line says its cause, so pytest's one-line summary names it: `the replay did not follow the cassette (input_mismatch at the 2nd llm "chat" call, step 3 of 200):`, or the call the run stopped before, or the first failed `expect` check, cut at 160 characters. (#142)
@@ -325,6 +327,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- The PyPI page's links work: `python/README.md`, PyPI's long description, linked 11 docs as `../docs/…`, which 404 on pypi.org; they now point at the repository on GitHub. A test fails on a relative link or image in any published README (Python, SDK, CLI), on a repository link to a file that does not exist, and on an anchor no heading has. Another checks the sdist holds only the package, `LICENSE`, `README.md`, `pyproject.toml`, `PKG-INFO` and the `.gitignore` hatchling always adds; CI runs it on the sdist it builds. (#148)
 - `python -m reincarn8 pull` writes the cassette as it encodes it, and drops the raw response once parsed: a 10,000-span cassette (a 24 MB response) peaked at 491 MB and now at 204 MB, with the same bytes. (#142)
 - `r8.find_break`'s default candidates and the tool calls an `expect` check counts are found in one pass over the spans, as in the TypeScript SDK. Both walked every span's ancestors: a recording 3,000 levels deep with a tool call at each level took 12.9 s to plan and 5 s to count its tool calls; now 46 ms and 15 ms. (#139)
 - Large runs replay in linear time. A replay that diverges early in a long recording used to sort the missed calls' siblings again for each missed call, quadratic in the steps: 4,000 steps took 3.1 s against 0.56 s fully served, about 20 s at 10,000. Each missed call's position is now computed once per replay, with the same messages in the same order. (#132)
@@ -394,6 +397,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- The CHANGELOG's introduction says no release has been published and npm holds empty placeholders, where it said nothing had been published. (#148)
 - The Python examples: `python-openai-agents` reads the root `.env` as `python-weather-agent` and the CLIs do, and like it defaults to the server on the `.env`'s `PORT` (its `config.py` was an older copy; a test now keeps the two copies identical). Their READMEs say that `python -m pytest` runs the scripts' tests too, name each cassette test, give the weather example's `PORT` default, and say CI tests `python-openai-agents` with its pinned `requirements.txt`. The study agent's cassette is re-recorded with the cache-token attributes the AI SDK adapter now records, so a re-record no longer adds them. (#146)
 - The docs say what the code does, after an audit against master: the SDK README (inputs are serialized when the call starts; a divergence's `path`, `recorded` and `replayed`; the truncation marker's `sha256`), the Pydantic AI guide (a failed OpenAI or Anthropic call replays as the SDK's own error, so a `ModelHTTPError`), the README (the viewer's replay snippet, `GET /v1/pricing`, `REINCARN8_PERF`, the layout), TESTING.md (TypeScript lists at most 20 lines), the API reference (the example response as the server returns it, the cassette and diff routes, `/healthz`, what the exporters retry, two reserved attributes), SELF_HOSTING.md, OTLP.md (br, the 415 for another encoding), the web, basic-agent and python-weather-agent READMEs, VISION.md (retention is built) and a path in a Python docstring. (#145)
 - The quickstart, checked as a new Windows user would follow it: a clone and `cd` block; step 4 states what `npm start` says without any build and with the server built but not the viewer; the `.env` line is shown as text; step 5 points Python users to `examples/python-weather-agent`, and "Python" says the server still needs Node.js or Docker. `examples/python-weather-agent` gives `python -m venv` for a Python without the `py` launcher, and its `config.py` reads the root `.env` as both CLIs do (an inline `# comment` no longer ends up in the API key), checked on `fixtures/cli-dotenv-cases.json`. `docs/SELF_HOSTING.md` gives the PowerShell forms of the no-Docker backup and upgrade commands. (#128)

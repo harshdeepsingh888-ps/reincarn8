@@ -167,10 +167,27 @@ async function inspect(args: string[]): Promise<string> {
   return renderTree(cassette).join("\n");
 }
 
+/**
+ * Whether a command's arguments ask for the help: --help or -h before any
+ * `--` (after it, they are positional arguments, such as a file name).
+ */
+function asksForHelp(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === "--") {
+      return false;
+    }
+    if (arg === "--help" || arg === "-h") {
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    if (command === undefined || command === "--help" || command === "-h" || command === "help") {
+    const commandHelp = (command === "pull" || command === "inspect") && asksForHelp(rest);
+    if (command === undefined || command === "--help" || command === "-h" || command === "help" || commandHelp) {
       process.stdout.write(HELP);
       return command === undefined ? USAGE : OK;
     }
