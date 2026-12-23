@@ -371,10 +371,35 @@ def _report_divergence(divergence: Divergence) -> dict[str, Any]:
     return entry
 
 
+#: What a report says it is, first in its JSON: the replay-tests Action also reads reports without them.
+REPORT_FORMAT = "reincarn8.cassette-report"
+REPORT_VERSION = 1
+#: Divergences a report lists, at its top level and in its replay; divergenceCount beside each gives the total. A run
+#: that diverges early in a long recording misses every later call, about 0.5 KB each in the report.
+MAX_REPORTED_DIVERGENCES = 50
+
+
+def _bounded(fields: dict[str, Any]) -> dict[str, Any]:
+    """The fields with `divergences` cut to MAX_REPORTED_DIVERGENCES and `divergenceCount` after it."""
+    if not isinstance(fields.get("divergences"), list):
+        return fields
+    bounded: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key == "divergences":
+            bounded[key] = value[:MAX_REPORTED_DIVERGENCES]
+            bounded["divergenceCount"] = len(value)
+        else:
+            bounded[key] = value
+    return bounded
+
+
 def _write_report(name: str, report: dict[str, Any]) -> None:
     directory = os.environ.get("REINCARN8_REPORT_DIR")
     if not directory:
         return
+    report = _bounded({"format": REPORT_FORMAT, "version": REPORT_VERSION, **report})
+    if isinstance(report.get("replay"), dict):
+        report["replay"] = _bounded(report["replay"])
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
     # cassette_file_name's rule, as for cassettes: names that differ only in replaced characters, or in the case of

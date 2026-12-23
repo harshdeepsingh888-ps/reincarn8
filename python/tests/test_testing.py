@@ -492,7 +492,8 @@ def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> N
 
 
 def build_chatty(r8, state: dict) -> object:
-    """Ten turns of an llm call and a tool call. From turn state["edit"] on, the system prompt is edited."""
+    """Ten turns (or state["turns"]) of an llm call and a tool call. From turn state["edit"] on, the system prompt is
+    edited."""
 
     @r8.span(kind="llm")
     def chat(messages: list) -> dict:
@@ -505,7 +506,7 @@ def build_chatty(r8, state: dict) -> object:
     @r8.trace("agent")
     def agent() -> str:
         messages = [{"role": "system", "content": "You are a helper"}, {"role": "user", "content": "Umbrella?"}]
-        for turn in range(10):
+        for turn in range(state.get("turns", 10)):
             if turn == state.get("edit"):
                 messages[0] = {"role": "system", "content": "You are a careful helper"}
             reply = chat(messages)
@@ -558,6 +559,35 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     replayed = report["replay"]["divergences"][0]
     assert (replayed["path"], replayed["recorded"]) == ("[0][0].content", '"You are a helper"')
     assert report["failure"] == f"input_mismatch: {cause}"
+
+
+def test_a_report_says_what_it_is_and_lists_at_most_50_divergences_with_their_count(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r8, _ = make_trace()
+    state: dict = {"turns": 40}  # 80 calls
+    path = tmp_path / "long.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all", name="recorded")
+    recorded = json.loads((reports / "recorded.json").read_text("utf-8"))
+    assert list(recorded)[:2] == ["format", "version"]
+    assert (recorded["format"], recorded["version"]) == ("reincarn8.cassette-report", 1)
+    assert (recorded["divergences"], recorded["divergenceCount"]) == ([], 0)
+
+    state["edit"] = 0
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none", name="diverged")
+    report = json.loads((reports / "diverged.json").read_text("utf-8"))
+    total = len(raised.value.result.divergences)
+    assert total == 80  # the changed call, then the 79 the run never made
+    for fields in (report, report["replay"]):
+        assert len(fields["divergences"]) == 50 and fields["divergenceCount"] == total
+        keys = list(fields)
+        assert keys[keys.index("divergences") + 1] == "divergenceCount"
+    assert report["divergences"][0]["kind"] == "input_mismatch"
+    # Only the report is cut: the result, its JSON and the failures keep every divergence.
+    assert len(raised.value.result.to_json()["divergences"]) == len(raised.value.failures) == total
 
 
 def test_skipped_calls_keep_their_own_lines_and_the_cap_applies_after_folding(tmp_path) -> None:
