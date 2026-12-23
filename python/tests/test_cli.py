@@ -430,12 +430,25 @@ def test_the_tree_is_drawn_as_the_recursive_version_drew_it(seed: int) -> None:
     assert _cli.render_tree(cassette) == old_render_tree(cassette), f"seed {seed}"
 
 
-def test_inspect_ends_when_spans_share_an_id(run, tmp_path: Path) -> None:
-    # B has A's id and A as its parent, so it is its own child: each id's children are drawn once.
+def test_the_tree_ends_when_spans_share_an_id() -> None:
+    # read_cassette rejects a shared id (see fixtures/cli-inspect-cases.json); render_tree is safe on its own: B has
+    # A's id and A as its parent, so it is its own child, and each id's children are drawn once.
     spans = [cli_span(1, None, "a", "agent"), cli_span(1, ROOT, "b", "tool")]
-    (tmp_path / "dup.json").write_text(json.dumps({**CASSETTE, "spans": spans}), encoding="utf-8")
-    result = run("inspect", "dup.json")
-    assert result.code == 0 and result.stdout.splitlines()[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+    assert _cli.render_tree({**CASSETTE, "spans": spans})[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+
+
+INSPECT_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-inspect-cases.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", INSPECT_CASES, ids=[case["name"] for case in INSPECT_CASES])
+def test_inspect_prints_what_the_shared_cases_say(run, tmp_path: Path, case: dict[str, Any]) -> None:
+    # Both CLIs check these cases (packages/cli/test reads the same file): the tree, its depth cap, and the
+    # sentences for spans that share an id or never reach a root.
+    (tmp_path / "cassette.json").write_text(json.dumps(case["cassette"]), encoding="utf-8")
+    result = run("inspect", "cassette.json")
+    assert (result.code, result.stdout, result.stderr) == (
+        case["code"], case.get("stdout", ""), case.get("stderr", "")
+    )
 
 
 @pytest.mark.parametrize(("depth", "kinds"), [(2000, ("agent", "function")), (5000, ("function",))],
@@ -453,4 +466,6 @@ def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple
     lines = result.stdout.splitlines()
     assert result.code == 0 and len(lines) == depth + 1
     last = depth - 1
-    assert lines[-1] == " " * (3 * last) + f"`- {kinds[last % len(kinds)]}  level{last}  ok"
+    # Past MAX_DRAWN_DEPTH (32) levels, a line keeps 32 levels of drawing and says its depth.
+    assert lines[-1] == " " * 96 + f"`- [depth {last}] {kinds[last % len(kinds)]}  level{last}  ok"
+    assert max(len(line) for line in lines) < 140

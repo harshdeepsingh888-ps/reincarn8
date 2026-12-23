@@ -239,7 +239,39 @@ def read_cassette(value: Any) -> dict[str, Any] | str:
     for index, span in enumerate(spans):
         if not isinstance(span, dict) or not all(isinstance(span.get(key), str) for key in ("spanId", "name", "kind")):
             return f"span {index} has no spanId, name or kind"
-    return value
+    return _tree_problem(spans) or value
+
+
+#: Ids a "never reaches a root" sentence lists before "and N more".
+MAX_LISTED_IDS = 3
+
+
+def _tree_problem(spans: list[dict[str, Any]]) -> str | None:
+    """A sentence when the spans cannot be drawn as a tree: an id two spans share (named by the 1-based positions of
+    its first two spans), or spans whose parent chain never reaches a root, because the parents form a cycle."""
+    first: dict[str, int] = {}
+    for position, span in enumerate(spans, 1):
+        seen = first.setdefault(span["spanId"], position)
+        if seen != position:
+            return f"span id {js_stringify(span['spanId'], None)} appears twice (spans {seen} and {position})"
+    children: dict[str | None, list[str]] = {}
+    for span in spans:
+        parent = span.get("parentSpanId")
+        children.setdefault(parent if isinstance(parent, str) and parent in first else None, []).append(span["spanId"])
+    reached: set[str] = set()
+    stack = list(children.get(None, []))
+    while stack:
+        span_id = stack.pop()
+        reached.add(span_id)
+        stack.extend(children.get(span_id, []))
+    stranded = [span["spanId"] for span in spans if span["spanId"] not in reached]
+    if not stranded:
+        return None
+    listed = ", ".join(js_stringify(span_id, None) for span_id in stranded[:MAX_LISTED_IDS])
+    more = f" and {len(stranded) - MAX_LISTED_IDS} more" if len(stranded) > MAX_LISTED_IDS else ""
+    if len(stranded) == 1:
+        return f"1 span never reaches a root (its parent chain is a cycle): {listed}"
+    return f"{len(stranded)} spans never reach a root (their parents form a cycle): {listed}{more}"
 
 
 def slug(text: Any) -> str:
@@ -283,23 +315,32 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
     ]
 
     # Depth first, in order, with a stack: a deep recording would exceed Python's recursion limit. Each span id's
-    # children are drawn once, so spans that share an id cannot draw each other forever.
+    # children are drawn once, so spans that share an id cannot draw each other forever (read_cassette rejects
+    # them; this keeps render_tree safe on its own). The drawing stops at MAX_DRAWN_DEPTH levels: a deeper span
+    # keeps that much of its prefix and says its depth instead.
     roots = children.get(None, [])
     expanded: set[str] = set()
-    stack = [(root, "", index == len(roots) - 1) for index, root in reversed(list(enumerate(roots)))]
+    stack = [(root, "", index == len(roots) - 1, 0) for index, root in reversed(list(enumerate(roots)))]
     while stack:
-        span, prefix, last = stack.pop()
+        span, prefix, last, depth = stack.pop()
         model = span.get("model")
         shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
+        shown_depth = f"[depth {depth}] " if depth > MAX_DRAWN_DEPTH else ""
         lines.append(
-            f"{prefix}{'`- ' if last else '|- '}{span['kind']}  {span['name']}{shown_model}  "
+            f"{prefix}{'`- ' if last else '|- '}{shown_depth}{span['kind']}  {span['name']}{shown_model}  "
             f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
         )
         kids = [] if span["spanId"] in expanded else children.get(span["spanId"], [])
         expanded.add(span["spanId"])
-        below = f"{prefix}{'   ' if last else '|  '}"
-        stack.extend((child, below, index == len(kids) - 1) for index, child in reversed(list(enumerate(kids))))
+        below = f"{prefix}{'   ' if last else '|  '}"[: 3 * MAX_DRAWN_DEPTH]
+        stack.extend(
+            (child, below, index == len(kids) - 1, depth + 1) for index, child in reversed(list(enumerate(kids)))
+        )
     return lines
+
+
+#: The levels inspect draws; a deeper span is drawn at this indentation, with "[depth N] " (roots are depth 0).
+MAX_DRAWN_DEPTH = 32
 
 
 # -- arguments, as Node's parseArgs reads them (strict) ------------------------------------------------------------
