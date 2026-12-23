@@ -3,10 +3,14 @@
 A port of packages/sdk/src/exporter.ts: a bounded queue, flushed when a
 batch fills or after flush_interval, one request at a time; gzip above
 16 KiB; retries with backoff that honours Retry-After; a 401 stops all
-sending; a 413 splits the batch. When the queue is full, the oldest queued
-span makes room. At interpreter exit each batch is tried once, and a server
-that cannot be reached gets the rest of the queue dropped, so a down server
-never holds the process open. Nothing here raises into the caller.
+sending; a 413 splits the batch. When the queue is full (max_queue_size spans,
+or max_queue_bytes of their JSON), the oldest queued spans make room. When a
+batch has used up its retries, the rest of that send is dropped without being
+tried, and the next send tries a single request before it retries again: a
+server that cannot be reached holds a flush for one batch's retries plus one
+request, not one batch's retries per batch. At interpreter exit each batch is tried once, and
+a server that cannot be reached gets the rest of the queue dropped, so a down
+server never holds the process open. Nothing here raises into the caller.
 """
 
 from __future__ import annotations
@@ -98,6 +102,8 @@ class ExporterConfig:
     max_batch_size: int
     max_batch_bytes: int
     flush_interval: float
+    #: The most bytes of span JSON the queue holds; the oldest spans make room. The newest span is always queued.
+    max_queue_bytes: int = 2**53 - 1
 
 
 class _Queued:
@@ -125,6 +131,15 @@ class Exporter:
         self._sleep = sleep or self._wait
         self._jitter = jitter
         self._queue: deque[_Queued] = deque()
+        #: The UTF-8 bytes of the queued spans' JSON.
+        self._queued_bytes = 0
+        #: Set during a drain once a batch has used up its retries: the problem, then how many spans that batch had
+        #: and how many more of the drain were dropped without being tried.
+        self._gave_up: str | None = None
+        self._gave_up_counts = [0, 0]
+        self._gave_up_attempts = MAX_ATTEMPTS
+        #: Set when a send gave up, cleared by any answer from the server: until then, a batch gets one attempt.
+        self._unreachable = False
         self._cond = threading.Condition()
         self._exported = 0
         self._dropped = 0
@@ -158,16 +173,21 @@ class Exporter:
                 self._dropped += 1
                 return
             report_full = False
-            if len(self._queue) >= self._config.max_queue_size:
-                # The newest spans are the likeliest to matter (the run that just
-                # failed), so the oldest queued one makes room.
-                self._queue.popleft()
+            queued = _Queued(json)
+            # The newest spans are the likeliest to matter (the run that just
+            # failed), so the oldest queued ones make room.
+            while self._queue and (
+                len(self._queue) >= self._config.max_queue_size
+                or self._queued_bytes + queued.bytes > self._config.max_queue_bytes
+            ):
+                self._queued_bytes -= self._queue.popleft().bytes
                 self._dropped += 1
                 self._settled += 1
                 # Once per episode: until the queue has emptied again.
-                report_full = not self._full_reported
+                report_full = report_full or not self._full_reported
                 self._full_reported = True
-            self._queue.append(_Queued(json))
+            self._queue.append(queued)
+            self._queued_bytes += queued.bytes
             self._accepted += 1
             if self._due is None:
                 self._due = time.monotonic() + self._config.flush_interval
@@ -176,8 +196,8 @@ class Exporter:
         if report_full:
             self._report(
                 "queue_full",
-                f"The span queue is full ({self._config.max_queue_size} spans): the oldest queued spans "
-                "are dropped to make room. stats().dropped_spans counts them",
+                f"The span queue is full ({self._config.max_queue_size} spans or {self._config.max_queue_bytes} "
+                "bytes): the oldest queued spans are dropped to make room. stats().dropped_spans counts them",
             )
 
     def flush(self, timeout: float | None = None) -> bool:
@@ -273,18 +293,39 @@ class Exporter:
                 if batch and size + added > self._config.max_batch_bytes:
                     break
                 size += added
-                batch.append(self._queue.popleft())
+                taken = self._queue.popleft()
+                self._queued_bytes -= taken.bytes
+                batch.append(taken)
             if not self._queue:
                 self._full_reported = False
             return batch
 
     def _drain(self, remaining: int) -> None:
-        while remaining > 0 and not self._unauthorized:
-            batch = self._take_batch(min(remaining, self._config.max_batch_size))
-            if not batch:
-                return
-            remaining -= len(batch)
-            self._export(batch)
+        self._gave_up = None
+        self._gave_up_counts = [0, 0]
+        try:
+            while remaining > 0 and not self._unauthorized:
+                batch = self._take_batch(min(remaining, self._config.max_batch_size))
+                if not batch:
+                    return
+                remaining -= len(batch)
+                self._export(batch)
+        finally:
+            if self._gave_up is not None:
+                failed, skipped = self._gave_up_counts
+                attempts = self._gave_up_attempts
+                tried = (
+                    f"after {attempts} attempts"
+                    if attempts > 1
+                    else "in one attempt, as the send before it also failed"
+                )
+                more = f"; the {skipped} more span(s) of this send were dropped without being tried" if skipped else ""
+                self._report(
+                    "export_failed",
+                    f"Could not send {failed} span(s) to {self._config.endpoint} {tried} ({self._gave_up}); they "
+                    f"were dropped{more}. The next send tries one request before it retries again",
+                )
+                self._gave_up = None
 
     def _settle(self, exported: int = 0, dropped: int = 0) -> None:
         with self._cond:
@@ -297,7 +338,15 @@ class Exporter:
         if self._unauthorized:
             self._settle(dropped=len(batch))
             return
-        kind, detail = self._send(batch)
+        if self._gave_up is not None:
+            # An earlier batch of this send used up its retries: the server is down or not answering.
+            self._gave_up_counts[1] += len(batch)
+            self._settle(dropped=len(batch))
+            return
+        attempts = 1 if self._unreachable else MAX_ATTEMPTS
+        kind, detail = self._send(batch, attempts)
+        if kind != "failed":
+            self._unreachable = False  # the server answered
         if kind == "ok":
             self._settle(exported=len(batch))
         elif kind == "too_large":
@@ -317,6 +366,7 @@ class Exporter:
                 self._unauthorized = True
                 lost = len(self._queue)
                 self._queue.clear()
+                self._queued_bytes = 0
                 self._full_reported = False
             self._settle(dropped=len(batch) + lost)
             self._report(
@@ -334,6 +384,7 @@ class Exporter:
             with self._cond:
                 lost = len(self._queue)
                 self._queue.clear()
+                self._queued_bytes = 0
                 self._full_reported = False
             count = len(batch) + lost
             self._settle(dropped=count)
@@ -343,18 +394,18 @@ class Exporter:
                 f"the {count} span(s) still queued were dropped",
             )
         else:
+            # Reported once, at the end of the drain, with the spans it then skips.
             self._settle(dropped=len(batch))
-            self._report(
-                "export_failed",
-                f"Could not send {len(batch)} span(s) to {self._config.endpoint} after "
-                f"{MAX_ATTEMPTS} attempts ({detail}); they were dropped",
-            )
+            self._gave_up = detail
+            self._gave_up_counts[0] += len(batch)
+            self._gave_up_attempts = attempts
+            self._unreachable = True
 
     def _backoff(self, attempt: int) -> float:
         exponential = BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1)
         return min(MAX_RETRY_DELAY_SECONDS, exponential / 2 + self._jitter() * (exponential / 2))
 
-    def _send(self, batch: list[_Queued]) -> tuple[str, str]:
+    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> tuple[str, str]:
         text = _BODY_PREFIX + ",".join(span.json for span in batch) + _BODY_SUFFIX
         body = text.encode("utf-8")
         headers = {
@@ -388,10 +439,10 @@ class Exporter:
                     if isinstance(error, TimeoutError)
                     else f"{type(error).__name__}: {error}"
                 )
-            if attempt >= MAX_ATTEMPTS or self._exiting:
+            if attempt >= attempts or self._exiting:
                 return "failed", problem
             self._sleep(retry_after if retry_after is not None else self._backoff(attempt))
             attempt += 1
             # The exit hook ran during the wait: one last try, then give up.
             if self._exiting:
-                attempt = MAX_ATTEMPTS
+                attempt = attempts
