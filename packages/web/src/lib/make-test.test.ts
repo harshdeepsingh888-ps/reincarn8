@@ -6,17 +6,7 @@ import { exampleOutline, outlineSpan } from "../test/spans";
 // The helpers' source, to check the generated imports against its exports.
 import testingSource from "../../../sdk/src/testing.ts?raw";
 import { pythonReplaySnippet } from "./replay";
-import {
-  cliBaseUrl,
-  failedStep,
-  makeTest,
-  outputCheck,
-  pythonLiteral,
-  sdkBaseUrl,
-  slug,
-  testAvailability,
-  toolNames,
-} from "./make-test";
+import { cliBaseUrl, failedStep, makeTest, outputCheck, sdkBaseUrl, slug, testAvailability, toolNames } from "./make-test";
 
 /**
  * The generated test files are never run here, so each is held to what can
@@ -114,15 +104,15 @@ test("slug: the CLI's file names", () => {
   expect(slug(`${"a".repeat(59)} b`)).toBe("a".repeat(59));
 });
 
-test("pythonLiteral: JSON values as Python", () => {
-  expect(pythonLiteral({ a: [1, true, false, null, "x\"\n"], "k\"": 2.5 })).toBe('{"a": [1, True, False, None, "x\\"\\n"], "k\\"": 2.5}');
-});
-
-test("outputCheck: a text's first line, a small JSON value, else nothing", () => {
+test("outputCheck: the first line of a text the run returned, else nothing", () => {
   expect(outputCheck("\n  Yes, take an umbrella.  \nMore")).toEqual({ kind: "contains", text: "Yes, take an umbrella." });
-  expect(outputCheck("x".repeat(100))).toEqual({ kind: "contains", text: "x".repeat(60) });
-  expect(outputCheck({ answer: "yes" })).toEqual({ kind: "equals", value: { answer: "yes" } });
-  expect(outputCheck({ big: "x".repeat(500) })).toBeNull();
+  expect(outputCheck("x".repeat(100), {})).toEqual({ kind: "contains", text: "x".repeat(60) });
+  // Set with setOutput / set_output: not what run returns, which the checks see.
+  expect(outputCheck("Yes, take an umbrella.", { "reincarn8.output.source": "set_output" })).toBeNull();
+  // Never an equals check of a value: it can hold what changes every run (a trace id).
+  expect(outputCheck({ answer: "yes" })).toBeNull();
+  expect(outputCheck(["yes"])).toBeNull();
+  expect(outputCheck(42)).toBeNull();
   expect(outputCheck(undefined)).toBeNull();
   expect(outputCheck(null)).toBeNull();
   expect(outputCheck("   ")).toBeNull();
@@ -165,7 +155,10 @@ describe("makeTest", () => {
 
   test("the command writes the cassette where the test reads it", () => {
     const made = makeTest({ traceId: "ab".repeat(16), name: "Weather Agent", tools: [], output: null });
-    expect(made.typescript.command).toBe(`npx reincarn8 pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`);
+    // From a clone of Reincarn8: the packages are not on npm yet.
+    expect(made.typescript.command).toBe(
+      `node <reincarn8>/packages/cli/bin/reincarn8.js pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`,
+    );
     expect(made.typescript.code).toContain('cassette: "test/cassettes/weather-agent-abababab.cassette.json",');
     // The pytest fixture reads tests/cassettes/<test name>.json.
     expect(made.python.command).toBe(`python -m reincarn8 pull ${"ab".repeat(16)} -o tests/cassettes/test_weather_agent_abababab.json`);
@@ -173,15 +166,29 @@ describe("makeTest", () => {
     // The trace id in every name: a second test from the same agent overwrites nothing.
     expect(made.python.fileName).toBe("tests/test_weather_agent_abababab.py");
     expect(made.typescript.fileName).toBe("test/weather-agent-abababab.cassette.test.ts");
-    // Nothing to import when there is nothing to check.
+    // Nothing to import from reincarn8.testing when there is nothing to check; Reincarn8 always.
     expect(made.python.code).not.toContain("from reincarn8.testing import");
+    expect(made.python.code).toContain("from reincarn8 import Reincarn8\n");
     expect(made.typescript.code).toContain('import { cassetteTest } from "@reincarn8/sdk/testing";');
   });
 
-  test("a JSON output is checked with outputEquals", () => {
-    const made = makeTest({ traceId: "ab".repeat(16), name: "x", tools: ["lookup"], output: { kind: "equals", value: { ok: true, n: null } } });
-    expect(made.typescript.code).toContain('outputEquals({"ok":true,"n":null}),');
-    expect(made.python.code).toContain('output_equals({"ok": True, "n": None}),');
-    expect(made.python.code).toContain("from reincarn8.testing import output_equals, tool_called");
+  test("without an output check, the TypeScript test compares the recorded output, and both say how to add one", () => {
+    const made = makeTest({ traceId: "ab".repeat(16), name: "x", tools: ["lookup"], output: null });
+    expect(made.typescript.code).toContain("    compareOutput: true,\n");
+    expect(made.typescript.code).toContain("// Add a check of what it returns: satisfies(");
+    expect(made.typescript.code).not.toMatch(/outputEquals|outputMatches/);
+    expect(made.python.code).toContain("# Nothing checks the output yet: satisfies(");
+    expect(made.python.code).toContain("from reincarn8.testing import tool_called\n");
+    expect(made.python.code).not.toMatch(/output_equals|output_matches/);
+  });
+
+  test("the Python test makes a Reincarn8 that sends nothing, and passes it to the fixture", () => {
+    const made = makeTest({ traceId: "ab".repeat(16), name: "x", tools: [], output: null });
+    expect(made.python.code).toContain("    r8 = Reincarn8(enabled=False)  # no key, nothing sent\n");
+    expect(made.python.code).toContain("        lambda: run_agent(r8),\n        reincarn8=r8,\n");
+    expect(made.python.code).toContain("pass r8 to your agent");
+    // With an output check, the exact compare is left to it.
+    const checked = makeTest({ traceId: "ab".repeat(16), name: "x", tools: [], output: { kind: "contains", text: "hi" } });
+    expect(checked.typescript.code).not.toContain("compareOutput");
   });
 });

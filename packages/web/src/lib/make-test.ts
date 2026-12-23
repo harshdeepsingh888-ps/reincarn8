@@ -1,4 +1,4 @@
-import type { JsonValue, SpanOutlineNode, TraceOutline } from "../api/types";
+import type { JsonObject, JsonValue, SpanOutlineNode, TraceOutline } from "../api/types";
 import { SERVED_KINDS } from "./replay";
 import { compareSpans } from "./tree";
 
@@ -138,60 +138,37 @@ export function quote(text: string): string {
   return JSON.stringify(text).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 }
 
-/** A TypeScript literal for a JSON value. */
-export function typescriptLiteral(value: JsonValue): string {
-  return JSON.stringify(value).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-}
-
-/** A Python literal for a JSON value: strings as JSON escapes them, which Python reads the same. */
-export function pythonLiteral(value: JsonValue): string {
-  if (value === null) {
-    return "None";
-  }
-  if (value === true) {
-    return "True";
-  }
-  if (value === false) {
-    return "False";
-  }
-  if (typeof value === "number") {
-    return JSON.stringify(value);
-  }
-  if (typeof value === "string") {
-    return quote(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(pythonLiteral).join(", ")}]`;
-  }
-  return `{${Object.entries(value)
-    .map(([key, item]) => `${quote(key)}: ${pythonLiteral(item)}`)
-    .join(", ")}}`;
-}
-
-/** The longest output shown whole in an outputEquals check; larger ones get no output check. */
-const MAX_EQUALS_JSON = 400;
 /** The excerpt of a text output that the test looks for. */
 const EXCERPT_LENGTH = 60;
+/** Set by the SDKs when the root span's output came from setOutput / set_output, not the return value. */
+const OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source";
 
 /**
  * The output check for the generated test, from the root span's recorded
- * output: a text output's first line (up to EXCERPT_LENGTH characters) as
- * a contains check, a small JSON output as an equals check, nothing else.
- * Offline, the model's answers are served, so the output only changes
- * when the agent's own code does.
+ * output. The test's checks see what `run` returns, so there is one only
+ * when the recorded output is that value: a text the function returned
+ * (not one set with setOutput), its first line (up to EXCERPT_LENGTH
+ * characters) as a contains check. Never an equals check of a whole value:
+ * a returned object can hold what changes every run (a trace id, a time),
+ * and the TypeScript test compares the root span's recorded output anyway
+ * (compareOutput). Offline, the model's answers are served, so the output
+ * only changes when the agent's own code does.
  */
-export type OutputCheck = { kind: "contains"; text: string } | { kind: "equals"; value: JsonValue } | null;
+export type OutputCheck = { kind: "contains"; text: string } | null;
 
-export function outputCheck(output: JsonValue | undefined): OutputCheck {
-  if (output === undefined || output === null) {
+export function outputCheck(output: JsonValue | undefined, attributes?: JsonObject): OutputCheck {
+  if (typeof output !== "string" || attributes?.[OUTPUT_SOURCE_ATTRIBUTE] === "set_output") {
     return null;
   }
-  if (typeof output === "string") {
-    const text = (output.split(/\r?\n/).find((line) => line.trim() !== "") ?? "").trim().slice(0, EXCERPT_LENGTH);
-    return text === "" ? null : { kind: "contains", text };
-  }
-  return JSON.stringify(output).length <= MAX_EQUALS_JSON ? { kind: "equals", value: output } : null;
+  const text = (output.split(/\r?\n/).find((line) => line.trim() !== "") ?? "").trim().slice(0, EXCERPT_LENGTH);
+  return text === "" ? null : { kind: "contains", text };
 }
+
+/**
+ * Where the CLI is while the packages are not on npm: in a clone of
+ * Reincarn8, built once. The pull commands name it with this placeholder.
+ */
+export const CLONE_PLACEHOLDER = "<reincarn8>";
 
 export interface TestFile {
   /** The command that writes the cassette where the test reads it. */
@@ -232,14 +209,12 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   const title = `${name} (trace ${short})`;
 
   const tsChecks = [
-    ...(output === null
-      ? []
-      : [output.kind === "contains" ? `outputMatches(${quote(output.text)})` : `outputEquals(${typescriptLiteral(output.value)})`]),
+    ...(output === null ? [] : [`outputMatches(${quote(output.text)})`]),
     ...tools.map((tool) => `toolCalled(${quote(tool)})`),
   ];
-  const tsImports = ["cassetteTest", ...(output === null ? [] : [output.kind === "contains" ? "outputMatches" : "outputEquals"]), ...(tools.length > 0 ? ["toolCalled"] : [])];
+  const tsImports = ["cassetteTest", ...(output === null ? [] : ["outputMatches"]), ...(tools.length > 0 ? ["toolCalled"] : [])];
   const typescript: TestFile = {
-    command: `npx reincarn8 pull ${traceId} -o ${tsCassette}`,
+    command: `node ${CLONE_PLACEHOLDER}/packages/cli/bin/reincarn8.js pull ${traceId} -o ${tsCassette}`,
     cassettePath: tsCassette,
     fileName: `test/${base}-${short}.cassette.test.ts`,
     code: [
@@ -258,9 +233,18 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
       `    cassette: ${quote(tsCassette)},`,
       "    // TODO: call it as the recorded run did, with the same input.",
       "    run: () => runAgent(r8),",
+      ...(output === null
+        ? [
+            "    // What the run recorded as its output (its return value, or what it set with",
+            "    // setOutput) must come out the same in the replay.",
+            "    compareOutput: true,",
+          ]
+        : []),
       "    expect: [",
       ...tsChecks.map((check) => `      ${check},`),
-      "      // Add your own: satisfies(\"the answer is right\", ({ value }) => /* your check */ true),",
+      output === null
+        ? "      // Add a check of what it returns: satisfies(\"the answer is right\", ({ value }) => /* your check */ true),"
+        : "      // Add your own: satisfies(\"the answer is right\", ({ value }) => /* your check */ true),",
       "    ],",
       "  });",
       "});",
@@ -269,30 +253,34 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   };
 
   const pyChecks = [
-    ...(output === null
-      ? []
-      : [output.kind === "contains" ? `output_matches(${quote(output.text)})` : `output_equals(${pythonLiteral(output.value)})`]),
+    ...(output === null ? [] : [`output_matches(${quote(output.text)})`]),
     ...tools.map((tool) => `tool_called(${quote(tool)})`),
   ];
-  const pyImports = [...(output === null ? [] : [output.kind === "contains" ? "output_matches" : "output_equals"]), ...(tools.length > 0 ? ["tool_called"] : [])];
+  const pyImports = [...(output === null ? [] : ["output_matches"]), ...(tools.length > 0 ? ["tool_called"] : [])];
   const python: TestFile = {
     command: `python -m reincarn8 pull ${traceId} -o ${pyCassette}`,
     cassettePath: pyCassette,
     fileName: `tests/${pyTest}.py`,
     code: [
-      ...(pyImports.length > 0 ? [`from reincarn8.testing import ${pyImports.join(", ")}`, ""] : []),
+      "from reincarn8 import Reincarn8",
+      ...(pyImports.length > 0 ? [`from reincarn8.testing import ${pyImports.join(", ")}`] : []),
+      "",
       "# TODO: import your agent's entry point.",
       "from agent import run_agent",
       "",
       "",
       `def ${pyTest}(reincarn8_cassette):`,
       `    """Replays trace ${traceId} offline."""`,
+      "    r8 = Reincarn8(enabled=False)  # no key, nothing sent",
       "    reincarn8_cassette(",
-      "        # TODO: call it as the recorded run did, with the same input.",
-      "        lambda: run_agent(),",
+      "        # TODO: call it as the recorded run did, with the same input, and pass r8 to your agent.",
+      "        lambda: run_agent(r8),",
+      "        reincarn8=r8,",
       "        expect=[",
       ...pyChecks.map((check) => `            ${check},`),
-      '            # Add your own: satisfies("the answer is right", lambda run: True),',
+      output === null
+        ? '            # Nothing checks the output yet: satisfies("the answer is right", lambda run: True),'
+        : '            # Add your own: satisfies("the answer is right", lambda run: True),',
       "        ],",
       "    )",
       "",

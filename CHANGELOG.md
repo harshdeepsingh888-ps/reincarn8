@@ -106,6 +106,7 @@ If you ran it before the rename:
 - A first run without the terminal: when the database has never had an API key (not even a revoked one), the server makes one for the project `default` once it listens and prints it once, with a link (`/connect#key=…`) that opens the UI already connected. Servers starting at once make one key between them; restarts print nothing; `REINCARN8_FIRST_KEY=off` turns it off. The web UI saves a `#key=` link's key as the Connect form does and removes it from the address bar. `basic-agent` now prints the trace's viewer link before the command that fetches the JSON, and the Python examples print theirs before the replay command. `npm run keys:create` still makes more keys. (#53)
 - The `turn_limit` signal also flags a Claude Agent SDK run that stopped at its turn limit: a failed span whose `claude_agent.result_subtype` attribute (set by `traceClaudeAgent` and `trace_claude_agent`) is `error_max_turns`, read from the attribute rather than the error's text, in the trace and in its outline. (#64)
 - Cost estimates for Gemini: list prices for the Gemini API (`gemini`) and Vertex AI (`vertex_ai`) text models, from Google's own pricing pages, with the 200K-token long-context prices on every token of a longer request. OpenTelemetry's `gcp.gemini` and `gcp.vertex_ai` provider names match them. The price table's `tableDate` is now the latest check of any entry. See docs/COSTS.md. (#98, #100)
+- `GET /v1/traces/{traceId}/spans/{spanId}` explains an estimated cost: `costBreakdown` gives the price entry matched, the tier, the long-context threshold applied, the entry's `source` and `verifiedOn`, and one line per part of the usage (`tokens × usdPerMillion`). It is worked out when the span is read, from the same prices the server estimates with, and sent only when they give exactly the stored `costUsd`; otherwise `costBreakdown` is `null` with `costBreakdownNote: "prices_changed"`. Only that endpoint has it. Also documented in COSTS.md's Limits: OTLP from Google's google-genai instrumentation leaves thinking tokens out of output, so a thinking model's estimate is low. (#102)
 
 #### Changed
 
@@ -152,6 +153,7 @@ If you ran it before the rename:
 - The span tree marks each LLM call the trace's cost leaves out with a muted "no $", its reason on hover and in the row's accessible name, and clicking the header's "· 3 of 27 LLM calls unpriced" selects the first of them in tree order. (#26)
 - On the diff page, each side's cost total says how many LLM calls it leaves out ("≈$0.42 · 2 unpriced", the reason on hover), and a replay's saving adds "The totals leave out 3 LLM calls with no price (2 in base, 1 in head)." (#28)
 - **Make this a test** on the trace page and on the diff page's head trace: a panel with the `pull` command that writes the trace into your repository as a cassette, and a test file for TypeScript (`cassetteTest`) and Python (the pytest fixture) that replays it offline and checks its outcome. The command writes the cassette where the test reads it. For a failed run the panel explains the loop instead: fix, replay from the failed step, make the test from that replay. Traces the server can't give as a cassette (OTLP, or no root yet) get the button disabled, with the reason as its tooltip. The testing helpers gain outcome checks for this: `expect` with `outputEquals`, `outputMatches`, `toolCalled`, `toolNotCalled` and `satisfies` in TypeScript, and the same in Python (`expect=` with `output_equals` and the rest). With `expect`, the exact output check is off; divergences still fail. See [docs/TESTING.md](docs/TESTING.md#turn-a-failed-run-into-a-test). (#56)
+- **How this was estimated** under an estimated cost in the span panel: one line per part of the usage (tokens × the price table's own rate = dollars: uncached input, cache reads, cache writes by lifetime, output), the total as stored, the price entry the span matched, the prices applied (standard, a tier or speed, long-context prices and their threshold), and the entry's source, linked only when it is an http(s) URL, with the date it was checked. When the server's prices no longer give the stored estimate, the panel says the prices have changed instead. See docs/COSTS.md. (#102)
 
 #### Changed
 
@@ -161,6 +163,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- **Make this a test** makes tests that pass. Its output check now applies only to text the run returned: `outputMatches` of the first line, and never `outputEquals` of a whole value, which can hold a trace id that changes every run. A run whose output was set with `setOutput` gets `compareOutput: true` in TypeScript and a `satisfies` stub instead. The Python test makes a `Reincarn8(enabled=False)` and passes it to the fixture: before, pytest failed with "cassette_test needs a Reincarn8". The pull command runs the CLI from a clone of Reincarn8 (`node <reincarn8>/packages/cli/bin/reincarn8.js pull`), and the dialog says how to get the CLI and the Python package while they are not on npm or PyPI. (#104)
 - Connect no longer blames CORS when the served viewer is pointed at another server; it says the CSP blocks it. (#4)
 - The replay dialog no longer shows "$0" when a served step recorded no cost. (#6)
 - The replay dialog's code snippet fits without a horizontal scroll. (#6)
@@ -222,6 +225,8 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A CommonJS project that loads the SDK from both an ESM script (`.mts`) and its CommonJS code no longer records and replays nothing. The two builds now share one recorder (on `globalThis`), so a replay started from one serves the calls a client wrapped by the other made; before, they were neither recorded nor served, with no warning. Two different SDK versions in one process print one warning. (#106)
+- `cassetteTest` no longer hides an error the run threw. When the replay also diverged, the test said only what the run did not call and to record the cassette again. Now the failure starts with `the run threw TypeError: client is undefined` (also the report's `failure`), the error is the `CassetteTestError`'s `cause`, the divergences it led to follow, and there is no advice to record again. A divergence the replay raised is reported as before. (#103)
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)
 - An OpenAI stream split with `tee()` lost its span. (#3)
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
@@ -285,6 +290,7 @@ If you ran it before the rename:
 - `cassette_test` reports carry `status` (`passed`, `failed` or `recorded`), `calls`, `divergences` and `failure`, as `cassetteTest`'s do: the `replay-tests` Action listed every Python report as unreadable. A replay with no cassette writes a failed report too. (#86)
 - `cassette_test` reports carry `durationMs`, so the `replay-tests` Action's summary shows their duration; and a replay that raises before it has a result (an unreadable cassette, or a `ReplaySetupError`) writes a `failed` report before the error is raised. (#87)
 - A span error also takes its HTTP status from an error's `code` (an int from 100 to 599) when `status_code` and `status` hold none, as google-genai's `APIError` and urllib's `HTTPError` keep it, so their replayed errors carry the status a retry policy reads. (#96)
+- `cassette_test`, `acassette_test` and the `reincarn8_cassette` fixture: when the run raised its own error and the replay diverged, the `CassetteMismatch` listed only the divergences, with no cause, so the real error (such as a `TypeError` in the agent) never showed. The message now starts with `the run threw <Type>: <message>`, then `replaying <file>, it led to:` and the divergences, with no re-record advice; it is raised `from` the error, and the report's `failure` is that first line. As in TypeScript. (#107)
 
 ### Examples and docs
 

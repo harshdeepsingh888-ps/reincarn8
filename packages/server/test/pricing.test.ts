@@ -9,6 +9,7 @@ import {
   REPLAY_MODE_ATTRIBUTE,
   SERVICE_TIER_ATTRIBUTE,
   SPEED_ATTRIBUTE,
+  breakdownSpanCost,
   computeCost,
   createCostEstimator,
   createPriceIndex,
@@ -16,6 +17,8 @@ import {
   explainSpanCost,
   normalizeProvider,
   pricingTier,
+  roundCost,
+  type CostLine,
   type TokenUsage,
 } from "../src/modules/pricing/estimate";
 import {
@@ -478,7 +481,10 @@ function escape(text: string): string {
 
 // Cache writes by lifetime
 
-const [ANTHROPIC_SPLIT, OPENAI_SPLIT] = CACHE_WRITE_SPLITS as [{ short: string; long: string }, { short: string; long: string }];
+const [ANTHROPIC_SPLIT, OPENAI_SPLIT] = CACHE_WRITE_SPLITS as readonly [
+  (typeof CACHE_WRITE_SPLITS)[number],
+  (typeof CACHE_WRITE_SPLITS)[number],
+];
 
 test("split writes: each part pays its own price when they add up to the cache-write total", () => {
   const sonnet = entry("anthropic", "claude-sonnet-4-5");
@@ -929,4 +935,121 @@ test("the estimator stores the note next to a missing estimate, and never next t
   assert.deepEqual([unknown?.costUsd, unknown?.costSource, unknown?.costNote], [null, null, "unknown_model"]);
   assert.deepEqual([reported?.costUsd, reported?.costSource, reported?.costNote], [0.5, "reported", null]);
   assert.deepEqual([tool?.costUsd, tool?.costNote], [null, null]);
+});
+
+// Breakdowns: how an estimate is made up
+
+test("breakdown: a Gemini prompt over 200,000 tokens, every line at the long-context prices", () => {
+  const index = createPriceIndex(BUILT_IN_PRICES.models);
+  const span = llmSpan(
+    { provider: "gcp.gemini", model: "gemini-3.1-pro-preview", inputTokens: 250_000, outputTokens: 2_000 },
+    { [CACHE_READ_ATTRIBUTE]: 50_000 },
+  );
+  assert.deepEqual(breakdownSpanCost(index, span), {
+    costUsd: 0.856,
+    provider: "gemini",
+    model: "gemini-3.1-pro-preview",
+    tier: null,
+    longContextFromInputTokens: 200_001,
+    source: "https://ai.google.dev/gemini-api/docs/pricing",
+    verifiedOn: "2026-12-23",
+    lines: [
+      { part: "input", lifetime: null, tokens: 200_000, usdPerMillion: 4, usd: 0.8 },
+      { part: "cache_read", lifetime: null, tokens: 50_000, usdPerMillion: 0.4, usd: 0.02 },
+      { part: "output", lifetime: null, tokens: 2_000, usdPerMillion: 18, usd: 0.036 },
+    ],
+  });
+  // Under the threshold: the standard prices, and no long-context threshold named.
+  const short = breakdownSpanCost(index, { ...span, inputTokens: 200_000 });
+  assert.equal(short?.longContextFromInputTokens, null);
+  assert.deepEqual(short?.lines.map((line) => line.usdPerMillion), [2, 0.2, 12]);
+});
+
+test("breakdown: Anthropic cache writes by lifetime, one line each, and one line when the split is not usable", () => {
+  const index = createPriceIndex(BUILT_IN_PRICES.models);
+  const [split] = CACHE_WRITE_SPLITS;
+  assert.ok(split);
+  const attributes = { [CACHE_READ_ATTRIBUTE]: 100, [CACHE_CREATION_ATTRIBUTE]: 600, [split.short]: 200, [split.long]: 400 };
+  const span = llmSpan({ provider: "anthropic", model: "claude-sonnet-4-6", inputTokens: 1000, outputTokens: 200 }, attributes);
+  const breakdown = breakdownSpanCost(index, span);
+  // 300 × $3 + 100 × $0.30 + 200 × $3.75 + 400 × $6 + 200 × $15, per million.
+  assert.equal(breakdown?.costUsd, 0.00708);
+  assert.deepEqual(
+    breakdown?.lines.map((line) => [line.part, line.lifetime, line.tokens, line.usdPerMillion]),
+    [
+      ["input", null, 300, 3],
+      ["cache_read", null, 100, 0.3],
+      ["cache_write", "5m", 200, 3.75],
+      ["cache_write", "1h", 400, 6],
+      ["output", null, 200, 15],
+    ],
+  );
+  assert.deepEqual([breakdown?.tier, breakdown?.longContextFromInputTokens], [null, null]);
+
+  // Parts that do not add up to the writes: every write at the 1-hour price, on one unlabelled line.
+  const unsplit = breakdownSpanCost(index, { ...span, attributes: { ...attributes, [split.long]: 100 } });
+  assert.deepEqual(
+    unsplit?.lines.filter((line) => line.part === "cache_write").map((line) => [line.lifetime, line.tokens, line.usdPerMillion]),
+    [[null, 600, 6]],
+  );
+
+  // An entry without a short-lived price: the split is not honoured, so one line too.
+  const noShort = createPriceIndex([{ provider: "anthropic", model: "claude-x", input: 3, output: 15, cacheWrite: 6 }]);
+  const lines = breakdownSpanCost(noShort, { ...span, model: "claude-x", attributes: { ...attributes, [CACHE_READ_ATTRIBUTE]: 0 } })?.lines;
+  assert.deepEqual(
+    lines?.filter((line) => line.part === "cache_write").map((line) => [line.lifetime, line.tokens]),
+    [[null, 600]],
+  );
+});
+
+test("breakdown: the tier applied, and the entry's source as a prices file gives it", () => {
+  const index = createPriceIndex(BUILT_IN_PRICES.models);
+  const fast = breakdownSpanCost(
+    index,
+    llmSpan({ provider: "anthropic", model: "claude-opus-5-5", inputTokens: 1000, outputTokens: 100 }, { [SPEED_ATTRIBUTE]: "fast" }),
+  );
+  assert.deepEqual([fast?.tier, fast?.lines.map((line) => line.usdPerMillion)], ["fast", [8, 40]]);
+  const priority = breakdownSpanCost(
+    index,
+    llmSpan({ provider: "openai", model: "gpt-6.2-sol", inputTokens: 300_000, outputTokens: 100 }, { [SERVICE_TIER_ATTRIBUTE]: "priority" }),
+  );
+  assert.deepEqual([priority?.tier, priority?.longContextFromInputTokens], ["priority", 272_001]);
+
+  const overridden = createPriceIndex([{ provider: "openai", model: "gpt-4o", input: 2, output: 8 }]);
+  const own = breakdownSpanCost(overridden, llmSpan({ model: "gpt-4o" }));
+  assert.deepEqual([own?.source, own?.verifiedOn, own?.costUsd], [null, null, 0.000644]);
+});
+
+test("breakdown: none where there is no estimate", () => {
+  const index = createPriceIndex(BUILT_IN_PRICES.models);
+  assert.equal(breakdownSpanCost(index, llmSpan({ costUsd: 0.5, costSource: "reported" })), null);
+  assert.equal(breakdownSpanCost(index, llmSpan({ kind: "tool" })), null);
+  assert.equal(breakdownSpanCost(index, llmSpan({ model: "gpt-9" })), null);
+  assert.equal(breakdownSpanCost(index, llmSpan({ outputTokens: null })), null);
+  assert.equal(breakdownSpanCost(index, llmSpan({}, { [REPLAY_MODE_ATTRIBUTE]: "cached" })), null);
+});
+
+test("breakdown: for every built-in entry, the lines give the estimate, rounded once", () => {
+  const index = createPriceIndex(BUILT_IN_PRICES.models);
+  const exact = (lines: readonly CostLine[]) => lines.reduce((sum, line) => sum + line.tokens * line.usdPerMillion, 0);
+  let checked = 0;
+  for (const entry of BUILT_IN_PRICES.models) {
+    for (const [input, read, output] of [
+      [166, 0, 39],
+      [123_457, 20_001, 3_333],
+      [300_000, 100_000, 7],
+    ] as const) {
+      const attributes: JsonObject = entry.cacheRead === undefined ? {} : { [CACHE_READ_ATTRIBUTE]: read };
+      const span = llmSpan({ provider: entry.provider, model: entry.model, inputTokens: input, outputTokens: output }, attributes);
+      const estimate = explainSpanCost(index, span).costUsd;
+      const breakdown = breakdownSpanCost(index, span);
+      assert.equal(breakdown?.costUsd ?? null, estimate, `${entry.provider}/${entry.model} ${input}`);
+      if (breakdown === null) {
+        continue;
+      }
+      assert.equal(roundCost(exact(breakdown.lines)), breakdown.costUsd, `${entry.provider}/${entry.model} ${input}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > BUILT_IN_PRICES.models.length, `only ${checked} breakdowns`);
 });

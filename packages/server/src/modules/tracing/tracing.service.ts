@@ -1,5 +1,5 @@
 import { pool } from "../../config/db";
-import type { CostEstimator } from "../pricing/estimate";
+import { breakdownSpanCost, type CostEstimator, type PriceIndex } from "../pricing/estimate";
 import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
 import { diffTraces } from "./diff";
@@ -14,6 +14,7 @@ import type {
   ProjectId,
   SpanDetail,
   SpanId,
+  StoredSpan,
   TraceDetail,
   TraceDiff,
   TraceId,
@@ -29,6 +30,11 @@ export interface TracingServiceDeps {
    * Absent or null: spans keep the costs they report.
    */
   estimateCosts?: CostEstimator | null;
+  /**
+   * The prices estimateCosts uses (loadPricing builds both), to explain
+   * stored estimates on the span endpoint. Absent or null: no breakdown.
+   */
+  priceIndex?: PriceIndex | null;
 }
 
 const defaultDeps: TracingServiceDeps = {
@@ -166,5 +172,25 @@ export async function getSpan(
     return null;
   }
 
-  return { ...span, durationMs: Date.parse(span.endTime) - Date.parse(span.startTime) };
+  return { ...span, durationMs: Date.parse(span.endTime) - Date.parse(span.startTime), ...costBreakdown(span, deps) };
+}
+
+/**
+ * How a stored estimate was made, from the prices the server has now: only
+ * when they give exactly the stored costUsd (both rounded by roundCost),
+ * since an estimate is never redone when the prices change (docs/COSTS.md).
+ * Nothing for a reported cost or a span without one.
+ */
+function costBreakdown(
+  span: StoredSpan,
+  deps: TracingServiceDeps,
+): Pick<SpanDetail, "costBreakdown" | "costBreakdownNote"> {
+  const index = deps.priceIndex ?? null;
+  if (index === null || span.costSource !== "estimated" || span.costUsd === null) {
+    return {};
+  }
+  const breakdown = breakdownSpanCost(index, { ...span, costUsd: null, costSource: null });
+  return breakdown !== null && breakdown.costUsd === span.costUsd
+    ? { costBreakdown: breakdown }
+    : { costBreakdown: null, costBreakdownNote: "prices_changed" };
 }
