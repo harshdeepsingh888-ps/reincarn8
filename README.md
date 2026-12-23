@@ -186,29 +186,13 @@ call failed, but the retry succeeded and the agent answered. Its 4 steps
 come back as children of `weather-agent`, in the order they ran, with the
 token counts of both LLM calls.
 
-### Vercel AI SDK
+### Frameworks
 
-An [AI SDK](https://ai-sdk.dev) agent is traced by a middleware on its
-model and a wrapper around its tools:
-
-```ts
-import { reincarn8Middleware, traceTools } from "@reincarn8/sdk";
-import { generateText, wrapLanguageModel } from "ai";
-
-const model = wrapLanguageModel({ model: yourModel, middleware: reincarn8Middleware() });
-const result = await r8.trace("agent", () =>
-  generateText({ model, tools: traceTools({ weather }), prompt: "Umbrella in Oslo?" }),
-);
-```
-
-Every model call is an `llm` span and every tool execution a `tool`
-span, with `generateText` and `streamText` alike. Both replay from any
-step. Details, and what is not supported, are in
-[docs/AI_SDK.md](docs/AI_SDK.md).
-
-[Mastra](https://mastra.ai) agents record and replay the same way, through
-a wrapped model and `traceToolExecute`, or send their traces over OTLP
-with no code: see [docs/MASTRA.md](docs/MASTRA.md).
+The Vercel AI SDK, the OpenAI Agents SDK, LangChain.js and Mastra are
+recorded and replayed through a wrapped client or a model middleware,
+plus a helper for their tools. The Claude Agent SDK is traced but can't be replayed. Which helper
+each one takes, its limits and the versions checked are in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Open the trace viewer
 
@@ -422,21 +406,9 @@ pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=
 [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
 with its function tool traced.
 
-[CrewAI](https://www.crewai.com) agents record and replay through `wrap_crewai_llm` and
-`trace_crewai_tools`, or export CrewAI's own traces over OTLP: see [docs/CREWAI.md](docs/CREWAI.md).
-
-[Agno](https://www.agno.com) agents record and replay with their model clients wrapped
-by `wrap_openai` or `wrap_anthropic` and `agno_tool_hook()` in their `tool_hooks`: see
-[docs/AGNO.md](docs/AGNO.md).
-
-Pydantic AI agents record and replay with a wrapped client passed to their provider
-(`AnthropicProvider(anthropic_client=...)`, `OpenAIProvider(openai_client=...)`) and
-`trace_pydantic_ai_tools()` in their `capabilities`, or export Pydantic AI's own traces over OTLP: see
-[docs/PYDANTIC_AI.md](docs/PYDANTIC_AI.md).
-
-[Google ADK](https://google.github.io/adk-docs/) agents record and replay on `OpenAILlm` or
-`AnthropicLlm` with a client wrapped by `wrap_openai` or `wrap_anthropic`, and with their function
-tools wrapped by `trace_adk_tools`, or export ADK's own traces over OTLP: see [docs/ADK.md](docs/ADK.md).
+LangChain and LangGraph, CrewAI, Agno, Pydantic AI, Google ADK and the Claude Agent SDK
+have Python helpers too. Which helper each one takes, its limits and the versions checked are in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 Each example's README gives the commands for PowerShell and bash.
 
@@ -686,7 +658,7 @@ it delegates to the right package.
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
 | `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
 | `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
-| `docs/` | The vision, the ingestion contract, replay, testing, the AI SDK, releasing, and screenshots |
+| `docs/` | The vision, the ingestion contract, replay, testing, the integrations and their guides, releasing, and screenshots |
 
 The server source is under `packages/server/src/`.
 
