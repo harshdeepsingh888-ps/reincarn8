@@ -460,6 +460,12 @@ const answer = await r8.trace("ask", async () => {
   graph run fails with the `ReplayBlockedError`.
 - **In a replay**, the traced function must get the same input as the recording (the same question):
   only what happens after the replay point may differ.
+- **Replay errors are not retried.** They are marked so LangChain.js does not retry them
+  (`@langchain/core` 1.3.0 or newer). With an older `@langchain/core`, set `maxRetries: 0` on
+  `ChatAnthropic` and give the client its own retries,
+  `createClient: (options) => wrapAnthropic(new Anthropic({ ...options, maxRetries: 2 }), { reincarn8: r8 })`.
+  Otherwise LangChain retries a replay error with backoff, so a diverging replay takes minutes and ends
+  with a misleading error.
 - **Checkpointers are not recorded.** A replay runs the graph again against the checkpointer you give
   it: with a persistent one and the same `thread_id`, it starts from that thread's latest checkpoint,
   not the recorded one, and writes new checkpoints. Replay with a `new MemorySaver()` or a fresh
