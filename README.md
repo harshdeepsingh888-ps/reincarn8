@@ -520,6 +520,10 @@ pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=
 Then follow the [SDK's quickstart](packages/sdk/README.md#quickstart) or the
 [Python quick start](python/README.md#quick-start).
 
+To start without a server or an API key, the TypeScript SDK's [Try it offline](packages/sdk/README.md#try-it-offline)
+records a small agent and replays it as a `node:test` test in two minutes, as
+[Python's](python/README.md#try-it-offline) does with pytest.
+
 ## Self-hosting
 
 One container serves the API and the UI, beside PostgreSQL 16:

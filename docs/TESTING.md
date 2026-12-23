@@ -309,6 +309,11 @@ not in CI. See [REPLAY.md](REPLAY.md).
   run prints nothing, so a `REINCARN8_RECORD` left set in a shell shows on
   every run. An invalid `--reincarn8-record` value is a usage error before
   any test runs.
+- In TypeScript, the first time a process records a cassette, `cassetteTest`
+  writes the same line to stderr: `reincarn8: recording cassettes (missing,
+  from REINCARN8_RECORD)`, or `(all, from the record option)` for a test's own
+  `record`. A replay prints nothing. Both SDKs build the line with one shared
+  builder (`recordingHeader` / `recording_header`, in fixtures/contract).
 - In Python, `record_mode(env=None)` reads `REINCARN8_RECORD` (from
   `os.environ` by default), and `RECORD_MODES` is `("none", "missing", "all")`.
   Any other value raises `ValueError`.
