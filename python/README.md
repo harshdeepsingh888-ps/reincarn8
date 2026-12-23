@@ -392,6 +392,49 @@ answer = ask("Umbrella in Oslo?", thread_id="t1")
   `tool_call_id`; a recording, a full replay, and a replay from a step with a refused and an allowed tool. CI does not
   install LangChain; `tests/test_readme.py` checks the example above with stand-ins for it.
 
+## LlamaIndex
+
+A [LlamaIndex](https://developers.llamaindex.ai/python/framework/) workflow agent (`FunctionAgent`, `ReActAgent`,
+`AgentWorkflow`) records and replays like any other: give its LLM a wrapped client, and trace its tools with
+`trace_llama_index_tools`.
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from llama_index.llms.openai import OpenAI as LlamaOpenAI
+from openai import AsyncOpenAI
+
+from reincarn8 import trace_llama_index_tools, wrap_openai
+
+
+def get_weather(city: str) -> str:
+    """The current weather in a city."""
+    return "14°C, light rain"
+
+
+agent = FunctionAgent(
+    tools=trace_llama_index_tools([get_weather], reincarn8=r8),
+    llm=LlamaOpenAI(model="gpt-4.1", async_openai_client=wrap_openai(AsyncOpenAI(), reincarn8=r8)),
+)
+
+
+@r8.trace("ask")
+async def ask(question: str) -> str:
+    return str(await agent.run(user_msg=question))
+
+
+print(await ask("Do I need an umbrella in Oslo?"))
+```
+
+- **Models:** `llama_index.llms.openai`'s `OpenAI` and `OpenAIResponses` take your wrapped clients as
+  `async_openai_client=` (what the agents use) and `openai_client=`; leave `reuse_client` at `True`. The Anthropic LLM
+  takes no client: `trace_llama_index_llm(Anthropic(...), reincarn8=r8)` wraps the ones it builds, in place.
+- **Tools:** the functions are traced, not the tools, so LlamaIndex builds each `ToolOutput` itself, served or not. A
+  `FunctionTool`, an agent or an `AgentWorkflow` is traced in place. The workflow `Context` a tool takes is left out of
+  the recorded input, a tool error is served as the same error, and `AgentWorkflow`'s `handoff` is never traced.
+- **A served tool does not write to the `Context`.** To run one that does, replay from its span.
+
+The details (Anthropic, retries, OTLP) are in [docs/LLAMA_INDEX.md](../docs/LLAMA_INDEX.md).
+
 ## Claude Agent SDK
 
 A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-python) run (`claude-agent-sdk`) is recorded from

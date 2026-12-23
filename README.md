@@ -450,8 +450,8 @@ It isn't on PyPI yet, so install it from this repository: see
 [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
 with its function tool traced.
 
-LangChain and LangGraph, CrewAI, Agno, Pydantic AI, Google ADK and the Claude Agent SDK
-have Python helpers too. Which helper each one takes, its limits and the versions checked are in
+LangChain and LangGraph, CrewAI, Agno, Pydantic AI, Google ADK, LlamaIndex and the Claude Agent
+SDK have Python helpers too. Which helper each one takes, its limits and the versions checked are in
 [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 Each example's README gives the commands for PowerShell and bash.
