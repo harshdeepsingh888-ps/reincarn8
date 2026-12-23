@@ -193,16 +193,16 @@ def test_recorded_errors_are_raised_again() -> None:
     def agent() -> str:
         try:
             flaky()
-        except TimeoutError:
-            return "timeout"
-        except RecordedCallError as error:
-            return f"replayed {type(error).__name__}"
+        except TimeoutError as error:
+            # A built-in is caught by its class in a replay too, as a RecordedCallError named after it.
+            replayed = isinstance(error, RecordedCallError)
+            return f"replayed {type(error).__name__}: {error}" if replayed else f"timeout: {error}"
         return "no error"
 
     rec = r8.record(agent)
-    assert rec.outcome.value == "timeout"
+    assert rec.outcome.value == "timeout: upstream timed out"
     result = r8.replay(agent, cassette=rec.cassette)
-    assert result.outcome.value == "replayed TimeoutError"
+    assert result.outcome.value == "replayed TimeoutError: upstream timed out"
 
 
 async def test_async_replay_and_record() -> None:
