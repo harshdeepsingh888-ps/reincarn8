@@ -107,13 +107,19 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
 - **Exporting:**
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
+  - once a batch has used up its 3 attempts (no answer, a network error or a 5xx), the rest of that send is dropped
+    without being tried, with one `export_failed` report, so a server that cannot be reached holds `r8.flush()`
+    for one batch's retries (about 33 s), not one per batch. Spans queued after it are tried again;
+  - when the queue holds `max_queue_size` spans or `max_queue_bytes` bytes of their JSON, the oldest spans are
+    dropped to make room (reported once as `queue_full`);
   - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s;
   - `r8.stats()` returns `Stats(queued_spans, exported_spans, dropped_spans)`: spans waiting to be sent, accepted by
     the server, and given up on.
 
 Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
-`max_queue_size`, `max_batch_size`, `max_batch_bytes`, `flush_interval` (seconds), `logger` (a callable given a
+`max_queue_size` (default 10,000 spans), `max_queue_bytes` (default 64 MiB), `max_batch_size`, `max_batch_bytes`,
+`flush_interval` (seconds), `logger` (a callable given a
 `Problem(type, message, error)` for each problem inside the SDK; by default each type is logged once, as a warning,
 to the `reincarn8` logger), `transport`.
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
