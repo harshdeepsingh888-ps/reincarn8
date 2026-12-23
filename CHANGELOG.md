@@ -121,6 +121,7 @@ If you ran it before the rename:
 - Span input, output and attributes may nest at most 128 levels, and a span may have at most 256 attributes; past either limit `/v1/spans` answers 400 naming the field, and OTLP rejects only that span. (#9, #12)
 - Every setting (`REINCARN8_PRICES_FILE`, `REINCARN8_ESTIMATE_COSTS`, `PORT`, `INGEST_MAX_BODY_BYTES`) is checked before `MIGRATE_ON_START` runs. A bad value prints one line, `Reincarn8 did not start: …`, and exits 1. (#17)
 - OTLP spans from `@traceloop/instrumentation-anthropic` 0.23.0–0.27.0 get `inputTokens` = `gen_ai.usage.input_tokens` + cache read + cache write, since that package reports Anthropic's count without the cache. (#20)
+- The server turns PostgreSQL's JIT off for its own connections. Its queries are short, and compiling the trace list's query took 350-400 ms per request for large traces. (#123)
 
 #### Fixed
 

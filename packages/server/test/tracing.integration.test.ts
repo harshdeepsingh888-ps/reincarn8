@@ -9,6 +9,7 @@ import { after, before, describe, test } from "node:test";
 import { Pool } from "pg";
 
 import { createApp } from "../src/app";
+import { applyConnectionSettings } from "../src/config/connection-settings";
 import { MIGRATIONS_DIR, runMigrations } from "../src/config/migrate";
 import { generateApiKey } from "../src/modules/auth/api-keys";
 import { createApiKeysRepository, type ApiKeysRepository } from "../src/modules/auth/api-keys.repo";
@@ -89,6 +90,8 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
   before(async () => {
     await runMigrations(TEST_DATABASE_URL);
     pool = new Pool({ connectionString: TEST_DATABASE_URL, max: 12 });
+    // As the server's own pool, so the timings below are the server's.
+    applyConnectionSettings(pool);
     tracing = createTracingRepository(pool);
     apiKeys = createApiKeysRepository(pool);
   });
@@ -1721,6 +1724,59 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       console.log(message);
       assert.ok(list < listBoundMs, message);
       assert.ok(ingest < ingestBoundMs, message);
+    });
+
+    // Only with REINCARN8_PERF=1: the ingest alone is 100,000 spans.
+    test("50 traces of 2,000 spans, every LLM call unpriced: a list page reads in under 300 ms (REINCARN8_PERF=1)", { skip: strictPerf ? false : "set REINCARN8_PERF=1 to run" }, async (t) => {
+      const projectId = await newProject();
+      const TRACES = 50;
+      const SPANS = 2000;
+      // Each trace: an agent with the sum of its 500 model calls, each under
+      // a step of its own, among other steps. No cost anywhere: every call
+      // is unpriced, so covered is worked out for every trace.
+      const traceSpans = (traceId: TraceId) =>
+        Array.from({ length: SPANS }, (_, index) => {
+          const isLlm = index % 4 === 1;
+          return {
+            traceId,
+            spanId: `f${index.toString(16).padStart(15, "0")}`,
+            parentSpanId:
+              index === 0 ? null : isLlm ? `f${(index - 1).toString(16).padStart(15, "0")}` : `f${"0".repeat(15)}`,
+            name: index === 0 ? "agent" : isLlm ? "chat" : `step-${index}`,
+            kind: index === 0 ? "agent" : isLlm ? "llm" : "function",
+            status: "ok",
+            startTime: at(index),
+            endTime: at(3000 + index),
+            ...(index === 0 ? { inputTokens: 500 * 50, outputTokens: 500 * 10 } : isLlm ? { inputTokens: 50, outputTokens: 10 } : {}),
+          };
+        });
+      for (let trace = 0; trace < TRACES; trace += 1) {
+        const spans = traceSpans(newTraceId());
+        for (let first = 0; first < SPANS; first += 1000) {
+          await tracing.ingestSpans(projectId, validated(spans.slice(first, first + 1000)));
+        }
+      }
+      await pool.query("ANALYZE spans");
+      await pool.query("ANALYZE traces");
+
+      const listPage = () => listTraces(projectId, { limit: 50, after: null, filter: NO_TRACE_FILTER }, { repository: tracing });
+      await listPage();
+      const timings: number[] = [];
+      for (let run = 0; run < 5; run += 1) {
+        const started = performance.now();
+        const page = await listPage();
+        timings.push(performance.now() - started);
+        assert.equal(page.traces.length, TRACES);
+        for (const trace of page.traces) {
+          assert.deepEqual([trace.llmSpanCount, trace.unpricedLlmSpanCount], [500, 500]);
+          assert.deepEqual([trace.inputTokens, trace.outputTokens], [500 * 50, 500 * 10]);
+        }
+      }
+      const median = [...timings].sort((a, b) => a - b)[2] ?? Infinity;
+      const message = `list page of 50 traces of 2,000 spans, every call unpriced (median of 5): ${median.toFixed(1)} ms against 300 ms`;
+      t.diagnostic(message);
+      console.log(message);
+      assert.ok(median < 300, message);
     });
   });
 });

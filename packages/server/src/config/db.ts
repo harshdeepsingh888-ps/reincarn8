@@ -1,5 +1,7 @@
 import { Pool } from "pg";
 
+import { applyConnectionSettings } from "./connection-settings";
+
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
@@ -15,6 +17,7 @@ pool.on("error", (error) => {
 pool.on("connect", (client) => {
   client.on("error", () => undefined);
 });
+applyConnectionSettings(pool);
 
 export async function checkDatabaseConnection(): Promise<void> {
   await pool.query("SELECT 1");

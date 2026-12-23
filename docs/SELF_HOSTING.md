@@ -96,7 +96,7 @@ first API key as above. Run it under a process manager (systemd, pm2, a service)
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?` |
+| `DATABASE_URL` | none (required) | PostgreSQL connection string. Percent-encode special characters in the password, such as `@ : / ?`. The server turns JIT off for its own connections (`SET jit = off` on each new one): its queries are short, and compiling them costs more than it saves. A connection where that fails, behind a pooler that refuses it say, still works with the database's default |
 | `PORT` | `4000` | The port the server listens on: inside the container with Docker (the compose file publishes it as `REINCARN8_PORT`), or on this machine without it |
 | `HOST` | `0.0.0.0` in the image; `127.0.0.1` when run from source | The address the server listens on. Inside a container it has to be `0.0.0.0`; the compose file then publishes the port on `127.0.0.1` only. **Outside a container, `0.0.0.0` exposes the server to your network**, over plain HTTP |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |

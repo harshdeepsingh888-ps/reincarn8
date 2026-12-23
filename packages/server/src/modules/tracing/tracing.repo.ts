@@ -307,16 +307,23 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  * below): the trace totals count its tokens, but its call's cost is the
  * one below it, so it is priced. "Below it" is worked out once per trace,
  * walking up: covered holds every ancestor of a span with usage, each step
- * a primary-key lookup, and UNION ends a cycle. It is read only for a span
- * that is otherwise unpriced, so a trace with none never works it out.
+ * a primary-key lookup, and UNION ends a cycle.
  *
- * Each trace's LLM spans are read through the spans primary key, which
- * also passes over its other spans. Measured on a list page of 50, before
- * covered: about 10 ms more for traces of 50 spans, about 130 ms more for
- * traces of 2,000 spans, a quarter of them LLM calls. A partial index on
- * LLM spans would cut the second to about 40 ms; it is left out until that
- * matters. With covered, where every LLM call is unpriced (an unknown
- * model, say): a page of 50 traces of 50 spans in about 34 ms.
+ * covered depends only on t, so `NOT IN` reads it as a hashed SubPlan:
+ * built once per trace, and only when an otherwise unpriced span asks, so
+ * a trace with none never works it out. (`NOT EXISTS ... WHERE span_id =`
+ * scanned all of covered for every span: quadratic.) NOT IN is safe here
+ * because neither side can be NULL: the seed and the step both keep only
+ * a parent_span_id that is not NULL, and span_id is in the primary key.
+ *
+ * Each trace's spans are read through the spans primary key. Measured on
+ * a list page of 50 traces, PostgreSQL 16, with the server's jit = off
+ * (config/connection-settings.ts): traces of 2,000 spans, 500 of them LLM
+ * calls, about 24 ms when they are priced (22.6 ms without the unpriced
+ * rule) and about 105 ms when every one is unpriced (an unknown model,
+ * say); traces of 50 spans, a few ms either way. A partial index on LLM
+ * spans could cut the 2,000-span cases further; it is left out until that
+ * matters.
  */
 const LLM_COUNTS = `
   CROSS JOIN LATERAL (
@@ -348,7 +355,7 @@ const LLM_COUNTS = `
               AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
               AND (s.attributes->'reincarn8.replay.mode' IS NULL
                 OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
-            THEN NOT EXISTS (SELECT 1 FROM covered WHERE covered.span_id = s.span_id)
+            THEN s.span_id NOT IN (SELECT covered.span_id FROM covered)
             ELSE false
           END AS unpriced
         FROM spans AS s
