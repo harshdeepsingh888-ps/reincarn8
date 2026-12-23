@@ -35,3 +35,43 @@ test("as LangChain.js's default failed-attempt handler reads it, a replay error 
   for (const error of errors()) assert.equal(getRetryable(error), false);
   assert.equal(getRetryable(new Error("other")), undefined);
 });
+
+test("replay errors say isRetryable false, not enumerable, as Mastra and the AI SDK read it", () => {
+  for (const error of errors()) {
+    assert.equal((error as { isRetryable?: unknown }).isRetryable, false, error.name);
+    assert.equal(Object.getOwnPropertyDescriptor(error, "isRetryable")?.enumerable, false);
+    assert.ok(!Object.keys(error).includes("isRetryable"));
+    assert.ok(!JSON.stringify(error).includes("isRetryable"));
+  }
+});
+
+test("a p-retry-style loop with Mastra's retry check does not retry a replay error", async () => {
+  // @mastra/core 1.91.0, stream/aisdk/v5/execute.ts: isRetryableModelError
+  // respects a boolean isRetryable, and treats any other error as retryable.
+  const isRetryableModelError = (error: unknown): boolean => {
+    const flag = error !== null && typeof error === "object" ? (error as { isRetryable?: unknown }).isRetryable : undefined;
+    return typeof flag === "boolean" ? flag : true;
+  };
+  const withRetries = async (attempt: () => Promise<unknown>, retries: number): Promise<{ attempts: number; error: unknown }> => {
+    let attempts = 0;
+    for (;;) {
+      attempts += 1;
+      try {
+        await attempt();
+        return { attempts, error: undefined };
+      } catch (error) {
+        if (attempts > retries || !isRetryableModelError(error)) {
+          return { attempts, error };
+        }
+      }
+    }
+  };
+
+  for (const error of errors()) {
+    const outcome = await withRetries(() => Promise.reject(error), 2);
+    assert.equal(outcome.attempts, 1, error.name);
+    assert.equal(outcome.error, error);
+  }
+  // Another error is retried, as Mastra would.
+  assert.equal((await withRetries(() => Promise.reject(new Error("socket hang up")), 2)).attempts, 3);
+});

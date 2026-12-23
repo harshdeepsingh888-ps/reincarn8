@@ -192,6 +192,38 @@ function recordableTool(tool: unknown): unknown {
   return recorded;
 }
 
+/**
+ * A recorded message or content part without `providerOptions.mastra`.
+ * Mastra (@mastra/core 1.91.0) puts its own metadata there, such as a
+ * `createdAt` timestamp in milliseconds, so the same prompt would record a
+ * new input on every run and never replay. No provider reads that
+ * namespace. Only the recorded (and compared) input leaves it out: the
+ * params passed to the model are not changed.
+ */
+function withoutMastraOptions(value: unknown): unknown {
+  if (!isRecord(value) || !isRecord(value.providerOptions) || !("mastra" in value.providerOptions)) {
+    return value;
+  }
+  const { mastra: _mastra, ...providerOptions } = value.providerOptions;
+  const { providerOptions: _all, ...rest } = value;
+  return Object.keys(providerOptions).length === 0 ? rest : { ...rest, providerOptions };
+}
+
+/** A recorded prompt: its messages and their content parts, without Mastra's metadata. */
+function recordablePrompt(prompt: unknown): unknown {
+  const recorded = recordableValue(prompt);
+  if (!Array.isArray(recorded)) {
+    return recorded;
+  }
+  return recorded.map((message) => {
+    const stripped = withoutMastraOptions(message);
+    if (!isRecord(stripped) || !Array.isArray(stripped.content)) {
+      return stripped;
+    }
+    return { ...stripped, content: stripped.content.map(withoutMastraOptions) };
+  });
+}
+
 /** The llm span's input: the request, never its headers or abort signal. */
 function callInput(params: AiSdkCallOptionsLike): Fields {
   const input: Fields = {};
@@ -200,7 +232,12 @@ function callInput(params: AiSdkCallOptionsLike): Fields {
     if (value === undefined) {
       continue;
     }
-    input[key] = key === "tools" && Array.isArray(value) ? value.map(recordableTool) : recordableValue(value);
+    input[key] =
+      key === "tools" && Array.isArray(value)
+        ? value.map(recordableTool)
+        : key === "prompt"
+          ? recordablePrompt(value)
+          : recordableValue(value);
   }
   return input;
 }
