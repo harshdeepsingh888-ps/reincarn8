@@ -5,6 +5,8 @@ import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 
+import { FakeFetch } from "./helpers/fake-fetch";
+
 /**
  * The published builds, CommonJS (dist/*.js) and ESM (dist/*.mjs), loaded
  * in one process, as a CommonJS project does when a .mts script imports the
@@ -20,8 +22,22 @@ interface Reincarn8Like {
   trace<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }
 interface Sdk {
-  createReincarn8(options: { enabled: boolean; logger?: () => void }): Reincarn8Like;
+  createReincarn8(options: {
+    enabled?: boolean;
+    apiKey?: string;
+    baseUrl?: string;
+    fetch?: FakeFetch["fetch"];
+    logger?: () => void;
+  }): Reincarn8Like & { flush(): Promise<void> };
   wrapOpenAI<T>(client: T, options?: { reincarn8?: Reincarn8Like }): T;
+  reincarn8Middleware(options: { reincarn8: Reincarn8Like }): {
+    wrapStream(options: {
+      doStream: () => Promise<{ stream: ReadableStream<unknown> }>;
+      params: { prompt: unknown[] };
+      model: unknown;
+    }): Promise<{ stream: ReadableStream<unknown> }>;
+  };
+  traceTools<T>(tools: T, options: { reincarn8: Reincarn8Like }): T;
 }
 interface Testing {
   cassetteTest(options: {
@@ -110,6 +126,81 @@ test(
   },
 );
 
+test(
+  "a tool traced by one build joins the model call the other build's middleware streamed, outside the trace",
+  { skip: built ? false : "the SDK is not built: run npm run build -w @reincarn8/sdk" },
+  async () => {
+    const { cjs, esm } = await load();
+    for (const [middlewareSdk, toolsSdk, name] of [
+      [esm, cjs, "esm-middleware"],
+      [cjs, esm, "cjs-middleware"],
+    ] as const) {
+      const transport = new FakeFetch();
+      const r8 = middlewareSdk.createReincarn8({
+        apiKey: "at_test_key",
+        baseUrl: "http://reincarn8.test",
+        fetch: transport.fetch,
+        logger: () => {},
+      });
+      const ran: string[] = [];
+      const tools = toolsSdk.traceTools(
+        {
+          weather: {
+            execute: async ({ city }: { city: string }, _options: { toolCallId: string; messages: unknown[] }) => {
+              ran.push(city);
+              return `${city}: 12C`;
+            },
+          },
+        },
+        { reincarn8: r8 },
+      );
+      const id = `call-${name}`;
+      const input = '{"city": "Oslo"}';
+      const parts = [
+        { type: "stream-start", warnings: [] },
+        { type: "tool-call", toolCallId: id, toolName: "weather", input },
+        {
+          type: "finish",
+          finishReason: { unified: "tool-calls", raw: "tool_calls" },
+          usage: {
+            inputTokens: { total: 10, noCache: 10, cacheRead: 0, cacheWrite: 0 },
+            outputTokens: { total: 5, text: 5, reasoning: 0 },
+          },
+        },
+      ];
+      const { stream } = await r8.trace("agent", () =>
+        middlewareSdk.reincarn8Middleware({ reincarn8: r8 }).wrapStream({
+          doStream: async () => ({
+            stream: new ReadableStream({
+              start(controller) {
+                for (const part of parts) controller.enqueue(part);
+                controller.close();
+              },
+            }),
+          }),
+          params: { prompt: [] },
+          model: { specificationVersion: "v4", provider: "mock.chat", modelId: "mock-model-1" },
+        }),
+      );
+      // The stream is read, and the tool run, after the trace returned.
+      const reader = stream.getReader();
+      while (!(await reader.read()).done) {
+        // Read to the end.
+      }
+      await tools.weather.execute({ city: "Oslo" }, { toolCallId: id, messages: [] });
+      await r8.flush();
+
+      assert.deepEqual(ran, ["Oslo"], name);
+      const spans = transport.spans;
+      const agent = spans.find((span) => span.name === "agent");
+      const weather = spans.find((span) => span.name === "weather");
+      assert.ok(agent !== undefined && weather !== undefined, name);
+      assert.equal(weather.traceId, agent.traceId, name);
+      assert.equal(weather.parentSpanId, agent.spanId, name);
+    }
+  },
+);
+
 test("a build of another version sharing the state warns once", async () => {
   const { sharedState } = await import("../src/shared-state");
   const key = Symbol.for("reincarn8.sdk.state");
@@ -128,6 +219,14 @@ test("a build of another version sharing the state warns once", async () => {
     assert.equal(shared.version, "0.0.1");
     assert.equal(warnings.length, 1);
     assert.match(warnings[0] ?? "", /Two versions of @reincarn8\/sdk are loaded in this process \(0\.0\.1 and \d+\.\d+\.\d+\)/);
+
+    // Made by an older build, with no tool call contexts yet: they are added, and kept.
+    delete holder[key];
+    const { toolCallContexts: _dropped, ...older } = first;
+    Object.defineProperty(holder, key, { value: { ...older, version: "0.0.1", warned: new Set<string>(["0.0.0"]) }, configurable: true });
+    const upgraded = sharedState(() => {});
+    assert.ok(upgraded.toolCallContexts instanceof Map);
+    assert.equal(sharedState(() => {}).toolCallContexts, upgraded.toolCallContexts);
   } finally {
     delete holder[key];
     if (saved !== undefined) {

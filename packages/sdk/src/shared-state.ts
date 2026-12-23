@@ -1,4 +1,4 @@
-import type { Tracer } from "./tracer";
+import type { SpanContext, Tracer } from "./tracer";
 import type { Reincarn8 } from "./types";
 import { SDK_VERSION } from "./version";
 
@@ -11,7 +11,9 @@ import { SDK_VERSION } from "./version";
  * client wrapped by one would be neither recorded nor replayed by the other.
  *
  * Only state that the builds must share lives here: which Tracer is behind
- * a Reincarn8, and the latest one created (the wrappers' default). Each
+ * a Reincarn8, the latest one created (the wrappers' default), and the
+ * context each AI SDK tool call was asked for in (the middleware of one
+ * build may stream it while traceTools of the other runs the tool). Each
  * Tracer keeps its own scopes (AsyncLocalStorage), so whichever build's
  * code runs uses the same ones.
  */
@@ -20,6 +22,11 @@ export interface SharedState {
   readonly version: string;
   readonly tracers: WeakMap<Reincarn8, Tracer>;
   defaultTracer: Tracer | undefined;
+  /**
+   * The context each AI SDK tool call was asked for in, by toolCallId.
+   * Bounded by its user, ai-sdk.ts.
+   */
+  readonly toolCallContexts: Map<string, { tracer: Tracer; context: SpanContext }>;
   /** Versions already warned about, so each mismatch is reported once. */
   readonly warned: Set<string>;
 }
@@ -36,9 +43,19 @@ export function sharedState(warn: (message: string) => void = (message) => conso
   const holder = globalThis as Holder;
   let state = holder[KEY];
   if (state === undefined) {
-    state = { version: SDK_VERSION, tracers: new WeakMap(), defaultTracer: undefined, warned: new Set() };
+    state = {
+      version: SDK_VERSION,
+      tracers: new WeakMap(),
+      defaultTracer: undefined,
+      toolCallContexts: new Map(),
+      warned: new Set(),
+    };
     Object.defineProperty(holder, KEY, { value: state, enumerable: false, configurable: true, writable: false });
     return state;
+  }
+  // Made by a build from before the field was added.
+  if (!(state.toolCallContexts instanceof Map)) {
+    Object.defineProperty(state, "toolCallContexts", { value: new Map(), enumerable: true, configurable: true });
   }
   if (state.version !== SDK_VERSION && !state.warned.has(SDK_VERSION)) {
     state.warned.add(SDK_VERSION);

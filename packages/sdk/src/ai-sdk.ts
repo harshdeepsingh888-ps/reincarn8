@@ -14,6 +14,7 @@ import type { RecordedLlmCall } from "./llm/replay";
 import { isReplayedError, markReplayed, type SpanReplay } from "./replay/session";
 import type { CassetteSpan } from "./replay/types";
 import { safeGet, toJsonValue } from "./serialize";
+import { sharedState } from "./shared-state";
 import { tracedToolExecute } from "./tool-execute";
 import type { RecordingSpan, SpanContext, StartSpanRequest, Tracer } from "./tracer";
 import type { JsonObject } from "./types";
@@ -326,8 +327,10 @@ function callInput(params: AiSdkCallOptionsLike): Fields {
  * next step, run while the stream is read, which may be outside that
  * context (the stream read after the trace returned it). They find their
  * place in the trace here, by toolCallId. Bounded: oldest entries go first.
+ * Shared by the SDK's two builds: the middleware of one may stream the call
+ * while traceTools of the other runs the tool.
  */
-const toolCallContexts = new Map<string, { tracer: Tracer; context: SpanContext }>();
+const toolCallContexts = sharedState().toolCallContexts;
 const MAX_TOOL_CALL_CONTEXTS = 1000;
 
 function rememberToolParent(tracer: Tracer, context: SpanContext | undefined, part: unknown): void {
