@@ -35,7 +35,13 @@ npm install --save-dev @reincarn8/cli
 npx reincarn8 pull <traceId> [-o <file>]
 npx reincarn8 inspect <file>
 npx reincarn8 --help
+npx reincarn8 --version
 ```
+
+- `-o <file>` is short for `--output <file>`.
+- `--help` (or `-h`, or `help`) prints the help. With no command at all, the help is printed and the exit code is
+  `2`.
+- `--version` (or `-v`) prints this package's version.
 
 A folder install puts `reincarn8` in `node_modules/.bin`, not on your `PATH`: run it with `npx`, or from an npm
 script.
@@ -72,20 +78,13 @@ Trace 1e3c341848819168e79f56a80a1be697  weather-agent  ok  4 spans  103 ms
    `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens
 ```
 
-## Environment
-
-| Variable | Meaning |
-| --- | --- |
-| `REINCARN8_BASE_URL` | The Reincarn8 server. Default `http://127.0.0.1:4000` |
-| `REINCARN8_API_KEY` | An API key of the trace's project. Required by `pull` |
-
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | `0` | Done |
 | `1` | The command failed. The message says why: 401 (wrong key), 404 (no such trace in the key's project), 409 (the trace is incomplete or cannot be replayed), an unreachable server, or a file that is not a cassette |
-| `2` | Wrong arguments, or `REINCARN8_API_KEY` is not set |
+| `2` | Wrong arguments: no command (the help is printed), an unknown command or option, an option without its value, not exactly one trace id or file, or a trace id that is not 32 hex characters. Or `REINCARN8_API_KEY` is not set |
 
 ## License
 
