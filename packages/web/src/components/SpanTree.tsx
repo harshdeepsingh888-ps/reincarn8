@@ -1,15 +1,16 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import { unpricedReason } from "../lib/costNotes";
 import { formatDuration } from "../lib/format";
+import { indentPx } from "../lib/indent";
 import type { SpanRow, TreeRow } from "../lib/tree";
-import { axisTicks, barLayout, isOutsideParent, type TimeWindow } from "../lib/waterfall";
+import { axisTicks, barLayout, isOutsideParent, labelsToShow, type TimeWindow } from "../lib/waterfall";
+import { DepthMarker } from "./DepthMarker";
 import { KindIcon, kindStyle } from "./KindIcon";
 import { RecoveredBadge } from "./RecoveredBadge";
 
 export const ROW_HEIGHT = 28;
-const INDENT_PX = 14;
 
 export function spanRowDomId(spanId: string): string {
   return `span-row-${spanId}`;
@@ -167,15 +168,42 @@ export function SpanTree({
   }
 
   const ticks = axisTicks(timeline.durationMs);
+  const axisKey = ticks.join(",");
+  const axisRef = useRef<HTMLDivElement>(null);
+  // A narrow axis cannot fit every label: hide the ones that would touch a
+  // neighbour, measured where they are drawn, again whenever the axis resizes.
+  useLayoutEffect(() => {
+    const axis = axisRef.current;
+    if (axis === null) {
+      return undefined;
+    }
+    const update = () => {
+      const labels = Array.from(axis.querySelectorAll<HTMLElement>("[data-axis-label]"));
+      const boxes = labels.map((label) => label.getBoundingClientRect());
+      // No layout (jsdom): nothing to measure, so every label stays.
+      const shown = boxes.every((box) => box.width === 0) ? labels.map(() => true) : labelsToShow(boxes);
+      labels.forEach((label, index) => {
+        label.style.visibility = shown[index] === true ? "" : "hidden";
+      });
+    };
+    update();
+    if (typeof ResizeObserver === "undefined") {
+      return undefined;
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(axis);
+    return () => observer.disconnect();
+  }, [axisKey]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex border-b border-gray-200 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        <div className="w-[45%] shrink-0 px-2 py-1">Span</div>
-        <div className="relative flex-1 py-1" aria-hidden="true">
+        <div className="w-[max(45%,min(340px,70%))] shrink-0 px-2 py-1">Span</div>
+        <div ref={axisRef} className="relative min-w-0 flex-1 py-1" aria-hidden="true">
           {ticks.map((tick, index) => (
             <span
               key={index}
+              data-axis-label=""
               className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
               style={{ left: `${ticks.length === 1 ? 0 : (index / (ticks.length - 1)) * 100}%` }}
             >
@@ -298,8 +326,8 @@ function SpanTreeRow({
       }`}
     >
       <div
-        className="flex w-[45%] shrink-0 items-center gap-1.5 pr-2"
-        style={{ paddingLeft: 4 + depth * INDENT_PX }}
+        className="relative flex w-[max(45%,min(340px,70%))] shrink-0 items-center gap-1.5 pr-2"
+        style={{ paddingLeft: indentPx(depth) }}
       >
         {row.hasChildren ? (
           <button
@@ -317,6 +345,7 @@ function SpanTreeRow({
         ) : (
           <span className="w-4 shrink-0" />
         )}
+        <DepthMarker depth={depth} />
         <KindIcon kind={span.kind} />
         <span
           className={`truncate ${

@@ -100,3 +100,48 @@ export function traceSummary(overrides: Partial<TraceSummary> = {}): TraceSummar
     ...overrides,
   };
 }
+
+/**
+ * jsdom does not scroll or lay out: keep a scroll offset per element, fire
+ * "scroll" on scrollTo, and give a tree the height of its virtual content,
+ * as a browser does, so a virtualized tree can scroll to a row. Returns the
+ * function that puts jsdom's own behaviour back.
+ */
+export function fakeTreeScrolling(): () => void {
+  const offsets = new WeakMap<Element, number>();
+  const saved = {
+    scrollHeight: Object.getOwnPropertyDescriptor(Element.prototype, "scrollHeight"),
+    scrollTop: Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop"),
+    scrollTo: Element.prototype.scrollTo,
+  };
+  Object.defineProperty(Element.prototype, "scrollHeight", {
+    configurable: true,
+    get(this: Element) {
+      const content = this.getAttribute("role") === "tree" ? this.firstElementChild : null;
+      return content instanceof HTMLElement ? Number.parseFloat(content.style.height) || 0 : 0;
+    },
+  });
+  Object.defineProperty(Element.prototype, "scrollTop", {
+    configurable: true,
+    get(this: Element) {
+      return offsets.get(this) ?? 0;
+    },
+    set(this: Element, value: number) {
+      offsets.set(this, value);
+    },
+  });
+  Element.prototype.scrollTo = function scrollTo(this: Element, options?: ScrollToOptions | number) {
+    if (typeof options === "object" && options.top !== undefined) {
+      this.scrollTop = options.top;
+      this.dispatchEvent(new Event("scroll"));
+    }
+  };
+  return () => {
+    for (const name of ["scrollHeight", "scrollTop"] as const) {
+      const descriptor = saved[name];
+      if (descriptor === undefined) Reflect.deleteProperty(Element.prototype, name);
+      else Object.defineProperty(Element.prototype, name, descriptor);
+    }
+    Element.prototype.scrollTo = saved.scrollTo;
+  };
+}

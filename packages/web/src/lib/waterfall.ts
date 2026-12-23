@@ -79,3 +79,42 @@ export function axisTicks(durationMs: number, count = 4): number[] {
   }
   return Array.from({ length: count + 1 }, (_, index) => (durationMs * index) / count);
 }
+
+/** A label's horizontal extent, in px. */
+export interface LabelBox {
+  left: number;
+  right: number;
+}
+
+/** The space kept between two axis labels shown side by side, in px. */
+export const AXIS_LABEL_GAP_PX = 8;
+
+/**
+ * Which axis labels to show so that none touches its neighbour: the first
+ * (the start) and the last (the end, right-aligned) when they fit side by
+ * side, and, left to right, each label in between that keeps the gap to the
+ * one shown before it and to the last. A narrow axis shows fewer labels.
+ */
+export function labelsToShow(boxes: readonly LabelBox[], gapPx = AXIS_LABEL_GAP_PX): boolean[] {
+  const shown = boxes.map(() => false);
+  const first = boxes[0];
+  if (first === undefined) {
+    return shown;
+  }
+  shown[0] = true;
+  const lastIndex = boxes.length - 1;
+  const last = boxes[lastIndex] as LabelBox;
+  const lastFits = lastIndex > 0 && last.left >= first.right + gapPx;
+  if (lastFits) {
+    shown[lastIndex] = true;
+  }
+  let previous = first;
+  for (let index = 1; index < lastIndex; index += 1) {
+    const box = boxes[index] as LabelBox;
+    if (box.left >= previous.right + gapPx && (!lastFits || box.right + gapPx <= last.left)) {
+      shown[index] = true;
+      previous = box;
+    }
+  }
+  return shown;
+}

@@ -5,13 +5,14 @@ import type { DiffRow, DiffState } from "../api/types";
 import { callLabel } from "../lib/call-label";
 import { rowName, STATE_LABELS, type NotRunGroup, type VisibleDiffRow } from "../lib/diff-tree";
 import { formatDelta, formatDuration } from "../lib/format";
+import { indentPx } from "../lib/indent";
+import { DepthMarker } from "./DepthMarker";
 import { DiffStateBadge } from "./DiffBadges";
 import { DivergenceBadge } from "./DivergenceBadge";
 import { isMutedRow } from "../lib/divergence";
 import { KindIcon } from "./KindIcon";
 
 export const DIFF_ROW_HEIGHT = 28;
-const INDENT_PX = 14;
 
 export function diffRowDomId(key: string): string {
   return `diff-row-${key}`;
@@ -278,7 +279,8 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: 4 + depth * INDENT_PX }}>
+      {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
+      <div className="@container relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(depth) }}>
         {visible.hasChildren ? (
           <button
             type="button"
@@ -295,6 +297,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         ) : (
           <span className="w-4 shrink-0" />
         )}
+        <DepthMarker depth={depth} />
         <span aria-hidden="true" className="contents">
           {muted ? (
             <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
@@ -318,8 +321,14 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           )}
         </span>
         {firstDivergence && (
-          <span aria-hidden="true" className="shrink-0 rounded bg-indigo-600 px-1.5 text-xs font-semibold text-white">
-            first divergence
+          <span
+            aria-hidden="true"
+            data-first-divergence=""
+            title="first divergence"
+            className="shrink-0 rounded bg-indigo-600 px-1.5 text-xs font-semibold text-white"
+          >
+            <span className="hidden @min-[30rem]:inline">first divergence</span>
+            <span className="@min-[30rem]:hidden">⚑</span>
           </span>
         )}
       </div>
@@ -370,7 +379,7 @@ function NotRunRow({
         active ? "outline-2 -outline-offset-2 outline-indigo-500" : ""
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: 4 + visible.depth * INDENT_PX }}>
+      <div className="relative flex min-w-0 flex-1 items-center gap-1.5 pr-2" style={{ paddingLeft: indentPx(visible.depth) }}>
         <button
           type="button"
           tabIndex={-1}
@@ -383,6 +392,7 @@ function NotRunRow({
         >
           {visible.expanded ? "▾" : "▸"}
         </button>
+        <DepthMarker depth={visible.depth} />
         <span aria-hidden="true" className="contents">
           <DiffStateBadge state="not_run" count={group.count} />
         </span>
