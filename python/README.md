@@ -11,6 +11,7 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
+<!-- pre-release-note: pypi -->
 The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
 from a clone of this repository into a virtual environment, from the repository root.
 
@@ -32,6 +33,7 @@ Microsoft Store's placeholder ("Python was not found") even where `py` and `pip`
 `.venv\Scripts\python.exe` needs no `Activate.ps1`, which PowerShell's default execution policy blocks. In this README,
 `python` means that Python: `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere.
 
+<!-- pre-release-note: pypi -->
 Add `-e` (`-m pip install -e ./python`) to install it in editable mode. [Development](#development) installs
 `"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub, into an
 environment made the same way:
@@ -335,11 +337,14 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
 - **A replay calls no provider.** Every recorded llm, tool and retrieval call is served, and any divergence fails
   the test with `CassetteMismatch`. If the run raised an error of its own, such as a `TypeError` in your code, the
   message starts with `the run threw TypeError: ...`, and the error is chained as its cause.
+- **The outcome and the output are compared too.** With no divergence, the test fails when the run ends another
+  way than recorded (succeeded, or failed with another error), or returns another value, shown as a line diff.
+  `compare_output=False` turns the output check off; it is off when `expect` is given.
 - **Reports:** with `REINCARN8_REPORT_DIR` set, each run writes a JSON report there.
 - **Async:** use `acassette_test`, or `await reincarn8_cassette.arun(fn)`.
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
   returned and which tools it called. There are also `output_equals`, `tool_not_called` and `satisfies`, all in
-  `reincarn8.testing`. Divergences still fail.
+  `reincarn8.testing`. Divergences and another outcome still fail.
 - **The full reference** is [docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
   returns, the fixture (`CassetteRunner`, `cassette_path_for`), the record modes and the outcome checks.
 

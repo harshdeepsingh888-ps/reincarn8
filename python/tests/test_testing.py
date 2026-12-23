@@ -9,8 +9,10 @@ import pytest
 
 from helpers import make_trace
 from reincarn8 import ReplaySetupError
+from reincarn8._replay_messages import rerecord_hint
 from reincarn8.testing import (
     CassetteMismatch,
+    CassetteRunner,
     RunOutcome,
     acassette_test,
     cassette_file_name,
@@ -457,15 +459,212 @@ def test_an_error_the_run_threw_comes_first_and_is_chained(
     assert report["status"] == "failed" and report["failure"] == first
 
 
-def test_an_error_after_the_same_calls_fails_as_itself(tmp_path) -> None:
-    """No divergence to explain: the run's own error, unchanged, as a run that fails like its recording does."""
+def test_an_error_after_the_same_calls_is_an_outcome_change(tmp_path) -> None:
+    """The recording succeeded and the replay raised: as cassetteTest, an outcome line, with the run's own error
+    first and chained, so pytest shows its traceback."""
     r8, _ = make_trace()
     state = {"city": "Paris"}
     path = tmp_path / "weather.json"
     cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
     state["bug"] = "after"
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert str(raised.value).split("\n") == [
+        "the run threw KeyError: 'answer'",
+        f"replaying {path}, it led to:",
+        "- outcome: the recording succeeded, the replay failed with KeyError: 'answer'",
+    ]
+    assert isinstance(raised.value.__cause__, KeyError)
+
+
+def test_a_run_that_fails_as_its_recording_did_fails_as_itself(tmp_path) -> None:
+    """The same error, recorded and replayed: nothing changed, so the run's own error, unchanged."""
+    r8, _ = make_trace()
+    state = {"city": "Paris", "bug": "after"}
+    path = tmp_path / "weather.json"
+    with pytest.raises(KeyError):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
     with pytest.raises(KeyError, match="answer"):
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+
+
+#: The last line of a message for a change that may be intended: a divergence, another outcome or output.
+HINT = "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+
+
+def test_the_rerecord_hint_ends_a_changed_replay_but_not_a_thrown_run_or_failed_expectations(tmp_path) -> None:
+    """As cassetteTest: the hint when the run did not throw and something other than an expect check failed."""
+    assert rerecord_hint() == HINT
+    r8, _ = make_trace()
+    state: dict = {"city": "Paris"}
+    path = tmp_path / "weather.json"
+    cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    state["city"] = "Berlin"  # a divergence
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert str(raised.value).endswith(f"\n{HINT}")
+    state.update(city="Paris", bug="before")  # the run throws
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
+    assert "REINCARN8_RECORD" not in str(raised.value)
+    del state["bug"]  # only an expect check fails
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", expect=[output_matches("snow")])
+    assert "REINCARN8_RECORD" not in str(raised.value)
+    # Another output: test_another_output_fails_with_a_line_diff checks the whole message, hint included.
+
+
+def test_a_run_that_fails_as_its_recording_did_is_reported_failed(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The test fails with the run's own error, and the report says so, as cassetteTest's does."""
+    r8, _ = make_trace()
+    state = {"city": "Paris", "bug": "after"}
+    path, reports = tmp_path / "weather.json", tmp_path / "reports"
+    with pytest.raises(KeyError):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    with pytest.raises(KeyError, match="answer"):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", name="same failure")
+    report = json.loads((reports / f"{cassette_file_name('same failure')}.json").read_text("utf-8"))
+    assert report["status"] == "failed"
+    assert report["failure"] == "the run threw KeyError: 'answer'"
+    assert report["divergences"] == []
+
+
+def build_outcome(r8, state):
+    """An agent whose last step, after its served call, can raise or format its answer another way."""
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> dict:
+        return {"city": city, "temp": 20}
+
+    @r8.trace("agent")
+    def agent() -> str:
+        temp = lookup("Paris")["temp"]
+        if state.get("error") is not None:
+            raise ValueError(state["error"])
+        return state.get("format", "{} degrees").format(temp)
+
+    return agent
+
+
+def replay_outcome(r8, state, path, is_async: bool = False, **options):
+    if is_async:
+        async def agent() -> str:
+            return build_outcome(r8, state)()
+
+        return asyncio.run(acassette_test(agent, path, reincarn8=r8, record="none", **options))
+    return cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="none", **options)
+
+
+def last_report(reports) -> dict:
+    (written,) = list(reports.iterdir())
+    return json.loads(written.read_text("utf-8"))
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["cassette_test", "acassette_test"])
+def test_the_recording_failed_and_the_replay_succeeded(tmp_path, monkeypatch: pytest.MonkeyPatch, is_async) -> None:
+    r8, _ = make_trace()
+    path, reports = tmp_path / "agent.json", tmp_path / "reports"
+    state: dict = {"error": "boom"}
+    with pytest.raises(ValueError):
+        cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="all")
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    state["error"] = None
+    with pytest.raises(CassetteMismatch) as raised:
+        replay_outcome(r8, state, path, is_async)
+    line = "outcome: the recording failed with ValueError: boom, the replay succeeded"
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
+    assert raised.value.failures == [line] and raised.value.__cause__ is None
+    report = last_report(reports)
+    assert report["status"] == "failed" and report["failure"] == line
+
+
+def test_another_error_message_is_an_outcome_change(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    r8, _ = make_trace()
+    path, reports = tmp_path / "agent.json", tmp_path / "reports"
+    state: dict = {"error": "the city is unknown"}
+    with pytest.raises(ValueError):
+        cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="all")
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    state["error"] = "the city is missing"
+    with pytest.raises(CassetteMismatch) as raised:
+        replay_outcome(r8, state, path)
+    assert str(raised.value).split("\n") == [
+        "the run threw ValueError: the city is missing",
+        f"replaying {path}, it led to:",
+        "- outcome: the recording failed with ValueError: the city is unknown, the replay with ValueError: the city "
+        "is missing",
+    ]
+    assert isinstance(raised.value.__cause__, ValueError)
+    assert last_report(reports)["failure"] == "the run threw ValueError: the city is missing"
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["cassette_test", "acassette_test"])
+def test_another_output_fails_with_a_line_diff(tmp_path, monkeypatch: pytest.MonkeyPatch, is_async) -> None:
+    """The served calls are the same; the code after them formats the answer another way."""
+    r8, _ = make_trace()
+    path, reports = tmp_path / "agent.json", tmp_path / "reports"
+    state: dict = {}
+    cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="all")
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    state["format"] = "{} degrees!"
+    with pytest.raises(CassetteMismatch) as raised:
+        replay_outcome(r8, state, path, is_async)
+    line = 'output: the run returned another value than it recorded\n    - "20 degrees"\n    + "20 degrees!"'
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
+    assert raised.value.failures == [line]
+    assert raised.value.result.outcome.value == "20 degrees!"
+    report = last_report(reports)
+    assert report["status"] == "failed" and report["failure"] == line
+
+
+def test_compare_output_false_passes_another_output(tmp_path) -> None:
+    r8, _ = make_trace()
+    path = tmp_path / "agent.json"
+    state: dict = {}
+    cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="all")
+    state["format"] = "{} degrees!"
+    assert replay_outcome(r8, state, path, compare_output=False).value == "20 degrees!"
+    # The fixture passes it on.
+    runner = CassetteRunner(path, "tests/test_x.py::test_x")
+    assert runner(build_outcome(r8, state), reincarn8=r8, record="none", compare_output=False).value == "20 degrees!"
+
+
+def test_expect_turns_the_output_comparison_off_but_not_the_outcome_one(tmp_path) -> None:
+    r8, _ = make_trace()
+    path = tmp_path / "agent.json"
+    state: dict = {}
+    cassette_test(build_outcome(r8, state), path, reincarn8=r8, record="all")
+    state["format"] = "{} degrees!"
+    checks = [output_matches("degrees")]
+    assert replay_outcome(r8, state, path, expect=checks).value == "20 degrees!"
+    with pytest.raises(CassetteMismatch, match=r"^the replay differs from the cassette:\n- output: "):
+        replay_outcome(r8, state, path, expect=checks, compare_output=True)
+    state["error"] = "boom"
+    with pytest.raises(CassetteMismatch) as raised:
+        replay_outcome(r8, state, path, expect=checks)
+    assert raised.value.failures[1] == "outcome: the recording succeeded, the replay failed with ValueError: boom"
+
+
+@pytest.mark.parametrize("capture_content", [True, False])
+def test_a_cassette_without_content_has_no_output_to_compare(tmp_path, capture_content: bool) -> None:
+    """Recorded with capture_content=False, the cassette holds no output, so there is nothing to compare. (An agent
+    with no served calls: such a cassette cannot serve one.)"""
+    r8, _ = make_trace(capture_content=capture_content)
+    path = tmp_path / "agent.json"
+    state = {"answer": "20 degrees"}
+
+    @r8.trace("agent")
+    def agent() -> str:
+        return state["answer"]
+
+    cassette_test(agent, path, reincarn8=r8, record="all")
+    state["answer"] = "20 degrees!"
+    if capture_content:
+        with pytest.raises(CassetteMismatch, match="- output: "):
+            cassette_test(agent, path, reincarn8=r8, record="none")
+    else:
+        assert cassette_test(agent, path, reincarn8=r8, record="none").value == "20 degrees!"
 
 
 def test_a_changed_input_still_fails_as_a_divergence(tmp_path) -> None:
@@ -549,7 +748,8 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     )
     assert str(error) == (
         f'the replay did not follow the cassette (input_mismatch at the {nth} llm "chat" call, step {step} of 20):\n'
-        f"- input_mismatch: {cause}\n- then the run stopped: {stopped}"
+        f"- input_mismatch: {cause}\n- then the run stopped: {stopped}\n"
+        f"{rerecord_hint()}"
     )
     # The exception the run raised at that call says the same.
     assert str(error.result.outcome.error) == cause

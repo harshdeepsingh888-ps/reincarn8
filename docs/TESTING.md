@@ -43,24 +43,26 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
    to the cassette file.
 2. **Commit the cassette.**
 3. **Test.** Every later run, in CI too, replays the cassette offline. It
-   fails with a `CassetteTestError` that lists the differences:
+   fails with a `CassetteTestError` (Python: `CassetteMismatch`) that lists
+   the differences:
    - **A divergence before the replay point:**
      - a call whose input changed (`input_mismatch`, naming the span);
      - a call the recording does not have (`unexpected_call`);
      - a recorded call the run no longer makes (`missing_call`).
-   - **Another outcome** (TypeScript; the Python SDK gets the same check
-     next): the recorded root span succeeded and the replayed
+   - **Another outcome:** the recorded root span succeeded and the replayed
      one failed, or the other way round, or the two failed with another
      error name or message.
-   - **Another output** (TypeScript; the Python SDK gets the same check
-     next): the root span's output differs, compared as
+   - **Another output:** the root span's output differs, compared as
      canonical JSON and shown as a line diff. Turn this off with
-     `compareOutput: false`.
+     `compareOutput: false` (`compare_output=False`).
 
    The recorded calls a run never reached, because it stopped or ended
    first, are one line (`then the run stopped: the recording's 195 later
    calls were not made (…)`), and the message lists at most 20 lines, then
-   how many more there are. The error's `failures` keeps every one.
+   how many more there are. The error's `failures` keeps every one. When
+   the run did not throw and something other than an `expect` check failed,
+   the message ends with `If the change is intended, record the cassette
+   again with REINCARN8_RECORD=all.`, in both SDKs.
    [When a replay or cassette test fails](REPLAY.md#when-a-replay-or-cassette-test-fails)
    says what each message means and what to do.
 4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
@@ -94,12 +96,13 @@ threw, as `run` would. A failing test throws a `CassetteTestError`: its
 result (`undefined` when there was none).
 
 In Python, the same test is
-`cassette_test(fn, cassette, *, reincarn8=None, live_tools=(), on_divergence="error", record=None, name=None, allow_divergences=False, expect=())`,
+`cassette_test(fn, cassette, *, reincarn8=None, live_tools=(), on_divergence="error", record=None, name=None, allow_divergences=False, expect=(), compare_output=None)`,
 and `acassette_test`, with the same parameters, for an async `fn`:
 - `reincarn8` defaults to the most recently created `Reincarn8`; with none,
   it raises `RuntimeError`. `live_tools` and `on_divergence` are passed to
   `r8.replay`, which replays the whole run (there is no `from_span_id`).
-- `record` and `expect` are as in TypeScript, `name` names the test in
+- `record`, `expect` and `compare_output` are as in TypeScript (`compare_output`
+  is `compareOutput`: on unless `expect` is given), `name` names the test in
   errors and reports (default: the cassette file's stem), and
   `allow_divergences` is explained [below](#check-the-outcome-not-every-detail).
 - It returns a `CassetteRun`: `mode` (`"recorded"` or `"replayed"`),
@@ -165,23 +168,29 @@ an `OutcomeMatcher`, `{ description, check(run) }`: `check` returns
 `{ value, output, toolCalls }`, the same object `satisfies`' predicate gets.
 
 What `expect` changes, and what it doesn't:
-- **The exact output check is off,** unless you set `compareOutput: true`.
+- **The exact output check is off,** unless you set `compareOutput: true`
+  (`compare_output=True`).
 - **Divergences still fail.** A call with another input can't be served
   from the cassette, so an offline test can't go on past it.
-- **Another outcome still fails** in TypeScript: the recording succeeded
-  and the replay failed, or the other way round.
+- **Another outcome still fails:** the recording succeeded and the replay
+  failed, or the other way round, or they failed with other errors.
 - **A recorded run is checked too.** The cassette is written first.
 
 In Python, `cassette_test`, `acassette_test` and the `reincarn8_cassette`
 fixture take `expect=[...]`. The checks are the same, in snake case:
 `output_equals`, `output_matches` (a string, or a compiled `re` pattern),
 `tool_called(name, times=)`, `tool_not_called` and `satisfies`. Only
-`acassette_test` awaits an async check. Python has no outcome or output
-comparison yet: a run that raises fails the test with its error, and
-without `expect` nothing checks what a run returned. Any divergence fails
-it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its first line says the cause in parentheses, so
-pytest's one-line summary names it: `the replay did not follow the cassette
+`acassette_test` awaits an async check. The outcome and output checks are
+TypeScript's, with the same lines, byte for byte: `outcome: the recording
+succeeded, the replay failed with <Type>: <message>` (and the other ways
+round), and `output: the run returned another value than it recorded`
+followed by the line diff. A run that fails as its recording did fails with
+its own error. Any divergence fails it with a `CassetteMismatch` listing
+them, unless `allow_divergences=True` (then the outcome and output are not
+compared: the run went another way). For an outcome or output line, the
+replay followed the cassette's calls, and the first line is `the replay
+differs from the cassette:`. For divergences, it says the cause in
+parentheses, so pytest's one-line summary names it: `the replay did not follow the cassette
 (input_mismatch at the 2nd llm "chat" call, step 3 of 200):`. The cause is
 what the first listed line is about: the call where the replay diverged (and
 its step among the recording's calls), `the run stopped before the 3rd tool
@@ -221,15 +230,20 @@ and Python:
 - the command that pulls a trace into your repository as a cassette;
 - a test file that replays it with outcome checks.
 
+<!-- pre-release-note: npm pypi -->
 The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 <traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.
 The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
 Reincarn8 where `npm install` and `npm run build` have run once, and
-`python -m reincarn8` comes with the package installed from GitHub. Its
-cassette path is the one the test reads: for Python, the `reincarn8_cassette`
-fixture's `tests/cassettes/<test file stem>/<test name>.json`.
+`python -m reincarn8` comes with the package installed from GitHub. Both
+read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
+default, from your shell (or from a `.env` file in the folder you run it
+from). Its cassette path is the one the test reads: for Python, the
+`reincarn8_cassette` fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
+- that the run ends as recorded, succeeded or failed with the same error,
+  and makes the recorded calls in order (every cassette test does);
 - the tools the run called, `toolCalled` (`tool_called`);
 - when the run returned text, its first line, `outputMatches`
   (`output_matches`). Not when the output was set with `setOutput`
@@ -237,8 +251,8 @@ What the test checks:
   returns `{ answer, traceId }` but records `{ answer }` would never
   pass. No equals check of a whole value either: it can hold what changes
   every run;
-- otherwise, in TypeScript, the recorded output against the replay's
-  (`compareOutput: true`). Add your own check of the result with
+- otherwise, the recorded output against the replay's (`compareOutput: true`,
+  `compare_output=True`). Add your own check of the result with
   `satisfies`.
 
 The Python test makes a `Reincarn8(enabled=False)` and passes it to the
@@ -248,10 +262,8 @@ A failed run makes a poor cassette:
 - **A bug in a model or tool call:** the replay serves that call's failure
   again, so the test can't pass.
 - **A bug in your own code:** with the fix, the replay succeeds where the
-  recording failed. In TypeScript, `cassetteTest` fails on that change of
-  outcome. In Python, a call the failed run never made fails as
-  `unexpected_call`; with none, the test passes on a recording of the
-  failure, not of the fixed run.
+  recording failed. The test fails on that change of outcome, or as
+  `unexpected_call` on a call the failed run never made.
 
 So the test comes from the replay that checks the fix:
 1. Fix the bug.
@@ -326,7 +338,7 @@ two tests never write one report. Both SDKs write these fields:
 | --- | --- |
 | `format`, `version` | `"reincarn8.cassette-report"` and `1`, first in the file. Reports written before they existed have neither; the replay-tests action reads both kinds |
 | `name`, `cassette` | The test's name and its cassette path |
-| `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
+| `status` | `passed` or `failed` for a replay (`failed` too for a replay that fails as its recording did: the test fails with the run's error, and `failure` is `the run threw <Type>: <message>`); `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
 | `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
 | `divergences` | The replay's first 50 divergences, with their `kind`, `region`, `name` and `message`, and for an `input_mismatch` its `path`, `recorded` and `replayed`; `[]` without a replay |

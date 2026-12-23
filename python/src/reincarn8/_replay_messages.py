@@ -245,3 +245,152 @@ def no_span_to_replay_from_message(trace_id: str, span_id: str) -> str:
 def unservable_line(kind: str, name: str, span_id: str, reason: str) -> str:
     """One recorded call a replay cannot serve, in the not_replayable setup error."""
     return f"{describe_span(kind, name, span_id)}: {reason}"
+
+
+#: A key JavaScript orders first in an object, an array index: "0", or digits with no leading zero, below 2**32 - 1.
+_ARRAY_INDEX = re.compile(r"(?:0|[1-9][0-9]*)\Z")
+_SCALAR = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null")
+
+
+def _parse_raw(text: str, i: int) -> tuple[Any, int]:
+    """One JSON value of canonical JSON text at i, keeping each string and number as its text: a scalar is its raw
+    token, an object ("{", [(raw key, value)]), an array ("[", [values])."""
+    char = text[i]
+    if char == '"':
+        j = i + 1
+        while text[j] != '"':
+            j += 2 if text[j] == "\\" else 1
+        return text[i : j + 1], j + 1
+    if char in "{[":
+        close = "}" if char == "{" else "]"
+        items: list[Any] = []
+        i += 1
+        while text[i] != close:
+            if char == "{":
+                key, i = _parse_raw(text, i)
+                value, i = _parse_raw(text, i + 1)  # past the ":"
+                items.append((key, value))
+            else:
+                value, i = _parse_raw(text, i)
+                items.append(value)
+            if text[i] == ",":
+                i += 1
+        return (char, items), i + 1
+    match = _SCALAR.match(text, i)
+    if match is None:
+        raise ValueError(f"not canonical JSON at {i}")
+    return match.group(0), match.end()
+
+
+def _is_array_index(raw_key: str) -> bool:
+    key = json.loads(raw_key)
+    return bool(_ARRAY_INDEX.match(key)) and int(key) < 2**32 - 1
+
+
+def _pretty_raw(node: Any, indent: str) -> str:
+    if isinstance(node, str):
+        return node
+    kind, items = node
+    if not items:
+        return "{}" if kind == "{" else "[]"
+    inner = indent + "  "
+    if kind == "[":
+        return "[\n" + ",\n".join(inner + _pretty_raw(item, inner) for item in items) + "\n" + indent + "]"
+    # JavaScript's own order: array-index keys first, ascending, then the others in canonical order.
+    indices = sorted((item for item in items if _is_array_index(item[0])), key=lambda item: int(json.loads(item[0])))
+    others = [item for item in items if not _is_array_index(item[0])]
+    members = (inner + key + ": " + _pretty_raw(value, inner) for key, value in [*indices, *others])
+    return "{\n" + ",\n".join(members) + "\n" + indent + "}"
+
+
+def pretty_json_lines(canonical: str | None) -> list[str]:
+    """A value's canonical JSON, pretty-printed for a line diff as JavaScript's JSON.stringify(JSON.parse(canonical),
+    null, 2) writes it: strings and numbers as canonical JSON wrote them, keys that are array indices first.
+    "(nothing)" for no value."""
+    if canonical is None:
+        return ["(nothing)"]
+    node, _ = _parse_raw(canonical, 0)
+    return _pretty_raw(node, "").split("\n")
+
+
+def line_diff(recorded: list[str], replayed: list[str], limit: int = 30) -> list[str]:
+    """A compact line diff: changed lines only, "-" as recorded and "+" as replayed, with one line of context, at
+    most `limit` lines."""
+    n, m = len(recorded), len(replayed)
+    # Longest common subsequence; outputs are small, and a cap keeps it so.
+    if n * m > 1_000_000:
+        half = limit // 2
+        return [f"- {line}" for line in recorded[:half]] + [f"+ {line}" for line in replayed[:half]]
+    lcs = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(m - 1, -1, -1):
+            lcs[i][j] = lcs[i + 1][j + 1] + 1 if recorded[i] == replayed[j] else max(lcs[i + 1][j], lcs[i][j + 1])
+    ops: list[tuple[str, str]] = []
+    i = j = 0
+    while i < n or j < m:
+        if i < n and j < m and recorded[i] == replayed[j]:
+            ops.append((" ", recorded[i]))
+            i += 1
+            j += 1
+        elif i < n and (j == m or lcs[i + 1][j] >= lcs[i][j + 1]):
+            ops.append(("-", recorded[i]))
+            i += 1
+        else:
+            ops.append(("+", replayed[j]))
+            j += 1
+    keep = [
+        mark != " "
+        or (index > 0 and ops[index - 1][0] != " ")
+        or (index + 1 < len(ops) and ops[index + 1][0] != " ")
+        for index, (mark, _) in enumerate(ops)
+    ]
+    lines: list[str] = []
+    for index, (mark, line) in enumerate(ops):
+        if keep[index]:
+            lines.append(f"{mark} {line}")
+        elif index > 0 and keep[index - 1]:
+            lines.append("  ...")
+    return [*lines[:limit], f"  ... ({len(lines) - limit} more lines)"] if len(lines) > limit else lines
+
+
+def error_description(error: dict[str, Any] | None) -> str:
+    """A recorded error as a cassette test names it: `Type: message`, the message alone without a type, "an error"
+    without one."""
+    if error is None:
+        return "an error"
+    return error["message"] if error.get("type") is None else f"{error['type']}: {error['message']}"
+
+
+def outcome_line(recorded: str | None, replayed: str | None) -> str:
+    """A cassette test's outcome line: how the recorded run and the replay ended, each as error_description's text,
+    or None when it succeeded. Only for two outcomes that differ."""
+    if recorded is None:
+        failed = "an error" if replayed is None else replayed
+        return f"outcome: the recording succeeded, the replay failed with {failed}"
+    if replayed is None:
+        return f"outcome: the recording failed with {recorded}, the replay succeeded"
+    return f"outcome: the recording failed with {recorded}, the replay with {replayed}"
+
+
+def rerecord_hint() -> str:
+    """The last line of a cassette test's message when the replay changed and the run did not raise: the change may
+    be intended."""
+    return "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+
+
+def no_trace_outcome_line() -> str:
+    """The outcome line when the replayed function started no trace to compare."""
+    return "outcome: the replay started no trace"
+
+
+def output_mismatch_message(recorded: str | None, replayed: str | None) -> str:
+    """A cassette test's output line: the recorded and the returned value (canonical JSON, None for none) as an
+    indented line diff."""
+    diff = line_diff(pretty_json_lines(recorded), pretty_json_lines(replayed))
+    return "\n".join(["output: the run returned another value than it recorded", *(f"    {line}" for line in diff)])
+
+
+def output_differs_message(expected: str | None, returned: str | None) -> str:
+    """output_equals' failure: the expected and the returned value (canonical JSON, None for none) as a line diff."""
+    diff = line_diff(pretty_json_lines(expected), pretty_json_lines(returned))
+    return "\n".join(["the output differs (- expected, + returned)", *diff])

@@ -290,6 +290,112 @@ export function divergenceCause(
   return cutCause(text);
 }
 
+/**
+ * A value's canonical JSON, pretty-printed for a line diff as
+ * JSON.stringify(JSON.parse(canonical), null, 2) writes it (so keys that
+ * are array indices come first, as JavaScript orders them); "(nothing)" for
+ * no value.
+ */
+export function prettyJsonLines(canonical: string | null): string[] {
+  if (canonical === null) {
+    return ["(nothing)"];
+  }
+  return JSON.stringify(JSON.parse(canonical), null, 2).split("\n");
+}
+
+/**
+ * A compact line diff: changed lines only, "-" as recorded and "+" as
+ * replayed, with one line of context, at most `limit` lines.
+ */
+export function lineDiff(recorded: readonly string[], replayed: readonly string[], limit = 30): string[] {
+  const n = recorded.length;
+  const m = replayed.length;
+  // Longest common subsequence; outputs are small, and a cap keeps it so.
+  if (n * m > 1_000_000) {
+    return [...recorded.slice(0, limit / 2).map((line) => `- ${line}`), ...replayed.slice(0, limit / 2).map((line) => `+ ${line}`)];
+  }
+  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
+  for (let i = n - 1; i >= 0; i -= 1) {
+    for (let j = m - 1; j >= 0; j -= 1) {
+      const row = lcs[i] as number[];
+      row[j] = recorded[i] === replayed[j] ? (lcs[i + 1]?.[j + 1] ?? 0) + 1 : Math.max(lcs[i + 1]?.[j] ?? 0, row[j + 1] ?? 0);
+    }
+  }
+  const ops: Array<{ mark: " " | "-" | "+"; line: string }> = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && recorded[i] === replayed[j]) {
+      ops.push({ mark: " ", line: recorded[i] as string });
+      i += 1;
+      j += 1;
+    } else if (i < n && (j === m || (lcs[i + 1]?.[j] ?? 0) >= (lcs[i]?.[j + 1] ?? 0))) {
+      ops.push({ mark: "-", line: recorded[i] as string });
+      i += 1;
+    } else {
+      ops.push({ mark: "+", line: replayed[j] as string });
+      j += 1;
+    }
+  }
+  const keep = ops.map((op, index) =>
+    op.mark !== " " || ops[index - 1]?.mark !== undefined && ops[index - 1]?.mark !== " " || (ops[index + 1]?.mark ?? " ") !== " ",
+  );
+  const lines: string[] = [];
+  ops.forEach((op, index) => {
+    if (keep[index]) {
+      lines.push(`${op.mark} ${op.line}`);
+    } else if (keep[index - 1]) {
+      lines.push("  ...");
+    }
+  });
+  return lines.length > limit ? [...lines.slice(0, limit), `  ... (${lines.length - limit} more lines)`] : lines;
+}
+
+/** A recorded error as a cassette test names it: `Type: message`, the message alone without a type, "an error" without one. */
+export function errorDescription(error: { type?: string; message: string } | undefined): string {
+  if (error === undefined) {
+    return "an error";
+  }
+  return error.type === undefined ? error.message : `${error.type}: ${error.message}`;
+}
+
+/**
+ * A cassette test's outcome line: how the recorded run and the replay
+ * ended, each as errorDescription's text, or null when it succeeded. Only
+ * for two outcomes that differ.
+ */
+export function outcomeLine(recorded: string | null, replayed: string | null): string {
+  if (recorded === null) {
+    return `outcome: the recording succeeded, the replay failed with ${replayed ?? "an error"}`;
+  }
+  return replayed === null
+    ? `outcome: the recording failed with ${recorded}, the replay succeeded`
+    : `outcome: the recording failed with ${recorded}, the replay with ${replayed}`;
+}
+
+/** The outcome line when the replayed function started no trace to compare. */
+export function noTraceOutcomeLine(): string {
+  return "outcome: the replay started no trace";
+}
+
+/** A cassette test's output line: the recorded and the returned value (canonical JSON, null for none) as an indented line diff. */
+export function outputMismatchMessage(recorded: string | null, replayed: string | null): string {
+  return [
+    "output: the run returned another value than it recorded",
+    ...lineDiff(prettyJsonLines(recorded), prettyJsonLines(replayed)).map((line) => `    ${line}`),
+  ].join("\n");
+}
+
+/** outputEquals' failure: the expected and the returned value (canonical JSON, null for none) as a line diff. */
+export function outputDiffersMessage(expected: string | null, returned: string | null): string {
+  return ["the output differs (- expected, + returned)", ...lineDiff(prettyJsonLines(expected), prettyJsonLines(returned))].join("\n");
+}
+
+/** The last line of a cassette test's message when the replay changed and the run did not throw: the change may be intended. */
+export function rerecordHint(): string {
+  return "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
+}
+
 /** The header's cause when only outcome checks failed: the first failed check's description, and how many more failed. */
 export function expectationsCause(description: string, more: number): string {
   return cutCause(more === 0 ? description : `${description}, and ${more} more check${more === 1 ? "" : "s"}`);

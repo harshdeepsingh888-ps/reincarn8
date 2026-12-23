@@ -95,8 +95,9 @@ function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose()
       description={
         <p>
           Pull this run into your repository as a cassette, and add a test that replays it offline: no model is
-          called and no key is needed. It checks the outcome (the answer and the tools called) rather than every
-          detail, and still fails when a call before the end changes. Edit the checks to say what matters.
+          called and no key is needed. It checks the outcome (how the run ended, its answer and the tools it called)
+          rather than every detail, and still fails when a call before the end changes. Edit the checks to say what
+          matters.
         </p>
       }
     >
@@ -173,15 +174,16 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
   return (
     <LanguageTabs language={language} onLanguage={onLanguage}>
       <p className="text-sm">
-        1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code> set in your shell
+        1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code>
         {baseUrl !== null ? (
           <>
             {" "}
             and <code>REINCARN8_BASE_URL={baseUrl}</code>
           </>
-        ) : null}
-        :
+        ) : null}{" "}
+        set in your shell (or in a <code>.env</code> file in the folder you run it from):
       </p>
+      {/* pre-release-note: npm pypi */}
       <p className="text-xs text-gray-600 dark:text-gray-400" data-install-note="">
         The packages aren&apos;t on npm or PyPI yet.{" "}
         {language === "typescript" ? (

@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
+import { TRANSACTION_SETTINGS } from "../../config/connection-settings";
 import type { JsonObject, JsonValue } from "../../shared/json";
 import { toolCallsOf } from "./divergence";
 import { hasMalformedArguments, isTurnLimitSubtype, type SignalFacts } from "./signals";
@@ -196,8 +197,18 @@ const INSERT_SPANS_SQL = `
  * UNION ALL, stops each walk at an ancestor already reached (and on a
  * parent cycle). It runs over the spans present, so a late batch brings
  * the totals right when the summary is recomputed.
+ *
+ * The step is a LATERAL with LIMIT 1 and the project as a constant, as in
+ * LLM_COUNTS, so it is a primary-key lookup whatever the statistics say. As
+ * a join, with statistics from a smaller table (as between autoanalyze
+ * runs on a growing one), PostgreSQL estimated the recursion's work table
+ * at thousands of rows (there were 80) and hash-joined it with a sequential
+ * scan of the whole spans table: every project's spans, on every ingest
+ * batch, so ingesting got slower as the database grew (1 s a batch at
+ * 437,000 stored spans; through the server, 50 clients fell from about
+ * 16,000 spans/s to 1,400-2,100). test/summary-scope.integration.test.ts checks the plan.
  */
-const UPSERT_TRACE_SUMMARIES_SQL = `
+export const UPSERT_TRACE_SUMMARIES_SQL = `
   WITH RECURSIVE below (project_id, trace_id, span_id, what) AS (
     SELECT s.project_id, s.trace_id, s.parent_span_id, usage.what
     FROM spans AS s
@@ -208,10 +219,15 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     ) AS usage (what)
     WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[]) AND s.parent_span_id IS NOT NULL
     UNION
-    SELECT p.project_id, p.trace_id, p.parent_span_id, b.what
+    SELECT b.project_id, b.trace_id, up.parent_span_id, b.what
     FROM below AS b
-    JOIN spans AS p ON p.project_id = b.project_id AND p.trace_id = b.trace_id AND p.span_id = b.span_id
-    WHERE p.parent_span_id IS NOT NULL
+    CROSS JOIN LATERAL (
+      SELECT p.parent_span_id
+      FROM spans AS p
+      WHERE p.project_id = $1::uuid AND p.trace_id = b.trace_id AND p.span_id = b.span_id
+      LIMIT 1
+    ) AS up
+    WHERE up.parent_span_id IS NOT NULL
   )
   INSERT INTO traces (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
@@ -803,6 +819,7 @@ export function createTracingRepository(pool: Pool): TracingRepository {
 
       try {
         await client.query("BEGIN");
+        await client.query(TRANSACTION_SETTINGS);
         await lockTraces(client, projectId, traceIds);
         const inserted = await client.query<{ trace_id: TraceId }>(INSERT_SPANS_SQL, [
           projectId,
@@ -875,6 +892,7 @@ async function inSnapshot<T>(pool: Pool, work: (client: PoolClient) => Promise<T
 
   try {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query(TRANSACTION_SETTINGS);
     const result = await work(client);
     await client.query("COMMIT");
     return result;

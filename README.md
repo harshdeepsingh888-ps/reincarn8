@@ -37,6 +37,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
   [`@reincarn8/sdk/testing`](docs/TESTING.md), the [`reincarn8` CLI](packages/cli/README.md) and a
   [GitHub Action](actions/replay-tests/action.yml).
 
+<!-- pre-release-note: npm pypi -->
 > **Not on npm or PyPI yet.** `@reincarn8/sdk`, `@reincarn8/cli` and the Python SDK are not published.
 > Everything in this README runs from a clone of this repository. To use them from a project of your
 > own today, install them from the clone: see [Use the SDK in your own project](#use-the-sdk-in-your-own-project).
@@ -404,6 +405,7 @@ ends another way. No model is called. Record or re-record the cassette with
 - [`examples/basic-agent/test/weather.cassette.test.ts`](examples/basic-agent/test/weather.cassette.test.ts);
 - [`examples/study-agent`](examples/study-agent/README.md).
 
+<!-- pre-release-note: npm -->
 To turn a trace from the viewer into a test, pull it with the CLI.
 `@reincarn8/cli` is not published yet. Run it from your own project once
 you have installed it from the clone (see
@@ -417,8 +419,8 @@ npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.
 npx reincarn8 inspect <file>        # the span tree, in the terminal
 ```
 
-`pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from your shell,
-or else from the `.env` in the folder you run it in (in the clone, the one
+`pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from your shell
+(or from a `.env` file in the folder you run it from: in the clone, the one
 from the quickstart). Without `REINCARN8_BASE_URL` it calls
 `http://127.0.0.1` on the `PORT` that `.env` sets, else port 4000.
 
@@ -467,6 +469,7 @@ The server and the viewer are Node.js, so a Python agent still needs them runnin
 [quickstart](#quickstart-the-first-10-minutes) (Node.js and PostgreSQL), or with
 [Docker](#or-the-60-second-path-with-docker).
 
+<!-- pre-release-note: pypi -->
 It isn't on PyPI yet, so install it from this repository: see
 [Use the SDK in your own project](#use-the-sdk-in-your-own-project).
 
@@ -488,6 +491,7 @@ Each example's README gives the commands for PowerShell and bash.
 
 ## Use the SDK in your own project
 
+<!-- pre-release-note: npm pypi -->
 None of the packages is published yet. Until they are, install them from a clone of this repository.
 
 TypeScript: build the SDK (and the CLI, if you want it), then install the folders in your project:

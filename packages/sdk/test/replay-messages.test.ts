@@ -32,6 +32,11 @@ const count = (value: unknown): number => {
   return value as number;
 };
 const countOrNull = (value: unknown): number | null => (value === null ? null : count(value));
+const textOrNull = (value: unknown): string | null => (value === null ? null : text(value));
+const lines = (value: unknown): string[] => {
+  assert.ok(Array.isArray(value));
+  return (value as unknown[]).map(text);
+};
 
 /** A Difference as the fixture writes it: [path, recorded, replayed, more, start]. */
 function difference(value: unknown): messages.Difference | null {
@@ -85,6 +90,15 @@ const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
     messages.divergenceCause(text(kind), text(spanKind), text(name), countOrNull(nth), countOrNull(step), countOrNull(total)),
   expectations_cause: ([description, more]) => messages.expectationsCause(text(description), count(more)),
   cassette_file_name: ([name]) => cassetteFileName(text(name)),
+  // A cassette test's outcome and output lines (testing.ts), and outputEquals' diff.
+  pretty_json: ([canonical]) => messages.prettyJsonLines(canonical === null ? null : text(canonical)),
+  line_diff: ([recorded, replayed, limit]) => messages.lineDiff(lines(recorded), lines(replayed), count(limit)),
+  error_description: ([error]) => messages.errorDescription(error === null ? undefined : (error as { type?: string; message: string })),
+  outcome_line: ([recorded, replayed]) => messages.outcomeLine(textOrNull(recorded), textOrNull(replayed)),
+  no_trace_outcome_line: () => messages.noTraceOutcomeLine(),
+  rerecord_hint: () => messages.rerecordHint(),
+  output_mismatch: ([recorded, replayed]) => messages.outputMismatchMessage(textOrNull(recorded), textOrNull(replayed)),
+  output_differs: ([expected, returned]) => messages.outputDiffersMessage(textOrNull(expected), textOrNull(returned)),
 };
 
 for (const { name, message, args, expected } of cases) {
@@ -98,4 +112,16 @@ for (const { name, message, args, expected } of cases) {
 test("replay messages: every case has a unique name, and every builder is covered", () => {
   assert.equal(new Set(cases.map((each) => each.name)).size, cases.length);
   assert.deepEqual([...new Set(cases.map((each) => each.message))].sort(), Object.keys(BUILDERS).sort());
+});
+
+test("lineDiff past its size cap lists the first lines of each side", () => {
+  // Past 1,000,000 compared pairs (too large for the fixture): the first limit / 2 lines of each side, as
+  // python/tests/test_replay_messages.py checks.
+  const recorded = Array.from({ length: 1001 }, (_, i) => `r${i}`);
+  const replayed = Array.from({ length: 1001 }, (_, i) => `p${i}`);
+  const expected = [
+    ...Array.from({ length: 15 }, (_, i) => `- r${i}`),
+    ...Array.from({ length: 15 }, (_, i) => `+ p${i}`),
+  ];
+  assert.deepEqual(messages.lineDiff(recorded, replayed, 31), expected);
 });

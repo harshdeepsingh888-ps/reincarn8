@@ -1,0 +1,3769 @@
+{
+  "description": [
+    "The cassette test's report, the same in both SDKs: python/tests/test_report_parity.py and packages/sdk/test/report-parity.test.ts run every case through the real cassette_test / cassetteTest and compare the report it writes (REINCARN8_REPORT_DIR) with `expected`: status, failure, calls, divergences and divergenceCount. durationMs and each SDK's own extra fields are not compared.",
+    "`cassette` is the recording (null: the case records, with options.record \"all\"). It was recorded by the Python interpreter from a script like `script`, with span ids, times and the trace id fixed and error stacks removed.",
+    "`script` is the agent the replay runs: one root span named \"agent\", of kind agent (Python: @r8.trace(\"agent\") on a function of no arguments; TypeScript: at.wrap(fn, { name: \"agent\", kind: \"agent\" }), so in both its recorded input is its argument list, []) that makes `calls` in order, each a wrapped function of `kind` and `name` called with one argument, `input` (so the recorded input is [input]). Run live, a call returns `returns`, or raises `throws`; with `catch` true the agent catches what the call raises and goes on. Then the agent returns `end.returns`, or raises `end.throws`.",
+    "Errors are named by `type`: in Python the built-in exception of that name (ValueError, TimeoutError), in TypeScript an Error whose name is set to it. Both SDKs record and describe an error as that name and its message.",
+    "`options`: compareOutput (compare_output), expect (outputMatches, outputEquals, toolCalled with times, toolNotCalled), record (default \"none\")."
+  ],
+  "cases": [
+    {
+      "name": "passes",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "expected": {
+        "status": "passed",
+        "failure": null,
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "input_mismatch on a tool",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Berlin",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "input_mismatch: The tool \"lookup\" call (step 1 of 2, recorded span a964000000000002) has another input than the recording: at [0], recorded \"Paris\" vs now \"Berlin\"",
+        "calls": {
+          "cached": 0,
+          "live": 1,
+          "blocked": 1
+        },
+        "divergences": [
+          {
+            "kind": "input_mismatch",
+            "region": "before",
+            "name": "lookup",
+            "message": "The tool \"lookup\" call (step 1 of 2, recorded span a964000000000002) has another input than the recording: at [0], recorded \"Paris\" vs now \"Berlin\"",
+            "path": "[0]",
+            "recorded": "\"Paris\"",
+            "replayed": "\"Berlin\""
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "chat",
+            "message": "The recorded llm \"chat\" (a964000000000003) has no counterpart in the replay"
+          }
+        ],
+        "divergenceCount": 2
+      }
+    },
+    {
+      "name": "an extra call, then the missing one",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "tool",
+            "name": "alert",
+            "input": "storm"
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "unexpected_call: tool \"alert\" has no recorded counterpart under agent \"agent\" (a964000000000001)",
+        "calls": {
+          "cached": 1,
+          "live": 1,
+          "blocked": 1
+        },
+        "divergences": [
+          {
+            "kind": "unexpected_call",
+            "region": "before",
+            "name": "alert",
+            "message": "tool \"alert\" has no recorded counterpart under agent \"agent\" (a964000000000001)"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "chat",
+            "message": "The recorded llm \"chat\" (a964000000000003) has no counterpart in the replay"
+          }
+        ],
+        "divergenceCount": 2
+      }
+    },
+    {
+      "name": "only the output changed",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris!"
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "output: the run returned another value than it recorded\n    - \"It is 20 degrees in Paris.\"\n    + \"It is 20 degrees in Paris!\"",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "only the output changed, compareOutput false",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris!"
+        }
+      },
+      "options": {
+        "compareOutput": false
+      },
+      "expected": {
+        "status": "passed",
+        "failure": null,
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "recorded ok, the replay threw",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "throws": {
+            "type": "ValueError",
+            "message": "boom"
+          }
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "the run threw ValueError: boom",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "recorded threw, the replay ok",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "error",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "error",
+            "input": [],
+            "error": {
+              "message": "boom",
+              "type": "ValueError"
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "outcome: the recording failed with ValueError: boom, the replay succeeded",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "another error message",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "error",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "error",
+            "input": [],
+            "error": {
+              "message": "the city is unknown",
+              "type": "ValueError"
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "throws": {
+            "type": "ValueError",
+            "message": "the city is missing"
+          }
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "the run threw ValueError: the city is missing",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "fails exactly as recorded",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "error",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "error",
+            "input": [],
+            "error": {
+              "message": "boom",
+              "type": "ValueError"
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "throws": {
+            "type": "ValueError",
+            "message": "boom"
+          }
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "the run threw ValueError: boom",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "a recorded failure served, caught and the run goes on",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "error",
+            "input": [
+              "Paris"
+            ],
+            "error": {
+              "message": "the weather API timed out",
+              "type": "TimeoutError"
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "catch": true
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "expected": {
+        "status": "passed",
+        "failure": null,
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "expect fails on a passing replay",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris!"
+        }
+      },
+      "options": {
+        "expect": [
+          {
+            "outputMatches": "snow"
+          },
+          {
+            "toolCalled": "lookup",
+            "times": 2
+          },
+          {
+            "toolNotCalled": "chat"
+          }
+        ]
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "expect: the output contains \"snow\": it does not: \"It is 20 degrees in Paris!\"",
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "expect holds, the output change is not compared",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.004Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.003Z",
+          "durationMs": 3,
+          "spanCount": 3
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "Paris"
+            ],
+            "output": {
+              "city": "Paris",
+              "temp": 20
+            },
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "chat",
+            "kind": "llm",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              [
+                {
+                  "role": "user",
+                  "content": "Weather in Paris: 20"
+                }
+              ]
+            ],
+            "output": "It is 20 degrees in Paris.",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris!"
+        }
+      },
+      "options": {
+        "expect": [
+          {
+            "outputMatches": "20 degrees"
+          },
+          {
+            "toolCalled": "lookup",
+            "times": 1
+          },
+          {
+            "outputEquals": "It is 20 degrees in Paris!"
+          }
+        ]
+      },
+      "expected": {
+        "status": "passed",
+        "failure": null,
+        "calls": {
+          "cached": 2,
+          "live": 1,
+          "blocked": 0
+        },
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "more than 50 divergences: the report keeps 50 and the count",
+      "cassette": {
+        "format": "reincarn8.cassette",
+        "version": 1,
+        "exportedAt": "2026-12-01T00:00:00.062Z",
+        "trace": {
+          "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "name": "agent",
+          "status": "ok",
+          "startedAt": "2026-12-01T00:00:00.000Z",
+          "endedAt": "2026-12-01T00:00:00.061Z",
+          "durationMs": 61,
+          "spanCount": 61
+        },
+        "spans": [
+          {
+            "spanId": "a964000000000001",
+            "parentSpanId": null,
+            "name": "agent",
+            "kind": "agent",
+            "sequence": 0,
+            "startTime": "2026-12-01T00:00:00.000Z",
+            "endTime": "2026-12-01T00:00:00.061Z",
+            "status": "ok",
+            "input": [],
+            "output": "done",
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000002",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 1,
+            "startTime": "2026-12-01T00:00:00.001Z",
+            "endTime": "2026-12-01T00:00:00.002Z",
+            "status": "ok",
+            "input": [
+              "city 0"
+            ],
+            "output": 0,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000003",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 2,
+            "startTime": "2026-12-01T00:00:00.002Z",
+            "endTime": "2026-12-01T00:00:00.003Z",
+            "status": "ok",
+            "input": [
+              "city 1"
+            ],
+            "output": 1,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000004",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 3,
+            "startTime": "2026-12-01T00:00:00.003Z",
+            "endTime": "2026-12-01T00:00:00.004Z",
+            "status": "ok",
+            "input": [
+              "city 2"
+            ],
+            "output": 2,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000005",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 4,
+            "startTime": "2026-12-01T00:00:00.004Z",
+            "endTime": "2026-12-01T00:00:00.005Z",
+            "status": "ok",
+            "input": [
+              "city 3"
+            ],
+            "output": 3,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000006",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 5,
+            "startTime": "2026-12-01T00:00:00.005Z",
+            "endTime": "2026-12-01T00:00:00.006Z",
+            "status": "ok",
+            "input": [
+              "city 4"
+            ],
+            "output": 4,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000007",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 6,
+            "startTime": "2026-12-01T00:00:00.006Z",
+            "endTime": "2026-12-01T00:00:00.007Z",
+            "status": "ok",
+            "input": [
+              "city 5"
+            ],
+            "output": 5,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000008",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 7,
+            "startTime": "2026-12-01T00:00:00.007Z",
+            "endTime": "2026-12-01T00:00:00.008Z",
+            "status": "ok",
+            "input": [
+              "city 6"
+            ],
+            "output": 6,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000009",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 8,
+            "startTime": "2026-12-01T00:00:00.008Z",
+            "endTime": "2026-12-01T00:00:00.009Z",
+            "status": "ok",
+            "input": [
+              "city 7"
+            ],
+            "output": 7,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000a",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 9,
+            "startTime": "2026-12-01T00:00:00.009Z",
+            "endTime": "2026-12-01T00:00:00.010Z",
+            "status": "ok",
+            "input": [
+              "city 8"
+            ],
+            "output": 8,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000b",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 10,
+            "startTime": "2026-12-01T00:00:00.010Z",
+            "endTime": "2026-12-01T00:00:00.011Z",
+            "status": "ok",
+            "input": [
+              "city 9"
+            ],
+            "output": 9,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000c",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 11,
+            "startTime": "2026-12-01T00:00:00.011Z",
+            "endTime": "2026-12-01T00:00:00.012Z",
+            "status": "ok",
+            "input": [
+              "city 10"
+            ],
+            "output": 10,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000d",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 12,
+            "startTime": "2026-12-01T00:00:00.012Z",
+            "endTime": "2026-12-01T00:00:00.013Z",
+            "status": "ok",
+            "input": [
+              "city 11"
+            ],
+            "output": 11,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000e",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 13,
+            "startTime": "2026-12-01T00:00:00.013Z",
+            "endTime": "2026-12-01T00:00:00.014Z",
+            "status": "ok",
+            "input": [
+              "city 12"
+            ],
+            "output": 12,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000000f",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 14,
+            "startTime": "2026-12-01T00:00:00.014Z",
+            "endTime": "2026-12-01T00:00:00.015Z",
+            "status": "ok",
+            "input": [
+              "city 13"
+            ],
+            "output": 13,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000010",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 15,
+            "startTime": "2026-12-01T00:00:00.015Z",
+            "endTime": "2026-12-01T00:00:00.016Z",
+            "status": "ok",
+            "input": [
+              "city 14"
+            ],
+            "output": 14,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000011",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 16,
+            "startTime": "2026-12-01T00:00:00.016Z",
+            "endTime": "2026-12-01T00:00:00.017Z",
+            "status": "ok",
+            "input": [
+              "city 15"
+            ],
+            "output": 15,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000012",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 17,
+            "startTime": "2026-12-01T00:00:00.017Z",
+            "endTime": "2026-12-01T00:00:00.018Z",
+            "status": "ok",
+            "input": [
+              "city 16"
+            ],
+            "output": 16,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000013",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 18,
+            "startTime": "2026-12-01T00:00:00.018Z",
+            "endTime": "2026-12-01T00:00:00.019Z",
+            "status": "ok",
+            "input": [
+              "city 17"
+            ],
+            "output": 17,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000014",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 19,
+            "startTime": "2026-12-01T00:00:00.019Z",
+            "endTime": "2026-12-01T00:00:00.020Z",
+            "status": "ok",
+            "input": [
+              "city 18"
+            ],
+            "output": 18,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000015",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 20,
+            "startTime": "2026-12-01T00:00:00.020Z",
+            "endTime": "2026-12-01T00:00:00.021Z",
+            "status": "ok",
+            "input": [
+              "city 19"
+            ],
+            "output": 19,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000016",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 21,
+            "startTime": "2026-12-01T00:00:00.021Z",
+            "endTime": "2026-12-01T00:00:00.022Z",
+            "status": "ok",
+            "input": [
+              "city 20"
+            ],
+            "output": 20,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000017",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 22,
+            "startTime": "2026-12-01T00:00:00.022Z",
+            "endTime": "2026-12-01T00:00:00.023Z",
+            "status": "ok",
+            "input": [
+              "city 21"
+            ],
+            "output": 21,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000018",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 23,
+            "startTime": "2026-12-01T00:00:00.023Z",
+            "endTime": "2026-12-01T00:00:00.024Z",
+            "status": "ok",
+            "input": [
+              "city 22"
+            ],
+            "output": 22,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000019",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 24,
+            "startTime": "2026-12-01T00:00:00.024Z",
+            "endTime": "2026-12-01T00:00:00.025Z",
+            "status": "ok",
+            "input": [
+              "city 23"
+            ],
+            "output": 23,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001a",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 25,
+            "startTime": "2026-12-01T00:00:00.025Z",
+            "endTime": "2026-12-01T00:00:00.026Z",
+            "status": "ok",
+            "input": [
+              "city 24"
+            ],
+            "output": 24,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001b",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 26,
+            "startTime": "2026-12-01T00:00:00.026Z",
+            "endTime": "2026-12-01T00:00:00.027Z",
+            "status": "ok",
+            "input": [
+              "city 25"
+            ],
+            "output": 25,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001c",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 27,
+            "startTime": "2026-12-01T00:00:00.027Z",
+            "endTime": "2026-12-01T00:00:00.028Z",
+            "status": "ok",
+            "input": [
+              "city 26"
+            ],
+            "output": 26,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001d",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 28,
+            "startTime": "2026-12-01T00:00:00.028Z",
+            "endTime": "2026-12-01T00:00:00.029Z",
+            "status": "ok",
+            "input": [
+              "city 27"
+            ],
+            "output": 27,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001e",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 29,
+            "startTime": "2026-12-01T00:00:00.029Z",
+            "endTime": "2026-12-01T00:00:00.030Z",
+            "status": "ok",
+            "input": [
+              "city 28"
+            ],
+            "output": 28,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000001f",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 30,
+            "startTime": "2026-12-01T00:00:00.030Z",
+            "endTime": "2026-12-01T00:00:00.031Z",
+            "status": "ok",
+            "input": [
+              "city 29"
+            ],
+            "output": 29,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000020",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 31,
+            "startTime": "2026-12-01T00:00:00.031Z",
+            "endTime": "2026-12-01T00:00:00.032Z",
+            "status": "ok",
+            "input": [
+              "city 30"
+            ],
+            "output": 30,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000021",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 32,
+            "startTime": "2026-12-01T00:00:00.032Z",
+            "endTime": "2026-12-01T00:00:00.033Z",
+            "status": "ok",
+            "input": [
+              "city 31"
+            ],
+            "output": 31,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000022",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 33,
+            "startTime": "2026-12-01T00:00:00.033Z",
+            "endTime": "2026-12-01T00:00:00.034Z",
+            "status": "ok",
+            "input": [
+              "city 32"
+            ],
+            "output": 32,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000023",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 34,
+            "startTime": "2026-12-01T00:00:00.034Z",
+            "endTime": "2026-12-01T00:00:00.035Z",
+            "status": "ok",
+            "input": [
+              "city 33"
+            ],
+            "output": 33,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000024",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 35,
+            "startTime": "2026-12-01T00:00:00.035Z",
+            "endTime": "2026-12-01T00:00:00.036Z",
+            "status": "ok",
+            "input": [
+              "city 34"
+            ],
+            "output": 34,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000025",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 36,
+            "startTime": "2026-12-01T00:00:00.036Z",
+            "endTime": "2026-12-01T00:00:00.037Z",
+            "status": "ok",
+            "input": [
+              "city 35"
+            ],
+            "output": 35,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000026",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 37,
+            "startTime": "2026-12-01T00:00:00.037Z",
+            "endTime": "2026-12-01T00:00:00.038Z",
+            "status": "ok",
+            "input": [
+              "city 36"
+            ],
+            "output": 36,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000027",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 38,
+            "startTime": "2026-12-01T00:00:00.038Z",
+            "endTime": "2026-12-01T00:00:00.039Z",
+            "status": "ok",
+            "input": [
+              "city 37"
+            ],
+            "output": 37,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000028",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 39,
+            "startTime": "2026-12-01T00:00:00.039Z",
+            "endTime": "2026-12-01T00:00:00.040Z",
+            "status": "ok",
+            "input": [
+              "city 38"
+            ],
+            "output": 38,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000029",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 40,
+            "startTime": "2026-12-01T00:00:00.040Z",
+            "endTime": "2026-12-01T00:00:00.041Z",
+            "status": "ok",
+            "input": [
+              "city 39"
+            ],
+            "output": 39,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002a",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 41,
+            "startTime": "2026-12-01T00:00:00.041Z",
+            "endTime": "2026-12-01T00:00:00.042Z",
+            "status": "ok",
+            "input": [
+              "city 40"
+            ],
+            "output": 40,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002b",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 42,
+            "startTime": "2026-12-01T00:00:00.042Z",
+            "endTime": "2026-12-01T00:00:00.043Z",
+            "status": "ok",
+            "input": [
+              "city 41"
+            ],
+            "output": 41,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002c",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 43,
+            "startTime": "2026-12-01T00:00:00.043Z",
+            "endTime": "2026-12-01T00:00:00.044Z",
+            "status": "ok",
+            "input": [
+              "city 42"
+            ],
+            "output": 42,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002d",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 44,
+            "startTime": "2026-12-01T00:00:00.044Z",
+            "endTime": "2026-12-01T00:00:00.045Z",
+            "status": "ok",
+            "input": [
+              "city 43"
+            ],
+            "output": 43,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002e",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 45,
+            "startTime": "2026-12-01T00:00:00.045Z",
+            "endTime": "2026-12-01T00:00:00.046Z",
+            "status": "ok",
+            "input": [
+              "city 44"
+            ],
+            "output": 44,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000002f",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 46,
+            "startTime": "2026-12-01T00:00:00.046Z",
+            "endTime": "2026-12-01T00:00:00.047Z",
+            "status": "ok",
+            "input": [
+              "city 45"
+            ],
+            "output": 45,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000030",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 47,
+            "startTime": "2026-12-01T00:00:00.047Z",
+            "endTime": "2026-12-01T00:00:00.048Z",
+            "status": "ok",
+            "input": [
+              "city 46"
+            ],
+            "output": 46,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000031",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 48,
+            "startTime": "2026-12-01T00:00:00.048Z",
+            "endTime": "2026-12-01T00:00:00.049Z",
+            "status": "ok",
+            "input": [
+              "city 47"
+            ],
+            "output": 47,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000032",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 49,
+            "startTime": "2026-12-01T00:00:00.049Z",
+            "endTime": "2026-12-01T00:00:00.050Z",
+            "status": "ok",
+            "input": [
+              "city 48"
+            ],
+            "output": 48,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000033",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 50,
+            "startTime": "2026-12-01T00:00:00.050Z",
+            "endTime": "2026-12-01T00:00:00.051Z",
+            "status": "ok",
+            "input": [
+              "city 49"
+            ],
+            "output": 49,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000034",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 51,
+            "startTime": "2026-12-01T00:00:00.051Z",
+            "endTime": "2026-12-01T00:00:00.052Z",
+            "status": "ok",
+            "input": [
+              "city 50"
+            ],
+            "output": 50,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000035",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 52,
+            "startTime": "2026-12-01T00:00:00.052Z",
+            "endTime": "2026-12-01T00:00:00.053Z",
+            "status": "ok",
+            "input": [
+              "city 51"
+            ],
+            "output": 51,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000036",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 53,
+            "startTime": "2026-12-01T00:00:00.053Z",
+            "endTime": "2026-12-01T00:00:00.054Z",
+            "status": "ok",
+            "input": [
+              "city 52"
+            ],
+            "output": 52,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000037",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 54,
+            "startTime": "2026-12-01T00:00:00.054Z",
+            "endTime": "2026-12-01T00:00:00.055Z",
+            "status": "ok",
+            "input": [
+              "city 53"
+            ],
+            "output": 53,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000038",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 55,
+            "startTime": "2026-12-01T00:00:00.055Z",
+            "endTime": "2026-12-01T00:00:00.056Z",
+            "status": "ok",
+            "input": [
+              "city 54"
+            ],
+            "output": 54,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a964000000000039",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 56,
+            "startTime": "2026-12-01T00:00:00.056Z",
+            "endTime": "2026-12-01T00:00:00.057Z",
+            "status": "ok",
+            "input": [
+              "city 55"
+            ],
+            "output": 55,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000003a",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 57,
+            "startTime": "2026-12-01T00:00:00.057Z",
+            "endTime": "2026-12-01T00:00:00.058Z",
+            "status": "ok",
+            "input": [
+              "city 56"
+            ],
+            "output": 56,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000003b",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 58,
+            "startTime": "2026-12-01T00:00:00.058Z",
+            "endTime": "2026-12-01T00:00:00.059Z",
+            "status": "ok",
+            "input": [
+              "city 57"
+            ],
+            "output": 57,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000003c",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 59,
+            "startTime": "2026-12-01T00:00:00.059Z",
+            "endTime": "2026-12-01T00:00:00.060Z",
+            "status": "ok",
+            "input": [
+              "city 58"
+            ],
+            "output": 58,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          },
+          {
+            "spanId": "a96400000000003d",
+            "parentSpanId": "a964000000000001",
+            "name": "lookup",
+            "kind": "tool",
+            "sequence": 60,
+            "startTime": "2026-12-01T00:00:00.060Z",
+            "endTime": "2026-12-01T00:00:00.061Z",
+            "status": "ok",
+            "input": [
+              "city 59"
+            ],
+            "output": 59,
+            "attributes": {},
+            "model": null,
+            "provider": null,
+            "usage": {
+              "inputTokens": null,
+              "outputTokens": null,
+              "costUsd": null
+            }
+          }
+        ]
+      },
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "another city",
+            "returns": 0
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 1",
+            "returns": 1
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 2",
+            "returns": 2
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 3",
+            "returns": 3
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 4",
+            "returns": 4
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 5",
+            "returns": 5
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 6",
+            "returns": 6
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 7",
+            "returns": 7
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 8",
+            "returns": 8
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 9",
+            "returns": 9
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 10",
+            "returns": 10
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 11",
+            "returns": 11
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 12",
+            "returns": 12
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 13",
+            "returns": 13
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 14",
+            "returns": 14
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 15",
+            "returns": 15
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 16",
+            "returns": 16
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 17",
+            "returns": 17
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 18",
+            "returns": 18
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 19",
+            "returns": 19
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 20",
+            "returns": 20
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 21",
+            "returns": 21
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 22",
+            "returns": 22
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 23",
+            "returns": 23
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 24",
+            "returns": 24
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 25",
+            "returns": 25
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 26",
+            "returns": 26
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 27",
+            "returns": 27
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 28",
+            "returns": 28
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 29",
+            "returns": 29
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 30",
+            "returns": 30
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 31",
+            "returns": 31
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 32",
+            "returns": 32
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 33",
+            "returns": 33
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 34",
+            "returns": 34
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 35",
+            "returns": 35
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 36",
+            "returns": 36
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 37",
+            "returns": 37
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 38",
+            "returns": 38
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 39",
+            "returns": 39
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 40",
+            "returns": 40
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 41",
+            "returns": 41
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 42",
+            "returns": 42
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 43",
+            "returns": 43
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 44",
+            "returns": 44
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 45",
+            "returns": 45
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 46",
+            "returns": 46
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 47",
+            "returns": 47
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 48",
+            "returns": 48
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 49",
+            "returns": 49
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 50",
+            "returns": 50
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 51",
+            "returns": 51
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 52",
+            "returns": 52
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 53",
+            "returns": 53
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 54",
+            "returns": 54
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 55",
+            "returns": 55
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 56",
+            "returns": 56
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 57",
+            "returns": 57
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 58",
+            "returns": 58
+          },
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "city 59",
+            "returns": 59
+          }
+        ],
+        "end": {
+          "returns": "done"
+        }
+      },
+      "expected": {
+        "status": "failed",
+        "failure": "input_mismatch: The tool \"lookup\" call (step 1 of 60, recorded span a964000000000002) has another input than the recording: at [0], recorded \"city 0\" vs now \"another city\"",
+        "calls": {
+          "cached": 0,
+          "live": 1,
+          "blocked": 1
+        },
+        "divergences": [
+          {
+            "kind": "input_mismatch",
+            "region": "before",
+            "name": "lookup",
+            "message": "The tool \"lookup\" call (step 1 of 60, recorded span a964000000000002) has another input than the recording: at [0], recorded \"city 0\" vs now \"another city\"",
+            "path": "[0]",
+            "recorded": "\"city 0\"",
+            "replayed": "\"another city\""
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 2nd tool \"lookup\" call (a964000000000003) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 3rd tool \"lookup\" call (a964000000000004) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 4th tool \"lookup\" call (a964000000000005) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 5th tool \"lookup\" call (a964000000000006) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 6th tool \"lookup\" call (a964000000000007) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 7th tool \"lookup\" call (a964000000000008) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 8th tool \"lookup\" call (a964000000000009) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 9th tool \"lookup\" call (a96400000000000a) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 10th tool \"lookup\" call (a96400000000000b) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 11th tool \"lookup\" call (a96400000000000c) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 12th tool \"lookup\" call (a96400000000000d) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 13th tool \"lookup\" call (a96400000000000e) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 14th tool \"lookup\" call (a96400000000000f) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 15th tool \"lookup\" call (a964000000000010) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 16th tool \"lookup\" call (a964000000000011) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 17th tool \"lookup\" call (a964000000000012) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 18th tool \"lookup\" call (a964000000000013) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 19th tool \"lookup\" call (a964000000000014) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 20th tool \"lookup\" call (a964000000000015) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 21st tool \"lookup\" call (a964000000000016) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 22nd tool \"lookup\" call (a964000000000017) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 23rd tool \"lookup\" call (a964000000000018) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 24th tool \"lookup\" call (a964000000000019) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 25th tool \"lookup\" call (a96400000000001a) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 26th tool \"lookup\" call (a96400000000001b) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 27th tool \"lookup\" call (a96400000000001c) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 28th tool \"lookup\" call (a96400000000001d) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 29th tool \"lookup\" call (a96400000000001e) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 30th tool \"lookup\" call (a96400000000001f) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 31st tool \"lookup\" call (a964000000000020) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 32nd tool \"lookup\" call (a964000000000021) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 33rd tool \"lookup\" call (a964000000000022) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 34th tool \"lookup\" call (a964000000000023) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 35th tool \"lookup\" call (a964000000000024) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 36th tool \"lookup\" call (a964000000000025) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 37th tool \"lookup\" call (a964000000000026) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 38th tool \"lookup\" call (a964000000000027) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 39th tool \"lookup\" call (a964000000000028) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 40th tool \"lookup\" call (a964000000000029) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 41st tool \"lookup\" call (a96400000000002a) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 42nd tool \"lookup\" call (a96400000000002b) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 43rd tool \"lookup\" call (a96400000000002c) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 44th tool \"lookup\" call (a96400000000002d) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 45th tool \"lookup\" call (a96400000000002e) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 46th tool \"lookup\" call (a96400000000002f) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 47th tool \"lookup\" call (a964000000000030) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 48th tool \"lookup\" call (a964000000000031) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 49th tool \"lookup\" call (a964000000000032) has no counterpart in the replay"
+          },
+          {
+            "kind": "missing_call",
+            "region": "before",
+            "name": "lookup",
+            "message": "The recording's 50th tool \"lookup\" call (a964000000000033) has no counterpart in the replay"
+          }
+        ],
+        "divergenceCount": 60
+      }
+    },
+    {
+      "name": "recorded, with record all",
+      "cassette": null,
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "returns": "It is 20 degrees in Paris."
+        }
+      },
+      "options": {
+        "record": "all"
+      },
+      "expected": {
+        "status": "recorded",
+        "failure": null,
+        "calls": null,
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    },
+    {
+      "name": "recorded, the run threw",
+      "cassette": null,
+      "script": {
+        "calls": [
+          {
+            "kind": "tool",
+            "name": "lookup",
+            "input": "Paris",
+            "returns": {
+              "city": "Paris",
+              "temp": 20
+            }
+          },
+          {
+            "kind": "llm",
+            "name": "chat",
+            "input": [
+              {
+                "role": "user",
+                "content": "Weather in Paris: 20"
+              }
+            ],
+            "returns": "It is 20 degrees in Paris."
+          }
+        ],
+        "end": {
+          "throws": {
+            "type": "ValueError",
+            "message": "boom"
+          }
+        }
+      },
+      "options": {
+        "record": "all"
+      },
+      "expected": {
+        "status": "recorded",
+        "failure": "ValueError: boom",
+        "calls": null,
+        "divergences": [],
+        "divergenceCount": 0
+      }
+    }
+  ]
+}

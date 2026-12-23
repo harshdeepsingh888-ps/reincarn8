@@ -13,6 +13,7 @@ server in the background.
 
 ## Install
 
+<!-- pre-release-note: npm -->
 > **Note:** This package is not published yet. npm has an empty placeholder package under its name
 > (`0.0.1-bootstrap.0`), so `npm install @reincarn8/sdk` succeeds but the import then fails. Use it from a clone
 > of the repository, as below.
@@ -30,6 +31,7 @@ npm run build -w @reincarn8/sdk
 npm install /path/to/reincarn8/packages/sdk
 ```
 
+<!-- pre-release-note: npm -->
 Once it is published:
 
 ```bash

@@ -6,6 +6,7 @@ The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincar
 
 It runs on Node 20 or later and has no dependencies.
 
+<!-- pre-release-note: npm -->
 > **Note:** This package is not published yet. npm has an empty placeholder package under its name
 > (`0.0.1-bootstrap.0`), so `npm install @reincarn8/cli` succeeds but gives no working command, and `npx reincarn8`
 > outside a clone runs the unrelated placeholder package `reincarn8`. Use it from a clone of the repository:
@@ -23,6 +24,7 @@ It runs on Node 20 or later and has no dependencies.
 >
 > Then `npx reincarn8` in your project runs it.
 
+<!-- pre-release-note: npm -->
 Once it is published:
 
 ```bash
