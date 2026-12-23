@@ -429,17 +429,26 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: message });
     throw new CassetteTestError(message, [message]);
   }
-  const cassette = loadCassette(file);
   // A divergence throws at the call (onDivergence "error"), so a changed
   // call never reaches a real model or tool: the test stays offline. The
   // replay's own trace is collected too, to compare its root with the
   // recorded one.
   const replayRecorder = new TraceRecorder();
-  const replay = await tracer.replay<T>(
-    { cassette, fromSpanId: options.fromSpanId, liveTools: options.liveTools },
-    options.run,
-    replayRecorder,
-  );
+  let cassette: Cassette;
+  let replay: ReplayResult<Awaited<T>>;
+  try {
+    cassette = loadCassette(file);
+    replay = await tracer.replay<T>(
+      { cassette, fromSpanId: options.fromSpanId, liveTools: options.liveTools },
+      options.run,
+      replayRecorder,
+    );
+  } catch (error) {
+    // An unreadable cassette, or a ReplaySetupError: the replay has no
+    // result, but the test still gets a report.
+    writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: errorText(error) });
+    throw error;
+  }
 
   const failures: string[] = [];
   for (const divergence of replay.divergences) {

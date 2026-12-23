@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 
 import pytest
 
 from helpers import make_trace
+from reincarn8 import ReplaySetupError
 from reincarn8.testing import (
     CassetteMismatch,
     RunOutcome,
@@ -162,6 +164,8 @@ def test_reports_carry_the_fields_the_replay_tests_action_reads(tmp_path, monkey
 
     def read(name: str) -> dict:
         report = json.loads((reports / f"{name}.json").read_text("utf-8"))
+        # How long the test took, in whole milliseconds, as cassetteTest writes it.
+        assert isinstance(report["durationMs"], int) and report["durationMs"] >= 0
         return {key: report[key] for key in ("name", "status", "calls", "divergences", "failure")}
 
     with pytest.raises(AssertionError, match="no cassette"):
@@ -199,6 +203,44 @@ def test_reports_carry_the_fields_the_replay_tests_action_reads(tmp_path, monkey
                       on_divergence="live", live_tools=["lookup"], expect=[output_equals("21 degrees")])
     missed = read("missed")
     assert missed["status"] == "failed" and missed["failure"].startswith("expect: ")
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["cassette_test", "acassette_test"])
+def test_a_replay_that_raises_writes_a_failed_report_and_still_raises(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, is_async: bool
+) -> None:
+    r8, _ = make_trace()
+    state = {"calls": 0, "city": "Paris"}
+    path = tmp_path / "weather.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build(r8, state), path, reincarn8=r8, record="all")
+
+    def run(name: str) -> None:
+        if is_async:
+            async def agent() -> str:
+                return build(r8, state)()
+
+            asyncio.run(acassette_test(agent, path, reincarn8=r8, name=name, record="none"))
+        else:
+            cassette_test(build(r8, state), path, reincarn8=r8, name=name, record="none")
+
+    # A cassette the replay cannot use: a ReplaySetupError, raised before there is a result.
+    cassette = json.loads(path.read_text("utf-8"))
+    cassette["spans"] = []
+    path.write_text(json.dumps(cassette), "utf-8")
+    with pytest.raises(ReplaySetupError):
+        run("setup")
+    report = json.loads((reports / "setup.json").read_text("utf-8"))
+    assert (report["status"], report["calls"], report["divergences"]) == ("failed", None, [])
+    assert report["failure"].startswith("ReplaySetupError: ") and isinstance(report["durationMs"], int)
+
+    # A file that is not JSON.
+    path.write_text("{ nope", "utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        run("corrupt")
+    report = json.loads((reports / "corrupt.json").read_text("utf-8"))
+    assert report["status"] == "failed" and report["failure"].startswith("JSONDecodeError: ")
 
 
 def test_each_failing_expectation_is_listed(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:

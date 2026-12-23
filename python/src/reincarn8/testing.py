@@ -27,6 +27,7 @@ import inspect
 import json
 import os
 import re
+import time
 from collections.abc import Awaitable, Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -355,21 +356,26 @@ def _write_report(name: str, report: dict[str, Any]) -> None:
     (target / f"{safe}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _load_or_report(path: Path, name: str) -> dict[str, Any]:
-    """_load_cassette, writing a failed report when there is no cassette to replay."""
-    try:
-        return _load_cassette(path)
-    except AssertionError as error:
-        _write_report(name, {"name": name, "cassette": str(path), "status": "failed", "calls": None,
-                             "divergences": [], "failure": str(error)})
-        raise
+def _duration_ms(started: float) -> int:
+    return round((time.monotonic() - started) * 1000)
 
 
-def _report(name: str, run: CassetteRun, failures: Sequence[str] = (), allow_divergences: bool = False) -> None:
+def _report_raised(name: str, path: Path, started: float, error: BaseException) -> None:
+    """A failed report for a replay that raised before it had a result: no cassette (_load_cassette's
+    AssertionError, whose text says how to record one), an unreadable one, or a ReplaySetupError."""
+    failure = str(error) if isinstance(error, AssertionError) else _error_text(error)
+    _write_report(name, {"name": name, "mode": "replayed", "cassette": str(path), "status": "failed",
+                         "durationMs": _duration_ms(started), "calls": None, "divergences": [], "failure": failure})
+
+
+def _report(
+    name: str, run: CassetteRun, started: float, failures: Sequence[str] = (), allow_divergences: bool = False
+) -> None:
     if not os.environ.get("REINCARN8_REPORT_DIR"):
         return
     report: dict[str, Any] = {"name": name, "mode": run.mode, "cassette": str(run.cassette_path)}
     report.update(_verdict(run, failures, allow_divergences))
+    report["durationMs"] = _duration_ms(started)
     if failures:
         report["expectationFailures"] = list(failures)
     if run.replay is not None:
@@ -410,6 +416,7 @@ def cassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """Records fn() into the cassette, or replays it from there (see the module docs)."""
+    started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
     label = name or path.stem
@@ -418,19 +425,23 @@ def cassette_test(
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
         missed = _check_expectations(expect, _recorded_outcome(recorded)) if expect and recorded.outcome.ok else []
-        _report(label, run, missed)
+        _report(label, run, started, missed)
         recorded.outcome.unwrap()
         if missed:
             raise _expectations_failed(label, path, missed, None)
         return run
-    result = reincarn8.replay(
-        fn, cassette=_load_or_report(path, label), live_tools=live_tools, on_divergence=on_divergence
-    )
+    try:
+        result = reincarn8.replay(
+            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
+        )
+    except Exception as error:
+        _report_raised(label, path, started, error)
+        raise
     run = CassetteRun("replayed", path, replay=result)
     failures: list[str] = []
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
-    _report(label, run, failures, allow_divergences)
+    _report(label, run, started, failures, allow_divergences)
     _check(result, allow_divergences)
     if failures:
         raise _expectations_failed(label, path, failures, result)
@@ -450,6 +461,7 @@ async def acassette_test(
     expect: Sequence[OutcomeMatcher] = (),
 ) -> CassetteRun:
     """cassette_test() for an async function."""
+    started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
     label = name or path.stem
@@ -460,19 +472,23 @@ async def acassette_test(
         missed = []
         if expect and recorded.outcome.ok:
             missed = await _acheck_expectations(expect, _recorded_outcome(recorded))
-        _report(label, run, missed)
+        _report(label, run, started, missed)
         recorded.outcome.unwrap()
         if missed:
             raise _expectations_failed(label, path, missed, None)
         return run
-    result = await reincarn8.areplay(
-        fn, cassette=_load_or_report(path, label), live_tools=live_tools, on_divergence=on_divergence
-    )
+    try:
+        result = await reincarn8.areplay(
+            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
+        )
+    except Exception as error:
+        _report_raised(label, path, started, error)
+        raise
     run = CassetteRun("replayed", path, replay=result)
     failures: list[str] = []
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
-    _report(label, run, failures, allow_divergences)
+    _report(label, run, started, failures, allow_divergences)
     _check(result, allow_divergences)
     if failures:
         raise _expectations_failed(label, path, failures, result)
