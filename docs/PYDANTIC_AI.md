@@ -137,11 +137,17 @@ above.
   input matches the recording. Pydantic AI puts no per-run values (ids,
   timestamps) in its requests, so an unchanged agent replays as recorded.
   Instructions that include the date or other changing values diverge.
-- **Served failures are `RecordedCallError`s.** A failed model call is
-  replayed as a `RecordedCallError` named after the recorded error, with its
-  HTTP status. Its class is not the provider SDK's, so Pydantic AI does not
-  turn it into a `ModelHTTPError`: `FallbackModel` and model-error retry
-  capabilities may act differently in a replay than they did live.
+- **Served failures raise the provider SDK's error.** A failed OpenAI or
+  Anthropic model call is replayed as the SDK's own error class (chosen by
+  the recorded error's name, else by its HTTP status, as the SDK maps it),
+  which is also a `RecordedCallError`, with the recorded message and status.
+  So Pydantic AI turns it into a `ModelHTTPError`, and `FallbackModel` and
+  model-error retry capabilities take the path they took live. When that
+  class can't be built (the SDK isn't imported, or the recorded error is no
+  SDK API error and has no status), the call raises a plain
+  `RecordedCallError` named after the recorded error, which Pydantic AI does
+  not turn into a `ModelHTTPError`, so those capabilities may act
+  differently.
 - **Not recorded:** the Anthropic and OpenAI calls that are not
   `messages` or `chat.completions` / `responses` (`count_tokens`, OpenAI
   Responses' `compact`, `retrieve` and background polling), the OpenAI
