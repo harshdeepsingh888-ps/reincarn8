@@ -13,6 +13,7 @@
  * outline with a few facts read alongside it (see SignalFacts).
  */
 import type { JsonValue } from "../../shared/json";
+import { terminalFailures } from "./failure-point";
 import type { SpanError, SpanId, SpanKind, SpanStatus } from "./types";
 
 export const SIGNAL_KINDS = [
@@ -57,6 +58,8 @@ export interface SignalFacts {
 export interface SignalSpan extends SignalFacts {
   spanId: SpanId;
   parentSpanId: SpanId | null;
+  /** The order the span started in its trace; null when not recorded (OTLP). */
+  sequence: number | null;
   name: string;
   kind: SpanKind;
   status: SpanStatus;
@@ -322,16 +325,33 @@ export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
     add("repeated_llm_call", run, `The model was sent the same input ${run.length} times in a row: the agent may be stuck in a loop.`);
   }
 
-  const byFailure = new Map<ProviderFailure, SignalSpan[]>();
+  // Only a failure the run did not recover from: a call retried, or followed
+  // by more work under the same parent, is part of a normal run (see
+  // failure-point.ts). Each flagged call counts the recovered attempts of the
+  // same kind before it under its parent as its retries.
+  const terminal = terminalFailures(spans);
+  const failureOf = (span: SignalSpan) =>
+    span.kind === "llm" && span.status === "error" && span.error !== null ? providerFailure(span.error) : null;
+  const byFailure = new Map<ProviderFailure, { failed: SignalSpan[]; retries: number }>();
   for (const span of spans) {
-    const failure = span.kind === "llm" && span.status === "error" && span.error !== null ? providerFailure(span.error) : null;
-    if (failure !== null) byFailure.set(failure, [...(byFailure.get(failure) ?? []), span]);
+    const failure = terminal.has(span.spanId) ? failureOf(span) : null;
+    if (failure === null) continue;
+    const retries = spans.filter(
+      (other) =>
+        other.parentSpanId === span.parentSpanId &&
+        !terminal.has(other.spanId) &&
+        Date.parse(other.startTime) <= Date.parse(span.startTime) &&
+        failureOf(other) === failure,
+    ).length;
+    const group = byFailure.get(failure) ?? { failed: [], retries: 0 };
+    byFailure.set(failure, { failed: [...group.failed, span], retries: group.retries + retries });
   }
-  for (const [failure, failed] of byFailure) {
+  for (const [failure, { failed, retries }] of byFailure) {
+    const after = retries === 0 ? "" : `, after ${retries} ${plural(retries, "retry", "retries")}`;
     add(
       "provider_error",
       failed,
-      `${failed.length} LLM ${plural(failed.length, "call", "calls")} failed on ${PROVIDER_MESSAGES[failure]}: a provider failure, not the agent's mistake.`,
+      `${failed.length} LLM ${plural(failed.length, "call", "calls")} failed on ${PROVIDER_MESSAGES[failure]}${after}: a provider failure, not the agent's mistake.`,
     );
   }
 

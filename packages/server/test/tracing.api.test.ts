@@ -1777,10 +1777,13 @@ test("GET /v1/traces/:traceId carries the trace's failure signals, the same with
   const loop = [2, 3, 4].map((n) => call(n, { name: "get_weather", kind: "tool", input: { city: "Oslo" }, output: { rainMm: 3 } }));
   await api.postSpans({
     spans: [
-      span({ spanId: spanId(1), startTime: at(0), endTime: at(30) }),
+      span({ spanId: spanId(1), startTime: at(0), endTime: at(30), status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }),
       ...loop,
       call(5, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }),
       call(6, { name: "chat", kind: "llm", input: [{ role: "user", content: "hi" }], output: { role: "assistant", tool_calls: [{ id: "c", type: "function", function: { name: "f", arguments: "{oops" } }] } }),
+      // The run's last call, rate limited and not retried: it ended the run. The
+      // first 429 (5) was retried by 6, so it is not flagged.
+      call(7, { name: "chat", kind: "llm", input: [{ role: "user", content: "again" }], status: "error", error: { type: "RateLimitError", message: "Error code: 429" } }),
     ],
   });
 
@@ -1794,20 +1797,30 @@ test("GET /v1/traces/:traceId carries the trace's failure signals, the same with
       spanIds: [spanId(2), spanId(3), spanId(4)],
       message: "get_weather was called 3 times in a row with the same input: the agent may be stuck in a loop.",
     },
+    { kind: "malformed_tool_arguments", spanIds: [spanId(6)], message: "1 tool call has arguments that are not valid JSON." },
     {
       kind: "provider_error",
-      spanIds: [spanId(5)],
-      message: "1 LLM call failed on the provider's rate limit (429): a provider failure, not the agent's mistake.",
+      spanIds: [spanId(7)],
+      message: "1 LLM call failed on the provider's rate limit (429), after 1 retry: a provider failure, not the agent's mistake.",
     },
-    { kind: "malformed_tool_arguments", spanIds: [spanId(6)], message: "1 tool call has arguments that are not valid JSON." },
   ]);
   assert.deepEqual((outline.body as { signals: unknown }).signals, signals);
+  // Where the run failed: the last 429, past the one it retried.
+  assert.deepEqual(
+    [(full.body as { failureSpanId: unknown }).failureSpanId, (outline.body as { failureSpanId: unknown }).failureSpanId],
+    [spanId(7), spanId(7)],
+  );
+  assert.deepEqual(
+    [(full.body as { recoveredSpanIds: unknown }).recoveredSpanIds, (outline.body as { recoveredSpanIds: unknown }).recoveredSpanIds],
+    [[spanId(5)], [spanId(5)]],
+  );
   // The facts read for the signals stay on the server.
   assert.equal(JSON.stringify(outline.body).includes("signalFacts"), false);
 
   await api.postSpans({ spans: [span({ traceId: "f".repeat(32) })] });
   const quiet = await api.send(`/v1/traces/${"f".repeat(32)}?payloads=false`);
   assert.deepEqual((quiet.body as { signals: unknown }).signals, []);
+  assert.equal((quiet.body as { failureSpanId: unknown }).failureSpanId, null);
 });
 
 test("GET /v1/diff classes each divergence and finds the first that is not wording, without sending arguments", async (t) => {
