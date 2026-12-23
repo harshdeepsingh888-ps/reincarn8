@@ -200,7 +200,7 @@ which is what `gcp.gemini` resolves to, at the real provider's price:
 {
   "tableDate": "2026-12-23",
   "models": [
-    { "provider": "gemini", "model": "gpt-4.1", "input": 2, "output": 8, "cacheRead": 0.5 }
+    { "provider": "gemini", "model": "gpt-4.1", "input": 2, "output": 8, "cacheRead": 0.5, "cacheWrite": 2 }
   ]
 }
 ```
