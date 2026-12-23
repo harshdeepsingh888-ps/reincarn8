@@ -65,7 +65,9 @@ What happens on start:
 3. creates a key;
 4. ingests `examples/trace.json`;
 5. reads the trace back;
-6. removes the stack and its volume.
+6. checks that `GET /` serves the web UI;
+7. revokes the key with `keys:revoke`, and checks that it then gets a 401;
+8. removes the stack and its volume.
 
 ## Without Docker
 
@@ -100,7 +102,7 @@ first API key as above. Run it under a process manager (systemd, pm2, a service)
 | `PORT` | `4000` | The port the server listens on: inside the container with Docker (the compose file publishes it as `REINCARN8_PORT`), or on this machine without it |
 | `HOST` | `0.0.0.0` in the image; `127.0.0.1` when run from source | The address the server listens on. Inside a container it has to be `0.0.0.0`; the compose file then publishes the port on `127.0.0.1` only. **Outside a container, `0.0.0.0` exposes the server to your network**, over plain HTTP |
 | `MIGRATE_ON_START` | unset | `1` applies pending migrations before listening, and refuses to start if they fail. Migrations hold an advisory lock, so several replicas starting at once are safe |
-| `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` body |
+| `INGEST_MAX_BODY_BYTES` | `5242880` (5 MiB) | The largest `POST /v1/spans` and `POST /otlp/v1/traces` body, measured after decompression |
 | `REINCARN8_UI_DIR` | the built UI in the image | Serve the web UI from another folder |
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
