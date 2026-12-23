@@ -437,6 +437,21 @@ def test_the_tree_ends_when_spans_share_an_id() -> None:
     assert _cli.render_tree({**CASSETTE, "spans": spans})[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
 
 
+HELP_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-help-cases.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("case", HELP_CASES, ids=[case["name"] for case in HELP_CASES])
+def test_the_help_is_printed_where_the_shared_cases_say(run, case: dict[str, Any]) -> None:
+    # Both CLIs check these cases (packages/cli/test reads the same file): which arguments print the help, the same
+    # text as --help alone, and the exit code.
+    result = run(*case["argv"])
+    assert result.code == case["code"], result.stderr
+    if case["help"]:
+        assert (result.stdout, result.stderr) == (run("--help").stdout, "")
+    else:
+        assert result.stdout == ""
+
+
 INSPECT_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-inspect-cases.json").read_text("utf-8"))
 
 

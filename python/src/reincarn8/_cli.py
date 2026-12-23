@@ -563,6 +563,17 @@ def _show(text: str) -> str:
     return _LONE_SURROGATE.sub("\ufffd", text)
 
 
+def _asks_for_help(args: Sequence[str]) -> bool:
+    """Whether a command's arguments ask for the help: --help or -h before any `--` (after it, they are positional
+    arguments, such as a file name)."""
+    for arg in args:
+        if arg == "--":
+            return False
+        if arg in ("--help", "-h"):
+            return True
+    return False
+
+
 def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
@@ -572,7 +583,7 @@ def main(
     env = with_dot_env(os.environ, os.getcwd()) if env is None else env
     command, rest = (argv[0], argv[1:]) if argv else (None, [])
     try:
-        if command in (None, "--help", "-h", "help"):
+        if command in (None, "--help", "-h", "help") or (command in ("pull", "inspect") and _asks_for_help(rest)):
             sys.stdout.write(HELP)
             return USAGE if command is None else OK
         if command in ("--version", "-v"):

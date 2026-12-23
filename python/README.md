@@ -626,8 +626,9 @@ python -m reincarn8 --help
 python -m reincarn8 --version
 ```
 
-- **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help; with no
-  command at all, the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
+- **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
+  `--help` or `-h` after `pull` or `inspect` (before a `--`, after which it is an argument); with no command at all,
+  the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
   since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
   It reads both from the shell, or else from the `.env` in the current folder (only these keys and `PORT`; a value
