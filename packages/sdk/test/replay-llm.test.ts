@@ -439,7 +439,7 @@ describe("openai chat.completions in a replay", () => {
     assertServed(helper.spans, helper.cassette);
   });
 
-  test("a recorded API error is thrown again, as a plain Error", async () => {
+  test("a recorded API error is thrown again, as the client's own error class", async () => {
     const { result, spans } = await recordAndReplay(
       (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json({ error: { message: "Invalid model", type: "invalid_request_error" } }, 400)),
@@ -453,12 +453,12 @@ describe("openai chat.completions in a replay", () => {
       },
     );
     const error = value(result);
-    assert.ok(error instanceof Error);
-    assert.equal(error.name, "BadRequestError");
+    assert.ok(error instanceof OpenAI.BadRequestError);
     assert.match(error.message, /Invalid model/);
+    assert.equal(error.status, 400);
     assert.equal(Reflect.get(error, "reincarn8Replayed"), true);
-    assert.equal(error instanceof OpenAI.BadRequestError, false);
     assert.equal(llmSpan(spans).status, "error");
+    assert.equal(llmSpan(spans).error?.type, "BadRequestError");
   });
 });
 

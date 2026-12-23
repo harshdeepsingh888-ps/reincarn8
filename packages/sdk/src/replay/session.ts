@@ -9,7 +9,7 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { legacyBinaryValue, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import { legacyBinaryValue, safeGet, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -141,13 +141,15 @@ export function liveInputHashes(input: { value: unknown } | undefined): { hash: 
 /**
  * Rebuilds the error a recorded span ended with, to throw it again: its
  * name, message, stack and HTTP status as recorded, marked reincarn8Replayed. It is a
- * plain Error, so instanceof checks on the original class do not hold.
+ * plain Error, so instanceof checks on the original class do not hold; a
+ * served openai or anthropic llm call rejects with the SDK's own class
+ * instead (llm/served-errors.ts).
  */
 export function replayedError(recorded: CassetteSpan["error"]): Error {
   const error = new Error(recorded?.message ?? "The recorded call failed");
   error.name = recorded?.type ?? "Error";
   error.stack = recorded?.stack ?? `${error.name}: ${error.message}`;
-  Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable: true });
+  markReplayed(error, recorded, true);
   // The recorded HTTP status, where openai's and anthropic's errors keep it,
   // so a retry policy (LangChain.js's, the client's) decides as it did live.
   if (recorded?.status !== undefined) {
@@ -159,6 +161,29 @@ export function replayedError(recorded: CassetteSpan["error"]): Error {
     });
   }
   return error;
+}
+
+/**
+ * Marks an error a replay raised again: reincarn8Replayed, and the recorded
+ * type and stack as recordedType and recordedStack (not enumerable).
+ */
+export function markReplayed(error: Error, recorded: CassetteSpan["error"], enumerable: boolean): void {
+  Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable });
+  Object.defineProperty(error, "recordedType", { value: recorded?.type ?? "Error", configurable: true });
+  Object.defineProperty(error, "recordedStack", { value: recorded?.stack, configurable: true });
+}
+
+/**
+ * Whether error is one a replay raised again because the recorded call
+ * failed: a plain replayed Error, or a provider SDK's error class rebuilt
+ * for a served llm call.
+ */
+export function isReplayedError(error: unknown): error is Error & {
+  reincarn8Replayed: true;
+  recordedType: string;
+  recordedStack: string | undefined;
+} {
+  return error instanceof Error && safeGet(error, "reincarn8Replayed") === true;
 }
 
 export interface SessionSettings {
