@@ -224,14 +224,28 @@ Python result is the same, in snake case (`FindBreakResult`,
 `strategy` and `max_attempts`.
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
-order they started, up to where the run failed: the first failed span with
-no failed child (all of them when none failed). When that span is an
-`agent` or `function` span, a bug in the agent's own code, it is the
-latest candidate too. Replaying from it serves every LLM and tool call
-before it and runs only the fixed code live, so it costs no LLM call. A
-span inside another `llm`, `tool` or `retrieval` call is never one,
-since a replay serves that call whole. Pass `candidates` (span IDs) to
-choose your own.
+order they started, that ran before the run failed. The run failed at the
+first failed span with no failed child; the steps before it are those that
+started before it and those inside it, since an `agent` or `function`
+span makes its calls before it throws. All of them when nothing failed.
+
+When the failed span is an `agent` or `function` span, a bug in the
+agent's own code, it is the latest candidate too, so linear tries it
+first. Its attempt serves every recorded LLM and tool call and runs only
+the fixed code live, so it costs no LLM call:
+
+- a span that made no calls of its own is replayed from;
+- a span that did (the root, or a sub-agent that called the LLM before it
+  threw) is replayed in full, with no replay point, since replaying from it
+  would run all its calls live. The step is reported as that span, with
+  `fullReplay: true` (`full_replay` in Python). A full replay counts only
+  if the fixed run makes the recorded calls and no new ones: a call the
+  recording does not have is a divergence, and the search goes on to the
+  steps before.
+
+A span inside another `llm`, `tool` or `retrieval` call is never a
+candidate, since a replay serves that call whole. Pass `candidates` (span
+IDs) to choose your own: each is replayed from.
 
 **Order.** With `strategy: "linear"` (the default) it replays from the
 latest candidate, then the one before, and so on, and stops at the first
@@ -266,10 +280,10 @@ trace.
 
 | Result field | Meaning |
 | --- | --- |
-| `found` | `{ spanId, name, kind, replayTraceId }`: the step, and the trace of the replay that succeeded from it, to [make a test](TESTING.md) of. `null` when no replay succeeded |
+| `found` | `{ spanId, name, kind, fullReplay, replayTraceId }`: the step, and the trace of the replay that succeeded from it, to [make a test](TESTING.md) of. `null` when no replay succeeded |
 | `stoppedBy` | `"found"`, `"exhausted"` (no candidate left to try) or `"max_attempts"` |
 | `candidates`, `skipped` | The steps considered, in recorded order; the tools left out, with why |
-| `attempts` | One per replay, in the order run: the step, `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
+| `attempts` | One per replay, in the order run: the step (with `fullReplay`), `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
 
 It rejects (raises, in Python) only with `ReplaySetupError`, before any replay: bad options,
 a candidate not in the trace, or a trace that cannot be downloaded.
