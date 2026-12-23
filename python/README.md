@@ -283,7 +283,7 @@ def test_weather_agent():
     run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
     assert "umbrella" in run.value.lower()
 
-def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/test_with_fixture.json
+def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 

@@ -298,7 +298,7 @@ def check_record_and_cassette_tests(
     namespace["test_weather_agent"]()
     namespace["test_with_fixture"](runner)
     assert (tmp_path / "tests" / "cassettes" / "weather.json").is_file()
-    assert (tmp_path / "tests" / "cassettes" / "test_with_fixture.json").is_file()
+    assert (tmp_path / "tests" / "cassettes" / "test_x" / "test_with_fixture.json").is_file()
     requests = len(env.providers.requests)
     monkeypatch.setenv("REINCARN8_RECORD", "none")
     namespace["test_weather_agent"]()

@@ -95,12 +95,21 @@ With pytest, the `reincarn8_cassette` fixture is a `CassetteRunner`, with
 `path` and `name` (the test's node id). Call it as
 `reincarn8_cassette(fn, **keywords)`, or `await reincarn8_cassette.arun(fn, **keywords)`,
 with `cassette_test`'s keywords. Its cassette path is
-`cassette_path_for(test_file, test_name)`, where `test_name` is the test's
-name as pytest gives it (`request.node.name`, with its `[params]`): a
-`cassettes` directory beside the test file, and the name with each run of
-characters other than letters, digits, `_`, `.` and `-` replaced by one `_`,
-leading and trailing `_` removed, plus `.json`. So `test_b[case 1/2]` reads
-`cassettes/test_b_case_1_2.json`, and `[x]` reads `cassettes/x.json`.
+`cassette_path_for(test_file, test_name, class_name)`: a `cassettes` directory
+beside the test file, a directory named after the test file's stem, and the
+test's name as pytest gives it (`request.node.name`, with its `[params]`),
+after its classes when it has any (`TestRain.TestHeavy.test_run`), plus
+`.json`. So `tests/test_weather.py::test_rain[heavy]` reads
+`tests/cassettes/test_weather/test_rain[heavy].json`: two tests of the same
+name in two files or two classes get two cassettes.
+
+The name keeps letters, digits, `_`, `.`, `-`, `[`, `]` and `=` as they are.
+Each run of any other characters becomes one `_`, and a name longer than 100
+characters is cut to 100, for Windows' 260-character paths. When either
+changed the name, `-` and the first 8 hex digits of the SHA-256 of the whole
+name follow, so names that differ only there still get different files:
+`test_b[a b]` reads `test_b[a_b]-<8 hex>.json`, apart from `test_b[a_b].json`.
+`cassette_file_name(name)` gives the name without `.json`.
 
 ## Check the outcome, not every detail
 

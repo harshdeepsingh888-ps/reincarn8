@@ -18,11 +18,12 @@ unexpected call) fails the test. ``expect=`` adds outcome checks on what the run
 returned and which tools it called (``output_equals``, ``output_matches``,
 ``tool_called``, ``tool_not_called``, ``satisfies``). With REINCARN8_REPORT_DIR set, each run
 writes a JSON report there. With pytest, the ``reincarn8_cassette`` fixture
-names the cassette after the test: ``tests/cassettes/<test name>.json``.
+names the cassette after the test file and the test: ``tests/cassettes/<file stem>/<test name>.json``.
 """
 
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import os
@@ -540,9 +541,33 @@ class CassetteRunner:
         )
 
 
-def cassette_path_for(test_file: str | os.PathLike[str], test_name: str) -> Path:
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", test_name).strip("_")
-    return Path(test_file).parent / "cassettes" / f"{safe}.json"
+#: Characters a cassette's file name keeps as they are; any other run of characters becomes one "_".
+_CASSETTE_NAME_REPLACED = re.compile(r"[^A-Za-z0-9_.\-\[\]=]+")
+#: The longest a cassette's file name gets before its hash, for Windows' 260-character paths.
+MAX_CASSETTE_NAME = 100
+
+
+def cassette_file_name(name: str) -> str:
+    """A test's name as a file name (without ".json"): letters, digits, "_", ".", "-", "[", "]" and "=" kept, so
+    `test_x[celsius]` stays readable; any other run of characters replaced by "_", and the name cut to
+    MAX_CASSETTE_NAME characters. When either changed it, "-" and the first 8 hex digits of the SHA-256 of the whole
+    name follow, so names that differ only in replaced or cut characters get different files."""
+    safe = _CASSETTE_NAME_REPLACED.sub("_", name)[:MAX_CASSETTE_NAME]
+    if safe != name:
+        digest = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()[:8]
+        safe = f"{safe or 'cassette'}-{digest}"
+    return safe or "cassette"
+
+
+def cassette_path_for(
+    test_file: str | os.PathLike[str], test_name: str, class_name: str | None = None
+) -> Path:
+    """Where the reincarn8_cassette fixture keeps a test's cassette: `cassettes/<test file stem>/` beside the test
+    file, then the test's name (with its class, `TestWeather.test_rain`, and its `[params]`), as cassette_file_name
+    writes it, plus ".json". The file's stem and the class keep two tests of the same name apart."""
+    test_file = Path(test_file)
+    name = f"{class_name}.{test_name}" if class_name else test_name
+    return test_file.parent / "cassettes" / test_file.stem / f"{cassette_file_name(name)}.json"
 
 
 try:  # The pytest plugin, registered by the package's pytest11 entry point.
@@ -550,8 +575,11 @@ try:  # The pytest plugin, registered by the package's pytest11 entry point.
 
     @pytest.fixture
     def reincarn8_cassette(request: Any) -> CassetteRunner:
-        """cassette_test, with the cassette at tests/cassettes/<test name>.json beside the test file."""
-        return CassetteRunner(cassette_path_for(request.path, request.node.name), request.node.nodeid)
+        """cassette_test, with the cassette at cassettes/<test file stem>/<Class.>test name.json beside the test
+        file (see cassette_path_for)."""
+        classes = [node.name for node in request.node.listchain() if isinstance(node, pytest.Class)]
+        path = cassette_path_for(request.path, request.node.name, ".".join(classes) or None)
+        return CassetteRunner(path, request.node.nodeid)
 
 except ImportError:  # pragma: no cover - pytest is optional
     pass
@@ -565,6 +593,7 @@ __all__ = [
     "OutcomeMatcher",
     "RunOutcome",
     "acassette_test",
+    "cassette_file_name",
     "cassette_path_for",
     "cassette_test",
     "output_equals",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import re
 
@@ -12,6 +13,8 @@ from reincarn8.testing import (
     CassetteMismatch,
     RunOutcome,
     acassette_test,
+    cassette_file_name,
+    cassette_path_for,
     cassette_test,
     output_equals,
     output_matches,
@@ -517,3 +520,90 @@ def test_a_long_run_that_diverges_early_lists_twenty_divergences_and_keeps_them_
     assert bullets[-1] == f"- … and {hidden} more (all of them are in .failures)"
     report = json.loads((reports / "long.json").read_text("utf-8"))
     assert len(report["replay"]["divergences"]) == len(divergences)
+
+
+AGENT_MODULE = """
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(enabled=False, logger=lambda p: None)
+
+
+@r8.span(kind="tool")
+def roll(label: str) -> str:
+    return label
+
+
+def agent(label: str):
+    return lambda: r8.trace("agent")(lambda: roll(label))()
+"""
+
+
+def test_tests_of_the_same_name_get_their_own_cassettes(pytester: pytest.Pytester, monkeypatch) -> None:
+    """Two files with a test of the same name, and two classes with a method of the same name, each record and
+    replay their own cassette (they shared one: the second replayed the first's and failed)."""
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    pytester.makepyfile(agents=AGENT_MODULE)
+    test = "def test_happy_path(reincarn8_cassette):\n    reincarn8_cassette(agent({label!r}), reincarn8=r8)\n"
+    pytester.makepyfile(
+        test_a="from agents import agent, r8\n\n" + test.format(label="a"),
+        test_b="from agents import agent, r8\n\n" + test.format(label="b"),
+        test_classes=(
+            "from agents import agent, r8\n\n\nclass TestRain:\n    class TestHeavy:\n"
+            "        def test_run(self, reincarn8_cassette):\n"
+            "            reincarn8_cassette(agent('heavy'), reincarn8=r8)\n"
+            "\n\nclass TestSun:\n    def test_run(self, reincarn8_cassette):\n"
+            "        reincarn8_cassette(agent('sun'), reincarn8=r8)\n"
+        ),
+    )
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+    cassettes = pytester.path / "cassettes"
+    assert sorted(str(path.relative_to(cassettes)).replace("\\", "/") for path in cassettes.rglob("*.json")) == [
+        "test_a/test_happy_path.json",
+        "test_b/test_happy_path.json",
+        "test_classes/TestRain.TestHeavy.test_run.json",
+        "test_classes/TestSun.test_run.json",
+    ]
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=4)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("test_x[celsius]", "test_x[celsius]"),
+        ("TestRain.test_x[units=c]", "TestRain.test_x[units=c]"),
+        ("test_b[a b]", "test_b[a_b]-" + hashlib.sha256(b"test_b[a b]").hexdigest()[:8]),
+        ("test_b[a_b]", "test_b[a_b]"),
+    ],
+)
+def test_a_cassette_file_name_keeps_readable_names_and_hashes_changed_ones(name: str, expected: str) -> None:
+    assert cassette_file_name(name) == expected
+
+
+def test_names_that_differ_only_in_replaced_characters_get_different_files() -> None:
+    names = ["test_b[a b]", "test_b[a/b]", "test_b[a_b]", "test_b[a\\b]", "test_b[a  b]"]
+    assert len({cassette_file_name(name) for name in names}) == len(names)
+
+
+@pytest.mark.parametrize("character", list(':*?"<>|'))
+def test_characters_windows_does_not_allow_in_file_names_are_replaced(character: str) -> None:
+    name = cassette_file_name(f"test_x[a{character}b]")
+    assert not set(':*?"<>|\\/') & set(name)
+    assert name.startswith("test_x[a_b]-") and len(name) == len("test_x[a_b]-") + 8
+
+
+def test_a_300_character_param_is_cut_to_100_characters_and_hashed() -> None:
+    one, two = (cassette_file_name(f"test_x[{'y' * 300}{end}]") for end in ("1", "2"))
+    assert len(one) == len(two) == 100 + 9
+    assert one[:100] == two[:100] and one != two
+
+
+def test_the_cassette_path_has_the_file_stem_and_the_class(tmp_path) -> None:
+    test_file = tmp_path / "tests" / "test_weather.py"
+    assert cassette_path_for(test_file, "test_rain[heavy]") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "test_rain[heavy].json"
+    )
+    assert cassette_path_for(test_file, "test_rain", "TestDaily.TestOslo") == (
+        tmp_path / "tests" / "cassettes" / "test_weather" / "TestDaily.TestOslo.test_rain.json"
+    )
