@@ -7,6 +7,7 @@ import type { ReplayPlan } from "../lib/replay";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
 import { SpanCost } from "./Cost";
+import { CostBreakdownDetails } from "./CostBreakdown";
 import { describeError } from "./ErrorState";
 import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
@@ -307,6 +308,7 @@ export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPane
         {(span.costUsd !== null || (span.costNote ?? null) !== null) && (
           <Fact label="Cost">
             <SpanCost span={span} attributes={detail.data?.attributes} />
+            {detail.data !== undefined && <CostBreakdownDetails detail={detail.data} />}
           </Fact>
         )}
         <Fact label="Span ID">

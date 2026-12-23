@@ -257,6 +257,28 @@ that the span reports, `writes: 600 × 5m, 400 × 1h`. A standard tier,
 and a split that does not add up to the writes (which the estimate then
 does not use), show nothing.
 
+Under an estimate, the span panel's "How this was estimated" breaks it
+down: one line per part of the usage, the tokens × the table's price =
+dollars (uncached input, cache reads, cache writes by lifetime when the
+estimate used the split, output), the total as stored, the price entry
+the span matched, the prices applied (standard, a tier or speed,
+long-context prices and their threshold), and the entry's source, a
+link when it is a web address, with the date it was checked. A reported
+cost and a span with no estimate have no breakdown.
+
+The breakdown comes from `GET /v1/traces/{traceId}/spans/{spanId}`'s
+`costBreakdown` (see
+[INGESTION_API.md](INGESTION_API.md#get-v1tracestraceidspansspanid)),
+worked out when the span is read, from the prices the server has then:
+the same ones it estimates new spans with, read even when estimation is
+off. Since an estimate is never redone, the server shows a breakdown
+only when those prices give exactly the stored estimate. When they do
+not (the table or your prices file has changed since), `costBreakdown`
+is `null` with `costBreakdownNote: "prices_changed"`, and the panel
+says: "The prices have changed since this estimate was made, so it is not
+broken down." A span does not keep the date of the prices that made it,
+so no date is named.
+
 When an LLM span reports token counts and gets no estimate, the server
 says why in the span's `costNote`, for example `"unknown_model"` or
 `"tier_unpriced"`, and the span panel shows the reason in place of a
@@ -415,7 +437,15 @@ It does not know about:
   is too low, or none when the cache parts are the larger. The Reincarn8
   SDKs count the whole prompt, and the server corrects the one such
   exporter it knows (see
-  [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp)).
+  [INGESTION_API.md](INGESTION_API.md#other-names-over-otlp));
+- output an exporter leaves out: Google's OpenTelemetry instrumentation
+  for google-genai reports output tokens as `candidates_token_count`
+  only, without the thinking tokens (`thoughts_token_count`) that Gemini
+  bills as output, so a thinking model's estimate over OTLP is too low.
+  The server cannot add what the span does not carry. A Reincarn8 Gemini
+  wrapper, when there is one, will count both. It is the only exporter
+  we know of that does this: OpenAI's and Anthropic's output counts
+  include reasoning and thinking tokens.
 
 ## Updating the table
 

@@ -126,7 +126,11 @@ describe(
     /** An API server with the pricing `env` configures, as server.ts builds it. */
     async function startServer(env: PricingEnv) {
       const pricing = loadPricing(env);
-      const tracing = { repository: createTracingRepository(pool), estimateCosts: pricing.estimateCosts };
+      const tracing = {
+        repository: createTracingRepository(pool),
+        estimateCosts: pricing.estimateCosts,
+        priceIndex: pricing.index,
+      };
       const apiKeys = { repository: createApiKeysRepository(pool) };
       const notUsed = () => Promise.reject(new Error("not used"));
       const server = createApp({
@@ -694,6 +698,26 @@ describe(
         tableDate: loadPricing({}).info.tableDate,
         overridesTableDate: "2027-01-05",
       });
+
+      type Explained = { span: { costUsd: number | null; costBreakdown?: { costUsd: number } | null; costBreakdownNote?: string } };
+      const explained = await api.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000002`);
+      assert.deepEqual([explained.span.costBreakdown?.costUsd, explained.span.costBreakdownNote], [0.000244, undefined]);
+
+      // Restarted with other prices for gpt-4o-mini: the stored estimate stays, but they no longer explain it.
+      const changed = path.join(tempDir, "prices-changed.json");
+      fs.writeFileSync(
+        changed,
+        JSON.stringify({ tableDate: "2027-02-01", models: [{ provider: "openai", model: "gpt-4o-mini", input: 1.5, output: 2 }] }),
+      );
+      const restarted = await startServer({ REINCARN8_PRICES_FILE: changed });
+      const after = await restarted.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000002`);
+      assert.deepEqual(
+        [after.span.costUsd, after.span.costBreakdown, after.span.costBreakdownNote],
+        [0.000244, null, "prices_changed"],
+      );
+      // An estimate from the list prices the new file leaves alone is still explained.
+      const listed = await restarted.get<Explained>(`/v1/traces/${traceId}/spans/a000000000000004`);
+      assert.equal(listed.span.costBreakdown?.costUsd, 0.000805);
     });
 
     test("a trace counts its LLM calls and the ones its total leaves out, in the list, the detail and the outline", async () => {
@@ -924,8 +948,31 @@ describe(
       assert.deepEqual(actual(spans.get("c000000000000004")), [null, null, "unknown_model"]);
       assert.deepEqual([detail.trace.costUsd, detail.trace.costSource], [0.85917, "estimated"]);
 
-      const one = await api.get<{ span: SpanJson }>(`/v1/traces/${traceId}/spans/c000000000000002`);
+      const one = await api.get<{ span: SpanJson & { costBreakdown?: unknown } }>(
+        `/v1/traces/${traceId}/spans/c000000000000002`,
+      );
       assert.deepEqual([one.span.costUsd, one.span.costSource, one.span.costNote], [0.856, "estimated", null]);
+      // How it was made: the cost_usd read back from NUMERIC is the one the prices give.
+      assert.deepEqual(one.span.costBreakdown, {
+        costUsd: 0.856,
+        provider: "gemini",
+        model: "gemini-3.1-pro-preview",
+        tier: null,
+        longContextFromInputTokens: 200_001,
+        source: "https://ai.google.dev/gemini-api/docs/pricing",
+        verifiedOn: "2026-12-23",
+        lines: [
+          { part: "input", lifetime: null, tokens: 200_000, usdPerMillion: 4, usd: 0.8 },
+          { part: "cache_read", lifetime: null, tokens: 50_000, usdPerMillion: 0.4, usd: 0.02 },
+          { part: "output", lifetime: null, tokens: 2_000, usdPerMillion: 18, usd: 0.036 },
+        ],
+      });
+      const vertex = await api.get<{ span: { costBreakdown?: { costUsd: number; provider: string } } }>(
+        `/v1/traces/${traceId}/spans/c000000000000003`,
+      );
+      assert.deepEqual([vertex.span.costBreakdown?.costUsd, vertex.span.costBreakdown?.provider], [0.00317, "vertex_ai"]);
+      const unpriced = await api.get<{ span: Record<string, unknown> }>(`/v1/traces/${traceId}/spans/c000000000000004`);
+      assert.equal("costBreakdown" in unpriced.span, false);
       const page = await api.get<{ traces: Array<{ traceId: string; costUsd: number | null; costSource: string | null }> }>(
         `/v1/traces?q=${encodeURIComponent(root)}`,
       );
