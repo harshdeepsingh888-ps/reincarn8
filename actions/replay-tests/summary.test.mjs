@@ -61,6 +61,28 @@ test("readReports: sorted, and a broken file is listed, not thrown", () => {
   assert.deepEqual(readReports(path.join(dir, "missing")), []);
 });
 
+test("readReports and renderSummary: a report of Python's cassette_test", () => {
+  // reincarn8.testing writes the same fields, with its own beside them and no durationMs.
+  const python = mkdtempSync(path.join(dir, "python-"));
+  const report = {
+    name: "test_weather",
+    mode: "replayed",
+    cassette: "tests/cassettes/test_weather.json",
+    status: "failed",
+    calls: { cached: 1, live: 0, blocked: 1 },
+    divergences: [{ kind: "input_mismatch", region: "before", name: "lookup", message: "changed" }],
+    failure: "input_mismatch (before): changed",
+    replay: { traceId: "d9b646da07adcffc4a37b232de6d9a4b", divergences: [] },
+  };
+  writeFileSync(path.join(python, "test_weather.json"), JSON.stringify(report));
+  const reports = readReports(python);
+  assert.deepEqual(reports.map((read) => [read.name, read.status]), [["test_weather", "failed"]]);
+  const markdown = renderSummary(reports);
+  assert.match(markdown, /0 of 1 passed./);
+  assert.match(markdown, /\| test_weather \| ❌ failed \| 1 cached, 0 live, 1 blocked \| 1 \|\s*\|$/m);
+  assert.match(markdown, /<summary>test_weather<\/summary>\n\n```\ninput_mismatch \(before\): changed\n```/);
+});
+
 test("the script appends to GITHUB_STEP_SUMMARY", () => {
   const summary = path.join(dir, "summary.md");
   writeFileSync(summary, "before\n");

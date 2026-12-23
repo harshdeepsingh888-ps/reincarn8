@@ -313,11 +313,63 @@ def _load_cassette(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _report(name: str, run: CassetteRun, failures: Sequence[str] = ()) -> None:
+def _error_text(error: BaseException | None) -> str:
+    return "the run failed" if error is None else f"{type(error).__name__}: {error}"
+
+
+def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool) -> dict[str, Any]:
+    """The fields the replay-tests action reads, as cassetteTest (@reincarn8/sdk/testing) writes them: the status
+    ("passed", "failed" or "recorded"), the calls, the divergences and the first failure. A replay fails as _check
+    and the expectations make it fail."""
+    if run.replay is None:
+        record = run.record
+        error = None if record is None or record.outcome.ok else _error_text(record.outcome.error)
+        return {
+            "status": "failed" if failures else "recorded",
+            "calls": None,
+            "divergences": [],
+            "failure": failures[0] if failures else error,
+        }
+    replay = run.replay
+    problems = [] if allow_divergences else [f"{d.kind} ({d.region}): {d.message}" for d in replay.divergences]
+    if not replay.outcome.ok:
+        problems.append(_error_text(replay.outcome.error))
+    problems.extend(failures)
+    return {
+        "status": "failed" if problems else "passed",
+        "calls": {key: replay.calls.get(key, 0) for key in ("cached", "live", "blocked")},
+        "divergences": [
+            {"kind": d.kind, "region": d.region, "name": d.name, "message": d.message} for d in replay.divergences
+        ],
+        "failure": problems[0] if problems else None,
+    }
+
+
+def _write_report(name: str, report: dict[str, Any]) -> None:
     directory = os.environ.get("REINCARN8_REPORT_DIR")
     if not directory:
         return
+    target = Path(directory)
+    target.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_") or "cassette"
+    (target / f"{safe}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _load_or_report(path: Path, name: str) -> dict[str, Any]:
+    """_load_cassette, writing a failed report when there is no cassette to replay."""
+    try:
+        return _load_cassette(path)
+    except AssertionError as error:
+        _write_report(name, {"name": name, "cassette": str(path), "status": "failed", "calls": None,
+                             "divergences": [], "failure": str(error)})
+        raise
+
+
+def _report(name: str, run: CassetteRun, failures: Sequence[str] = (), allow_divergences: bool = False) -> None:
+    if not os.environ.get("REINCARN8_REPORT_DIR"):
+        return
     report: dict[str, Any] = {"name": name, "mode": run.mode, "cassette": str(run.cassette_path)}
+    report.update(_verdict(run, failures, allow_divergences))
     if failures:
         report["expectationFailures"] = list(failures)
     if run.replay is not None:
@@ -331,10 +383,7 @@ def _report(name: str, run: CassetteRun, failures: Sequence[str] = ()) -> None:
         else:
             outcome["error"] = repr(run.record.outcome.error)
         report["record"] = {"traceId": run.record.trace_id, "outcome": outcome}
-    target = Path(directory)
-    target.mkdir(parents=True, exist_ok=True)
-    safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_") or "cassette"
-    (target / f"{safe}.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    _write_report(name, report)
 
 
 def _check(result: ReplayResult, allow_divergences: bool) -> None:
@@ -375,13 +424,13 @@ def cassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     result = reincarn8.replay(
-        fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
+        fn, cassette=_load_or_report(path, label), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
     failures: list[str] = []
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
-    _report(label, run, failures)
+    _report(label, run, failures, allow_divergences)
     _check(result, allow_divergences)
     if failures:
         raise _expectations_failed(label, path, failures, result)
@@ -417,13 +466,13 @@ async def acassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     result = await reincarn8.areplay(
-        fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
+        fn, cassette=_load_or_report(path, label), live_tools=live_tools, on_divergence=on_divergence
     )
     run = CassetteRun("replayed", path, replay=result)
     failures: list[str] = []
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
-    _report(label, run, failures)
+    _report(label, run, failures, allow_divergences)
     _check(result, allow_divergences)
     if failures:
         raise _expectations_failed(label, path, failures, result)
