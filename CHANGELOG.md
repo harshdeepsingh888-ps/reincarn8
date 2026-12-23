@@ -216,6 +216,7 @@ If you ran it before the rename:
   - Recordings with the old marker still replay without `input_mismatch`: their binaries are compared by length only. See [docs/REPLAY.md](docs/REPLAY.md).
   - Inputs with binary data now hash differently, so a span's input hash differs from one recorded before.
 - A replayed openai or anthropic call that failed live rejects with the wrapped client's own error class (by the recorded type name, else `APIError.generate` for the recorded status), with the recorded message, stack and status, so `instanceof RateLimitError` and framework fallbacks take the path they took live. `instanceof OpenAI.APIError` / `Anthropic.APIError` now match a served error. `isReplayedError(error)` is new: true for any error a replay raised again. Without a class to rebuild, the replay throws the plain `Error` as before. (#93)
+- `npm test` checks that every workspace whose test script names its test files names all of them (`scripts/test-wiring.test.mjs`, run by `test:actions`), so a new test file left out of a script fails CI instead of never running. It replaces the SDK-only check. (#95)
 
 #### Fixed
 
