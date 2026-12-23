@@ -253,5 +253,6 @@ export const openAIResponsesAdapter: LlmAdapter = {
 
   createStreamAccumulator: createAccumulator,
   replayResponse,
+  replayBody: wireResponse,
   replayEvents,
 };

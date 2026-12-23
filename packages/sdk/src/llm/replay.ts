@@ -54,26 +54,66 @@ export function recordedString(call: RecordedLlmCall, key: string): string | und
   return typeof value === "string" ? value : undefined;
 }
 
-const NO_HTTP =
-  "reincarn8: this call was served from a replay recording and has no HTTP response, so asResponse() is not available";
+const NO_STREAM_BODY =
+  "reincarn8: this stream was served from a replay recording and has no HTTP body; read the stream with for await";
+
+/** What a served call's stand-in HTTP response carries: the API's JSON body, or a stream's (unreadable) body. */
+export type ServedHttp = { kind: "json"; body: unknown } | { kind: "stream" };
+
+/**
+ * The stand-in for a served call's HTTP response: status 200, with the
+ * recorded reply as the API's JSON body, which json() and text() read. A
+ * stream's body cannot be read (the events are served as objects, not as
+ * the API's event-stream text): reading it rejects. No other headers, no
+ * request id, and no url (undefined, not a constructed Response's ""):
+ * there was no HTTP exchange. A new one each time, since a body is read
+ * once. Null where the runtime has no Response.
+ */
+function servedResponse(http: ServedHttp): Response | null {
+  if (typeof Response === "undefined" || typeof ReadableStream === "undefined") {
+    return null;
+  }
+  let response: Response;
+  if (http.kind === "stream") {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.error(new Error(NO_STREAM_BODY));
+      },
+    });
+    response = new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } });
+  } else {
+    response = new Response(JSON.stringify(http.body), { status: 200, headers: { "content-type": "application/json" } });
+  }
+  Object.defineProperty(response, "url", { value: undefined, configurable: true });
+  return response;
+}
 
 /**
  * What a served call returns in place of the client's APIPromise: a
- * promise of the rebuilt response, with a minimal withResponse() (the
- * client's own stream helpers call it), whose `response` is null.
- * asResponse() rejects. A rejection is handled here, so a caller that
- * only reads withResponse() leaves no unhandled rejection behind.
+ * promise of the rebuilt response, with withResponse() (the client's own
+ * stream helpers call it) and asResponse(). Their `response` is a stand-in
+ * (see servedResponse) whose body is the recorded reply; `request_id` is
+ * null. asResponse() of a served stream rejects: read it with for await. A
+ * served error rejects all three. A rejection is handled here, so a caller
+ * that only reads withResponse() leaves no unhandled rejection behind.
  */
-export function servedApiPromise(settled: Promise<unknown>): Promise<unknown> {
+export function servedApiPromise(settled: Promise<unknown>, http?: ServedHttp): Promise<unknown> {
   settled.catch(() => {});
   Object.defineProperties(settled, {
     withResponse: {
-      value: () => settled.then((data) => ({ data, response: null, request_id: null })),
+      value: () =>
+        settled.then((data) => ({ data, response: http === undefined ? null : servedResponse(http), request_id: null })),
       configurable: true,
       writable: true,
     },
     asResponse: {
-      value: () => Promise.reject(new Error(NO_HTTP)),
+      value: () =>
+        settled.then(() => {
+          if (http === undefined || http.kind === "stream") {
+            throw new Error(NO_STREAM_BODY);
+          }
+          return servedResponse(http);
+        }),
       configurable: true,
       writable: true,
     },
