@@ -8,6 +8,7 @@ import {
   failedStep,
   makeTest,
   outputCheck,
+  CLONE_PLACEHOLDER,
   testAvailability,
   toolNames,
   type TestFile,
@@ -155,7 +156,7 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
       traceId: trace.traceId,
       name: trace.name ?? "trace",
       tools: toolNames(outline),
-      output: outputCheck(output),
+      output: outputCheck(output, root.isSuccess ? root.data.attributes : undefined),
     });
   }, [root.isPending, root.isSuccess, root.data, trace.traceId, trace.name, outline]);
 
@@ -180,6 +181,20 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
           </>
         ) : null}
         :
+      </p>
+      <p className="text-xs text-gray-600 dark:text-gray-400" data-install-note="">
+        The packages aren&apos;t on npm or PyPI yet.{" "}
+        {language === "typescript" ? (
+          <>
+            The command runs the CLI from a clone of Reincarn8: <code>{CLONE_PLACEHOLDER}</code> is its folder, where{" "}
+            <code>npm install</code> and <code>npm run build</code> have run once.
+          </>
+        ) : (
+          <>
+            <code>python -m reincarn8</code> comes with the package installed from GitHub:{" "}
+            <code>pip install &quot;git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python&quot;</code>.
+          </>
+        )}
       </p>
       <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} pull command`} text={file.command} />
       <p className="text-sm">

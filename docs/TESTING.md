@@ -124,9 +124,27 @@ and Python:
 - the command that pulls a trace into your repository as a cassette;
 - a test file that replays it with outcome checks.
 
-The command is `npx reincarn8 pull <traceId> -o <file>` or
-`python -m reincarn8 pull <traceId> -o <file>`. Its cassette path is the
-one the test reads.
+The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
+<traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.
+The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
+Reincarn8 where `npm install` and `npm run build` have run once, and
+`python -m reincarn8` comes with the package installed from GitHub. Its
+cassette path is the one the test reads.
+
+What the test checks:
+- the tools the run called, `toolCalled` (`tool_called`);
+- when the run returned text, its first line, `outputMatches`
+  (`output_matches`). Not when the output was set with `setOutput`
+  (`set_output`): the checks see what the run returns, and an agent that
+  returns `{ answer, traceId }` but records `{ answer }` would never
+  pass. No equals check of a whole value either: it can hold what changes
+  every run;
+- otherwise, in TypeScript, the recorded output against the replay's
+  (`compareOutput: true`). Add your own check of the result with
+  `satisfies`.
+
+The Python test makes a `Reincarn8(enabled=False)` and passes it to the
+fixture (`reincarn8=r8`): pass the same `r8` to your agent.
 
 A failed run makes a poor cassette:
 - **A bug in a model or tool call:** the replay serves that call's failure
