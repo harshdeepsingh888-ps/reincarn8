@@ -1,0 +1,342 @@
+{
+  "description": "The lines `python -m reincarn8 doctor` prints (python/src/reincarn8/_doctor_messages.py), so another CLI can print them word for word. Each case calls the builder with args; start_commands returns lines. python/tests/test_doctor.py runs them.",
+  "checks": [
+    "server URL",
+    "reachable",
+    "API key",
+    "key accepted",
+    "transport",
+    "record mode",
+    "versions"
+  ],
+  "keyCheckPath": "/v1/pricing",
+  "cases": [
+    {
+      "name": "doctor_line 1",
+      "builder": "doctor_line",
+      "args": [
+        "ok",
+        "server URL",
+        "http://127.0.0.1:4000 (from the default)"
+      ],
+      "expected": "ok    server URL: http://127.0.0.1:4000 (from the default)"
+    },
+    {
+      "name": "doctor_line 2",
+      "builder": "doctor_line",
+      "args": [
+        "warn",
+        "transport",
+        "x"
+      ],
+      "expected": "warn  transport: x"
+    },
+    {
+      "name": "doctor_line 3",
+      "builder": "doctor_line",
+      "args": [
+        "FAIL",
+        "reachable",
+        "x"
+      ],
+      "expected": "FAIL  reachable: x"
+    },
+    {
+      "name": "doctor_more",
+      "builder": "doctor_more",
+      "args": [
+        "  npm start"
+      ],
+      "expected": "        npm start"
+    },
+    {
+      "name": "server_url_detail 1",
+      "builder": "server_url_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        "default"
+      ],
+      "expected": "http://127.0.0.1:4000 (from the default)"
+    },
+    {
+      "name": "server_url_detail 2",
+      "builder": "server_url_detail",
+      "args": [
+        "https://r8.example.test",
+        "env-url"
+      ],
+      "expected": "https://r8.example.test (from REINCARN8_BASE_URL in the environment)"
+    },
+    {
+      "name": "server_url_detail 3",
+      "builder": "server_url_detail",
+      "args": [
+        "http://10.0.0.5:4000",
+        "dotenv-url"
+      ],
+      "expected": "http://10.0.0.5:4000 (from REINCARN8_BASE_URL in ./.env)"
+    },
+    {
+      "name": "server_url_detail 4",
+      "builder": "server_url_detail",
+      "args": [
+        "http://127.0.0.1:4300",
+        "env-port"
+      ],
+      "expected": "http://127.0.0.1:4300 (from PORT in the environment)"
+    },
+    {
+      "name": "server_url_detail 5",
+      "builder": "server_url_detail",
+      "args": [
+        "http://127.0.0.1:4300",
+        "dotenv-port"
+      ],
+      "expected": "http://127.0.0.1:4300 (from PORT in ./.env)"
+    },
+    {
+      "name": "reachable_detail 1",
+      "builder": "reachable_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        null
+      ],
+      "expected": "http://127.0.0.1:4000/health answered"
+    },
+    {
+      "name": "reachable_detail 2",
+      "builder": "reachable_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        "0.2.0"
+      ],
+      "expected": "http://127.0.0.1:4000/health answered, server version 0.2.0"
+    },
+    {
+      "name": "unreachable_detail",
+      "builder": "unreachable_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        "timed out"
+      ],
+      "expected": "no answer from http://127.0.0.1:4000/health: timed out"
+    },
+    {
+      "name": "health_status_detail",
+      "builder": "health_status_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        404
+      ],
+      "expected": "http://127.0.0.1:4000/health answered 404: is it a Reincarn8 server?"
+    },
+    {
+      "name": "start_commands",
+      "builder": "start_commands",
+      "args": [],
+      "expected": [
+        "Start it from the root of a clone of the repository, as the README's quickstart does:",
+        "  docker compose up -d --wait",
+        "  npm start",
+        "(the quickstart's steps 1 to 4: the first time, create .env and run npm install, npm run build and",
+        "npm run db:migrate before npm start)"
+      ]
+    },
+    {
+      "name": "key_in_environment_detail",
+      "builder": "key_in_environment_detail",
+      "args": [],
+      "expected": "REINCARN8_API_KEY is set in the environment"
+    },
+    {
+      "name": "key_only_in_dotenv_detail",
+      "builder": "key_only_in_dotenv_detail",
+      "args": [],
+      "expected": "REINCARN8_API_KEY is set only in ./.env, which this command reads. REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key."
+    },
+    {
+      "name": "key_missing_detail",
+      "builder": "key_missing_detail",
+      "args": [],
+      "expected": "REINCARN8_API_KEY is not set. Create a key with npm run keys:create (the server prints the first one when it starts) and set it in the environment"
+    },
+    {
+      "name": "key_accepted_detail",
+      "builder": "key_accepted_detail",
+      "args": [],
+      "expected": "the server accepted the key (GET /v1/pricing answered 200)"
+    },
+    {
+      "name": "key_refused_detail 1",
+      "builder": "key_refused_detail",
+      "args": [
+        401,
+        "Missing, malformed, unknown or revoked API key"
+      ],
+      "expected": "the server refused the key (401): Missing, malformed, unknown or revoked API key"
+    },
+    {
+      "name": "key_refused_detail 2",
+      "builder": "key_refused_detail",
+      "args": [
+        403,
+        null
+      ],
+      "expected": "the server refused the key (403)"
+    },
+    {
+      "name": "key_check_status_detail 1",
+      "builder": "key_check_status_detail",
+      "args": [
+        500,
+        "Internal error"
+      ],
+      "expected": "GET /v1/pricing answered 500: Internal error"
+    },
+    {
+      "name": "key_check_status_detail 2",
+      "builder": "key_check_status_detail",
+      "args": [
+        404,
+        null
+      ],
+      "expected": "GET /v1/pricing answered 404"
+    },
+    {
+      "name": "key_check_unreachable_detail",
+      "builder": "key_check_unreachable_detail",
+      "args": [
+        "timed out"
+      ],
+      "expected": "GET /v1/pricing got no answer: timed out"
+    },
+    {
+      "name": "key_skipped_unreachable_detail",
+      "builder": "key_skipped_unreachable_detail",
+      "args": [],
+      "expected": "skipped: the server didn't answer"
+    },
+    {
+      "name": "key_skipped_missing_detail",
+      "builder": "key_skipped_missing_detail",
+      "args": [],
+      "expected": "skipped: there is no key to check"
+    },
+    {
+      "name": "key_withheld_detail",
+      "builder": "key_withheld_detail",
+      "args": [],
+      "expected": "not checked: the key was not sent, because it would travel unencrypted (see transport). Pass --allow-insecure to send it anyway"
+    },
+    {
+      "name": "transport_https_detail",
+      "builder": "transport_https_detail",
+      "args": [],
+      "expected": "https"
+    },
+    {
+      "name": "transport_loopback_detail",
+      "builder": "transport_loopback_detail",
+      "args": [],
+      "expected": "http to this machine (loopback)"
+    },
+    {
+      "name": "transport_insecure_detail",
+      "builder": "transport_insecure_detail",
+      "args": [
+        "10.0.0.5"
+      ],
+      "expected": "plain http to 10.0.0.5, which isn't this machine: an API key sent there travels unencrypted"
+    },
+    {
+      "name": "record_unset_detail",
+      "builder": "record_unset_detail",
+      "args": [],
+      "expected": "REINCARN8_RECORD is not set: cassette tests replay"
+    },
+    {
+      "name": "record_none_detail",
+      "builder": "record_none_detail",
+      "args": [],
+      "expected": "REINCARN8_RECORD is none: cassette tests replay"
+    },
+    {
+      "name": "record_records_detail 1",
+      "builder": "record_records_detail",
+      "args": [
+        "missing"
+      ],
+      "expected": "tests will record cassettes: missing (REINCARN8_RECORD)"
+    },
+    {
+      "name": "record_records_detail 2",
+      "builder": "record_records_detail",
+      "args": [
+        "all"
+      ],
+      "expected": "tests will record cassettes: all (REINCARN8_RECORD)"
+    },
+    {
+      "name": "record_invalid_detail",
+      "builder": "record_invalid_detail",
+      "args": [
+        "sometimes"
+      ],
+      "expected": "REINCARN8_RECORD must be one of none, missing, all, not 'sometimes'"
+    },
+    {
+      "name": "versions_detail",
+      "builder": "versions_detail",
+      "args": [
+        "0.2.0",
+        "3.12.10"
+      ],
+      "expected": "reincarn8 0.2.0, Python 3.12.10"
+    },
+    {
+      "name": "doctor_summary 1",
+      "builder": "doctor_summary",
+      "args": [
+        0,
+        0
+      ],
+      "expected": "Every check passed."
+    },
+    {
+      "name": "doctor_summary 2",
+      "builder": "doctor_summary",
+      "args": [
+        0,
+        1
+      ],
+      "expected": "No check failed; 1 warning."
+    },
+    {
+      "name": "doctor_summary 3",
+      "builder": "doctor_summary",
+      "args": [
+        0,
+        2
+      ],
+      "expected": "No check failed; 2 warnings."
+    },
+    {
+      "name": "doctor_summary 4",
+      "builder": "doctor_summary",
+      "args": [
+        1,
+        3
+      ],
+      "expected": "1 check failed."
+    },
+    {
+      "name": "doctor_summary 5",
+      "builder": "doctor_summary",
+      "args": [
+        2,
+        0
+      ],
+      "expected": "2 checks failed."
+    }
+  ]
+}
