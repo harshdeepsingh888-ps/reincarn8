@@ -13,16 +13,20 @@ server in the background.
 
 ## Install
 
-> **Note:** This package is not on npm yet, so `npm install @reincarn8/sdk` does not work until it is
-> published. Use it from a clone of the repository, as below.
+> **Note:** This package is not published yet. npm has an empty placeholder package under its name
+> (`0.0.1-bootstrap.0`), so `npm install @reincarn8/sdk` succeeds but the import then fails. Use it from a clone
+> of the repository, as below.
 
 Inside the Reincarn8 repository it is a workspace package, and `npm
 install` at the root links it. To use it from another project, build it in
 the clone and install the folder:
 
 ```bash
+# in the clone
+npm install
 npm run build -w @reincarn8/sdk
-cd ../your-project
+
+# in your project
 npm install /path/to/reincarn8/packages/sdk
 ```
 
@@ -41,6 +45,16 @@ Start the server and create an API key (see the
 export REINCARN8_API_KEY="at_..."
 export REINCARN8_BASE_URL="http://127.0.0.1:4000"   # the default
 ```
+
+In your project, with the SDK installed as above, install the OpenAI SDK and `tsx`, and set your OpenAI key:
+
+```bash
+npm install openai
+npm install --save-dev tsx
+export OPENAI_API_KEY="sk-..."
+```
+
+Save this as `quickstart.ts` and run it with `npx tsx quickstart.ts`:
 
 ```ts
 import OpenAI from "openai";
@@ -76,8 +90,8 @@ async function main() {
 main();
 ```
 
-It runs as a `.ts` file in a CommonJS or an ES module project. The other snippets below are
-fragments: run any `await` in them inside an async function like `main`, or in a `.mts` file.
+`npx tsx` runs it in a CommonJS or an ES module project. The other snippets below are fragments: run any
+`await` in them inside an async function like `main`, or in a `.mts` file.
 
 This records one trace: a `support-agent` span with two children,
 `search_docs` and `chat gpt-4o-mini`.

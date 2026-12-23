@@ -6,16 +6,22 @@ The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincar
 
 It runs on Node 20 or later and has no dependencies.
 
-> **Note:** This package is not on npm yet, so `npm install @reincarn8/cli` does not work until it is
-> published. Use it from a clone of the repository: inside the clone, `npm install` and `npm run build`
-> at the root, then `npx reincarn8` runs the workspace's own copy. To use it from another project, build
-> it in the clone and install the folder:
+> **Note:** This package is not published yet. npm has an empty placeholder package under its name
+> (`0.0.1-bootstrap.0`), so `npm install @reincarn8/cli` succeeds but gives no working command, and `npx reincarn8`
+> outside a clone runs the unrelated placeholder package `reincarn8`. Use it from a clone of the repository:
+> inside the clone, after `npm install` and `npm run build` at the root, `npx reincarn8` runs the workspace's own
+> copy. To use it from your own project, build it in the clone and install the folder:
 >
 > ```bash
+> # in the clone
+> npm install
 > npm run build -w @reincarn8/cli
-> cd ../your-project
+>
+> # in your project
 > npm install --save-dev /path/to/reincarn8/packages/cli
 > ```
+>
+> Then `npx reincarn8` in your project runs it.
 
 Once it is published:
 
@@ -26,10 +32,13 @@ npm install --save-dev @reincarn8/cli
 ## Commands
 
 ```bash
-reincarn8 pull <traceId> [-o <file>]
-reincarn8 inspect <file>
-reincarn8 --help
+npx reincarn8 pull <traceId> [-o <file>]
+npx reincarn8 inspect <file>
+npx reincarn8 --help
 ```
+
+A folder install puts `reincarn8` in `node_modules/.bin`, not on your `PATH`: run it with `npx`, or from an npm
+script.
 
 ### pull
 
@@ -53,12 +62,12 @@ endings, ready to commit and to replay with `cassetteTest` from
 ### inspect
 
 ```text
-$ reincarn8 inspect test/cassettes/weather.cassette.json
-Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
+$ npx reincarn8 inspect examples/basic-agent/test/cassettes/weather.cassette.json
+Trace 1e3c341848819168e79f56a80a1be697  weather-agent  ok  4 spans  103 ms
 `- agent  weather-agent  ok
-   |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
-   |- tool  get_weather  error
-   `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
+   |- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  62 in / 18 out tokens
+   |- tool  get_weather  ok
+   `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens
 ```
 
 ## Environment
