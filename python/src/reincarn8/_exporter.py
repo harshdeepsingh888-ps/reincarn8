@@ -6,8 +6,9 @@ batch fills or after flush_interval, one request at a time; gzip above
 sending; a 413 splits the batch. When the queue is full (max_queue_size spans,
 or max_queue_bytes of their JSON), the oldest queued spans make room. When a
 batch has used up its retries, the rest of that send is dropped without being
-tried, so a server that cannot be reached holds a flush for one batch's
-retries, not one per batch. At interpreter exit each batch is tried once, and
+tried, and the next send tries a single request before it retries again: a
+server that cannot be reached holds a flush for one batch's retries plus one
+request, not one batch's retries per batch. At interpreter exit each batch is tried once, and
 a server that cannot be reached gets the rest of the queue dropped, so a down
 server never holds the process open. Nothing here raises into the caller.
 """
@@ -136,6 +137,9 @@ class Exporter:
         #: and how many more of the drain were dropped without being tried.
         self._gave_up: str | None = None
         self._gave_up_counts = [0, 0]
+        self._gave_up_attempts = MAX_ATTEMPTS
+        #: Set when a send gave up, cleared by any answer from the server: until then, a batch gets one attempt.
+        self._unreachable = False
         self._cond = threading.Condition()
         self._exported = 0
         self._dropped = 0
@@ -309,16 +313,17 @@ class Exporter:
         finally:
             if self._gave_up is not None:
                 failed, skipped = self._gave_up_counts
-                more = (
-                    f"; the {skipped} more span(s) of this send were dropped without being tried, so an unreachable "
-                    "server holds a flush for one batch's retries only"
-                    if skipped
-                    else ""
+                attempts = self._gave_up_attempts
+                tried = (
+                    f"after {attempts} attempts"
+                    if attempts > 1
+                    else "in one attempt, as the server did not answer the send before either"
                 )
+                more = f"; the {skipped} more span(s) of this send were dropped without being tried" if skipped else ""
                 self._report(
                     "export_failed",
-                    f"Could not send {failed} span(s) to {self._config.endpoint} after {MAX_ATTEMPTS} attempts "
-                    f"({self._gave_up}); they were dropped{more}",
+                    f"Could not send {failed} span(s) to {self._config.endpoint} {tried} ({self._gave_up}); they "
+                    f"were dropped{more}. The next send tries one request before it retries again",
                 )
                 self._gave_up = None
 
@@ -338,7 +343,10 @@ class Exporter:
             self._gave_up_counts[1] += len(batch)
             self._settle(dropped=len(batch))
             return
-        kind, detail = self._send(batch)
+        attempts = 1 if self._unreachable else MAX_ATTEMPTS
+        kind, detail = self._send(batch, attempts)
+        if kind != "failed":
+            self._unreachable = False  # the server answered
         if kind == "ok":
             self._settle(exported=len(batch))
         elif kind == "too_large":
@@ -390,12 +398,14 @@ class Exporter:
             self._settle(dropped=len(batch))
             self._gave_up = detail
             self._gave_up_counts[0] += len(batch)
+            self._gave_up_attempts = attempts
+            self._unreachable = True
 
     def _backoff(self, attempt: int) -> float:
         exponential = BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1)
         return min(MAX_RETRY_DELAY_SECONDS, exponential / 2 + self._jitter() * (exponential / 2))
 
-    def _send(self, batch: list[_Queued]) -> tuple[str, str]:
+    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> tuple[str, str]:
         text = _BODY_PREFIX + ",".join(span.json for span in batch) + _BODY_SUFFIX
         body = text.encode("utf-8")
         headers = {
@@ -429,10 +439,10 @@ class Exporter:
                     if isinstance(error, TimeoutError)
                     else f"{type(error).__name__}: {error}"
                 )
-            if attempt >= MAX_ATTEMPTS or self._exiting:
+            if attempt >= attempts or self._exiting:
                 return "failed", problem
             self._sleep(retry_after if retry_after is not None else self._backoff(attempt))
             attempt += 1
             # The exit hook ran during the wait: one last try, then give up.
             if self._exiting:
-                attempt = MAX_ATTEMPTS
+                attempt = attempts
