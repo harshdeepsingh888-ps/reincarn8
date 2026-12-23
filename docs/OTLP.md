@@ -158,6 +158,7 @@ This follows the mapping in `packages/server/migrations/002_create_tracing_table
 
 | Reincarn8 span | From the OTLP span |
 | --- | --- |
+| `name` | The span's name, as sent. A `tool` span whose name does not contain its tool's name (`gen_ai.tool.name`, else the AI SDK's `ai.toolCall.name`) gets it appended: CrewAI's `call tool` becomes `call tool get_weather`, the AI SDK's `ai.toolCall` becomes `ai.toolCall weather`, and a name that has it already, such as Mastra's `execute_tool get_weather`, is kept. The name it was sent with is then kept in the `reincarn8.otlp.span_name` attribute |
 | `traceId`, `spanId`, `parentSpanId` | The hex ids, as sent. An empty `parentSpanId` is a root |
 | `startTime`, `endTime` | `startTimeUnixNano`, `endTimeUnixNano`, stored to the millisecond |
 | `status` | `status.code` 2 (ERROR) → `error`; OK and UNSET → `ok` |
