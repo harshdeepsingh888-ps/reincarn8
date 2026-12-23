@@ -333,7 +333,7 @@ two tests never write one report. Both SDKs write these fields:
 | --- | --- |
 | `format`, `version` | `"reincarn8.cassette-report"` and `1`, first in the file. Reports written before they existed have neither; the replay-tests action reads both kinds |
 | `name`, `cassette` | The test's name and its cassette path |
-| `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
+| `status` | `passed` or `failed` for a replay (`failed` too for a replay that fails as its recording did: the test fails with the run's error, and `failure` is `the run threw <Type>: <message>`); `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
 | `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
 | `divergences` | The replay's first 50 divergences, with their `kind`, `region`, `name` and `message`, and for an `input_mismatch` its `path`, `recorded` and `replayed`; `[]` without a replay |
