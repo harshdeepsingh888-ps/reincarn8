@@ -365,7 +365,9 @@ function that returned a Date or a class instance gives the program a string
 or a plain object, and the program may behave differently.
 
 A call that failed in the recording throws an `Error` whose `name`,
-`message` and `stack` are the recorded ones. It is not an instance of the
+`message` and `stack` are the recorded ones, with the recorded HTTP status as `status` when the
+failed call had one (as openai's and anthropic's `APIError` do), so a retry policy that reads it, such
+as LangChain.js's or the client's own, decides as it did live. It is not an instance of the
 original class: catch it by `error.name`, not `instanceof`. It has
 `reincarn8Replayed: true`.
 

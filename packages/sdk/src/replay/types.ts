@@ -13,7 +13,7 @@ export interface CassetteSpan {
   /** Absent: not recorded. Present, possibly null: recorded. */
   input?: JsonValue;
   output?: JsonValue;
-  error?: { type?: string; message: string; stack?: string };
+  error?: { type?: string; message: string; stack?: string; status?: number };
   attributes: JsonObject;
   model: string | null;
   provider: string | null;
