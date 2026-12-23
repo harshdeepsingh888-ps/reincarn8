@@ -42,6 +42,7 @@ from ._replay_session import (
     ReplaySetupError,
 )
 from ._serialize import UNDEFINED, to_json_value
+from ._served_ancestors import outermost_served_ancestors
 from ._tracer import Reincarn8, get_default_reincarn8
 
 RECORD_MODES = ("none", "missing", "all")
@@ -227,28 +228,11 @@ async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutco
     return failures
 
 
-#: Kinds a replay serves whole: what runs inside them is not replayed.
-_SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
-
-
 def _top_level_tools(spans: list[tuple[str, str | None, str, str]]) -> list[str]:
-    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor."""
-    by_id = {span_id: (parent, kind) for span_id, parent, _, kind in spans}
-    names: list[str] = []
-    for _, parent, name, kind in spans:
-        if kind != "tool":
-            continue
-        seen: set[str] = set()
-        inside_served = False
-        while parent is not None and parent in by_id and parent not in seen:
-            seen.add(parent)
-            parent, parent_kind = by_id[parent]
-            if parent_kind in _SERVED_KINDS:
-                inside_served = True
-                break
-        if not inside_served:
-            names.append(name)
-    return names
+    """Names of the tool spans, given as (span id, parent id, name, kind), with no llm, tool or retrieval ancestor
+    (a replay serves that one whole and never runs what is inside it). One pass over the spans."""
+    outermost = outermost_served_ancestors((span_id, parent, kind) for span_id, parent, _, kind in spans)
+    return [name for span_id, _, name, kind in spans if kind == "tool" and outermost.get(span_id) is None]
 
 
 def _recorded_outcome(result: RecordResult) -> RunOutcome:
