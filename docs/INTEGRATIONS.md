@@ -1,0 +1,63 @@
+# Integrations
+
+Does Reincarn8 work with your stack, and how? Each row below links to the
+guide with the setup and the full list of caveats.
+
+**Record & replay**:
+- **yes:** with OpenAI and Anthropic models, the framework's model calls
+  and tools are recorded, and a run replays from any step. Models from
+  other providers aren't recorded in any row;
+- **partial:** the same, but one of OpenAI or Anthropic, or the
+  framework's default model, isn't recorded (see the limits);
+- **inspect-only:** you can view the traces, but not replay them.
+
+The TypeScript helpers come from `@reincarn8/sdk` (Node.js 20 or later).
+The Python helpers come from `reincarn8` (Python 3.10 or later). Most
+frameworks can also send their own OpenTelemetry traces to the server's
+OTLP endpoint, but those traces are inspect-only.
+
+| Framework | Language | How it connects | Record & replay | Notable limits | Guide | Versions checked |
+| --- | --- | --- | --- | --- | --- | --- |
+| OpenAI / Anthropic clients | TS | `wrapOpenAI(client)`, `wrapAnthropic(client)` | yes | Chat Completions, Responses, `messages` and `beta.messages` only | [SDK README](../packages/sdk/README.md#wrapopenaiclient-options-and-wrapanthropicclient-options) | — |
+| OpenAI / Anthropic clients | Python | `wrap_openai(client)`, `wrap_anthropic(client)` | yes | Chat Completions, Responses, `messages` and `beta.messages` only | [Python README](../python/README.md#llm-wrappers) | — |
+| Vercel AI SDK | TS | `reincarn8Middleware()` in `wrapLanguageModel`, `traceTools({...})`; or OTLP via `experimental_telemetry` | yes | `ai` 6 isn't supported; streamed tool results can't be served | [AI_SDK.md](AI_SDK.md) | `ai` 7 (supported version) |
+| OpenAI Agents SDK | TS | `setDefaultOpenAIClient(wrapOpenAI(...))`, tools built on `traceToolExecute` | yes | Not yet run against the Agents SDK's own `Runner` | [SDK README](../packages/sdk/README.md#openai-agents-sdk) | `@openai/agents` 0.25.0 (source read, plus a test of its calls) |
+| OpenAI Agents SDK | Python | `set_default_openai_client(wrap_openai(AsyncOpenAI()))`, `@r8.wrap(kind="tool")` under `@function_tool` | yes | Only the Responses API is tested; Realtime and voice aren't seen | [Python README](../python/README.md#openai-agents-sdk), [example](../examples/python-openai-agents/README.md) | openai-agents 0.27.0, openai 3.69.0 (example) |
+| Claude Agent SDK | TS | `traceClaudeAgent(query(...))` | inspect-only | Calls run inside the CLI, so a replay throws `ClaudeAgentReplayError` | [SDK README](../packages/sdk/README.md#claude-agent-sdk) | — |
+| Claude Agent SDK | Python | `trace_claude_agent(query(...))` | inspect-only | Calls run inside the CLI, so they can't be replayed | [Python README](../python/README.md#claude-agent-sdk) | — |
+| LangChain / LangGraph | Python | `ChatOpenAI` / `ChatAnthropic` given wrapped clients as `client` and `async_client`, `trace_langchain_tools([...])` | yes | Chat models with no wrapper (Gemini, Bedrock, Ollama) aren't recorded | [Python README](../python/README.md#langchain-and-langgraph) | langchain-core 1.9.6, langchain-openai 1.8.11, langchain-anthropic 1.9.3, langgraph 1.3.6 |
+| LangChain.js / LangGraph.js | TS | `ChatAnthropic` with `createClient` returning `wrapAnthropic(...)`, tools built on `traceToolExecute` | partial | `ChatOpenAI` isn't supported yet | [SDK README](../packages/sdk/README.md#langchainjs-and-langgraphjs) | `@langchain/core` 1.5.7, `@langchain/anthropic` 1.6.12, `@langchain/langgraph` 1.8.2 |
+| Mastra | TS | `reincarn8Middleware()` on the agent's model, `traceToolExecute`; or OTLP via `OtelExporter` | yes | Use `agent.generate` in replays; no model router strings | [MASTRA.md](MASTRA.md) | `@mastra/core` 1.91.0, `ai` 7.1.18, `@mastra/otel-exporter` 1.7.1 |
+| CrewAI | Python | `wrap_crewai_llm(llm)`, `trace_crewai_tools(tools)`; or CrewAI's OTLP export | yes | Set `max_retry_limit=0` in replays; LLMs that only go through LiteLLM are refused | [CREWAI.md](CREWAI.md) | crewai 1.15.54, openai 2.54.0, anthropic 0.73.0 |
+| Agno | Python | A model client wrapped by `wrap_openai` / `wrap_anthropic`, `agno_tool_hook()` in `tool_hooks`; or OTLP via OpenInference's `AgnoInstrumentor` | yes | Agno returns failed runs instead of raising: see `raise_agno_error` | [AGNO.md](AGNO.md) | agno 3.3.5, openai 3.76.1, anthropic 2.25.0 |
+| Pydantic AI | Python | A wrapped client given to the provider (`OpenAIProvider(openai_client=...)`, `AnthropicProvider(anthropic_client=...)`), `trace_pydantic_ai_tools()` in `capabilities`; or OTLP via `Agent.instrument_all()` | yes | Calls other than `messages`, `chat.completions` and `responses` aren't recorded | [PYDANTIC_AI.md](PYDANTIC_AI.md) | pydantic-ai-slim 2.84.0 (read against), openai 3.76.0, anthropic 2.25.0 |
+| Google ADK | Python | `OpenAILlm` / `AnthropicLlm` with a client wrapped by `wrap_openai` / `wrap_anthropic`, `trace_adk_tools(...)`; or ADK's OTLP export | partial | Gemini models (ADK's default) and LiteLLM models aren't recorded | [ADK.md](ADK.md) | google-adk 2.17.1, openai 3.76.1, anthropic 2.25.0 |
+| Any OpenTelemetry exporter | any | `POST /otlp/v1/traces` (GenAI and OpenInference conventions) | inspect-only | Can't be replayed | [OTLP.md](OTLP.md) | OpenInference conventions 0.1.48 (attribute names) |
+
+## Which should I use?
+
+- **You create the OpenAI or Anthropic client yourself:** wrap it with
+  `wrapOpenAI` / `wrapAnthropic` (TypeScript) or `wrap_openai` /
+  `wrap_anthropic` (Python). Its model calls are recorded and replay.
+- **A framework runs your tools:** add its helper too (`traceTools`,
+  `traceToolExecute`, `trace_langchain_tools`, `trace_crewai_tools`,
+  `agno_tool_hook()`, `trace_pydantic_ai_tools()`, `trace_adk_tools`). Then
+  a replay can serve the tools before the replay point and block or allow
+  them after it.
+- **The framework owns the model:** use the hook it offers, such as the AI
+  SDK middleware for the Vercel AI SDK and Mastra, `wrap_crewai_llm` for
+  CrewAI, or the provider's client option for Pydantic AI and ADK.
+- **You can't change the code:** point its OpenTelemetry exporter at the
+  OTLP endpoint. You can inspect those traces in the viewer, but not
+  replay them.
+
+## Not supported yet
+
+- **Gemini / google-genai:** Reincarn8 doesn't wrap the Google GenAI SDK.
+  Its calls can be viewed over OTLP only.
+- **LiteLLM:** it takes no client to wrap. Its calls can be viewed over
+  OTLP only.
+- **LlamaIndex:** no record-and-replay helper. Its OpenInference
+  instrumentation can export over OTLP.
+- **smolagents:** no helper.
+- **AutoGen:** no helper.
