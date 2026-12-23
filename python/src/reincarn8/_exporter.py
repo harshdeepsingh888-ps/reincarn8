@@ -317,7 +317,7 @@ class Exporter:
                 tried = (
                     f"after {attempts} attempts"
                     if attempts > 1
-                    else "in one attempt, as the server did not answer the send before either"
+                    else "in one attempt, as the send before it also failed"
                 )
                 more = f"; the {skipped} more span(s) of this send were dropped without being tried" if skipped else ""
                 self._report(

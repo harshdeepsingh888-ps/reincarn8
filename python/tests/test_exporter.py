@@ -355,7 +355,7 @@ def test_after_a_send_gave_up_the_next_one_tries_once_and_full_retries_resume_wh
     assert exporter.stats() == Stats(queued_spans=0, exported_spans=0, dropped_spans=55)
     assert [t for t, _m in problems] == ["export_failed", "export_failed"]
     assert "after 3 attempts" in problems[0][1] and "the 30 more span(s)" in problems[0][1]
-    assert "in one attempt" in problems[1][1] and "the 5 more span(s)" in problems[1][1]
+    assert "in one attempt, as the send before it also failed" in problems[1][1] and "the 5 more span(s)" in problems[1][1]
 
     # The server is back: the first batch's single attempt succeeds, and the next batch gets its retries again.
     state["up"] = True
