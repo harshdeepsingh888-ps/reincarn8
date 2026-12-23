@@ -39,3 +39,30 @@ describe("the signals strip", () => {
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe("signals of the same kind", () => {
+  const loops: Signal[] = [
+    { kind: "repeated_llm_call", spanIds: ["p1", "p2", "p3"], message: "The model was sent the same input 3 times in a row." },
+    { kind: "repeated_llm_call", spanIds: ["s1", "s2", "s3"], message: "The model was sent the same input 3 times in a row." },
+    { kind: "repeated_tool_call", spanIds: ["t1", "t2", "t3"], message: "search was called 3 times in a row." },
+  ];
+  const names: Record<string, string> = { p1: "plan", s1: "summarize", t1: "search_notes" };
+
+  test("each names its first span, so they can be told apart; a kind that shows once does not", () => {
+    render(<SignalsStrip signals={loops} onSelect={() => {}} spanName={(spanId) => names[spanId]} />);
+    const chips = within(screen.getByRole("region", { name: "Signals" })).getAllByRole("button");
+    expect(chips.map((chip) => chip.textContent)).toEqual([
+      "Repeated LLM call×3 · plan",
+      "Repeated LLM call×3 · summarize",
+      "Repeated tool call×3",
+    ]);
+  });
+
+  test("without a name for the span, or without a lookup, the label as before", () => {
+    const { rerender } = render(<SignalsStrip signals={loops} onSelect={() => {}} spanName={() => undefined} />);
+    const texts = () => screen.getAllByRole("button").map((chip) => chip.textContent);
+    expect(texts()).toEqual(["Repeated LLM call×3", "Repeated LLM call×3", "Repeated tool call×3"]);
+    rerender(<SignalsStrip signals={loops} onSelect={() => {}} />);
+    expect(texts()).toEqual(["Repeated LLM call×3", "Repeated LLM call×3", "Repeated tool call×3"]);
+  });
+});

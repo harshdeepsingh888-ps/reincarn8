@@ -18,6 +18,7 @@ from typing import Any
 
 from ._atomic import write_atomic
 from ._cassette import urllib_cassette_fetch
+from ._dotenv import parse_dotenv
 from ._version import SDK_VERSION
 
 PROG = "python -m reincarn8"
@@ -60,35 +61,7 @@ class CliError(Exception):
 #: The keys the CLI takes from a .env file; the rest is the server's.
 DOTENV_KEYS = ("REINCARN8_API_KEY", "REINCARN8_BASE_URL", "PORT")
 
-_EXPORT = re.compile(r"^export\s+")
 _PORT = re.compile(r"^\d{1,5}$")
-
-
-def parse_dotenv(text: str) -> dict[str, str]:
-    """A .env file's KEY=value lines, as the TypeScript CLI's parseDotEnv reads them too (fixtures/cli-dotenv-cases.json
-    holds the cases both run), close to Node's util.parseEnv for single-line entries: blank lines and
-    # comments skipped, an `export ` prefix dropped, spaces around the key and value trimmed, a value in matching
-    single, double or backtick quotes taken as is (\\n in double quotes is a newline), and an unquoted value
-    ending at a #. A later line wins. A quoted value is read on its own line only: one that spans lines keeps its
-    opening quote, and its other lines are skipped."""
-    found: dict[str, str] = {}
-    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        line = _EXPORT.sub("", line.strip())
-        key, equals, value = line.partition("=")
-        key = key.strip()
-        if not equals or not key or key.startswith("#"):
-            continue
-        value = value.strip()
-        quote = value[:1]
-        end = value.find(quote, 1) if quote in ("'", '"', "`") else -1
-        if end > 0:
-            value = value[1:end]
-            if quote == '"':
-                value = value.replace("\\n", "\n")
-        else:
-            value = value.partition("#")[0].strip()
-        found[key] = value
-    return found
 
 
 def with_dot_env(env: Mapping[str, str], cwd: str) -> dict[str, str]:

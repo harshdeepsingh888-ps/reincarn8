@@ -110,46 +110,71 @@ function amount(numbers: DiffNumbers, key: Amount, format: (value: number) => st
 
 function Totals({ diff }: { diff: TraceDiff }) {
   const { totals } = diff.summary;
+  // Below sm each row's label sits on a line of its own above its values,
+  // so the three values have the width of a phone (360 px) to themselves.
+  // A value never wraps inside itself (≈−$0.00002 stays whole).
+  const pad = "px-1.5 text-right sm:px-3";
+  const whole = `${pad} whitespace-nowrap`;
+  // Every row keeps four cells, so the columns line up at every width. From
+  // sm the first is the row's label; below sm it is an empty column (its
+  // text visually hidden, still the row's header for screen readers) and the
+  // label shows on the line above instead.
+  const rowHeader = "whitespace-nowrap p-0 text-left font-normal text-gray-500 sm:pr-3 dark:text-gray-400";
+  const header = (label: string) => (
+    <th scope="row" className={rowHeader}>
+      <span className="sr-only sm:not-sr-only">{label}</span>
+    </th>
+  );
+  const stacked = (label: string) => (
+    <tr key={`${label}-label`} aria-hidden="true" className="sm:hidden">
+      <td colSpan={4} className="pt-1 text-xs text-gray-500 dark:text-gray-400">
+        {label}
+      </td>
+    </tr>
+  );
   return (
     <table aria-label="Totals" className="text-sm">
       <thead className="text-xs text-gray-500 dark:text-gray-400">
         <tr>
-          <td />
-          <th scope="col" className="px-3 text-right font-medium">
+          <td className="p-0" />
+          <th scope="col" className={`${pad} font-medium`}>
             Base
           </th>
-          <th scope="col" className="px-3 text-right font-medium">
+          <th scope="col" className={`${pad} font-medium`}>
             Head
           </th>
-          <th scope="col" className="px-3 text-right font-medium">
+          <th scope="col" className={`${pad} font-medium`}>
             Change
           </th>
         </tr>
       </thead>
       <tbody className="tabular-nums">
-        {TOTALS.map(({ label, key, format }) => (
+        {TOTALS.map(({ label, key, format }) => [
+          stacked(label),
           <tr key={key}>
-            <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
-              {label}
-            </th>
-            <td className="px-3 text-right">{amount(totals.base, key, format)}</td>
-            <td className="px-3 text-right">{amount(totals.head, key, format)}</td>
-            <td className="px-3 text-right">{formatDelta(totals.delta[key], format)}</td>
-          </tr>
-        ))}
+            {header(label)}
+            <td className={whole}>{amount(totals.base, key, format)}</td>
+            <td className={whole}>{amount(totals.head, key, format)}</td>
+            <td className={whole}>{formatDelta(totals.delta[key], format)}</td>
+          </tr>,
+        ])}
+        {stacked("Cost")}
         <tr>
-          <th scope="row" className="pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
-            Cost
-          </th>
-          <td className="px-3 text-right">
-            <Cost usd={totals.base.costUsd} source={totals.base.costSource} />
+          {header("Cost")}
+          <td className={pad}>
+            {/* The amount stays whole; the unpriced count may go to the next line. */}
+            <span className="whitespace-nowrap">
+              <Cost usd={totals.base.costUsd} source={totals.base.costSource} />
+            </span>
             <UnpricedCalls trace={diff.base} compact />
           </td>
-          <td className="px-3 text-right">
-            <Cost usd={totals.head.costUsd} source={totals.head.costSource} />
+          <td className={pad}>
+            <span className="whitespace-nowrap">
+              <Cost usd={totals.head.costUsd} source={totals.head.costSource} />
+            </span>
             <UnpricedCalls trace={diff.head} compact />
           </td>
-          <td className="px-3 text-right">
+          <td className={whole}>
             <CostDelta delta={totals.delta.costUsd} source={totals.delta.costSource} />
           </td>
         </tr>

@@ -103,6 +103,110 @@ async def test_async_cassette_test(tmp_path) -> None:
     assert run.mode == "replayed" and run.value == "cba"
 
 
+#: A test module for the --reincarn8-record tests: GAME_RECORD is the record= its test passes (None: none passed).
+RECORD_OPTION_MODULE = """
+import os
+
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(enabled=False, logger=lambda p: None)
+
+@r8.span(kind="tool")
+def roll() -> int:
+    return 4
+
+@r8.trace("dice")
+def game() -> int:
+    return roll() * 2
+
+def test_game(reincarn8_cassette):
+    record = os.environ.get("GAME_RECORD")
+    run = reincarn8_cassette(game, reincarn8=r8, **({"record": record} if record else {}))
+    print("MODE", run.mode)
+"""
+
+
+def run_game(pytester: pytest.Pytester, *args: str) -> tuple[str, list[str]]:
+    """Runs RECORD_OPTION_MODULE's test with args: the run's mode and its reincarn8 header lines."""
+    result = pytester.runpytest_inprocess("-s", "-p", "no:cacheprovider", *args)
+    result.assert_outcomes(passed=1)
+    (mode,) = re.findall(r"\bMODE (\w+)", result.stdout.str())
+    return mode, [line for line in result.stdout.lines if line.startswith("reincarn8:")]
+
+
+@pytest.fixture
+def game_project(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> pytest.Pytester:
+    for name in ("REINCARN8_RECORD", "GAME_RECORD"):
+        monkeypatch.delenv(name, raising=False)
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    pytester.makepyfile(test_game=RECORD_OPTION_MODULE)
+    return pytester
+
+
+def test_the_record_option_records_for_one_run(game_project: pytest.Pytester) -> None:
+    assert run_game(game_project, "--reincarn8-record=missing") == (
+        "recorded", ["reincarn8: recording cassettes (missing, from --reincarn8-record)"])
+    # The next run, without it, replays, and says nothing.
+    assert run_game(game_project) == ("replayed", [])
+    assert run_game(game_project, "--reincarn8-record=all") == (
+        "recorded", ["reincarn8: recording cassettes (all, from --reincarn8-record)"])
+    assert run_game(game_project, "--reincarn8-record=none") == ("replayed", [])
+
+
+def test_the_record_option_overrides_the_environment(game_project: pytest.Pytester, monkeypatch) -> None:
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    assert run_game(game_project, "--reincarn8-record=missing")[0] == "recorded"
+    monkeypatch.setenv("REINCARN8_RECORD", "all")
+    assert run_game(game_project, "--reincarn8-record=none") == ("replayed", [])
+
+
+def test_a_tests_own_record_overrides_the_option(game_project: pytest.Pytester, monkeypatch) -> None:
+    run_game(game_project, "--reincarn8-record=missing")
+    monkeypatch.setenv("GAME_RECORD", "none")
+    assert run_game(game_project, "--reincarn8-record=all")[0] == "replayed"
+    monkeypatch.setenv("GAME_RECORD", "all")
+    assert run_game(game_project, "--reincarn8-record=none")[0] == "recorded"
+
+
+def test_the_header_names_the_environment_variable_when_it_records(game_project: pytest.Pytester, monkeypatch) -> None:
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    assert run_game(game_project) == ("recorded", ["reincarn8: recording cassettes (missing, from REINCARN8_RECORD)"])
+    # Left set, it shows on every run, even one that finds the cassette and replays.
+    assert run_game(game_project) == ("replayed", ["reincarn8: recording cassettes (missing, from REINCARN8_RECORD)"])
+    monkeypatch.setenv("REINCARN8_RECORD", "none")
+    assert run_game(game_project) == ("replayed", [])
+
+
+def test_an_invalid_record_option_is_a_usage_error(game_project: pytest.Pytester) -> None:
+    result = game_project.runpytest_inprocess("-p", "no:cacheprovider", "--reincarn8-record=sometimes")
+    assert result.ret == pytest.ExitCode.USAGE_ERROR
+    assert "--reincarn8-record must be one of none, missing, all, not 'sometimes'" in result.stderr.str()
+    assert not (game_project.path / "cassettes").exists()
+
+
+def test_the_record_option_is_in_pytest_help(game_project: pytest.Pytester) -> None:
+    text = game_project.runpytest_inprocess("--help").stdout.str()
+    assert "reincarn8:" in text
+    assert "--reincarn8-record=MODE" in text
+
+
+def test_the_hint_names_the_option_only_under_pytest(monkeypatch: pytest.MonkeyPatch) -> None:
+    from reincarn8 import testing
+
+    assert testing._in_pytest  # this test runs under pytest, with the plugin
+    assert testing._rerecord_hint() == PYTEST_HINT
+    monkeypatch.setattr(testing, "_in_pytest", False)
+    assert testing._rerecord_hint() == HINT == rerecord_hint()
+
+
+def test_a_pytest_run_inside_another_leaves_the_outer_runs_mode(game_project: pytest.Pytester) -> None:
+    from reincarn8 import testing
+
+    before = (testing._pytest_record, testing._in_pytest)
+    run_game(game_project, "--reincarn8-record=all")
+    assert (testing._pytest_record, testing._in_pytest) == before
+
+
 def test_the_pytest_fixture(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REINCARN8_RECORD", raising=False)
     pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
@@ -490,6 +594,11 @@ def test_a_run_that_fails_as_its_recording_did_fails_as_itself(tmp_path) -> None
 
 #: The last line of a message for a change that may be intended: a divergence, another outcome or output.
 HINT = "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+#: The same line when pytest runs the test, as here: the Python SDK names its option too (the shared HINT is the
+#: cross-SDK contract's rerecord_hint).
+PYTEST_HINT = (
+    "If the change is intended, record the cassette again with REINCARN8_RECORD=all (or pytest --reincarn8-record=all)."
+)
 
 
 def test_the_rerecord_hint_ends_a_changed_replay_but_not_a_thrown_run_or_failed_expectations(tmp_path) -> None:
@@ -502,7 +611,7 @@ def test_the_rerecord_hint_ends_a_changed_replay_but_not_a_thrown_run_or_failed_
     state["city"] = "Berlin"  # a divergence
     with pytest.raises(CassetteMismatch) as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
-    assert str(raised.value).endswith(f"\n{HINT}")
+    assert str(raised.value).endswith(f"\n{PYTEST_HINT}")
     state.update(city="Paris", bug="before")  # the run throws
     with pytest.raises(CassetteMismatch) as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
@@ -573,7 +682,7 @@ def test_the_recording_failed_and_the_replay_succeeded(tmp_path, monkeypatch: py
     with pytest.raises(CassetteMismatch) as raised:
         replay_outcome(r8, state, path, is_async)
     line = "outcome: the recording failed with ValueError: boom, the replay succeeded"
-    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{PYTEST_HINT}"
     assert raised.value.failures == [line] and raised.value.__cause__ is None
     report = last_report(reports)
     assert report["status"] == "failed" and report["failure"] == line
@@ -611,7 +720,7 @@ def test_another_output_fails_with_a_line_diff(tmp_path, monkeypatch: pytest.Mon
     with pytest.raises(CassetteMismatch) as raised:
         replay_outcome(r8, state, path, is_async)
     line = 'output: the run returned another value than it recorded\n    - "20 degrees"\n    + "20 degrees!"'
-    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{HINT}"
+    assert str(raised.value) == f"the replay differs from the cassette:\n- {line}\n{PYTEST_HINT}"
     assert raised.value.failures == [line]
     assert raised.value.result.outcome.value == "20 degrees!"
     report = last_report(reports)
@@ -749,7 +858,7 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     assert str(error) == (
         f'the replay did not follow the cassette (input_mismatch at the {nth} llm "chat" call, step {step} of 20):\n'
         f"- input_mismatch: {cause}\n- then the run stopped: {stopped}\n"
-        f"{rerecord_hint()}"
+        f"{PYTEST_HINT}"
     )
     # The exception the run raised at that call says the same.
     assert str(error.result.outcome.error) == cause

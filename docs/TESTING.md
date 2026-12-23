@@ -38,7 +38,8 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 
-1. **Record once.** Run the test with `REINCARN8_RECORD=missing`. The run
+1. **Record once.** Run the test with `REINCARN8_RECORD=missing` (in Python,
+   or `pytest --reincarn8-record=missing`). The run
    is live: it calls your real model and tools. Its first trace is written
    to the cassette file.
 2. **Commit the cassette.**
@@ -62,10 +63,13 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
    how many more there are. The error's `failures` keeps every one. When
    the run did not throw and something other than an `expect` check failed,
    the message ends with `If the change is intended, record the cassette
-   again with REINCARN8_RECORD=all.`, in both SDKs.
+   again with REINCARN8_RECORD=all.`, in both SDKs. When pytest runs the
+   test, the Python SDK's line adds ` (or pytest --reincarn8-record=all)`
+   before the period.
    [When a replay or cassette test fails](REPLAY.md#when-a-replay-or-cassette-test-fails)
    says what each message means and what to do.
-4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`,
+4. **After an intended change, record again.** Use `REINCARN8_RECORD=all`
+   (or `pytest --reincarn8-record=all`),
    then review the cassette's diff like code.
 
 **Cassettes of long agents get big.** A cassette holds every call's input and
@@ -238,7 +242,7 @@ Reincarn8 where `npm install` and `npm run build` have run once, and
 `python -m reincarn8` comes with the package installed from GitHub. Both
 read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
 default, from your shell (or from a `.env` file in the folder you run it
-from). Its cassette path is the one the test reads: for Python, the
+from; the SDKs themselves read only the environment). Its cassette path is the one the test reads: for Python, the
 `reincarn8_cassette` fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
@@ -289,14 +293,27 @@ not in CI. See [REPLAY.md](REPLAY.md).
 
 ## Record modes
 
-| `record` (a `RecordMode`), or `REINCARN8_RECORD` | Cassette file exists | Cassette file missing |
+| `record` (a `RecordMode`), pytest's `--reincarn8-record`, or `REINCARN8_RECORD` | Cassette file exists | Cassette file missing |
 | --- | --- | --- |
 | `none` (default) | replay | fail: record it first |
 | `missing` | replay | record |
 | `all` | record, overwrite | record |
 
-- The `record` option wins over the environment variable. Leave it out of
+- The mode is, first to last: a test's `record` option; in Python under
+  pytest, the `--reincarn8-record` option, for that run only; the
+  `REINCARN8_RECORD` environment variable; else `none`. Leave `record` out of
   your tests, so that one command re-records them all.
+- In Python under pytest, a run that records says so in pytest's header,
+  with where the mode came from: `reincarn8: recording cassettes (missing,
+  from REINCARN8_RECORD)` or `(all, from --reincarn8-record)`. A replaying
+  run prints nothing, so a `REINCARN8_RECORD` left set in a shell shows on
+  every run. An invalid `--reincarn8-record` value is a usage error before
+  any test runs.
+- In TypeScript, the first time a process records a cassette, `cassetteTest`
+  writes the same line to stderr: `reincarn8: recording cassettes (missing,
+  from REINCARN8_RECORD)`, or `(all, from the record option)` for a test's own
+  `record`. A replay prints nothing. Both SDKs build the line with one shared
+  builder (`recordingHeader` / `recording_header`, in fixtures/contract).
 - In Python, `record_mode(env=None)` reads `REINCARN8_RECORD` (from
   `os.environ` by default), and `RECORD_MODES` is `("none", "missing", "all")`.
   Any other value raises `ValueError`.
@@ -324,7 +341,9 @@ script, use a node launcher, as this repository's
 ```
 
 In a shell, `$env:REINCARN8_RECORD = "all"` (PowerShell) or
-`export REINCARN8_RECORD=all` (bash) does the same.
+`export REINCARN8_RECORD=all` (bash) does the same, until the variable is
+removed. In Python, `pytest --reincarn8-record=all` records for that one run
+in either shell.
 
 ## Reports for CI
 

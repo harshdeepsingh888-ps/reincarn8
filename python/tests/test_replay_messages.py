@@ -54,6 +54,8 @@ BUILDERS: dict[str, Callable[..., Any]] = {
     "outcome_line": messages.outcome_line,
     "no_trace_outcome_line": messages.no_trace_outcome_line,
     "rerecord_hint": messages.rerecord_hint,
+    "dotenv_key_hint": messages.dotenv_key_hint,
+    "recording_header": messages.recording_header,
     "output_mismatch": messages.output_mismatch_message,
     "output_differs": messages.output_differs_message,
 }

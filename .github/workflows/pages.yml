@@ -1,0 +1,83 @@
+name: Demo on GitHub Pages
+
+# The viewer's read-only demo: recorded runs, no server. The build job
+# records the example agent's runs on a throwaway database, builds the
+# demo (npm run demo:ci also runs its browser test, which must pass) and
+# uploads it. The deploy job publishes it, which needs Pages turned on
+# once: Settings, Pages, Source: GitHub Actions. Until then a push to master
+# only builds (the build job's summary says Pages is off), and nothing fails;
+# once Pages is on, run this workflow by hand (workflow_dispatch) to deploy
+# the first time. Later pushes to master deploy by themselves.
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits rather than cancelling one midway.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build the demo
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: reincarn8_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/reincarn8_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+        working-directory: packages/web
+      # Record, build:demo, then the demo's browser test: see packages/web/package.json.
+      - run: npm run demo:ci -w @reincarn8/web
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: demo-test-results
+          path: packages/web/test-results/demo
+          if-no-files-found: ignore
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: packages/web/dist-demo
+      - if: ${{ !github.event.repository.has_pages }}
+        # A block scalar: in a plain one, the ": " after "off" would end the YAML key.
+        run: |
+          echo "Pages is off: Settings → Pages → Source: GitHub Actions; then run this workflow." >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: deploy to GitHub Pages
+    needs: build
+    # Not before Pages is on, unless run by hand: see the header.
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

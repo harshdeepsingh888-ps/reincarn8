@@ -396,6 +396,25 @@ export function rerecordHint(): string {
   return "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
 }
 
+/**
+ * The line a test run prints when it records cassettes: cassetteTest on
+ * stderr the first time a process records one, pytest's header in Python.
+ * mode is "missing" or "all"; source is where it came from
+ * (REINCARN8_RECORD, the record option, pytest's --reincarn8-record).
+ */
+/**
+ * Added to the "disabled: no API key" message when ./.env has a
+ * REINCARN8_API_KEY line with a value: the CLI reads that file, the SDKs only
+ * the environment. The same sentence in both SDKs.
+ */
+export function dotenvKeyHint(): string {
+  return "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key.";
+}
+
+export function recordingHeader(mode: string, source: string): string {
+  return `reincarn8: recording cassettes (${mode}, from ${source})`;
+}
+
 /** The header's cause when only outcome checks failed: the first failed check's description, and how many more failed. */
 export function expectationsCause(description: string, more: number): string {
   return cutCause(more === 0 ? description : `${description}, and ${more} more check${more === 1 ? "" : "s"}`);

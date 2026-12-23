@@ -87,11 +87,11 @@ An upgrade of `openai-agents` keeps the cassette valid as long as what it sends 
 `User-Agent` header isn't recorded. After an intended change, record the cassette again:
 
 ```powershell
-$env:REINCARN8_RECORD = "all"; .venv\Scripts\python.exe -m pytest; Remove-Item Env:REINCARN8_RECORD
+.venv\Scripts\python.exe -m pytest --reincarn8-record=all
 ```
 
 ```bash
-REINCARN8_RECORD=all .venv/bin/python -m pytest
+.venv/bin/python -m pytest --reincarn8-record=all
 ```
 
 ## 3. Record a run to the server

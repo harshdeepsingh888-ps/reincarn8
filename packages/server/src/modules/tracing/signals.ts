@@ -62,6 +62,8 @@ export interface SignalSpan extends SignalFacts {
   sequence: number | null;
   name: string;
   kind: SpanKind;
+  /** An LLM call's model; absent or null when not recorded. */
+  model?: string | null;
   status: SpanStatus;
   startTime: string;
   endTime: string;
@@ -387,7 +389,11 @@ export function traceSignals(spans: readonly SignalSpan[]): Signal[] {
   for (const run of repeatedRuns(spans, (span) => (span.kind === "tool" ? `${span.name}\u0000${span.inputKey}` : null))) {
     add("repeated_tool_call", run, `${run[0]?.name ?? "A tool"} was called ${run.length} times in a row with the same input: the agent may be stuck in a loop.`);
   }
-  for (const run of repeatedRuns(spans, (span) => (span.kind === "llm" ? span.inputKey : null))) {
+  // One input sent to several models in turn (an ensemble, a judge, a
+  // comparison) is not a loop: a run is one model, or calls with none recorded.
+  const llmKey = (span: SignalSpan) =>
+    span.kind !== "llm" || span.inputKey === null ? null : `${span.model ?? ""}\u0000${span.inputKey}`;
+  for (const run of repeatedRuns(spans, llmKey)) {
     add("repeated_llm_call", run, `The model was sent the same input ${run.length} times in a row: the agent may be stuck in a loop.`);
   }
 

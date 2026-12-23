@@ -364,7 +364,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         )}
       </header>
 
-      <SignalsStrip signals={outline.signals} onSelect={reveal} />
+      <SignalsStrip signals={outline.signals} onSelect={reveal} spanName={(spanId) => index.get(spanId)?.span.name} />
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section
           aria-label="Span tree and timeline"

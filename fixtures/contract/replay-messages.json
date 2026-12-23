@@ -1697,6 +1697,39 @@
       "expected": "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
     },
     {
+      "name": "dotenv_key_hint",
+      "message": "dotenv_key_hint",
+      "args": [],
+      "expected": "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key."
+    },
+    {
+      "name": "recording_header: from the environment variable",
+      "message": "recording_header",
+      "args": [
+        "missing",
+        "REINCARN8_RECORD"
+      ],
+      "expected": "reincarn8: recording cassettes (missing, from REINCARN8_RECORD)"
+    },
+    {
+      "name": "recording_header: from the record option",
+      "message": "recording_header",
+      "args": [
+        "all",
+        "the record option"
+      ],
+      "expected": "reincarn8: recording cassettes (all, from the record option)"
+    },
+    {
+      "name": "recording_header: from pytest's option",
+      "message": "recording_header",
+      "args": [
+        "all",
+        "--reincarn8-record"
+      ],
+      "expected": "reincarn8: recording cassettes (all, from --reincarn8-record)"
+    },
+    {
       "name": "no_trace_outcome_line",
       "message": "no_trace_outcome_line",
       "args": [],

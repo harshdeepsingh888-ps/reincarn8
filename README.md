@@ -20,6 +20,13 @@ exporter can be viewed.
 
 See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 
+## Try it
+
+<!-- demo-link: pages -->
+- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
+- **Offline in two minutes, no server and no key:** [Python](python/README.md#try-it-offline) or [TypeScript](packages/sdk/README.md#try-it-offline).
+- **The full stack in 10 minutes:** [the quickstart](#quickstart-the-first-10-minutes).
+
 | Traces | A failed tool call, and why | A replay compared with its recording |
 | --- | --- | --- |
 | ![The trace list: three runs of the example agent, each OK with one failed span](docs/screenshots/trace-list.png) | ![A trace's span tree and timeline, with the failed get_weather span selected and its WeatherTimeoutError shown](docs/screenshots/trace-detail.png) | ![The diff page: the first LLM call served from the recording, get_weather changed from error to ok and marked as the first divergence](docs/screenshots/diff.png) |
@@ -465,7 +472,10 @@ The [Python SDK](python/README.md) records the same spans as the TypeScript SDK,
 clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
-The server and the viewer are Node.js, so a Python agent still needs them running: from source, as in the
+To start without a server or an API key, [Try it offline](python/README.md#try-it-offline) records a small agent and
+replays it as a pytest test in two minutes.
+
+The server and the viewer are Node.js, so a Python agent that sends traces still needs them running: from source, as in the
 [quickstart](#quickstart-the-first-10-minutes) (Node.js and PostgreSQL), or with
 [Docker](#or-the-60-second-path-with-docker).
 
@@ -516,6 +526,10 @@ pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=
 
 Then follow the [SDK's quickstart](packages/sdk/README.md#quickstart) or the
 [Python quick start](python/README.md#quick-start).
+
+To start without a server or an API key, the TypeScript SDK's [Try it offline](packages/sdk/README.md#try-it-offline)
+records a small agent and replays it as a `node:test` test in two minutes, as
+[Python's](python/README.md#try-it-offline) does with pytest.
 
 ## Self-hosting
 

@@ -45,6 +45,102 @@ python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#sub
 `reincarn8.__version__` is the SDK's version (also exported as `SDK_VERSION`, the same value, as in the TypeScript
 SDK).
 
+## Try it offline
+
+A cassette test, in two minutes, with no server, no API key and no network: record a run of a small agent, replay it
+as a pytest test, then change one line and watch the test fail. In an empty folder, make a virtual environment and
+install the SDK and pytest into it.
+
+<!-- pre-release-note: pypi -->
+The SDK isn't on PyPI yet, so this installs it from this repository.
+
+PowerShell:
+
+```powershell
+py -m venv .venv
+.venv\Scripts\python.exe -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python" pytest
+.venv\Scripts\Activate.ps1
+```
+
+bash (Linux, macOS, Git Bash):
+
+```bash
+python3 -m venv .venv && .venv/bin/python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python" pytest
+source .venv/bin/activate
+```
+
+If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or call
+`.venv\Scripts\python.exe -m pytest` wherever this section says `pytest`.
+
+### The agent
+
+Save this as `agent.py`. Its model is a plain function under `@r8.span(kind="llm")`, standing in for a real model
+call: a cassette serves an OpenAI or Anthropic call the same way.
+
+```python
+from reincarn8 import Reincarn8
+
+r8 = Reincarn8(enabled=False)  # no server and no key: nothing is sent anywhere
+
+
+@r8.span(kind="tool")
+def get_weather(city: str) -> dict:
+    return {"city": city, "sky": "light rain", "temperature_c": 14}
+
+
+@r8.span(kind="llm", name="model")
+def model(prompt: str) -> str:
+    # Stands in for a real model call. A replay serves what it returned, so the test never calls it.
+    return "Yes, take an umbrella." if "rain" in prompt else "No umbrella needed."
+
+
+@r8.trace("umbrella-agent")
+def umbrella_agent(city: str) -> str:
+    weather = get_weather(city)
+    prompt = f"It is {weather['temperature_c']} degrees with {weather['sky']} in {city}. Do I need an umbrella?"
+    return model(prompt)
+```
+
+### The test
+
+Save this as `test_agent.py`, beside it:
+
+```python
+from agent import r8, umbrella_agent
+
+
+def test_umbrella_agent(reincarn8_cassette):
+    run = reincarn8_cassette(lambda: umbrella_agent("Oslo"), reincarn8=r8)
+    assert run.value == "Yes, take an umbrella."
+```
+
+### Record it, replay it, break it
+
+1. Record the cassette, in PowerShell or bash:
+
+   ```bash
+   pytest --reincarn8-record=missing
+   ```
+
+   pytest's header says `reincarn8: recording cassettes (missing, from --reincarn8-record)`. The run is recorded to
+   `cassettes/test_agent/test_umbrella_agent.json`, beside the test. Commit it with the test.
+2. Run `pytest`. The test passes: it replays the cassette, and serves the tool and the model from it.
+3. In `agent.py`, change `Do I need an umbrella?` to `Should I take an umbrella?`, and run `pytest` again. The model
+   now gets another prompt than the one recorded, and the test fails:
+
+   ```text
+   reincarn8.testing.CassetteMismatch: the replay did not follow the cassette (input_mismatch at the llm "model" call, step 2 of 2):
+   - input_mismatch: The llm "model" call (step 2 of 2, recorded span e652afe4d38ec2e4) has another input than the recording: at [0], recorded "It is 14 degrees with light rain in Oslo. Do I need an umbrella?" vs now "It is 14 degrees with light rain in Oslo. Should I take an umbrella?"
+   If the change is intended, record the cassette again with REINCARN8_RECORD=all (or pytest --reincarn8-record=all).
+   ```
+
+   The span id is your run's. If the change is intended, record again with `pytest --reincarn8-record=all`.
+
+The same works with a real model: wrap your client with `wrap_openai` or `wrap_anthropic` (see
+[LLM wrappers](#llm-wrappers)), record once with your key, and the test replays without it.
+[Record and cassette tests](#record-and-cassette-tests) has the rest: outcome checks, async, reports. To send traces
+to the viewer as well, carry on with the quick start.
+
 ## Quick start
 
 This needs a running server and its API key (see the
@@ -52,7 +148,9 @@ This needs a running server and its API key (see the
 `openai` package (`python -m pip install openai`) and an OpenAI API key.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
-in the main README's quickstart is read only by the example scripts. Set both keys in the shell that runs your code.
+in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs
+your code. To use a `.env` anyway, load it before you create `Reincarn8`, for example with python-dotenv's
+`load_dotenv()`. When the SDK finds no key but `./.env` has one, its warning says so.
 
 PowerShell:
 
@@ -326,7 +424,10 @@ def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file st
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 
-`REINCARN8_RECORD` picks the mode:
+pytest's `--reincarn8-record` option picks the mode for one run, `pytest --reincarn8-record=missing`, and the
+`REINCARN8_RECORD` environment variable for every run that sees it, as in CI. The option wins over the variable, and
+a test's own `record=` wins over both. While a run records, pytest's header says so and where the mode came from:
+`reincarn8: recording cassettes (missing, from REINCARN8_RECORD)`.
 
 | Mode | Behaviour |
 | --- | --- |

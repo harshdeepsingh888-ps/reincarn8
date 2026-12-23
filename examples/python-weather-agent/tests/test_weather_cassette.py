@@ -3,8 +3,7 @@ offline and must still match. No server, no API key, no model: the cassette is a
 
 After an intended change, record it again (it overwrites the cassette):
 
-    REINCARN8_RECORD=all python -m pytest          # bash
-    $env:REINCARN8_RECORD="all"; python -m pytest  # PowerShell
+    python -m pytest --reincarn8-record=all
 """
 
 from __future__ import annotations
@@ -53,7 +52,10 @@ def test_a_change_after_the_served_calls_fails_the_test(monkeypatch: pytest.Monk
         )
     first, second, *diff, hint = str(raised.value).split("\n")
     assert first == "the replay differs from the cassette:"
-    assert hint == "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
+    assert hint == (
+        "If the change is intended, record the cassette again with REINCARN8_RECORD=all"
+        " (or pytest --reincarn8-record=all)."
+    )
     assert second == "- output: the run returned another value than it recorded"
     assert any(line.startswith('    -   "answer": "It\'s 14°C') for line in diff), diff
 

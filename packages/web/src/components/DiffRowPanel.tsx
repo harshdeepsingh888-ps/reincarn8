@@ -58,15 +58,41 @@ function wrapped(value: ReactNode): ReactNode {
   return typeof value === "string" ? <WrapText text={value} /> : value;
 }
 
-function Fact({ label, base, head, delta }: { label: string; base: ReactNode; head: ReactNode; delta?: ReactNode }) {
+/** Whether a delta is a change worth a line: not unknown, not zero. */
+function isChange(delta: number | null | undefined): boolean {
+  return delta !== null && delta !== undefined && Number.isFinite(delta) && delta !== 0;
+}
+
+function Fact({
+  label,
+  base,
+  head,
+  delta,
+  changed = false,
+}: {
+  label: string;
+  base: ReactNode;
+  head: ReactNode;
+  delta?: ReactNode;
+  /** Whether `delta` is a real change, so it also shows under Head below sm (not "—" or "no change"). */
+  changed?: boolean;
+}) {
   return (
     <tr className="align-top">
-      <th scope="row" className="py-1 pr-3 text-left font-normal text-gray-500 dark:text-gray-400">
+      <th scope="row" className="py-1 pr-2 text-left font-normal text-gray-500 sm:pr-3 dark:text-gray-400">
         {label}
       </th>
-      <td className="min-w-0 break-words py-1 pr-3">{wrapped(base)}</td>
-      <td className="min-w-0 break-words py-1 pr-3">{wrapped(head)}</td>
-      <td className="py-1 text-right tabular-nums text-gray-600 dark:text-gray-400">{delta ?? ""}</td>
+      <td className="min-w-0 break-words py-1 pr-2 sm:pr-3">{wrapped(base)}</td>
+      <td className="min-w-0 break-words py-1 pr-2 sm:pr-3">
+        {wrapped(head)}
+        {/* Below sm the Change column gives its room to Base and Head: the change shows under Head. */}
+        {changed && delta !== undefined && (
+          <div data-change-under-head="" className="tabular-nums text-xs text-gray-600 sm:hidden dark:text-gray-400">
+            {delta}
+          </div>
+        )}
+      </td>
+      <td className="hidden py-1 text-right tabular-nums text-gray-600 sm:table-cell dark:text-gray-400">{delta ?? ""}</td>
     </tr>
   );
 }
@@ -76,8 +102,13 @@ function SpanLink({ traceId, span }: { traceId: string; span: SpanBrief | null }
     return <span className="italic text-gray-500">none</span>;
   }
   return (
-    <Link to={`/traces/${traceId}?span=${span.spanId}`} className="text-indigo-600 underline dark:text-indigo-400">
-      <code className="text-xs">{span.spanId}</code>
+    // One line: cut short when narrow, in full on hover.
+    <Link
+      to={`/traces/${traceId}?span=${span.spanId}`}
+      title={span.spanId}
+      className="block truncate font-mono text-xs text-indigo-600 underline dark:text-indigo-400"
+    >
+      {span.spanId}
     </Link>
   );
 }
@@ -114,10 +145,10 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
       {row.changes.includes("input") && <PayloadDiff field="input" row={row} base={base} head={head} first />}
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="w-24" />
+          <col className="w-20 sm:w-24" />
           <col />
           <col />
-          <col className="w-24" />
+          <col className="w-0 sm:w-24" />
         </colgroup>
         <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
           <tr>
@@ -128,7 +159,7 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
             <th scope="col" className="pb-1 font-medium">
               Head
             </th>
-            <th scope="col" className="pb-1 text-right font-medium">
+            <th scope="col" className="hidden pb-1 text-right font-medium sm:table-cell">
               Change
             </th>
           </tr>
@@ -150,24 +181,28 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
             base={formatDuration(row.base?.durationMs)}
             head={formatDuration(row.head?.durationMs)}
             delta={both ? formatDelta(row.deltas.durationMs, formatDuration) : undefined}
+            changed={both && isChange(row.deltas.durationMs)}
           />
           <Fact
             label="Tokens in"
             base={<Tokens side={row.base} field="inputTokens" />}
             head={<Tokens side={row.head} field="inputTokens" />}
             delta={both ? formatDelta(row.deltas.inputTokens, formatTokens) : undefined}
+            changed={both && isChange(row.deltas.inputTokens)}
           />
           <Fact
             label="Tokens out"
             base={<Tokens side={row.base} field="outputTokens" />}
             head={<Tokens side={row.head} field="outputTokens" />}
             delta={both ? formatDelta(row.deltas.outputTokens, formatTokens) : undefined}
+            changed={both && isChange(row.deltas.outputTokens)}
           />
           <Fact
             label="Cost"
             base={<SideCost side={row.base} />}
             head={<SideCost side={row.head} />}
             delta={both ? <CostDelta delta={row.deltas.costUsd} source={row.deltas.costSource} /> : undefined}
+            changed={both && isChange(row.deltas.costUsd)}
           />
           {row.head?.replayMode != null && (
             <Fact

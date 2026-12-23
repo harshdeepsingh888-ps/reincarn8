@@ -1,5 +1,5 @@
 import type { DiffState } from "../api/types";
-import { STATE_LABELS } from "../lib/diff-tree";
+import { STATE_LABELS, STATE_SHORT_LABELS } from "../lib/diff-tree";
 
 /** Full class names, so Tailwind sees them. */
 const STATE_STYLES: Record<DiffState, string> = {
@@ -12,12 +12,27 @@ const STATE_STYLES: Record<DiffState, string> = {
   not_run: "bg-gray-100 text-gray-500 dark:bg-gray-900 dark:text-gray-400",
 };
 
-/** A diff row's state, in words: never colour alone. */
-export function DiffStateBadge({ state, count }: { state: DiffState; count?: number }) {
+/**
+ * A diff row's state, in words: never colour alone. `short`: below sm the
+ * short label ("served" for "served from recording"), with the full one on hover.
+ */
+export function DiffStateBadge({ state, count, short = false }: { state: DiffState; count?: number; short?: boolean }) {
+  const full = STATE_LABELS[state];
+  const shortened = short && STATE_SHORT_LABELS[state] !== full;
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${STATE_STYLES[state]}`}>
+    <span
+      title={shortened ? full : undefined}
+      className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${STATE_STYLES[state]}`}
+    >
       {count !== undefined && <span className="tabular-nums font-semibold">{count.toLocaleString("en-US")}</span>}
-      {STATE_LABELS[state]}
+      {shortened ? (
+        <>
+          <span className="sm:hidden">{STATE_SHORT_LABELS[state]}</span>
+          <span className="hidden sm:inline">{full}</span>
+        </>
+      ) : (
+        full
+      )}
     </span>
   );
 }

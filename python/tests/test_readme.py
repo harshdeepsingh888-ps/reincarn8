@@ -16,6 +16,7 @@ import importlib
 import inspect
 import json
 import re
+import socket
 import sys
 import types
 from collections.abc import Callable
@@ -30,6 +31,8 @@ import reincarn8
 from helpers import FakeTransport, spans_by_name
 from reincarn8 import Reincarn8
 from reincarn8.testing import CassetteRunner, cassette_path_for
+
+pytest_plugins = ["pytester"]
 
 README = Path(__file__).resolve().parents[1] / "README.md"
 #: The real classes: the fixture replaces the module attributes with the fakes below.
@@ -625,8 +628,101 @@ def check_agent_framework(code: str, env: Env, tmp_path: Path, monkeypatch: pyte
     assert [kind for kind, _ in env.providers.requests] == ["openai", "openai"]
 
 
+# -- Try it offline ---------------------------------------------------------------
+
+OFFLINE = "Try it offline"
+
+
+def offline_section() -> str:
+    """The README's "Try it offline" section, up to the next ## heading."""
+    text = README.read_text(encoding="utf-8")
+    start = text.index(f"## {OFFLINE}\n")
+    return text[start:text.index("\n## ", start + 3)]
+
+
+def check_offline_agent(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """agent.py runs live: the tool's weather reaches the model's prompt, and its answer is the agent's."""
+    namespace = run_block(code, {"__name__": "agent"})
+    assert namespace["umbrella_agent"]("Oslo") == "Yes, take an umbrella."
+    assert namespace["r8"].flush(5)
+
+
+def check_offline_test(code: str, env: Env, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """test_agent.py records with REINCARN8_RECORD=missing, then replays; the walk below runs it as pytest does."""
+    (agent_code,) = python_blocks()[f"{OFFLINE} / The agent"]
+    agent = types.ModuleType("agent")
+    exec(compile(agent_code, str(README), "exec"), agent.__dict__)  # the README's own code
+    monkeypatch.setitem(sys.modules, "agent", agent)
+    namespace = run_block(code, {"__name__": "test_agent"})
+    monkeypatch.chdir(tmp_path)
+    runner = CassetteRunner(cassette_path_for(tmp_path / "test_agent.py", "test_umbrella_agent"), "offline")
+    monkeypatch.setenv("REINCARN8_RECORD", "missing")
+    namespace["test_umbrella_agent"](runner)
+    assert runner.path == tmp_path / "cassettes" / "test_agent" / "test_umbrella_agent.json"
+    assert runner.path.exists()
+    monkeypatch.delenv("REINCARN8_RECORD")
+    namespace["test_umbrella_agent"](runner)
+
+
+def test_try_it_offline_walks_as_written(pytester: pytest.Pytester, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The section's steps, in a fresh folder: record, a plain run passes, the edited prompt fails with the message
+    the README quotes (its span id aside) and the re-record hint. No socket connects at any point."""
+    section = offline_section()
+    blocks = python_blocks()
+    (agent_code,) = blocks[f"{OFFLINE} / The agent"]
+    (test_code,) = blocks[f"{OFFLINE} / The test"]
+    # The commands, as the section gives them.
+    assert "```bash\n   pytest --reincarn8-record=missing\n   ```" in section
+    assert "`reincarn8: recording cassettes (missing, from --reincarn8-record)`" in section
+    assert "`cassettes/test_agent/test_umbrella_agent.json`" in section
+    before, after = re.search(r"change `([^`]+)` to `([^`]+)`", section).groups()
+    quoted = re.search(r"```text\n(.*?)\n *```", section, re.S).group(1)
+    expected = [line.strip() for line in quoted.splitlines()]
+
+    connects: list[Any] = []
+
+    def no_network(*args: Any, **kwargs: Any) -> Any:
+        connects.append(args)
+        raise OSError("the offline section must not use the network")
+
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    monkeypatch.setattr(socket.socket, "connect_ex", no_network)
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    monkeypatch.delenv("REINCARN8_RECORD", raising=False)
+    monkeypatch.delenv("REINCARN8_API_KEY", raising=False)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)  # the edited agent.py is imported afresh
+    pytester.makeini("[pytest]\nasyncio_default_fixture_loop_scope = function\n")
+    pytester.makepyfile(agent=agent_code, test_agent=test_code)
+
+    recorded = pytester.runpytest_inprocess("-p", "no:cacheprovider", "--reincarn8-record=missing")
+    recorded.assert_outcomes(passed=1)
+    assert "reincarn8: recording cassettes (missing, from --reincarn8-record)" in recorded.stdout.lines
+    assert (pytester.path / "cassettes" / "test_agent" / "test_umbrella_agent.json").exists()
+
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
+
+    agent_file = pytester.path / "agent.py"
+    source = agent_file.read_text(encoding="utf-8")
+    assert source.count(before) == 1
+    agent_file.write_text(source.replace(before, after), encoding="utf-8")
+    failed = pytester.runpytest_inprocess("-p", "no:cacheprovider")
+    failed.assert_outcomes(failed=1)
+    printed = [line[1:].strip() for line in failed.stdout.lines if line.startswith("E ")]
+    span_id = re.compile(r"recorded span [0-9a-f]{16}")
+    assert [span_id.sub("recorded span <id>", line) for line in printed] == [
+        span_id.sub("recorded span <id>", line) for line in expected
+    ]
+    assert printed[-1] == (
+        "If the change is intended, record the cassette again with REINCARN8_RECORD=all"
+        " (or pytest --reincarn8-record=all)."
+    )
+    assert connects == []
+
+
 #: Which test covers which section's python blocks; listed in the PR.
 COVERAGE: dict[str, Callable[..., None]] = {
+    f"{OFFLINE} / The agent": check_offline_agent,
+    f"{OFFLINE} / The test": check_offline_test,
     "Quick start": check_quick_start,
     "Spans": check_spans,
     "LLM wrappers": check_llm_wrappers,
@@ -679,7 +775,7 @@ def test_readme_block(section: str, env: Env, tmp_path: Path, monkeypatch: pytes
     (code,) = python_blocks()[section]
     check = COVERAGE[section]
     if check in (check_record_and_cassette_tests, check_openai_agents_sdk, check_claude_agent_sdk, check_langchain,
-                 check_llama_index, check_agent_framework):
+                 check_llama_index, check_agent_framework, check_offline_agent, check_offline_test):
         check(code, env, tmp_path, monkeypatch)
     else:
         check(code, env)
