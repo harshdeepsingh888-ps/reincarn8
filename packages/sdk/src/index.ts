@@ -48,6 +48,8 @@ export { traceToolExecute, type TraceToolExecuteOptions } from "./tool-execute";
 export type { LlmWrapperOptions } from "./llm/common";
 export { wrapOpenAI, type OpenAIClientLike } from "./llm/openai";
 export { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
+export { failurePoint } from "./replay/failure-point";
+export type { FailurePointSpan } from "./replay/failure-point";
 export type {
   FindBreakAttempt,
   FindBreakCheck,
