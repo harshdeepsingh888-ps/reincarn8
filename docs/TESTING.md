@@ -165,7 +165,16 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its message lists the divergences as
+`allow_divergences=True`. Its first line says the cause in parentheses, so
+pytest's one-line summary names it: `the replay did not follow the cassette
+(input_mismatch at the 2nd llm "chat" call, step 3 of 200):`. The cause is
+what the first listed line is about: the call where the replay diverged (and
+its step among the recording's calls), `the run stopped before the 3rd tool
+"get_weather" call`, `missing_call at …`, `unexpected_call at a new tool
+"alert" call`, `name_mismatch at the root`, or the divergence's kind; when only
+`expect` checks failed, the first failed check's description and how many more
+failed. A cause longer than 160 characters is cut, with `…`. Then the message
+lists the divergences as
 `<kind>: <message>`; an `input_mismatch` says which call, with its step, and
 where the inputs first differ (see the divergences in
 [REPLAY.md](REPLAY.md)). The recorded calls a run never reached, because it
@@ -175,7 +184,7 @@ the 100th tool "get_weather"); all of them are in .failures`. Those are the
 missing calls recorded after the last call the replay made; a call it skipped
 and went on from keeps its own line. Then the message lists the first 20
 lines and says how many more there are; its `failures` has one line per
-failure, all of them, as does the report, and its
+failure, all of them (the report lists the first 50), and its
 `result` is the replay (`None` when a recorded run missed its `expect`
 checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
@@ -289,23 +298,26 @@ In a shell, `$env:REINCARN8_RECORD = "all"` (PowerShell) or
 
 With `REINCARN8_REPORT_DIR` set, each `cassetteTest` (TypeScript) and each
 `cassette_test`, `acassette_test` or `reincarn8_cassette` test (Python)
-writes a JSON file there, named after the test. Both SDKs write these
-fields:
+writes a JSON file there, named after the test (its pytest node id in
+Python) by the rule cassette files follow (see `cassette_file_name` above), so
+two tests never write one report. Both SDKs write these fields:
 
 | Field | Meaning |
 | --- | --- |
+| `format`, `version` | `"reincarn8.cassette-report"` and `1`, first in the file. Reports written before they existed have neither; the replay-tests action reads both kinds |
 | `name`, `cassette` | The test's name and its cassette path |
 | `status` | `passed` or `failed` for a replay; `recorded` when the run was recorded, even if it failed, or `failed` when a recorded run misses its `expect` checks |
 | `durationMs` | How long the whole test took, recording or replay included |
 | `calls` | `{ cached, live, blocked }`: the replay's spans by mode. `blocked` counts tools blocked for a new input and calls stopped at a divergence. `null` when there was no replay: the run was recorded, the cassette is missing or unreadable, or the replay could not start |
-| `divergences` | Every divergence of the replay, with its `kind`, `region`, `name` and `message`; `[]` without a replay |
+| `divergences` | The replay's first 50 divergences, with their `kind`, `region`, `name` and `message`, and for an `input_mismatch` its `path`, `recorded` and `replayed`; `[]` without a replay |
+| `divergenceCount` | How many divergences the replay had in all, `0` without a replay. A run that diverges early in a long recording misses every later call, so the list is cut; the replay's `failures` keep them all |
 | `failure` | The first reason the test failed, or a recorded run's error; `null` otherwise |
 
 A test that fails before its replay has a result (no cassette, an
 unreadable one, a `ReplaySetupError`) still writes a `failed` report. A
 Python report also has `mode` (`recorded` or `replayed`), the failed
-`expectationFailures`, and the whole `replay` result or the `record`
-outcome.
+`expectationFailures`, and the `replay` result (with its `divergences` cut to
+50 and `replay.divergenceCount` beside them) or the `record` outcome.
 
 The [replay-tests action](../actions/replay-tests) turns these files into a
 job summary.

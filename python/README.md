@@ -649,6 +649,11 @@ python -m reincarn8 --version
      `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
   ```
 
+  The drawing stops at 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind. A
+  cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a
+  root because their parents form a cycle is not drawn: `inspect` says so and exits `1`. Both CLIs print the same
+  text for the cases in `fixtures/cli-inspect-cases.json`.
+
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
   cassette); `2` wrong arguments (no command, an unknown command or option, an option without its value, not
