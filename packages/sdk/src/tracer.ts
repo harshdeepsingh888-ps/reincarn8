@@ -17,6 +17,7 @@ import { readReplayOptions } from "./replay/options";
 import { ReplaySession, type SpanReplay } from "./replay/session";
 import type { Cassette, RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
+import { sharedState } from "./shared-state";
 import {
   clampCostUsd,
   clampLabel,
@@ -751,17 +752,17 @@ function splitArguments(
     : { options: readSpanOptions(optionsOrFn), fn: maybeFn };
 }
 
-const internals = new WeakMap<Reincarn8, Tracer>();
-let defaultTracer: Tracer | undefined;
+/** Shared with the SDK's other build in this process, if one is loaded (see shared-state.ts). */
+const state = sharedState();
 
-/** The Tracer behind a Reincarn8, for the LLM wrappers. */
+/** The Tracer behind a Reincarn8, for the LLM wrappers: one this build or the other created. */
 export function tracerOf(reincarn8: Reincarn8): Tracer | undefined {
-  return internals.get(reincarn8);
+  return state.tracers.get(reincarn8);
 }
 
-/** The most recently created Reincarn8's Tracer: the wrappers' default. */
+/** The most recently created Reincarn8's Tracer, by either build: the wrappers' default. */
 export function getDefaultTracer(): Tracer | undefined {
-  return defaultTracer;
+  return state.defaultTracer;
 }
 
 /** Test seams that are not part of the public options. */
@@ -899,8 +900,8 @@ export function createReincarn8With(options: Reincarn8Options, deps: TracerDeps)
     },
   };
 
-  internals.set(reincarn8, tracer);
-  defaultTracer = tracer;
+  state.tracers.set(reincarn8, tracer);
+  state.defaultTracer = tracer;
   return reincarn8;
 }
 

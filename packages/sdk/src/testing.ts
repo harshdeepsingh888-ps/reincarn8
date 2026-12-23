@@ -301,9 +301,17 @@ function writeReport(report: Report): void {
   writeFileSync(path.join(dir, `${slug(report.name)}.json`), `${JSON.stringify(report, null, 2)}\n`, "utf8");
 }
 
+/** The names of the errors a replay raises, for one raised by the SDK's other build (see shared-state.ts). */
+const REPLAY_ERRORS: ReadonlySet<string> = new Set(["ReplayDivergenceError", "ReplayBlockedError", "ReplaySetupError"]);
+
 /** The errors a replay raises to stop a run: a divergence, a blocked tool, a cassette it cannot use. */
 function isReplayError(error: unknown): boolean {
-  return error instanceof ReplayDivergenceError || error instanceof ReplayBlockedError || error instanceof ReplaySetupError;
+  return (
+    error instanceof ReplayDivergenceError ||
+    error instanceof ReplayBlockedError ||
+    error instanceof ReplaySetupError ||
+    (error instanceof Error && REPLAY_ERRORS.has(error.name))
+  );
 }
 
 function errorText(error: unknown): string {

@@ -224,6 +224,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A CommonJS project that loads the SDK from both an ESM script (`.mts`) and its CommonJS code no longer records and replays nothing. The two builds now share one recorder (on `globalThis`), so a replay started from one serves the calls a client wrapped by the other made; before, they were neither recorded nor served, with no warning. Two different SDK versions in one process print one warning. (#106)
 - `cassetteTest` no longer hides an error the run threw. When the replay also diverged, the test said only what the run did not call and to record the cassette again. Now the failure starts with `the run threw TypeError: client is undefined` (also the report's `failure`), the error is the `CassetteTestError`'s `cause`, the divergences it led to follow, and there is no advice to record again. A divergence the replay raised is reported as before. (#103)
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)
 - An OpenAI stream split with `tee()` lost its span. (#3)
