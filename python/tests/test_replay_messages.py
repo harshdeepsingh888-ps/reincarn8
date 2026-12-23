@@ -43,7 +43,9 @@ BUILDERS: dict[str, Callable[..., str]] = {
     "replay_point_not_reached": messages.point_not_reached_message,
     "no_span_to_replay_from": messages.no_span_to_replay_from_message,
     "unservable_line": messages.unservable_line,
-    # The file name of a cassette test's cassette and report (reincarn8.testing).
+    # A cassette test's header cause, and the file name of its cassette and report (reincarn8.testing).
+    "divergence_cause": messages.divergence_cause,
+    "expectations_cause": messages.expectations_cause,
     "cassette_file_name": cassette_file_name,
 }
 

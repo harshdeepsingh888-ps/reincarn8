@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import Any
 
 from ._json import canonical_json
-from ._replay_messages import call_label, stopped_line
+from ._replay_messages import call_label, divergence_cause, expectations_cause, stopped_line
 from ._replay_session import (
+    CACHED_KINDS,
     Divergence,
     RecordResult,
     ReplayBlockedError,
@@ -196,8 +197,16 @@ def _error_text(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"
 
 
+class _Failure(str):
+    """A failed outcome check's line, which also keeps the check's description for the message's header."""
+
+    description: str
+
+
 def _failure(matcher: OutcomeMatcher, reason: str) -> str:
-    return f"expect: {matcher.description}: " + reason.replace("\n", "\n    ")
+    line = _Failure(f"expect: {matcher.description}: " + reason.replace("\n", "\n    "))
+    line.description = matcher.description
+    return line
 
 
 def _check_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> list[str]:
@@ -252,8 +261,11 @@ def _replayed_outcome(result: ReplayResult) -> RunOutcome:
 
 def _expectations_failed(label: str, path: Path, failures: list[str], result: ReplayResult | None) -> CassetteMismatch:
     what = f"the recorded run ({path} was written)" if result is None else f"the replay of {path}"
+    first = failures[0] if failures else None
+    description = first.description if isinstance(first, _Failure) else None
+    cause = "" if description is None else f" ({expectations_cause(description, len(failures) - 1)})"
     return CassetteMismatch(
-        f"{label}: {what} does not meet its expectations:\n" + "\n".join(f"- {line}" for line in failures),
+        f"{label}: {what} does not meet its expectations{cause}:\n" + "\n".join(f"- {line}" for line in failures),
         result,
         failures,
     )
@@ -465,14 +477,15 @@ def _divergence_line(result: ReplayResult, divergence: Divergence) -> str:
     return f"{divergence.kind} ({divergence.region}): {divergence.message}"
 
 
-def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> list[str]:
+def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> tuple[list[str], str | None]:
     """The divergences as the message lists them: the recorded calls a run never reached, because it stopped
     (raised) or ended first, folded into one stopped_line. Those are the missing calls recorded after the last
     recorded call the replay made (served or run, not one stopped at a divergence). A missing call before that
-    (one the run skipped, then went on) keeps its own line."""
+    (one the run skipped, then went on) keeps its own line. Also the header's cause: what the first line is about
+    (divergence_cause), None without the cassette."""
     lines = [_divergence_line(result, d) for d in result.divergences]
-    if cassette is None:
-        return lines
+    if cassette is None or not lines:
+        return lines, None
     spans = {span["spanId"]: span for span in cassette.get("spans", [])}
     made = [
         spans[step.source_span_id]["sequence"]
@@ -485,21 +498,37 @@ def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> list[
         for index, d in enumerate(result.divergences)
         if d.kind == "missing_call" and d.source_span_id in spans and spans[d.source_span_id]["sequence"] > last
     ]
-    if not trailing:
-        return lines
+    ordered = sorted(spans.values(), key=lambda span: span["sequence"])
     siblings: dict[tuple[Any, str, str], list[dict[str, Any]]] = {}
-    for span in sorted(spans.values(), key=lambda span: span["sequence"]):
+    for span in ordered:
         siblings.setdefault((span.get("parentSpanId"), span["kind"], span["name"]), []).append(span)
+    calls = [span["spanId"] for span in ordered if span["kind"] in CACHED_KINDS]
+
+    def nth(span: dict[str, Any]) -> int:
+        return siblings[(span.get("parentSpanId"), span["kind"], span["name"])].index(span) + 1
 
     def label(index: int) -> str:
         span = spans[result.divergences[index].source_span_id]  # type: ignore[index]
-        nth = siblings[(span.get("parentSpanId"), span["kind"], span["name"])].index(span) + 1
-        return call_label(span["kind"], span["name"], nth)
+        return call_label(span["kind"], span["name"], nth(span))
+
+    def cause(kind: str, divergence: Divergence) -> str:
+        span = spans.get(divergence.source_span_id) if divergence.source_span_id is not None else None
+        if span is None or kind in ("unexpected_call", "name_mismatch"):
+            return divergence_cause(kind, divergence.span_kind, divergence.name, None, None, None)
+        step = calls.index(span["spanId"]) + 1 if span["spanId"] in calls else None
+        return divergence_cause(kind, span["kind"], span["name"], nth(span), step, len(calls))
 
     folded = set(trailing)
+    first = next((index for index in range(len(lines)) if index not in folded), None)
+    if first is not None:
+        header = cause(result.divergences[first].kind, result.divergences[first])
+    else:
+        header = cause("stopped", result.divergences[trailing[0]])
+    if not trailing:
+        return lines, header
     shown = [line for index, line in enumerate(lines) if index not in folded]
     shown.append(stopped_line(len(trailing), label(trailing[0]), label(trailing[-1])))
-    return shown
+    return shown, header
 
 
 def _check(
@@ -511,7 +540,7 @@ def _check(
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
         raise result.outcome.error
-    shown = _shown_lines(result, cassette)
+    shown, cause = _shown_lines(result, cassette)
     thrown = _run_threw(result)
     if thrown is not None:
         first = f"the run threw {_error_text(thrown)}"
@@ -521,7 +550,9 @@ def _check(
             [first, *lines],
         ) from thrown
     raise CassetteMismatch(
-        "the replay did not follow the cassette:\n" + _listed(shown), result, lines
+        f"the replay did not follow the cassette{'' if cause is None else f' ({cause})'}:\n" + _listed(shown),
+        result,
+        lines,
     )
 
 
