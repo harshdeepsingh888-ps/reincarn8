@@ -95,6 +95,8 @@ input.
 - A call the replay refuses (a tool after the replay point that is not in
   `live_tools`) raises, like any tool error. An `on_tool_error_callback` can
   turn it into a result for the model.
+- `rerun=["name", ...]` names tools a replay runs again instead of serving:
+  see [A served tool does not touch the context](#a-served-tool-does-not-touch-the-context).
 
 Replay works as for any agent (see [REPLAY.md](REPLAY.md)):
 
@@ -116,13 +118,37 @@ artifacts do not happen. If the rest of the run depends on them, the
 replay can take another path than the recording did.
 
 `live_tools` does not change this: it only lets a tool run at or after the
-replay point. To have such a tool run in a replay, leave it out of
-`trace_adk_tools` and trace the outside calls it makes instead (with
-`r8.wrap(kind="tool")`, or a wrapped model client): an untraced tool runs
-in every replay, so its context changes happen, and the calls inside it are
-still served. Or replay from its span, or from an earlier one.
-`r8.wrap(kind="tool", replay="rerun")` does not help here: it records the
-`tool_context` in the call's input, so the replay's call diverges.
+replay point. To have such a tool run in a replay, name it in `rerun`:
+
+```python
+tools = trace_adk_tools([remember_city, get_weather], reincarn8=r8, rerun=["remember_city"])
+```
+
+It is still recorded, with the model's arguments (not `tool_context`) as its
+input, but in a replay it runs again, so its context changes happen; the
+other tools and the model calls are still served. Names are the ones the
+model sees: the function's `__name__`, which ADK names its tool after. A
+name that matches none of the functions, a `FunctionTool` (wrap its function
+instead), or a function traced already with `r8.wrap` or `@r8.span` (set
+`replay="rerun"` there instead) raises `ValueError` before anything is
+wrapped.
+
+> **A `rerun` tool runs in every replay, before the replay point too:** a
+> full replay, a replay from a later span, each attempt of `find_break`
+> (which is what you want for state), and cassette tests in CI. Use it for a
+> tool that only changes ADK's context. A tool that also calls an outside
+> service would make that call in every replay and test: split it, so the
+> outside call is a function of its own traced with `r8.wrap(kind="tool")`
+> (served), and only the context change is left to run.
+
+The other ways: leave the tool out of `trace_adk_tools` and trace the
+outside calls it makes instead (with `r8.wrap(kind="tool")`, or a wrapped
+model client): an untraced tool runs in every replay, and the calls inside
+it are still served. Or replay from its span, or from an earlier one.
+Prefer `rerun` to `r8.wrap(kind="tool", replay="rerun")`: `r8.wrap` records
+every argument, `tool_context` too, so whether the replay's call matches
+depends on how the context serializes; `rerun` records the model's
+arguments only.
 
 ## 2. Over OTLP
 

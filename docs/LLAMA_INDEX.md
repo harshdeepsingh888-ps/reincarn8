@@ -115,6 +115,8 @@ with the model's arguments as its input.
   `ObjectIndex.from_objects(trace_llama_index_tools(tools, reincarn8=r8), ...)`.
 - A call the replay refuses (a tool after the replay point that is not in `live_tools`) raises, so the model sees it
   as a tool error.
+- **`rerun=["name", ...]`** names tools a replay runs again instead of serving: see
+  [A served tool does not touch the Context](#a-served-tool-does-not-touch-the-context).
 - Tracing twice changes nothing.
 
 Return values the cassette can hold as they are (strings, numbers, lists and dicts of them) are served as the same
@@ -131,7 +133,26 @@ them, the replay can take another path than the recording did.
 `live_tools` does not change this: it only lets a tool run at or after the replay point. To have such a tool run in a
 replay:
 
-- **Leave it untraced**, and trace the outside calls it makes instead. A tool `trace_llama_index_tools` hasn't traced
+- **Name it in `rerun`:**
+
+  ```python
+  agent = FunctionAgent(tools=trace_llama_index_tools([remember_city, get_weather], reincarn8=r8,
+                                                      rerun=["remember_city"]), llm=llm)
+  ```
+
+  It is still recorded, with the model's arguments (not the `Context`) as its input, but in a replay it runs again,
+  so its `Context` writes happen; the other tools and the model calls are still served. Names are the ones the model
+  sees: a `FunctionTool`'s `metadata.name`, a plain function's `__name__`. A name that matches none of the tools, or
+  a function traced already with `r8.wrap` or `@r8.span` (set `replay="rerun"` there instead), raises `ValueError`
+  before anything is traced.
+
+  > **A `rerun` tool runs in every replay, before the replay point too:** a full replay, a replay from a later span,
+  > each attempt of `find_break` (which is what you want for state), and cassette tests in CI. Use it for a tool that
+  > only changes in-process state, such as the `Context`. A tool that also calls an outside service would make that
+  > call in every replay and test: split it, so the outside call is a function of its own traced with
+  > `r8.wrap(kind="tool")` (served), and only the state change is left to run, as below.
+
+- **Or leave it untraced**, and trace the outside calls it makes instead. A tool `trace_llama_index_tools` hasn't traced
   runs in every replay, so its `Context` writes happen; a lookup inside it traced with `r8.wrap(kind="tool")` (or a
   wrapped model client) is still served. Give the agent the tools you trace as a list
   (`trace_llama_index_tools([...])` plus the untraced one); tracing the agent itself traces all of its tools.
@@ -153,9 +174,9 @@ replay:
 - **Or replay from its span**, or from an earlier one: a tool call at or after the replay point runs live (if it is in
   `live_tools`, when its arguments are new).
 
-`r8.wrap(kind="tool", replay="rerun")` does not help with a `Context` tool: it records the `Context` in the call's
-input, as it is after the call, so the replay's call, made with the `Context` before its writes, has another input
-and diverges. `handoff` always runs.
+Prefer `rerun` to `r8.wrap(kind="tool", replay="rerun")` for a `Context` tool: `r8.wrap` records every argument,
+the `Context` too, so whether the replay's call matches depends on how the `Context` serializes; `rerun` records the
+model's arguments only. `handoff` always runs.
 
 ## Retries
 
