@@ -22,7 +22,7 @@ interface Calls {
   book: number;
 }
 
-function bookingAgent(at: Reincarn8, options: { fixed: boolean; notes?: number }) {
+function bookingAgent(at: Reincarn8, options: { fixed: boolean; notes?: number; retried?: boolean }) {
   const calls: Calls = { llm: 0, lookup: 0, book: 0 };
   const llm = (name: string, input: string, output: string) =>
     at.span(name, { kind: "llm", input }, (span) => {
@@ -32,6 +32,14 @@ function bookingAgent(at: Reincarn8, options: { fixed: boolean; notes?: number }
     });
   const run = () =>
     at.trace("agent", { input: "Book a trip to Paris" }, async () => {
+      if (options.retried === true) {
+        // The first plan call is rate limited, and retried.
+        await at
+          .span("plan", { kind: "llm", input: "plan the trip" }, () => {
+            throw new Error("Error code: 429 - rate limited");
+          })
+          .catch(() => undefined);
+      }
       await llm("plan", "plan the trip", "look Paris up, then book it");
       await at.span("lookup", { kind: "tool", input: "Paris" }, () => {
         calls.lookup += 1;
@@ -84,6 +92,34 @@ function outputContains(text: string): FindBreakCheck {
     check: ({ output }) => (typeof output === "string" && output.includes(text) ? undefined : `it is ${JSON.stringify(output)}`),
   };
 }
+
+test("a failed call the run recovered from is not where it failed", async () => {
+  // A rate-limited plan call, retried: the run went on, so the failure point
+  // is book, not the 429.
+  const recorder = createTestTrace();
+  await bookingAgent(recorder.at, { fixed: false, retried: true }).run().catch(() => undefined);
+  const cassette = toCassette(await recorder.sent());
+  assert.deepEqual(
+    cassette.spans.filter((span) => span.status === "error").map((span) => span.name),
+    ["agent", "plan", "book"],
+  );
+
+  const { at } = createTestTrace();
+  const result = await at.findBreak({ cassette, run: bookingAgent(at, { fixed: true, retried: true }).run, liveTools: ["book"] });
+
+  assert.deepEqual(
+    result.candidates.map((candidate) => candidate.name),
+    ["plan", "plan", "pick", "book"],
+  );
+  assert.deepEqual(summary(result), {
+    found: "pick",
+    stoppedBy: "found",
+    attempts: [
+      ["book", "failed"],
+      ["pick", "succeeded"],
+    ],
+  });
+});
 
 test("linear: from the failure back, the first replay that succeeds is where it broke", async () => {
   const source = await recordFailure();

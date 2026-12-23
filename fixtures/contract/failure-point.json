@@ -1,0 +1,849 @@
+{
+  "description": "The failure point of a trace: where a failed run failed, telling a failed call the caller recovered from apart from one that ended the run. A failed span is recovered when a later sibling (higher sequence) started at or after it ended; otherwise terminal. From the failed root that ended last (a span whose parent is absent counts as a root), descend through terminal failed children, taking the one that ended last (ties: the higher sequence); where none remain, that span is the failure point. null when no root failed. Times are compared in whole milliseconds (case Q). Known limits: because of that, so a parallel sibling that started in the same millisecond, before a failed call ended, makes that call read as recovered; and a framework that catches an error, makes another call, then raises the same error again makes the real failure read as recovered, so the failure point is its parent (case H): a step too high, never the wrong step. packages/sdk/test/failure-point.test.ts and python/tests/test_failure_point.py check every case.",
+  "cases": [
+    {
+      "name": "A: a 429, then success, then a tool failure that ends the run",
+      "expected": "tool",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        }
+      ]
+    },
+    {
+      "name": "B: Pydantic AI + Anthropic: each client-side refusal is followed by a stream in the same millisecond; a later tool ends the run",
+      "expected": "tool2",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.200Z"
+        },
+        {
+          "spanId": "refusedA",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "refusedA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.002Z"
+        },
+        {
+          "spanId": "streamA",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "streamA",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "tool1",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "tool",
+          "name": "tool1",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        },
+        {
+          "spanId": "refusedB",
+          "parentSpanId": "root",
+          "sequence": 4,
+          "kind": "llm",
+          "name": "refusedB",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.030Z",
+          "endTime": "2026-01-01T00:00:00.031Z"
+        },
+        {
+          "spanId": "streamB",
+          "parentSpanId": "root",
+          "sequence": 5,
+          "kind": "llm",
+          "name": "streamB",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.031Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        },
+        {
+          "spanId": "tool2",
+          "parentSpanId": "root",
+          "sequence": 6,
+          "kind": "tool",
+          "name": "tool2",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.050Z",
+          "endTime": "2026-01-01T00:00:00.060Z"
+        }
+      ]
+    },
+    {
+      "name": "B2: the same run succeeding has no failure point",
+      "expected": null,
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.200Z"
+        },
+        {
+          "spanId": "refusedA",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "refusedA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.002Z"
+        },
+        {
+          "spanId": "streamA",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "streamA",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "tool1",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "tool",
+          "name": "tool1",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        },
+        {
+          "spanId": "refusedB",
+          "parentSpanId": "root",
+          "sequence": 4,
+          "kind": "llm",
+          "name": "refusedB",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.030Z",
+          "endTime": "2026-01-01T00:00:00.031Z"
+        },
+        {
+          "spanId": "streamB",
+          "parentSpanId": "root",
+          "sequence": 5,
+          "kind": "llm",
+          "name": "streamB",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.031Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        }
+      ]
+    },
+    {
+      "name": "C: a tool error fed back to the model, in a run that succeeds",
+      "expected": null,
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        }
+      ]
+    },
+    {
+      "name": "C2: a tool error fed back to the model, then a later tool ends the run",
+      "expected": "tool2",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "tool1",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "tool1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        },
+        {
+          "spanId": "tool2",
+          "parentSpanId": "root",
+          "sequence": 4,
+          "kind": "tool",
+          "name": "tool2",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.030Z",
+          "endTime": "2026-01-01T00:00:00.040Z"
+        }
+      ]
+    },
+    {
+      "name": "D: the agent's own code fails after a recovered failure: the failure point is the agent",
+      "expected": "root",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        }
+      ]
+    },
+    {
+      "name": "E: retries exhausted: the last attempt is the failure point",
+      "expected": "llm3",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "llm3",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "llm",
+          "name": "llm3",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        }
+      ]
+    },
+    {
+      "name": "F: parallel tools: one fails while the other is still running, and nothing starts after",
+      "expected": "toolX",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "llm",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "toolX",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "toolX",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.011Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        },
+        {
+          "spanId": "toolY",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "tool",
+          "name": "toolY",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.012Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        }
+      ]
+    },
+    {
+      "name": "G: a nested agent: descends through it to the tool that ended the run",
+      "expected": "tool",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "sub",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "agent",
+          "name": "sub",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.090Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "sub",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "sub",
+          "sequence": 3,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "sub",
+          "sequence": 4,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        }
+      ]
+    },
+    {
+      "name": "H: a framework catches an error, makes another call, then raises it again: the error reads as recovered, so the failure point is its parent (a step too high, never the wrong step)",
+      "expected": "sub",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.110Z"
+        },
+        {
+          "spanId": "sub",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "agent",
+          "name": "sub",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "sub",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "cleanup",
+          "parentSpanId": "sub",
+          "sequence": 3,
+          "kind": "llm",
+          "name": "cleanup",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.020Z"
+        }
+      ]
+    },
+    {
+      "name": "I: several failed roots (an OTLP trace with an orphan): start from the one that ended last",
+      "expected": "tool",
+      "spans": [
+        {
+          "spanId": "early",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "early",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "orphan",
+          "parentSpanId": "missing-parent",
+          "sequence": 1,
+          "kind": "agent",
+          "name": "orphan",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.060Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "orphan",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.030Z",
+          "endTime": "2026-01-01T00:00:00.040Z"
+        }
+      ]
+    },
+    {
+      "name": "J: nothing failed",
+      "expected": null,
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "llm",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.005Z"
+        }
+      ]
+    },
+    {
+      "name": "K: two terminal failed children ending together: the higher sequence",
+      "expected": "toolY",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "toolX",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "tool",
+          "name": "toolX",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "toolY",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "toolY",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        }
+      ]
+    },
+    {
+      "name": "L: a failed child with no later sibling under a parent that succeeded is not the run's failure",
+      "expected": null,
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        }
+      ]
+    },
+    {
+      "name": "M: two terminal failed siblings: the one that ended last, though its sequence is lower",
+      "expected": "toolX",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "toolX",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "tool",
+          "name": "toolX",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        },
+        {
+          "spanId": "toolY",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "toolY",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        }
+      ]
+    },
+    {
+      "name": "N: two failed roots: the one that ended last, though its sequence is lower",
+      "expected": "toolA",
+      "spans": [
+        {
+          "spanId": "rootA",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "rootA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "toolA",
+          "parentSpanId": "rootA",
+          "sequence": 1,
+          "kind": "tool",
+          "name": "toolA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.005Z"
+        },
+        {
+          "spanId": "rootB",
+          "parentSpanId": "missing-parent",
+          "sequence": 2,
+          "kind": "agent",
+          "name": "rootB",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.010Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        }
+      ]
+    },
+    {
+      "name": "O: only a sibling recovers a failure: a later call under another parent does not",
+      "expected": "toolA",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "subA",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "agent",
+          "name": "subA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        },
+        {
+          "spanId": "toolA",
+          "parentSpanId": "subA",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "toolA",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        },
+        {
+          "spanId": "subB",
+          "parentSpanId": "root",
+          "sequence": 3,
+          "kind": "agent",
+          "name": "subB",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.003Z",
+          "endTime": "2026-01-01T00:00:00.060Z"
+        },
+        {
+          "spanId": "llmB",
+          "parentSpanId": "subB",
+          "sequence": 4,
+          "kind": "llm",
+          "name": "llmB",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.020Z",
+          "endTime": "2026-01-01T00:00:00.030Z"
+        }
+      ]
+    },
+    {
+      "name": "P: the descent goes only through failed spans: a failure inside a child that succeeded is not followed",
+      "expected": "root",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000Z",
+          "endTime": "2026-01-01T00:00:00.100Z"
+        },
+        {
+          "spanId": "sub",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "agent",
+          "name": "sub",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.001Z",
+          "endTime": "2026-01-01T00:00:00.050Z"
+        },
+        {
+          "spanId": "tool",
+          "parentSpanId": "sub",
+          "sequence": 2,
+          "kind": "tool",
+          "name": "tool",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.002Z",
+          "endTime": "2026-01-01T00:00:00.010Z"
+        }
+      ]
+    },
+    {
+      "name": "Q: times are compared in whole milliseconds: a sibling that starts in the millisecond the failed call ended recovers it",
+      "expected": "root",
+      "spans": [
+        {
+          "spanId": "root",
+          "parentSpanId": null,
+          "sequence": 0,
+          "kind": "agent",
+          "name": "root",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.000000Z",
+          "endTime": "2026-01-01T00:00:00.050000Z"
+        },
+        {
+          "spanId": "llm1",
+          "parentSpanId": "root",
+          "sequence": 1,
+          "kind": "llm",
+          "name": "llm1",
+          "status": "error",
+          "startTime": "2026-01-01T00:00:00.001000Z",
+          "endTime": "2026-01-01T00:00:00.002900Z"
+        },
+        {
+          "spanId": "llm2",
+          "parentSpanId": "root",
+          "sequence": 2,
+          "kind": "llm",
+          "name": "llm2",
+          "status": "ok",
+          "startTime": "2026-01-01T00:00:00.002100Z",
+          "endTime": "2026-01-01T00:00:00.010000Z"
+        }
+      ]
+    }
+  ]
+}

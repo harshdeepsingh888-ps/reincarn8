@@ -10,6 +10,7 @@ from collections.abc import Callable, Generator, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ._failure_point import failure_point
 from ._replay_session import Divergence, ReplayResult, ReplaySetupError, ReplayStep
 
 if TYPE_CHECKING:
@@ -188,12 +189,10 @@ def _default_candidates(
     spans: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], str | None]:
     """The default candidates, and the one replayed in full (see FindBreakStep.full_replay)."""
-    # Where the run failed: the first failed span with no failed child.
-    failed_parents = {span.get("parentSpanId") for span in spans if span.get("status") == "error"}
-    failed_leaf = next(
-        (span for span in spans if span.get("status") == "error" and span["spanId"] not in failed_parents), None
-    )
-    failure = None if failed_leaf is None else _reachable(failed_leaf, by_id)
+    # Where the run failed: its failure point, which passes over failed calls the run recovered from (see
+    # _failure_point).
+    point = failure_point(spans)
+    failure = None if point is None else _reachable(point, by_id)
     # The steps that ran before it failed: those that started before it, and its own (an agent or
     # function span starts before the calls it makes).
     candidates = [

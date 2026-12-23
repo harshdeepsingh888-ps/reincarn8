@@ -18,7 +18,7 @@ class Booking:
     reply. The buggy version picks a misspelt city, so booking fails; the fixed one picks it right.
     Live llm steps report usage."""
 
-    def __init__(self, r8: Reincarn8, *, fixed: bool, notes: int = 0) -> None:
+    def __init__(self, r8: Reincarn8, *, fixed: bool, notes: int = 0, retried: bool = False) -> None:
         self.calls = {"llm": 0, "lookup": 0, "book": 0}
 
         def llm(name: str, prompt: str, answer: str) -> str:
@@ -29,6 +29,10 @@ class Booking:
                 return answer
 
             return call(prompt)
+
+        @r8.span("plan", kind="llm")
+        def rate_limited(prompt: str) -> str:
+            raise RuntimeError("Error code: 429 - rate limited")
 
         @r8.span(kind="tool")
         def lookup(city: str) -> dict[str, Any]:
@@ -44,6 +48,11 @@ class Booking:
 
         @r8.trace("agent")
         def agent() -> str:
+            if retried:  # The first plan call is rate limited, and retried.
+                try:
+                    rate_limited("plan the trip")
+                except Exception:
+                    pass
             llm("plan", "plan the trip", "look Paris up, then book it")
             lookup("Paris")
             for note in range(1, notes + 1):
@@ -112,6 +121,25 @@ def test_linear_walks_back_from_the_failure_to_the_first_success() -> None:
     # Spent: only the live steps. From pick, pick and reply ran live; plan was served.
     assert result.attempts[1].usage == {"input_tokens": 20, "output_tokens": 4, "cost_usd": pytest.approx(0.002)}
     assert result.attempts[1].calls == {"cached": 2, "live": 4, "blocked": 0}
+
+
+def test_a_failed_call_the_run_recovered_from_is_not_where_it_failed() -> None:
+    # A rate-limited plan call, retried: the run went on, so the failure point is book, not the 429.
+    r8, _ = make_trace()
+    recorded = r8.record(Booking(r8, fixed=False, retried=True).run)
+    assert recorded.cassette is not None
+    failed = [span["name"] for span in recorded.cassette["spans"] if span["status"] == "error"]
+    assert failed == ["agent", "plan", "book"]
+
+    result = r8.find_break(Booking(r8, fixed=True, retried=True).run, cassette=recorded.cassette,
+                           live_tools=["book"])
+
+    assert [c.name for c in result.candidates] == ["plan", "plan", "pick", "book"]
+    assert summary(result) == {
+        "found": "pick",
+        "stopped_by": "found",
+        "attempts": [("book", "failed"), ("pick", "succeeded")],
+    }
 
 
 def test_bisect_finds_the_same_step_by_halving_the_candidates() -> None:
