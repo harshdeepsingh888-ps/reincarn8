@@ -530,7 +530,7 @@ describe("cassetteTest with expect: outcome checks instead of the exact output",
     const error = await failure(
       cassetteTest({ reincarn8: at, cassette: file, name: "recorded check", run: weatherAgent(at).run, record: "all", expect: [toolNotCalled("get_weather")] }),
     );
-    assert.match(error.message, /the recorded run does not meet its expectations/);
+    assert.match(error.message, /the recorded run \(.* was written\) does not meet its expectations \(the tool "get_weather" is not called\)/);
     assert.equal(existsSync(file), true);
     const report = JSON.parse(readFileSync(path.join(reports, "recorded_check-617919d6.json"), "utf8"));
     assert.equal(report.status, "failed");

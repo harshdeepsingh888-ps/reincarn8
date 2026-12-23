@@ -256,7 +256,7 @@ test("the header's cause: only checks failed, the first one's description and ho
   );
   assert.equal(
     recorded.message.split("\n")[0],
-    `cassetteTest "checks": the recorded run does not meet its expectations (${fresh} was written) (it rains)`,
+    `cassetteTest "checks": the recorded run (${fresh} was written) does not meet its expectations (it rains)`,
   );
 });
 

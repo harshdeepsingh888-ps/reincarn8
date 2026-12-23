@@ -428,7 +428,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
       if (first !== undefined) {
         const cause = expectationsCause(first.description, checked.length - 1);
         const message = [
-          `cassetteTest ${JSON.stringify(name)}: the recorded run does not meet its expectations (${file} was written) (${cause})`,
+          `cassetteTest ${JSON.stringify(name)}: the recorded run (${file} was written) does not meet its expectations (${cause})`,
           ...listed(failures),
         ].join("\n");
         writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: failures[0] as string });
