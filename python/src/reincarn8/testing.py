@@ -35,7 +35,9 @@ from pathlib import Path
 from typing import Any
 
 from ._json import canonical_json
+from ._replay_messages import call_label, stopped_line
 from ._replay_session import (
+    Divergence,
     RecordResult,
     ReplayBlockedError,
     ReplayDivergenceError,
@@ -265,6 +267,10 @@ class CassetteRun:
     record: RecordResult | None = None
     replay: ReplayResult | None = None
 
+    def __repr__(self) -> str:
+        result = f"replay={self.replay!r}" if self.replay is not None else f"record={self.record!r}"
+        return f"CassetteRun(mode={self.mode!r}, cassette_path={self.cassette_path!r}, {result})"
+
     @property
     def value(self) -> Any:
         """What the function returned."""
@@ -339,7 +345,7 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
             "failure": failures[0] if failures else error,
         }
     replay = run.replay
-    problems = [] if allow_divergences else [f"{d.kind} ({d.region}): {d.message}" for d in replay.divergences]
+    problems = [] if allow_divergences else [_divergence_line(replay, d) for d in replay.divergences]
     thrown = _run_threw(replay)
     if thrown is not None:
         problems.insert(0, f"the run threw {_error_text(thrown)}")
@@ -350,10 +356,19 @@ def _verdict(run: CassetteRun, failures: Sequence[str], allow_divergences: bool)
         "status": "failed" if problems else "passed",
         "calls": {key: replay.calls.get(key, 0) for key in ("cached", "live", "blocked")},
         "divergences": [
-            {"kind": d.kind, "region": d.region, "name": d.name, "message": d.message} for d in replay.divergences
+            _report_divergence(d) for d in replay.divergences
         ],
         "failure": problems[0] if problems else None,
     }
+
+
+def _report_divergence(divergence: Divergence) -> dict[str, Any]:
+    entry = {
+        "kind": divergence.kind, "region": divergence.region, "name": divergence.name, "message": divergence.message,
+    }
+    if divergence.path is not None:
+        entry.update(path=divergence.path, recorded=divergence.recorded, replayed=divergence.replayed)
+    return entry
 
 
 def _write_report(name: str, report: dict[str, Any]) -> None:
@@ -415,23 +430,71 @@ def _listed(lines: list[str]) -> str:
     return "\n".join(shown)
 
 
-def _check(result: ReplayResult, allow_divergences: bool, path: Path) -> None:
+def _divergence_line(result: ReplayResult, divergence: Divergence) -> str:
+    """`kind: message`; with the region in parentheses only for a replay from a span, where it says which side of
+    the replay point the divergence is on. A full replay (a cassette test) has no replay point."""
+    if result.from_span_id is None:
+        return f"{divergence.kind}: {divergence.message}"
+    return f"{divergence.kind} ({divergence.region}): {divergence.message}"
+
+
+def _shown_lines(result: ReplayResult, cassette: dict[str, Any] | None) -> list[str]:
+    """The divergences as the message lists them: the recorded calls a run never reached, because it stopped
+    (raised) or ended first, folded into one stopped_line. Those are the missing calls recorded after the last
+    recorded call the replay made (served or run, not one stopped at a divergence). A missing call before that
+    (one the run skipped, then went on) keeps its own line."""
+    lines = [_divergence_line(result, d) for d in result.divergences]
+    if cassette is None:
+        return lines
+    spans = {span["spanId"]: span for span in cassette.get("spans", [])}
+    made = [
+        spans[step.source_span_id]["sequence"]
+        for step in result.steps
+        if step.source_span_id in spans and step.mode != "blocked"
+    ]
+    last = max(made, default=-1)
+    trailing = [
+        index
+        for index, d in enumerate(result.divergences)
+        if d.kind == "missing_call" and d.source_span_id in spans and spans[d.source_span_id]["sequence"] > last
+    ]
+    if not trailing:
+        return lines
+    siblings: dict[tuple[Any, str, str], list[dict[str, Any]]] = {}
+    for span in sorted(spans.values(), key=lambda span: span["sequence"]):
+        siblings.setdefault((span.get("parentSpanId"), span["kind"], span["name"]), []).append(span)
+
+    def label(index: int) -> str:
+        span = spans[result.divergences[index].source_span_id]  # type: ignore[index]
+        nth = siblings[(span.get("parentSpanId"), span["kind"], span["name"])].index(span) + 1
+        return call_label(span["kind"], span["name"], nth)
+
+    folded = set(trailing)
+    shown = [line for index, line in enumerate(lines) if index not in folded]
+    shown.append(stopped_line(len(trailing), label(trailing[0]), label(trailing[-1])))
+    return shown
+
+
+def _check(
+    result: ReplayResult, allow_divergences: bool, path: Path, cassette: dict[str, Any] | None = None
+) -> None:
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
-    lines = [f"{d.kind} ({d.region}): {d.message}" for d in result.divergences]
+    lines = [_divergence_line(result, d) for d in result.divergences]
     if result.outcome.ok and (allow_divergences or not lines):
         return
     if not result.outcome.ok and result.outcome.error is not None and not lines:
         raise result.outcome.error
+    shown = _shown_lines(result, cassette)
     thrown = _run_threw(result)
     if thrown is not None:
         first = f"the run threw {_error_text(thrown)}"
         raise CassetteMismatch(
-            f"{first}\nreplaying {path}, it led to:\n" + _listed(lines),
+            f"{first}\nreplaying {path}, it led to:\n" + _listed(shown),
             result,
             [first, *lines],
         ) from thrown
     raise CassetteMismatch(
-        "the replay did not follow the cassette:\n" + _listed(lines), result, lines
+        "the replay did not follow the cassette:\n" + _listed(shown), result, lines
     )
 
 
@@ -464,9 +527,8 @@ def cassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     try:
-        result = reincarn8.replay(
-            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
-        )
+        cassette = _load_cassette(path)
+        result = reincarn8.replay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
@@ -475,7 +537,7 @@ def cassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = _check_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path)
+    _check(result, allow_divergences, path, cassette)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run
@@ -512,9 +574,8 @@ async def acassette_test(
             raise _expectations_failed(label, path, missed, None)
         return run
     try:
-        result = await reincarn8.areplay(
-            fn, cassette=_load_cassette(path), live_tools=live_tools, on_divergence=on_divergence
-        )
+        cassette = _load_cassette(path)
+        result = await reincarn8.areplay(fn, cassette=cassette, live_tools=live_tools, on_divergence=on_divergence)
     except Exception as error:
         _report_raised(label, path, started, error)
         raise
@@ -523,7 +584,7 @@ async def acassette_test(
     if expect and result.outcome.ok and (allow_divergences or not result.divergences):
         failures = await _acheck_expectations(expect, _replayed_outcome(result))
     _report(label, run, started, failures, allow_divergences)
-    _check(result, allow_divergences, path)
+    _check(result, allow_divergences, path, cassette)
     if failures:
         raise _expectations_failed(label, path, failures, result)
     return run

@@ -224,6 +224,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The replay's messages say what differed, byte for byte as in the Python SDK: an `input_mismatch` names the call, its step and the first place the inputs differ (`The 3rd llm "chat" call (step 5 of 200, recorded span …) has another input than the recording: at [0][1].content, recorded "You are a helper" vs now "You are a careful helper"`), with long strings that differ late shown from just before the difference, and the divergence carries `path`, `recorded` and `replayed`. `ReplayBlockedError` reads `The tool "lookup" would run live with a new input; add "lookup" to liveTools to allow it`. A failed `cassetteTest` drops the region from its lines in a full replay, folds the recorded calls the run never reached into one line, and lists at most 20 lines, "… and N more (all of them are in .failures)"; `.failures` and the report keep every divergence. (#136)
 - A replay that diverges early in a long recording ends in time proportional to its length: each call it never made is placed among its recorded siblings in one pass, not by sorting them again per call. A 10,000-step run that diverged at step 3 took about 14 s to finish its replay; now 0.2 s, with the same divergences. `r8.findBreak` and `cassetteTest` find the calls inside a served call in one pass too, instead of walking each span's ancestors. (#137)
 - The SDK and the CLI use the server at `http://127.0.0.1:4000` by default, not `http://localhost:4000`, like the Python SDK. `localhost` can resolve to `::1` first, and the server listens on IPv4 only by default. (#47)
 - `ReplayOptions.fromSpanId` is optional. Leaving it out replays the whole run. (#6)
@@ -298,6 +299,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- Clearer replay failures at scale. An `input_mismatch` names the call's position ("the 3rd llm ... call (step 5 of 200, recorded span ...)") and the first input difference (its JSON path and both values, cut to 120 characters; two long strings that differ late are shown from just before the difference), also as `Divergence.path`, `.recorded` and `.replayed` and in the report. A `CassetteMismatch` folds the recorded calls a stopped run never reached into one line, and leaves out `(before)` in a full replay. `ReplayResult`, `CassetteRun` and `RecordResult` print a short summary instead of every step and span. A blocked tool's error reads `The tool "lookup" would run live with a new input; add "lookup" to live_tools to allow it`. (#136)
 - Binary data is recorded as `"[Binary N bytes sha256:<64 hex>]"`, as in the TypeScript SDK; recordings with the old marker still replay. (#10)
 - A span exports at most 224 of its own attributes and records how many it left out in `reincarn8.dropped_attributes`. Before, a span with more than 256 attributes made the server reject its whole batch. (#13)
 - When the queue is full, the oldest queued span is dropped (it was the new one), and `queue_full` is reported once per episode, until the queue has emptied again. (#13)

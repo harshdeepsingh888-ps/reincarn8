@@ -68,7 +68,7 @@ def test_record_modes(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("REINCARN8_RECORD", "none")
     state["city"] = "Berlin"
-    with pytest.raises(CassetteMismatch, match=r"input_mismatch \(before\)") as raised:
+    with pytest.raises(CassetteMismatch, match=r"- input_mismatch: The tool \"lookup\" call") as raised:
         cassette_test(agent, path, reincarn8=r8, name="changed input")
     assert raised.value.result.divergences[0].name == "lookup"
     report = json.loads((reports / "changed_input.json").read_text("utf-8"))
@@ -193,7 +193,10 @@ def test_reports_carry_the_fields_the_replay_tests_action_reads(tmp_path, monkey
     assert [(d["kind"], d["region"], d["name"]) for d in diverged["divergences"]] == [
         ("input_mismatch", "before", "lookup")
     ]
-    assert diverged["failure"].startswith("input_mismatch (before): ")
+    assert diverged["failure"].startswith('input_mismatch: The tool "lookup" call (step 1 of 1, recorded span ')
+    # Where the inputs differ, in the entries the Action reads.
+    first = diverged["divergences"][0]
+    assert (first["path"], first["recorded"], first["replayed"]) == ("[0]", '"Paris"', '"Berlin"')
 
     # A divergence the test allows passes, and is still listed.
     cassette_test(build(r8, state), path, reincarn8=r8, name="allowed", record="none", allow_divergences=True,
@@ -320,9 +323,9 @@ def test_divergences_still_fail_with_expect(tmp_path) -> None:
     path = tmp_path / "weather.json"
     cassette_test(build(r8, state), path, reincarn8=r8, record="all")
     state["city"] = "Berlin"
-    with pytest.raises(CassetteMismatch, match=r"input_mismatch \(before\)") as raised:
+    with pytest.raises(CassetteMismatch, match=r"- input_mismatch: ") as raised:
         cassette_test(build(r8, state), path, reincarn8=r8, expect=[output_matches("degrees")])
-    assert raised.value.failures[0].startswith("input_mismatch (before)")
+    assert raised.value.failures[0].startswith("input_mismatch: ")
 
 
 def test_a_recorded_run_is_checked_too(tmp_path) -> None:
@@ -441,7 +444,10 @@ def test_an_error_the_run_threw_comes_first_and_is_chained(
     first, second, *rest = message.split("\n")
     assert first == "the run threw TypeError: client is None"
     assert second == f"replaying {path}, it led to:"
-    assert rest and all(line.startswith("- missing_call") for line in rest), rest
+    # The run stopped before the recorded lookup: one line says so, and failures keeps the missing call itself.
+    assert rest == ['- then the run stopped: the recording\'s 1 later call was not made (the tool "lookup"); it is in '
+                    ".failures"], rest
+    assert raised.value.failures[1].startswith('missing_call: The recorded tool "lookup" (')
     assert "REINCARN8_RECORD" not in message and "record the cassette" not in message
     assert isinstance(raised.value.__cause__, TypeError) and str(raised.value.__cause__) == "client is None"
     assert raised.value.failures[0] == first
@@ -468,7 +474,7 @@ def test_a_changed_input_still_fails_as_a_divergence(tmp_path) -> None:
     state["city"] = "Berlin"
     with pytest.raises(CassetteMismatch) as raised:
         cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none")
-    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch (before)")
+    assert str(raised.value).startswith("the replay did not follow the cassette:\n- input_mismatch: The tool")
     assert raised.value.__cause__ is None
 
 
@@ -483,11 +489,78 @@ def test_an_error_the_run_threw_is_named_with_divergences_allowed(tmp_path) -> N
     assert isinstance(raised.value.__cause__, TypeError)
 
 
-def test_a_long_run_that_diverges_early_lists_twenty_divergences_and_keeps_them_all(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
+def build_chatty(r8, state: dict) -> object:
+    """Ten turns of an llm call and a tool call. From turn state["edit"] on, the system prompt is edited."""
+
+    @r8.span(kind="llm")
+    def chat(messages: list) -> dict:
+        return {"city": f"city{len(messages)}"}
+
+    @r8.span(kind="tool")
+    def lookup(city: str) -> dict:
+        return {"temp": 20}
+
+    @r8.trace("agent")
+    def agent() -> str:
+        messages = [{"role": "system", "content": "You are a helper"}, {"role": "user", "content": "Umbrella?"}]
+        for turn in range(10):
+            if turn == state.get("edit"):
+                messages[0] = {"role": "system", "content": "You are a careful helper"}
+            reply = chat(messages)
+            messages.append({"role": "tool", "content": str(lookup(reply["city"])["temp"])})
+        return "done"
+
+    return agent
+
+
+@pytest.mark.parametrize(
+    ("edit", "nth", "step", "stopped"),
+    [
+        (1, "2nd", 3, "the recording's 17 later calls were not made (from the 2nd tool \"lookup\" to the 10th tool "
+         "\"lookup\"); all of them are in .failures"),
+        (9, "10th", 19, "the recording's 1 later call was not made (the 10th tool \"lookup\"); it is in .failures"),
+    ],
+    ids=["early", "late"],
+)
+def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
+    tmp_path, monkeypatch: pytest.MonkeyPatch, edit: int, nth: str, step: int, stopped: str
 ) -> None:
     r8, _ = make_trace()
-    state = {"changed": False}
+    state: dict = {}
+    path = tmp_path / "chatty.json"
+    reports = tmp_path / "reports"
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all")
+    state["edit"] = edit
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none", name="chatty")
+
+    error = raised.value
+    first = error.result.divergences[0]
+    cause = (
+        f'The {nth} llm "chat" call (step {step} of 20, recorded span {first.source_span_id}) has another input than '
+        'the recording: at [0][0].content, recorded "You are a helper" vs now "You are a careful helper"'
+    )
+    assert str(error) == (
+        f"the replay did not follow the cassette:\n- input_mismatch: {cause}\n- then the run stopped: {stopped}"
+    )
+    # The exception the run raised at that call says the same.
+    assert str(error.result.outcome.error) == cause
+    assert (first.path, first.recorded, first.replayed) == ("[0][0].content", '"You are a helper"',
+                                                            '"You are a careful helper"')
+    # failures and the report keep every missing call, unfolded.
+    missing = [line for line in error.failures if line.startswith("missing_call: ")]
+    assert len(missing) == len(error.result.divergences) - 1 == (17 if edit == 1 else 1)
+    report = json.loads((reports / "chatty.json").read_text("utf-8"))
+    assert len(report["replay"]["divergences"]) == len(error.result.divergences)
+    replayed = report["replay"]["divergences"][0]
+    assert (replayed["path"], replayed["recorded"]) == ("[0][0].content", '"You are a helper"')
+    assert report["failure"] == f"input_mismatch: {cause}"
+
+
+def test_skipped_calls_keep_their_own_lines_and_the_cap_applies_after_folding(tmp_path) -> None:
+    r8, _ = make_trace()
+    state = {"skip": False}
 
     @r8.span(kind="tool")
     def lookup(step: int) -> int:
@@ -495,31 +568,60 @@ def test_a_long_run_that_diverges_early_lists_twenty_divergences_and_keeps_them_
 
     @r8.trace("agent")
     def agent() -> int:
-        total = 0
-        for step in range(60):
-            # The third lookup's input changes: the replay stops there, and every later lookup is missing.
-            total += lookup(step + 1000 if state["changed"] and step == 2 else step)
-        return total
+        # The replay skips every odd lookup and goes on: each skip is its own missing_call, except the last
+        # recorded lookup, which comes after every call the replay made.
+        return sum(lookup(step) for step in range(60) if not (state["skip"] and step % 2))
 
-    path = tmp_path / "long.json"
-    reports = tmp_path / "reports"
-    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    path = tmp_path / "skips.json"
     cassette_test(agent, path, reincarn8=r8, record="all")
-    state["changed"] = True
+    state["skip"] = True
     with pytest.raises(CassetteMismatch) as raised:
-        cassette_test(agent, path, reincarn8=r8, record="none", name="long")
+        cassette_test(agent, path, reincarn8=r8, record="none")
 
     error = raised.value
-    divergences = error.result.divergences
-    assert len(divergences) > 20
-    # The error's own divergence (input_mismatch) and every missing call are in failures and in the report.
-    assert len(error.failures) >= len(divergences)
+    assert len(error.result.divergences) == len(error.failures) == 30
     bullets = [line for line in str(error).splitlines() if line.startswith("- ")]
+    # 29 skips and the stopped line, listed 20 at most.
     assert len(bullets) == 21
-    hidden = len(error.failures) - 20 - (1 if error.failures[0].startswith("the run threw") else 0)
-    assert bullets[-1] == f"- … and {hidden} more (all of them are in .failures)"
-    report = json.loads((reports / "long.json").read_text("utf-8"))
-    assert len(report["replay"]["divergences"]) == len(divergences)
+    assert bullets[0].startswith('- missing_call: The recording\'s 2nd tool "lookup" call (')
+    assert bullets[19].startswith('- missing_call: The recording\'s 40th tool "lookup" call (')
+    assert bullets[-1] == "- \u2026 and 10 more (all of them are in .failures)"
+    assert "then the run stopped" not in str(error)  # it is the 30th line, past the cap
+    assert error.failures[-1].startswith('missing_call: The recording\'s 60th tool "lookup" call (')
+
+
+def test_a_replay_from_a_span_keeps_the_region_in_its_lines() -> None:
+    from types import SimpleNamespace
+
+    from reincarn8.testing import _divergence_line
+
+    divergence = SimpleNamespace(kind="missing_call", region="after", message="m")
+    assert _divergence_line(SimpleNamespace(from_span_id="abc"), divergence) == "missing_call (after): m"
+    assert _divergence_line(SimpleNamespace(from_span_id=None), divergence) == "missing_call: m"
+
+
+def test_results_print_a_summary(tmp_path) -> None:
+    r8, _ = make_trace()
+    state: dict = {}
+    path = tmp_path / "chatty.json"
+    recorded = cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="all")
+    trace_id = recorded.record.trace_id
+    assert repr(recorded.record) == f"RecordResult(ok=True, trace_id='{trace_id}', spans=21)"
+    assert repr(recorded) == f"CassetteRun(mode='recorded', cassette_path={path!r}, record={recorded.record!r})"
+    replayed = cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none")
+    assert repr(replayed.replay) == (
+        f"ReplayResult(ok=True, divergences=0, calls={{'cached': 20, 'live': 1, 'blocked': 0}}, "
+        f"trace_id='{replayed.replay.trace_id}')"
+    )
+    state["edit"] = 1
+    with pytest.raises(CassetteMismatch) as raised:
+        cassette_test(build_chatty(r8, state), path, reincarn8=r8, record="none")
+    result = raised.value.result
+    assert repr(result) == (
+        "ReplayResult(ok=False, error=ReplayDivergenceError, divergences=18 (first: input_mismatch at llm \"chat\", "
+        f"recorded span {result.divergences[0].source_span_id}), calls={{'cached': 2, 'live': 1, 'blocked': 1}}, "
+        f"trace_id='{result.trace_id}')"
+    )
 
 
 AGENT_MODULE = """

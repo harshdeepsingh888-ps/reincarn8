@@ -298,7 +298,7 @@ async def test_a_new_call_after_the_replay_point_is_blocked_unless_live(on_block
     if on_blocked == "raise":
         assert type(refused) is ReplayBlockedError
     else:
-        assert refused.startswith("failed: tool get_weather would run live with new input")
+        assert refused.startswith('failed: The tool "get_weather" would run live with a new input')
     assert calls == ["Oslo"]
 
     calls.clear()

@@ -101,6 +101,16 @@ export interface ReplayDivergence {
   /** The recorded span, when there is one. */
   sourceSpanId?: string;
   message: string;
+  /**
+   * For an input_mismatch whose inputs can both be shown: the JSON path
+   * where they first differ ("" for the whole value; an r8.wrap call's input
+   * is its list of arguments, so the path starts at the argument's index).
+   */
+  path?: string;
+  /** The recorded value at `path`, as canonical JSON cut to 120 code points ("(absent)" for a key only the replay has). */
+  recorded?: string;
+  /** The replay's value at `path`, the same way. */
+  replayed?: string;
 }
 
 /** How a span of the replay trace was run. */
