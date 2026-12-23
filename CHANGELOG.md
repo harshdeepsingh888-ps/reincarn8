@@ -312,7 +312,7 @@ If you ran it before the rename:
 
 #### Added
 
-- `python/README.md` documents every name `reincarn8` exports: a "Find where it broke" subsection (`r8.find_break` and its result types), an "Other frameworks" section (Google ADK, CrewAI, Pydantic AI and Agno, each linked to its doc, and `docs/INTEGRATIONS.md`), the fields of `ReplayStep`, `Divergence` and `Stats`, `SpanHandle`'s methods, the `Problem` a `logger` is given, and `__version__` / `SDK_VERSION`. `test_readme.py` runs the new example and fails when an exported name is missing from the README. (#PR)
+- `python/README.md` documents every name `reincarn8` exports: a "Find where it broke" subsection (`r8.find_break` and its result types), an "Other frameworks" section (Google ADK, CrewAI, Pydantic AI and Agno, each linked to its doc, and `docs/INTEGRATIONS.md`), the fields of `ReplayStep`, `Divergence` and `Stats`, `SpanHandle`'s methods, the `Problem` a `logger` is given, and `__version__` / `SDK_VERSION`. `test_readme.py` runs the new example and fails when an exported name is missing from the README. (#121)
 - `docs/REPLAY.md` opens with a "Which replay do I want?" table: a full replay, a replay from a span, a cassette test and `findBreak`, each linked to its section. It and the README say that **Replay from here** gives code to run, not a replay run from the browser; the example's README says what npm's `Lifecycle script` lines after a failed `npm run replay` are, and that `-s` leaves them out. (#116)
 - `docs/VISION.md`, `docs/INGESTION_API.md`, `examples/trace.json`, a README quickstart and a `docker-compose.yml` running PostgreSQL 16. (#1)
 - `examples/basic-agent` (`npm run example`), a traced weather agent. (#2)
