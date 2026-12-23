@@ -45,6 +45,7 @@ from ._replay_messages import (
     outcome_line,
     output_differs_message,
     output_mismatch_message,
+    recording_header,
     rerecord_hint,
     stopped_line,
 )
@@ -887,7 +888,7 @@ try:  # The pytest plugin, registered by the package's pytest11 entry point.
                 mode, source = record_mode(), "REINCARN8_RECORD"
             except ValueError:
                 return None  # each cassette test fails with the message
-        return None if mode == "none" else f"reincarn8: recording cassettes ({mode}, from {source})"
+        return None if mode == "none" else recording_header(mode, source)
 
     @pytest.fixture
     def reincarn8_cassette(request: Any) -> CassetteRunner:

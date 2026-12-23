@@ -17,6 +17,7 @@ import {
   outcomeLine,
   outputDiffersMessage,
   outputMismatchMessage,
+  recordingHeader,
   rerecordHint,
   stoppedLine,
 } from "./replay/messages";
@@ -262,6 +263,27 @@ export function saveCassette(file: string, cassette: Cassette): void {
   writeFileAtomic(file, (write) => write(`${JSON.stringify(cassette, null, 2)}\n`));
 }
 
+/**
+ * Whether this process has said it records cassettes: on globalThis, so the
+ * CommonJS and ESM builds loaded in one process say it once between them.
+ */
+const RECORDING_ANNOUNCED = Symbol.for("reincarn8.testing.recordingAnnounced");
+
+/**
+ * The first time a process records a cassette, one line on stderr saying so
+ * and where the mode came from (recordingHeader, the line pytest's header
+ * shows in Python). A replay prints nothing, so a REINCARN8_RECORD left set in
+ * a shell shows up once a test records.
+ */
+function announceRecording(mode: RecordMode, fromOption: boolean): void {
+  const scope = globalThis as { [RECORDING_ANNOUNCED]?: boolean };
+  if (scope[RECORDING_ANNOUNCED] === true) {
+    return;
+  }
+  scope[RECORDING_ANNOUNCED] = true;
+  process.stderr.write(`${recordingHeader(mode, fromOption ? "the record option" : "REINCARN8_RECORD")}\n`);
+}
+
 function recordMode(option: RecordMode | undefined): RecordMode {
   if (option !== undefined) {
     if (!RECORD_MODES.includes(option)) {
@@ -373,6 +395,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   }
 
   if (mode === "all" || (mode === "missing" && !existsSync(file))) {
+    announceRecording(mode, options.record !== undefined);
     const recorded = await r8.record(options.run);
     saveCassette(file, recorded.cassette);
     writeReport({

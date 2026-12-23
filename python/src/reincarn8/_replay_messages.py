@@ -378,6 +378,12 @@ def rerecord_hint() -> str:
     return "If the change is intended, record the cassette again with REINCARN8_RECORD=all."
 
 
+def recording_header(mode: str, source: str) -> str:
+    """The line a test run prints when it records cassettes: pytest's header here, cassetteTest's stderr line the
+    first time a process records one in TypeScript. mode is "missing" or "all"; source is where it came from."""
+    return f"reincarn8: recording cassettes ({mode}, from {source})"
+
+
 def no_trace_outcome_line() -> str:
     """The outcome line when the replayed function started no trace to compare."""
     return "outcome: the replay started no trace"

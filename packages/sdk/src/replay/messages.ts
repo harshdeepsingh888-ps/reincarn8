@@ -396,6 +396,16 @@ export function rerecordHint(): string {
   return "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
 }
 
+/**
+ * The line a test run prints when it records cassettes: cassetteTest on
+ * stderr the first time a process records one, pytest's header in Python.
+ * mode is "missing" or "all"; source is where it came from
+ * (REINCARN8_RECORD, the record option, pytest's --reincarn8-record).
+ */
+export function recordingHeader(mode: string, source: string): string {
+  return `reincarn8: recording cassettes (${mode}, from ${source})`;
+}
+
 /** The header's cause when only outcome checks failed: the first failed check's description, and how many more failed. */
 export function expectationsCause(description: string, more: number): string {
   return cutCause(more === 0 ? description : `${description}, and ${more} more check${more === 1 ? "" : "s"}`);
