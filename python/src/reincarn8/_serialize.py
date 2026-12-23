@@ -296,7 +296,7 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
         # Pydantic models (openai and anthropic responses): their JSON form.
         model_dump = safe_getattr(value, "model_dump")
         if callable(model_dump) and not isinstance(value, type):
-            return _convert(model_dump(mode="json"), state, depth + 1)
+            return _convert(_model_json(model_dump), state, depth + 1)
         if dataclasses.is_dataclass(value) and not isinstance(value, type):
             fields = [(field.name, getattr(value, field.name)) for field in dataclasses.fields(value)]
             return _convert_entries(fields, state, depth)
@@ -305,6 +305,17 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
         return _convert_string(safe_string(value), state)
     finally:
         state.ancestors.pop()
+
+
+def _model_json(model_dump: Any) -> Any:
+    """A pydantic model's JSON form, without pydantic's serializer warnings: a field holding a value of another
+    type than declared (openai's ParsedChatCompletion keeps the caller's model in a field typed as a TypeVar) makes it
+    warn, and under -W error the warning would raise and cost the whole value. Errors still raise, and the value is
+    then "[Unserializable]" as before. A model_dump that takes no `warnings` (not pydantic's) is called as it was."""
+    try:
+        return model_dump(mode="json", warnings=False)
+    except TypeError:
+        return model_dump(mode="json")
 
 
 def _convert(value: Any, state: _State, depth: int) -> Any:
@@ -407,8 +418,25 @@ def serialize_payload(value: Any, max_bytes: int) -> Payload | None:
     return Payload(_truncation_marker(converted, sha256, max_bytes), True)
 
 
+def http_status(value: Any) -> int | None:
+    """value when it is an HTTP status a span error may carry, an integer from 100 to 599."""
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
+def _error_status(error: BaseException) -> int | None:
+    """A failed API call's HTTP status: openai's and anthropic's APIStatusError have status_code."""
+    for attribute in ("status_code", "status"):
+        try:
+            status = http_status(getattr(error, attribute, None))
+        except Exception:
+            status = None
+        if status is not None:
+            return status
+    return None
+
+
 def describe_error(error: BaseException) -> dict[str, Any]:
-    """The span error for an exception: type, message and stack."""
+    """The span error for an exception: type, message, stack and, for a failed API call, its HTTP status."""
     result: dict[str, Any] = {
         "message": clamp_text(safe_string(error), MAX_ERROR_TEXT_LENGTH),
     }
@@ -421,6 +449,9 @@ def describe_error(error: BaseException) -> dict[str, Any]:
         stack = ""
     if stack:
         result["stack"] = clamp_text(stack, MAX_ERROR_TEXT_LENGTH)
+    status = _error_status(error)
+    if status is not None:
+        result["status"] = status
     return result
 
 

@@ -46,6 +46,8 @@ export type SpanError = {
   type?: string;
   message: string;
   stack?: string;
+  /** The failed call's HTTP status, an integer from 100 to 599. */
+  status?: number;
 };
 
 /**

@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 
 import type { JsonObject, JsonValue } from "../../shared/json";
 import { toolCallsOf } from "./divergence";
-import { hasMalformedArguments, type SignalFacts } from "./signals";
+import { hasMalformedArguments, isTurnLimitSubtype, type SignalFacts } from "./signals";
 import { COST_NOTES } from "./types";
 import type {
   CostNote,
@@ -387,11 +387,12 @@ const GET_SPANS_SQL = `
  * estimator and the unpriced count take any value but "live" as a replay
  * step.
  *
- * The last three columns are what the failure signals need of the payloads
+ * The last four columns are what the failure signals need of the payloads
  * (see signals.ts), without reading them all: the MD5 of an llm or tool
  * span's input (none for a truncated input without the whole one's
- * sha256), a tool span's input when it is text, and an llm span's output
- * only when it holds a text `arguments` (a tool call's). The payload
+ * sha256), a tool span's input when it is text, an llm span's output
+ * only when it holds a text `arguments` (a tool call's), and the
+ * claude_agent.result_subtype attribute. The payload
  * columns are json, which keeps the text the client sent (migration 006),
  * so they are read as jsonb here: its text form orders keys and spaces
  * them one way, so equal inputs hash alike and the pattern matches however
@@ -413,7 +414,8 @@ const GET_SPAN_OUTLINES_SQL = `
               THEN md5(input::jsonb::text)
          END AS input_hash,
          CASE WHEN kind = 'tool' AND json_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
-         CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments
+         CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments,
+         attributes->'claude_agent.result_subtype' AS result_subtype
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -522,6 +524,7 @@ type SpanOutlineRow = Omit<SpanRow, "input" | "output" | "attributes"> & {
   input_hash: string | null;
   tool_input_text: string | null;
   llm_output_with_arguments: JsonValue | null;
+  result_subtype: JsonValue | null;
 };
 
 /**
@@ -677,6 +680,7 @@ function toSpanOutline(row: SpanOutlineRow): StoredSpanOutline {
     signalFacts: {
       inputKey: row.input_hash,
       malformedArguments: hasMalformedArguments(row.kind, row.tool_input_text, row.llm_output_with_arguments ?? undefined),
+      turnLimitReported: isTurnLimitSubtype(row.result_subtype ?? undefined),
     },
   };
 }

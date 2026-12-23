@@ -1,3 +1,4 @@
+import { isHttpStatus } from "../serialize";
 import type { JsonObject, JsonValue, SpanKind, SpanStatus } from "../types";
 import { USER_AGENT } from "../version";
 import { ReplaySetupError } from "./errors";
@@ -94,6 +95,9 @@ function readSpan(raw: unknown, index: number, problems: string[]): CassetteSpan
       }
       if (typeof raw.error.stack === "string") {
         error.stack = raw.error.stack;
+      }
+      if (isHttpStatus(raw.error.status)) {
+        error.status = raw.error.status;
       }
     }
   }

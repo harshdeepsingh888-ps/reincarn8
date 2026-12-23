@@ -27,12 +27,16 @@ export interface FindBreakOptions<T> {
   run: () => T | Promise<T>;
   /**
    * Span ids to replay from. Default: the recording's llm and tool spans,
-   * in the order they started, up to where it failed: the first failed span
-   * with no failed child (all of them when none failed). When that span is
-   * an agent or function span (a bug in the agent's own code), it is the
-   * latest candidate too: replaying from it serves every call before it and
-   * runs the fixed code live. A span inside an llm, tool or retrieval call
-   * is never a default: its parent is served whole, and stands in for it.
+   * in the order they started, that ran before the run failed: those that
+   * started before the first failed span with no failed child, and those
+   * inside it (an agent or function span makes its calls before it throws).
+   * All of them when nothing failed. When the failed span is an agent or
+   * function span (a bug in the agent's own code), it is the latest
+   * candidate too: replaying it serves every recorded call and runs only
+   * the fixed code live. If it made calls of its own (the root, a sub-agent),
+   * that attempt is a full replay, with no replay point (`fullReplay`). A
+   * span inside an llm, tool or retrieval call is never a default: its
+   * parent is served whole, and stands in for it.
    */
   candidates?: readonly string[];
   /**
@@ -73,6 +77,12 @@ export interface FindBreakStep {
   spanId: string;
   name: string;
   kind: SpanKind;
+  /**
+   * True for an agent or function span that failed after making calls of
+   * its own: it is replayed in full, every recorded call served and only
+   * the fixed code live, since replaying from it would run all its calls live.
+   */
+  fullReplay: boolean;
 }
 
 export interface FindBreakAttempt extends FindBreakStep {
@@ -191,29 +201,52 @@ function reachable(span: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>):
   return outermost;
 }
 
-function defaultCandidates(spans: readonly CassetteSpan[], byId: ReadonlyMap<string, CassetteSpan>): CassetteSpan[] {
+/** Whether `ancestor` encloses `span`. */
+function isInside(span: CassetteSpan, ancestor: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>): boolean {
+  const seen = new Set<string>();
+  for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
+    if (parent === ancestor.spanId) {
+      return true;
+    }
+    seen.add(parent);
+    parent = byId.get(parent)?.parentSpanId ?? null;
+  }
+  return false;
+}
+
+/** The default candidates, and the one replayed in full (see FindBreakStep.fullReplay). */
+function defaultCandidates(
+  spans: readonly CassetteSpan[],
+  byId: ReadonlyMap<string, CassetteSpan>,
+): { candidates: CassetteSpan[]; fullReplay: string | undefined } {
   // Where the run failed: the first failed span with no failed child.
   const failedParents = new Set(
     spans.filter((span) => span.status === "error" && span.parentSpanId !== null).map((span) => span.parentSpanId),
   );
   const failedLeaf = spans.find((span) => span.status === "error" && !failedParents.has(span.spanId));
   const failure = failedLeaf === undefined ? undefined : reachable(failedLeaf, byId);
+  // The steps that ran before it failed: those that started before it, and
+  // its own (an agent or function span starts before the calls it makes).
   const candidates = spans.filter(
     (span) =>
       !insideServed(span, byId) &&
       DEFAULT_KINDS.has(span.kind) &&
-      (failure === undefined || span.sequence <= failure.sequence),
+      (failure === undefined || span.sequence <= failure.sequence || isInside(span, failure, byId)),
   );
-  // A failure in the agent's own code: replaying from it serves every call
-  // before it, and runs only the fixed code live.
-  if (failure !== undefined && !SERVED_KINDS.has(failure.kind)) {
-    candidates.push(failure);
+  if (failure === undefined || SERVED_KINDS.has(failure.kind)) {
+    return { candidates, fullReplay: undefined };
   }
-  return candidates;
+  // A failure in the agent's own code, the latest candidate: replaying it
+  // serves every recorded call and runs only the fixed code live. From the
+  // span itself when it made no calls; when it did, replaying from it would
+  // run them all live, so it is replayed in full instead.
+  candidates.push(failure);
+  const madeCalls = spans.some((span) => SERVED_KINDS.has(span.kind) && isInside(span, failure, byId));
+  return { candidates, fullReplay: madeCalls ? failure.spanId : undefined };
 }
 
-function step(span: CassetteSpan): FindBreakStep {
-  return { spanId: span.spanId, name: span.name, kind: span.kind };
+function step(span: CassetteSpan, fullReplay = false): FindBreakStep {
+  return { spanId: span.spanId, name: span.name, kind: span.kind, fullReplay };
 }
 
 /** Top-level tool calls of the replay, served or live: those not inside another served call. */
@@ -323,8 +356,9 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
   const byId = new Map(spans.map((span) => [span.spanId, span]));
 
   let chosen: CassetteSpan[];
+  let fullReplay: string | undefined;
   if (settings.candidates === undefined) {
-    chosen = defaultCandidates(spans, byId);
+    ({ candidates: chosen, fullReplay } = defaultCandidates(spans, byId));
   } else {
     chosen = settings.candidates.map((spanId) => {
       const span = byId.get(spanId);
@@ -351,11 +385,13 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
     }));
 
   const attempts: FindBreakAttempt[] = [];
+  const stepOf = (span: CassetteSpan) => step(span, span.spanId === fullReplay);
   const attemptAt = async (span: CassetteSpan): Promise<FindBreakAttempt> => {
     const started = Date.now();
     const recorder = new TraceRecorder();
+    const full = span.spanId === fullReplay;
     const replay = await tracer.replay<T>(
-      { cassette, fromSpanId: span.spanId, liveTools: settings.liveTools },
+      { cassette, fromSpanId: full ? undefined : span.spanId, liveTools: settings.liveTools },
       options.run,
       recorder,
     );
@@ -393,7 +429,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
     }
 
     const attempt: FindBreakAttempt = {
-      ...step(span),
+      ...stepOf(span),
       status,
       replayTraceId: replay.traceId,
       error: replay.outcome.ok ? null : errorText(replay.outcome.error),
@@ -414,8 +450,14 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
     found:
       found === undefined
         ? null
-        : { spanId: found.spanId, name: found.name, kind: found.kind, replayTraceId: found.replayTraceId },
-    candidates: candidates.map(step),
+        : {
+            spanId: found.spanId,
+            name: found.name,
+            kind: found.kind,
+            fullReplay: found.fullReplay,
+            replayTraceId: found.replayTraceId,
+          },
+    candidates: candidates.map(stepOf),
     skipped,
     attempts,
     stoppedBy,

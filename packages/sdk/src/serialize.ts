@@ -470,6 +470,13 @@ export interface SerializedError {
   type?: string;
   message: string;
   stack?: string;
+  /** The HTTP status of a failed API call, as openai's and anthropic's APIError carry it. */
+  status?: number;
+}
+
+/** An integer from 100 to 599: what a span error's status may be. */
+export function isHttpStatus(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 100 && (value as number) <= 599;
 }
 
 /**
@@ -501,6 +508,7 @@ export function describeError(error: unknown): SerializedError {
   const name = safeGet(error, "name");
   const message = safeGet(error, "message");
   const stack = safeGet(error, "stack");
+  const status = safeGet(error, "status");
 
   let text: string;
   if (typeof message === "string") {
@@ -517,6 +525,9 @@ export function describeError(error: unknown): SerializedError {
   }
   if (typeof stack === "string" && stack.length > 0) {
     result.stack = clampText(stack, MAX_ERROR_TEXT_LENGTH);
+  }
+  if (isHttpStatus(status)) {
+    result.status = status;
   }
   return result;
 }

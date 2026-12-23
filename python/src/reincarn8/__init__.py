@@ -9,6 +9,8 @@
 """
 
 from ._exporter import Response, Stats
+from ._find_break import FindBreakAttempt, FindBreakFound, FindBreakResult, FindBreakSkipped, FindBreakStep
+from ._langchain import trace_langchain_tools
 from ._replay_session import (
     Divergence,
     Outcome,
@@ -23,13 +25,20 @@ from ._replay_session import (
 from ._report import Problem
 from ._tracer import Reincarn8, SpanHandle
 from ._version import SDK_VERSION
+from .claude_agent import ClaudeAgentReplayError, trace_claude_agent
 from .llm import wrap_anthropic, wrap_openai
 
 __version__ = SDK_VERSION
 
 __all__ = [
     "SDK_VERSION",
+    "ClaudeAgentReplayError",
     "Divergence",
+    "FindBreakAttempt",
+    "FindBreakFound",
+    "FindBreakResult",
+    "FindBreakSkipped",
+    "FindBreakStep",
     "Outcome",
     "Problem",
     "RecordResult",
@@ -44,6 +53,8 @@ __all__ = [
     "SpanHandle",
     "Stats",
     "__version__",
+    "trace_claude_agent",
+    "trace_langchain_tools",
     "wrap_anthropic",
     "wrap_openai",
 ]

@@ -481,7 +481,9 @@ class Tracer:
             if replay is not None and not replay.claim_root(span_name_text(request.name), trace_id):
                 replay = None  # A second trace in the replay: recorded as a normal one.
             capture = None
-            if replay is None and self.active_captures > 0:
+            if replay is not None:
+                capture = replay.capture
+            elif self.active_captures > 0:
                 capture = self._claim_capture()
             if replay is None and capture is None and not self.recording:
                 return None
@@ -633,6 +635,30 @@ class Tracer:
         )
         return ReplaySession(recording, from_span_id, tools, on_divergence, self.config.capture_content)
 
+    def source_cassette(self, source_trace_id: Any, cassette: Any, cassette_fetch: Any) -> dict[str, Any]:
+        """The recording find_break replays: `cassette` checked, or trace `source_trace_id` downloaded."""
+        from ._cassette import fetch_cassette, is_trace_id, validate_cassette
+        from ._replay_session import ReplaySetupError
+
+        if (source_trace_id is None) == (cassette is None):
+            raise ReplaySetupError("invalid_options", "r8.find_break: pass exactly one of source_trace_id and cassette")
+        if source_trace_id is None:
+            return validate_cassette(cassette)
+        if not is_trace_id(source_trace_id):
+            raise ReplaySetupError(
+                "invalid_options", "r8.find_break: source_trace_id must be a trace ID: 32 lowercase hex characters"
+            )
+        return fetch_cassette(self.server(), source_trace_id, cassette_fetch)
+
+    def in_replay(self) -> bool:
+        """Whether r8.replay or r8.record is running in this context."""
+        context = self.storage.get()
+        return (
+            self.replay_scope.get() is not None
+            or self.capture_scope.get() is not None
+            or (context is not None and (context.trace.replay is not None or context.trace.capture is not None))
+        )
+
     def _enter(self, scope: contextvars.ContextVar[Any], value: Any, counter: str) -> Any:
         with self._lock:
             setattr(self, counter, getattr(self, counter) + 1)
@@ -644,10 +670,13 @@ class Tracer:
         scope.reset(tokens[0])
         self.storage.reset(tokens[1])
 
-    def replay(self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None) -> Any:
+    def replay(
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+    ) -> Any:
         from ._replay_session import Outcome
 
         session = self._replay_session(fn, options, cassette_fetch)
+        session.capture = capture
         tokens = self._enter(self.replay_scope, session, "active_replays")
         try:
             outcome = Outcome(True, fn())
@@ -657,10 +686,13 @@ class Tracer:
             self._leave(self.replay_scope, tokens, "active_replays")
         return session.finish(outcome, INVALID_TRACE_ID)
 
-    async def areplay(self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None) -> Any:
+    async def areplay(
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+    ) -> Any:
         from ._replay_session import Outcome
 
         session = self._replay_session(fn, options, cassette_fetch)
+        session.capture = capture
         tokens = self._enter(self.replay_scope, session, "active_replays")
         try:
             result = fn()
@@ -1000,6 +1032,52 @@ class Reincarn8:
              "live_tools": live_tools, "on_divergence": on_divergence},
             self._cassette_fetch,
         )
+
+    def find_break(
+        self,
+        run: Callable[[], Any],
+        *,
+        source_trace_id: str | None = None,
+        cassette: dict[str, Any] | None = None,
+        candidates: list[str] | None = None,
+        expect: Any = None,
+        live_tools: Any = None,
+        strategy: str = "linear",
+        max_attempts: int = 8,
+    ) -> Any:
+        """Finds where a failed run broke: replays it with run(), the fixed agent, from one
+        candidate step after another, from the latest before the failure back toward the start
+        (or by bisecting), and stops at the first replay that succeeds and passes `expect`
+        (reincarn8.testing's outcome matchers). Tools run live only when live_tools allows them;
+        at most max_attempts replays. Returns a FindBreakResult; raises only ReplaySetupError,
+        before any replay. See docs/REPLAY.md."""
+        from ._find_break import find_break
+
+        return find_break(self._tracer, self._cassette_fetch, run, {
+            "source_trace_id": source_trace_id, "cassette": cassette, "candidates": candidates, "expect": expect,
+            "live_tools": live_tools, "strategy": strategy, "max_attempts": max_attempts,
+        })
+
+    async def afind_break(
+        self,
+        run: Callable[[], Any],
+        *,
+        source_trace_id: str | None = None,
+        cassette: dict[str, Any] | None = None,
+        candidates: list[str] | None = None,
+        expect: Any = None,
+        live_tools: Any = None,
+        strategy: str = "linear",
+        max_attempts: int = 8,
+    ) -> Any:
+        """find_break() for an async agent: `await r8.afind_break(agent, source_trace_id=...)`.
+        Async checks (satisfies with an async predicate) are awaited."""
+        from ._find_break import afind_break
+
+        return await afind_break(self._tracer, self._cassette_fetch, run, {
+            "source_trace_id": source_trace_id, "cassette": cassette, "candidates": candidates, "expect": expect,
+            "live_tools": live_tools, "strategy": strategy, "max_attempts": max_attempts,
+        })
 
     def record(self, fn: Callable[[], Any]) -> Any:
         """Runs fn() and keeps the trace it starts as a cassette, with or without a server.

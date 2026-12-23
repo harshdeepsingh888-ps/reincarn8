@@ -624,3 +624,60 @@ describe("cached prompt tokens and provider names", () => {
     });
   });
 });
+
+describe("Mastra's prompt metadata", () => {
+  // @mastra/core 1.91.0 calls the model's doGenerate / doStream itself, with
+  // its own metadata in providerOptions.mastra on messages and content parts,
+  // including a createdAt timestamp that changes on every run.
+  const prompt = (createdAt: number) => [
+    { role: "system" as const, content: "You answer weather questions.", providerOptions: { mastra: { createdAt } } },
+    {
+      role: "user" as const,
+      content: [
+        {
+          type: "text" as const,
+          text: "What is the weather in Oslo?",
+          providerOptions: { mastra: { createdAt }, openai: { cacheControl: "ephemeral" } },
+        },
+      ],
+      providerOptions: { mastra: { createdAt, threadId: "t1" } },
+    },
+  ];
+  const run = (at: Reincarn8, model: MockLanguageModelV4, createdAt: number) =>
+    at.trace("agent", async () => {
+      const result = await traced(model, at).doGenerate({ prompt: prompt(createdAt) });
+      return result.content;
+    });
+
+  test("is left out of the recorded input, and only of it: the model still gets it", async () => {
+    const model = mockModel({ doGenerate: [answer("12C in Oslo.")] });
+    const recorder = createTestTrace();
+    await run(recorder.at, model, 1_766_000_000_001);
+    const llm = ofKind(await recorder.sent(), "llm")[0];
+
+    assert.deepEqual((llm?.input as Record<string, unknown>).prompt, [
+      { role: "system", content: "You answer weather questions." },
+      {
+        role: "user",
+        content: [{ type: "text", text: "What is the weather in Oslo?", providerOptions: { openai: { cacheControl: "ephemeral" } } }],
+      },
+    ]);
+    // The params reaching the model are unchanged.
+    assert.deepEqual(model.doGenerateCalls[0]?.prompt, prompt(1_766_000_000_001));
+  });
+
+  test("two runs that differ only in it replay with no divergence", async () => {
+    const recorder = createTestTrace();
+    await run(recorder.at, mockModel({ doGenerate: [answer("12C in Oslo.")] }), 1_766_000_000_001);
+    const cassette = toCassette(await recorder.sent());
+
+    const { at } = createTestTrace();
+    const model = mockModel({ doGenerate: [answer("live")] });
+    const result = await at.replay({ cassette }, () => run(at, model, 1_766_000_009_999));
+
+    assert.deepEqual(result.divergences, []);
+    assert.deepEqual(result.outcome, { ok: true, value: [{ type: "text", text: "12C in Oslo." }] });
+    assert.deepEqual(result.calls, { cached: 1, live: 1, blocked: 0 });
+    assert.equal(model.doGenerateCalls.length, 0);
+  });
+});

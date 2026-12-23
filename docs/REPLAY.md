@@ -180,7 +180,7 @@ first divergence** then goes to the first row that is not wording. See
 ## Find where it broke
 
 You have a failed trace and a fix, but which step should the replay start
-from? `r8.findBreak` (TypeScript SDK) tries for you: it replays the trace
+from? `r8.findBreak` (TypeScript) or `r8.find_break` (Python) tries for you: it replays the trace
 with your fixed agent from one candidate step after another, and reports
 the latest step from which the run now succeeds.
 
@@ -199,15 +199,53 @@ if (result.found) {
 }
 ```
 
+```python
+import re
+
+from reincarn8.testing import output_matches, tool_not_called
+
+result = r8.find_break(
+    lambda: agent.run("Book a trip to Paris"),
+    source_trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
+    live_tools=["book_hotel"],
+    expect=[output_matches(re.compile("Booked")), tool_not_called("refund")],  # optional
+)
+if result.found:
+    print(f"It broke at {result.found.name} ({result.found.span_id});")
+    print(f"the fixed run is trace {result.found.replay_trace_id}")
+```
+
+`await r8.afind_break(...)` runs an async agent and awaits async checks. The
+Python result is the same, in snake case (`FindBreakResult`,
+`FindBreakAttempt`, ...): `stopped_by`, `replay_trace_id`,
+`expect_failures`, `blocked_tools`, and `usage` as `input_tokens`,
+`output_tokens` and `cost_usd`. Options are keyword arguments:
+`source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`,
+`strategy` and `max_attempts`.
+
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
-order they started, up to where the run failed: the first failed span with
-no failed child (all of them when none failed). When that span is an
-`agent` or `function` span, a bug in the agent's own code, it is the
-latest candidate too. Replaying from it serves every LLM and tool call
-before it and runs only the fixed code live, so it costs no LLM call. A
-span inside another `llm`, `tool` or `retrieval` call is never one,
-since a replay serves that call whole. Pass `candidates` (span IDs) to
-choose your own.
+order they started, that ran before the run failed. The run failed at the
+first failed span with no failed child; the steps before it are those that
+started before it and those inside it, since an `agent` or `function`
+span makes its calls before it throws. All of them when nothing failed.
+
+When the failed span is an `agent` or `function` span, a bug in the
+agent's own code, it is the latest candidate too, so linear tries it
+first. Its attempt serves every recorded LLM and tool call and runs only
+the fixed code live, so it costs no LLM call:
+
+- a span that made no calls of its own is replayed from;
+- a span that did (the root, or a sub-agent that called the LLM before it
+  threw) is replayed in full, with no replay point, since replaying from it
+  would run all its calls live. The step is reported as that span, with
+  `fullReplay: true` (`full_replay` in Python). A full replay counts only
+  if the fixed run makes the recorded calls and no new ones: a call the
+  recording does not have is a divergence, and the search goes on to the
+  steps before.
+
+A span inside another `llm`, `tool` or `retrieval` call is never a
+candidate, since a replay serves that call whole. Pass `candidates` (span
+IDs) to choose your own: each is replayed from.
 
 **Order.** With `strategy: "linear"` (the default) it replays from the
 latest candidate, then the one before, and so on, and stops at the first
@@ -242,15 +280,15 @@ trace.
 
 | Result field | Meaning |
 | --- | --- |
-| `found` | `{ spanId, name, kind, replayTraceId }`: the step, and the trace of the replay that succeeded from it, to [make a test](TESTING.md) of. `null` when no replay succeeded |
+| `found` | `{ spanId, name, kind, fullReplay, replayTraceId }`: the step, and the trace of the replay that succeeded from it, to [make a test](TESTING.md) of. `null` when no replay succeeded |
 | `stoppedBy` | `"found"`, `"exhausted"` (no candidate left to try) or `"max_attempts"` |
 | `candidates`, `skipped` | The steps considered, in recorded order; the tools left out, with why |
-| `attempts` | One per replay, in the order run: the step, `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
+| `attempts` | One per replay, in the order run: the step (with `fullReplay`), `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
 
-It rejects only with `ReplaySetupError`, before any replay: bad options,
+It rejects (raises, in Python) only with `ReplaySetupError`, before any replay: bad options,
 a candidate not in the trace, or a trace that cannot be downloaded.
 There is no CLI command yet: the search runs your agent, so it lives in
-your code. The Python SDK does not have it yet.
+your code.
 
 ## What can be replayed
 
@@ -341,7 +379,9 @@ function that returned a Date or a class instance gives the program a string
 or a plain object, and the program may behave differently.
 
 A call that failed in the recording throws an `Error` whose `name`,
-`message` and `stack` are the recorded ones. It is not an instance of the
+`message` and `stack` are the recorded ones, with the recorded HTTP status as `status` when the
+failed call had one (as openai's and anthropic's `APIError` do), so a retry policy that reads it, such
+as LangChain.js's or the client's own, decides as it did live. It is not an instance of the
 original class: catch it by `error.name`, not `instanceof`. It has
 `reincarn8Replayed: true`.
 

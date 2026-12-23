@@ -10,15 +10,32 @@ from .llm._recorded import RecordedLlmCall
 _NO_METHOD = "reincarn8: a stream served from a replay recording has no {}; iterate it instead"
 
 
+class ServedHttpResponse:
+    """The `response` of a served stream: there was no HTTP exchange, so the status is 200, the headers are empty
+    and closing it closes the stream. The providers' stream helpers (chat.completions.stream, responses.stream)
+    close it when they finish."""
+
+    status_code = 200
+
+    def __init__(self, stream: Any) -> None:
+        self._stream = stream
+        self.headers: dict[str, str] = {}
+
+    def close(self) -> None:
+        self._stream._closed = True
+
+    async def aclose(self) -> None:
+        self._stream._closed = True
+
+
 class ReplayStream:
     """A served stream: iterate it (or use it as a context manager) like the provider's Stream."""
-
-    response = None
 
     def __init__(self, items: list[Any]) -> None:
         self._items = items
         self._iterator: Iterator[Any] | None = None
         self._closed = False
+        self.response = ServedHttpResponse(self)
 
     def _events(self) -> Iterator[Any]:
         for item in self._items:
@@ -58,12 +75,11 @@ class ReplayStream:
 class ReplayAsyncStream:
     """A served async stream: `async for` it like the provider's AsyncStream."""
 
-    response = None
-
     def __init__(self, items: list[Any]) -> None:
         self._items = items
         self._iterator: AsyncIterator[Any] | None = None
         self._closed = False
+        self.response = ServedHttpResponse(self)
 
     async def _events(self) -> AsyncIterator[Any]:
         for item in self._items:
@@ -113,10 +129,15 @@ def settle_llm_from_recording(adapter: Any, span: Any, params: dict[str, Any], s
                 input_tokens=usage.get("inputTokens"),
                 output_tokens=usage.get("outputTokens"),
             )
-            if streamed:
-                result = adapter.build_stream(adapter.replay_events(call, params), params, is_async)
-            else:
-                result = adapter.build_response(adapter.replay_response(call, params), params, is_async)
+            try:
+                if streamed:
+                    result = adapter.build_stream(adapter.replay_events(call, params), params, is_async)
+                else:
+                    result = adapter.build_response(adapter.replay_response(call, params), params, is_async)
+            except Exception as error:
+                # A parse() helper's parser refused the served response, as it would have refused it live.
+                span.end(False, error=error)
+                raise
             span.set_model(recorded.get("model"), recorded.get("provider") or adapter.provider)
             span.set_output(value)
             span.end(True, None)

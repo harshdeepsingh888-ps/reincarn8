@@ -338,6 +338,203 @@ The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
 replay. See [docs/AI_SDK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AI_SDK.md).
 
+## OpenAI Agents SDK
+
+An [OpenAI Agents SDK](https://openai.github.io/openai-agents-js/) (`@openai/agents`) agent is traced
+through its OpenAI client and its tools. Give the Agents SDK a client wrapped with `wrapOpenAI`, and
+wrap each tool's `execute` with `traceToolExecute`:
+
+```ts
+import { Agent, run, setDefaultOpenAIClient, setTracingDisabled, tool } from "@openai/agents";
+import { createReincarn8, traceToolExecute, wrapOpenAI } from "@reincarn8/sdk";
+import OpenAI from "openai";
+import { z } from "zod";
+
+const r8 = createReincarn8();
+setDefaultOpenAIClient(wrapOpenAI(new OpenAI())); // or new OpenAIResponsesModel(wrapOpenAI(client), model)
+setTracingDisabled(true);
+
+const getWeather = tool({
+  name: "get_weather",
+  description: "The current weather in a city.",
+  parameters: z.object({ city: z.string() }),
+  execute: traceToolExecute("get_weather", async ({ city }: { city: string }) => `${city}: 14°C, light rain`),
+});
+
+const agent = new Agent({ name: "weather", instructions: "Answer briefly.", tools: [getWeather], model: "gpt-4.1" });
+
+const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in Oslo?")).finalOutput);
+```
+
+- **What you get:** one `llm` span per model call (the Responses API or Chat Completions, streamed or
+  not, with tool calls, tokens and cache counts), and a `tool` span per tool call, under the span you
+  run the agent in. `r8.replay`, `r8.record` and `cassetteTest` work on the run as on any other:
+  replayed from a tool call, the model calls and tools before it are served. After the replay point,
+  a tool call whose input matches a recorded one is served too; one with a new input runs only if
+  the tool is in `liveTools`, and is otherwise refused with a `ReplayBlockedError`.
+- **A refused or failing tool does not stop the run.** The Agents SDK catches what `execute` throws
+  and, with the default `errorFunction`, hands the model an error message as the tool's result, as
+  the AI SDK does. A refusal shows in the replay's `calls.blocked` and its `steps`, not as a
+  rejection of `run()`.
+- **`traceToolExecute(name, execute, options?)`** records `execute`'s first argument, the tool's parsed
+  input, as the span's input, and returns a function of the same type as `execute`. Annotate
+  `execute`'s parameter, as above, so its type does not depend on inference through `tool()`. The Agents SDK also passes the run context and the call's details;
+  they reach `execute` unchanged but are not recorded, so a replay matches the call by its input. Do
+  not use `r8.wrap` here: it records every argument, the run context included, so no replay would
+  match. The name is required, and nothing in `traceToolExecute` is specific to the Agents SDK: it
+  fits any framework that calls `execute(input, ...context)`.
+- **The Agents SDK's own tracing** is separate, and on by default: it sends its traces to OpenAI's
+  platform with your OpenAI key. Reincarn8 neither needs nor changes it; turn it off with
+  `setTracingDisabled(true)` if you do not want it. Its agent, handoff and guardrail spans are not
+  recorded by Reincarn8.
+- **Not recorded or replayed:** the Responses WebSocket transport
+  (`setOpenAIResponsesTransport("websocket")`), which does not go through the client's
+  `responses.create`; Realtime and voice agents; and hosted tools (web search, file search, code
+  interpreter), which run inside the model call and appear only in its output.
+- **How this is verified:** by reading `@openai/agents` 0.25.0's source, and by a test that makes
+  `OpenAIResponsesModel`'s exact calls (`responses.create` with request options, `withResponse()` and
+  its streamed `data`) on a wrapped client, recorded and then served. `OpenAIChatCompletionsModel`
+  calls `chat.completions.create` the same way; that is checked by reading only. None of it has yet
+  been run against the Agents SDK's own `Runner`.
+
+## LangChain.js and LangGraph.js
+
+A [LangChain.js](https://js.langchain.com/) or [LangGraph.js](https://langchain-ai.github.io/langgraphjs/)
+agent is traced through its chat model's client and its tools. Give `ChatAnthropic` a wrapped client
+with `createClient`, and build each tool's function with `traceToolExecute`:
+
+```ts
+import Anthropic from "@anthropic-ai/sdk";
+import { ChatAnthropic } from "@langchain/anthropic";
+import type { AIMessage } from "@langchain/core/messages";
+import { tool } from "@langchain/core/tools";
+import { MemorySaver, MessagesAnnotation, START, StateGraph } from "@langchain/langgraph";
+import { ToolNode, toolsCondition } from "@langchain/langgraph/prebuilt";
+import { createReincarn8, traceToolExecute, wrapAnthropic } from "@reincarn8/sdk";
+import { z } from "zod";
+
+const r8 = createReincarn8();
+
+const getWeather = tool(
+  traceToolExecute("get_weather", async ({ city }: { city: string }) => `${city}: 14°C, light rain`),
+  { name: "get_weather", description: "The current weather in a city.", schema: z.object({ city: z.string() }) },
+);
+const tools = [getWeather];
+
+const model = new ChatAnthropic({
+  model: "claude-sonnet-4-5",
+  createClient: (options) => wrapAnthropic(new Anthropic(options), { reincarn8: r8 }),
+}).bindTools(tools);
+
+const graph = new StateGraph(MessagesAnnotation)
+  .addNode("model", async (state) => ({ messages: [await model.invoke(state.messages)] }))
+  .addNode("tools", new ToolNode(tools))
+  .addEdge(START, "model")
+  .addConditionalEdges("model", toolsCondition)
+  .addEdge("tools", "model")
+  .compile({ checkpointer: new MemorySaver() });
+
+const answer = await r8.trace("ask", async () => {
+  const state = await graph.invoke(
+    { messages: [{ role: "user", content: "Umbrella in Oslo?" }] },
+    { configurable: { thread_id: "t1" } },
+  );
+  return (state.messages.at(-1) as AIMessage).content;
+});
+```
+
+- **What you get:** one `llm` span per model call and a `tool` span per tool call, under the span you
+  run the graph in. `r8.replay`, `r8.record` and `cassetteTest` work on the run as on any other:
+  replayed from a tool call, the model calls and tool calls before it are served. After the replay
+  point, a tool call whose input matches a recorded one is served too; one with a new input runs only
+  if the tool is in `liveTools`, and is otherwise refused with a `ReplayBlockedError`.
+- **`ChatAnthropic`** calls `createClient` with the options it would build its own client from (API
+  key, base URL, retries), so passing them to `new Anthropic(options)` keeps its settings.
+- **`traceToolExecute` inside `tool(fn, fields)`:** `tool()` calls your function with the parsed input
+  and the run's config. Only the input is recorded; the config reaches the function unchanged, so a
+  replay matches the call by its input. Do not use `r8.wrap` here: it records every argument, the
+  config included, so no replay would match. Annotate the function's parameter, as above.
+- **A refused tool does not stop the run by default.** LangGraph.js's `ToolNode` defaults to
+  `handleToolErrors: true`: the `ReplayBlockedError` goes back to the model as a tool message, and the
+  replay's `calls.blocked` counts it. With `new ToolNode(tools, { handleToolErrors: false })` the
+  graph run fails with the `ReplayBlockedError`.
+- **In a replay**, the traced function must get the same input as the recording (the same question):
+  only what happens after the replay point may differ.
+- **Replay errors are not retried.** They are marked so LangChain.js does not retry them
+  (`@langchain/core` 1.3.0 or newer). With an older `@langchain/core`, set `maxRetries: 0` on
+  `ChatAnthropic` and give the client its own retries,
+  `createClient: (options) => wrapAnthropic(new Anthropic({ ...options, maxRetries: 2 }), { reincarn8: r8 })`.
+  Otherwise LangChain retries a replay error with backoff, so a diverging replay takes minutes and ends
+  with a misleading error.
+- **Checkpointers are not recorded.** A replay runs the graph again against the checkpointer you give
+  it: with a persistent one and the same `thread_id`, it starts from that thread's latest checkpoint,
+  not the recorded one, and writes new checkpoints. Replay with a `new MemorySaver()` or a fresh
+  `thread_id`.
+- **Interrupts:** a run paused with `interrupt()` and resumed with `new Command({ resume })` spans
+  several invocations, each its own trace. A resumed invocation cannot be replayed on its own: the
+  checkpoint it resumed from is not in its recording.
+- **`ChatOpenAI` is not supported yet:** it has no public option for supplying the OpenAI client, so
+  its calls cannot be given a wrapped client and are not recorded.
+- **Not recorded:** other chat models Reincarn8 has no wrapper for, and LangChain's own callbacks and
+  LangSmith tracing, which are separate and unchanged.
+- **How this is verified:** checked end to end against `@langchain/core` 1.5.7,
+  `@langchain/anthropic` 1.6.12 and `@langchain/langgraph` 1.8.2 (`ChatAnthropic` via
+  `createClient`, a `tool()` built on `traceToolExecute`; a recording, a full replay, and a replay
+  from a step with a refused and an allowed tool). CI does not install LangChain.js.
+
+## Claude Agent SDK
+
+```ts
+import { query } from "@anthropic-ai/claude-agent-sdk";
+import { traceClaudeAgent } from "@reincarn8/sdk";
+
+const prompt = "Why is the build failing?";
+for await (const message of traceClaudeAgent(query({ prompt, options: { allowedTools: ["Read", "Grep", "Bash"] } }), {
+  name: "ci-doctor",
+  input: prompt,
+})) {
+  console.log(message);
+}
+```
+
+A [Claude Agent SDK](https://github.com/anthropics/claude-agent-sdk-typescript) run is recorded from the
+messages `query()` streams; every message comes through unchanged. To see such a trace with no CLI, no SDK
+install and no API key for Claude, run `npm run claude-agent -w examples/basic-agent`: it streams a recorded
+run ([examples/basic-agent/src/claude-agent.ts](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/examples/basic-agent/src/claude-agent.ts))
+through `traceClaudeAgent` to your server.
+
+- **What you get:** one `agent` span for the run, one `llm` span per model message (model, tokens, cache
+  counts and their TTL split, as `wrapAnthropic` records them), and one `tool` span per tool call: built-in
+  tools, MCP tools and your own SDK tools, with the tool's input and, as its output, the result the model
+  was shown. The SDK's own result for the tool (often richer) is in the `claude_agent.tool_use_result`
+  attribute. A failed tool call (`is_error`) is an error span. A subagent's messages nest under the `Agent`
+  tool span that started it; by default the SDK streams only a subagent's tool calls and results, so its
+  `llm` spans hold just those blocks, unless you set `forwardSubagentText: true`. The agent span's output is
+  the result message's `result`, and its status the result's `is_error`.
+- **Cost:** each `llm` span is priced by the server, as any Claude call is, so the trace's cost is an
+  estimate per call. The SDK's own figures are on the agent span as attributes:
+  `claude_agent.total_cost_usd`, `claude_agent.num_turns`, `claude_agent.duration_ms`,
+  `claude_agent.session_id` and the per-model `claude_agent.model_usage`. They are not added to the
+  trace's cost, which would count the run twice.
+- **Timing is approximate.** The agent loop runs inside the Claude Code CLI, a subprocess, so the times
+  are when each message reached your code. An `llm` span starts when the previous message arrived and
+  ends when its last block arrived. A `tool` span runs from the tool call to its result.
+- **Leaving early is handled.** `break`, `return` or a throw in the loop calls the generator's `return()`,
+  so spans still open end with a `ClaudeAgentStreamError` and the SDK's iterator is closed; nothing to
+  add. An error from the stream is recorded on the open spans and thrown as usual.
+- **Messages are read by their shape.** Reincarn8 does not import or require
+  `@anthropic-ai/claude-agent-sdk`: messages are told apart by `type` (`assistant`, `user`, `result`);
+  others (system, stream events, task progress) pass through without a span.
+- **No replay.** The model and tool calls happen inside the CLI, where a replay cannot serve them. Inside
+  `r8.replay` or `cassetteTest`, `traceClaudeAgent` throws `ClaudeAgentReplayError` instead of running
+  the agent live. To go back to a step of a real run, use the SDK's own `resume: <session id>` with
+  `resumeSessionAt: <message uuid>` and `forkSession: true`: it branches the session from that message
+  and runs live from there. Playing a whole recorded run back, with no CLI, so your code around the agent
+  can be tested offline, is planned.
+- **The CLI's own OpenTelemetry export**, if you turn it on, goes to Reincarn8's OTLP endpoint as any
+  OTLP trace does ([docs/OTLP.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md)):
+  it can be viewed, and it cannot be replayed.
+
 ## Traces as tests
 
 `@reincarn8/sdk/testing` turns a recorded run into a regression test that

@@ -162,7 +162,7 @@ but rejects only that span, in `partialSuccess`. See [OTLP.md](OTLP.md).
 | `sequence` | integer or null | no | 0 to 2147483647. The span's position among its trace's spans in the order they started, numbered by the client. Spans that start in the same millisecond (a loop, `Promise.all`) are ordered by it. It only breaks ties: `startTime` is compared first. The SDK sets it; plain HTTP clients can leave it out |
 | `input` | any JSON | no | What the step received. See [input and output](#input-and-output) |
 | `output` | any JSON | no | What the step returned. See [input and output](#input-and-output) |
-| `error` | object or null | when `status` is `"error"` | `{ "message": string, "type"?: string, "stack"?: string }`. Required when `status` is `"error"`. Must be omitted or null when `status` is `"ok"`. `message` may be empty. `type` is 1 to 256 characters. Other keys are dropped |
+| `error` | object or null | when `status` is `"error"` | `{ "message": string, "type"?: string, "stack"?: string, "status"?: integer }`. Required when `status` is `"error"`. Must be omitted or null when `status` is `"ok"`. `message` may be empty. `type` is 1 to 256 characters. `status` is the failed call's HTTP status, an integer from 100 to 599; any other value is dropped, not rejected. Spans ingested over OTLP carry no `status`. Other keys are dropped |
 | `model` | string or null | no | 1 to 256 characters, for example `"claude-sonnet-5-5"` |
 | `provider` | string or null | no | 1 to 256 characters, for example `"anthropic"` |
 | `inputTokens` | integer or null | no | 0 to 2147483647 |
@@ -590,7 +590,7 @@ started.
 | `repeated_tool_call` | One tool called 3 or more times in a row under one parent with identical input, each call succeeding and starting after the one before it ended. A retry after a failure, and calls that overlap, do not count |
 | `repeated_llm_call` | The same: an `llm` span's identical input sent 3 or more times in a row under one parent (a stuck loop) |
 | `provider_error` | `llm` spans that failed on the provider, not the agent: a rate limit (429), an overloaded provider (529), a 5xx, a timeout, a content filter or a refusal. Read from `error.type` (the provider SDKs' class names, such as `RateLimitError` and `OverloadedError`, module prefix ignored), else from `error.message`. One signal per kind of failure, listing every such span |
-| `turn_limit` | A run stopped by its framework's turn or step limit: `MaxTurnsExceeded` / `MaxTurnsExceededError` (OpenAI Agents SDK, "Max turns (N) exceeded"), `GraphRecursionError` (LangGraph, "Recursion limit of N reached"). The deepest span with the error comes first |
+| `turn_limit` | A run stopped by its framework's turn or step limit: `MaxTurnsExceeded` / `MaxTurnsExceededError` (OpenAI Agents SDK, "Max turns (N) exceeded"), `GraphRecursionError` (LangGraph, "Recursion limit of N reached"); a failed span whose `claude_agent.result_subtype` attribute is `error_max_turns` (a Claude Agent SDK run, as `traceClaudeAgent` / `trace_claude_agent` record it). The deepest span with the error comes first |
 | `malformed_tool_arguments` | Tool-call arguments that should be JSON and are not: a text `arguments` in an `llm` span's output (OpenAI Chat, Responses, GenAI `tool_call` parts), or a `tool` span's text input that starts with `{` or `[`. Empty arguments, free-text tool input and truncated payloads are not flagged |
 
 An input truncated by the SDK without the whole input's `sha256` is

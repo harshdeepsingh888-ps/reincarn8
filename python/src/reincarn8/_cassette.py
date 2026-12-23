@@ -14,6 +14,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ._replay_session import ReplaySetupError
+from ._serialize import http_status
 from ._version import USER_AGENT
 
 CASSETTE_TIMEOUT_SECONDS = 30.0
@@ -91,6 +92,8 @@ def _read_span(raw: Any, index: int, problems: list[str]) -> dict[str, Any] | No
             for key in ("type", "stack"):
                 if isinstance(raw_error.get(key), str):
                     error[key] = raw_error[key]
+            if http_status(raw_error.get("status")) is not None:
+                error["status"] = raw_error["status"]
     if status == "error" and error is None and len(problems) == before:
         problem("error", "must be present when status is error")
     model = _nullable_text(raw.get("model"))

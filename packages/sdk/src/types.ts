@@ -212,7 +212,7 @@ export interface ExportedSpan {
   sequence: number;
   input?: JsonValue;
   output?: JsonValue;
-  error?: { type?: string; message: string; stack?: string };
+  error?: { type?: string; message: string; stack?: string; status?: number };
   model?: string;
   provider?: string;
   inputTokens?: number;

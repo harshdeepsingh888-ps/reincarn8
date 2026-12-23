@@ -206,6 +206,10 @@ span, with `generateText` and `streamText` alike. Both replay from any
 step. Details, and what is not supported, are in
 [docs/AI_SDK.md](docs/AI_SDK.md).
 
+[Mastra](https://mastra.ai) agents record and replay the same way, through
+a wrapped model and `traceToolExecute`, or send their traces over OTLP
+with no code: see [docs/MASTRA.md](docs/MASTRA.md).
+
 ## Open the trace viewer
 
 Build once, then start the server. It serves the viewer and the API on
@@ -655,7 +659,7 @@ it delegates to the right package.
 | `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
 | `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
-| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test |
+| `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent`) |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |
 | `examples/python-weather-agent/` | The weather agent in Python: record, replay from the failed call, and a cassette test |
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
