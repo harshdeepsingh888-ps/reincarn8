@@ -19,6 +19,7 @@ from ._common import (
     SPEED_ATTRIBUTE,
     as_list,
     as_record,
+    patch_copies,
     patch_method,
     read_number,
     read_string,
@@ -349,7 +350,8 @@ ADAPTER = AnthropicAdapter()
 
 def wrap_anthropic(client: Any, reincarn8: Any = None) -> Any:
     """Records messages.create (and beta.messages.create) calls of an Anthropic or AsyncAnthropic
-    client as llm spans. Returns the same client."""
+    client as llm spans. Copies from with_options() and copy() are wrapped too. Returns the same client."""
     patch_method(resource_at(client, ("messages",)), "create", ADAPTER, reincarn8)
     patch_method(resource_at(client, ("beta", "messages")), "create", ADAPTER, reincarn8)
+    patch_copies(client, lambda copy: wrap_anthropic(copy, reincarn8))
     return client

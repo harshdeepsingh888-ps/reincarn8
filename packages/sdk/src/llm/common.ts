@@ -698,6 +698,38 @@ export function resourceAt(root: unknown, path: readonly string[]): object | und
  * Wrapping twice does nothing; a missing method is left alone, and so is
  * one that cannot be replaced (a frozen resource). Never throws.
  */
+/**
+ * Makes client.withOptions() return a wrapped copy too, by `wrap`: a copy
+ * builds its resources afresh, without this instance's traced methods, so a
+ * caller that sends a request through one would otherwise go unrecorded.
+ * Idempotent.
+ */
+export function patchCopies(client: object, wrap: (copy: object) => unknown): void {
+  const original = safeGet(client, "withOptions");
+  if (typeof original !== "function" || safeGet(original, WRAPPED_MARK) === true) {
+    return;
+  }
+  const withOptions = function (this: unknown, ...args: unknown[]): unknown {
+    const copy = (original as (...a: unknown[]) => unknown).apply(this, args);
+    if (copy === null || typeof copy !== "object") {
+      return copy;
+    }
+    try {
+      wrap(copy);
+    } catch {
+      // Leave the copy untraced rather than break it.
+    }
+    return copy;
+  };
+  try {
+    Object.defineProperty(withOptions, WRAPPED_MARK, { value: true });
+    Object.defineProperty(withOptions, "name", { value: original.name, configurable: true });
+    Object.defineProperty(client, "withOptions", { configurable: true, writable: true, enumerable: false, value: withOptions });
+  } catch {
+    // An unexpected client shape: leave its copies untraced rather than break it.
+  }
+}
+
 export function patchMethod(
   resource: object | undefined,
   method: string,

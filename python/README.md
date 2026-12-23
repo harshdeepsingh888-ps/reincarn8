@@ -113,6 +113,9 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create,
 - **What you get back:** sync and async clients both work, streaming included. The objects returned are the
   provider's own, so a stream is still an `openai.Stream`, observed as you iterate it. Closing a stream early
   marks the span `reincarn8.stream.incomplete`.
+- **Copies:** a copy made with `client.with_options(...)` or `client.copy(...)` is wrapped too, with the same
+  `reincarn8`, so a request sent through one is recorded and served. Pydantic AI sends every request through such a
+  copy when its model settings set `max_retries`.
 - **Raw responses:** a call made through `with_raw_response` or `with_streaming_response` is recorded from the value
   its `parse()` returns, so it gets the same span as a plain call; a raw response never parsed sends no span. Served in
   a replay, such a call returns a stand-in whose `parse()` gives the served value, with no request ID and no headers.

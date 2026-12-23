@@ -9,6 +9,7 @@ import {
   CACHE_READ_TOKENS_ATTRIBUTE,
   FINISH_REASONS_ATTRIBUTE,
   isRecord,
+  patchCopies,
   patchMethod,
   readNumber,
   readString,
@@ -450,5 +451,6 @@ export function wrapAnthropic<T extends AnthropicClientLike>(
 ): T {
   patchMethod(resourceAt(client, ["messages"]), "create", anthropicAdapter, options);
   patchMethod(resourceAt(client, ["beta", "messages"]), "create", anthropicAdapter, options);
+  patchCopies(client, (copy) => wrapAnthropic(copy as T, options));
   return client;
 }
