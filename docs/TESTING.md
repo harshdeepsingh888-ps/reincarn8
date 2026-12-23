@@ -87,9 +87,12 @@ With pytest, the `reincarn8_cassette` fixture is a `CassetteRunner`, with
 `path` and `name` (the test's node id). Call it as
 `reincarn8_cassette(fn, **keywords)`, or `await reincarn8_cassette.arun(fn, **keywords)`,
 with `cassette_test`'s keywords. Its cassette path is
-`cassette_path_for(test_file, test_name)`: a `cassettes` directory beside
-the test file, and the test's name with every character other than a
-letter, digit, `_`, `.` or `-` replaced by `_`, plus `.json`.
+`cassette_path_for(test_file, test_name)`, where `test_name` is the test's
+name as pytest gives it (`request.node.name`, with its `[params]`): a
+`cassettes` directory beside the test file, and the name with each run of
+characters other than letters, digits, `_`, `.` and `-` replaced by one `_`,
+leading and trailing `_` removed, plus `.json`. So `test_b[case 1/2]` reads
+`cassettes/test_b_case_1_2.json`, and `[x]` reads `cassettes/x.json`.
 
 ## Check the outcome, not every detail
 
@@ -285,7 +288,7 @@ job summary.
 | `r8.replay({ cassette })` | Without `fromSpanId`, replays the whole run: every divergence has region `before`, and `fromSpanId` and `reachedReplayPoint` are `null`. |
 | `loadCassette(path)` | Reads and validates a cassette file. Throws `ReplaySetupError` `invalid_cassette`. |
 | `saveCassette(path, cassette)` | Writes pretty JSON with LF line endings and a final newline, and creates the directory. |
-| `lineDiff(recorded, replayed, limit = 30)` | The line diff `cassetteTest`'s output mismatch (and `outputEquals`) shows, exported for your own messages: given two arrays of lines, the changed ones, `-` as recorded and `+` as replayed, with one line of context, at most `limit` lines. |
+| `lineDiff(recorded, replayed, limit = 30)` | The line diff `cassetteTest`'s output mismatch (and `outputEquals`) shows, exported for your own messages: given two arrays of lines, the lines only in the first as `-` and those only in the second as `+`, with one line of context, at most `limit` lines. |
 
 This repository marks `*.cassette.json` as `text eol=lf` in
 `.gitattributes`, so a cassette is byte-identical on every OS.
