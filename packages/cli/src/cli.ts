@@ -114,7 +114,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
           FAILED,
         );
       default:
-        throw new CliError(`The server answered ${response.status}${message ? `: ${message}` : ""}`, FAILED);
+        throw new CliError(`The server at ${baseUrl} answered ${response.status}${message ? `: ${message}` : ""}`, FAILED);
     }
   }
   const cassette = readCassette(body);
