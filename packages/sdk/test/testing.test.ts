@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
+import { rerecordHint } from "../src/replay/messages";
 import {
   CassetteTestError,
   cassetteTest,
@@ -251,6 +252,30 @@ describe("cassetteTest", () => {
       "the run threw Error: the city is missing",
       "outcome: the recording failed with Error: the city is unknown, the replay with Error: the city is missing",
     ]);
+  });
+
+  test("the re-record hint ends a changed replay, but not a thrown run or failed expectations", async () => {
+    const hint = "If the change is intended, record the cassette again with REINCARN8_RECORD=all.";
+    assert.equal(rerecordHint(), hint);
+    const file = cassettePath();
+    await recordOnce(file);
+    const at = keyless();
+    const endsWithHint = (error: CassetteTestError) => error.message.endsWith(`\n${hint}`);
+    // Another output.
+    assert.ok(endsWithHint(await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { suffix: "!" }).run }))));
+    // A divergence.
+    const diverged = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { prompt: "plan: the weather in Rome?" }).run }),
+    );
+    assert.ok(endsWithHint(diverged));
+    // The run threw.
+    const threw = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true }).run }));
+    assert.doesNotMatch(threw.message, /REINCARN8_RECORD/);
+    // Only an expect check failed.
+    const expected = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, expect: [outputMatches(/snow/)] }),
+    );
+    assert.doesNotMatch(expected.message, /REINCARN8_RECORD/);
   });
 
   test("a divergence the replay raised is not reported as the run throwing", async () => {
