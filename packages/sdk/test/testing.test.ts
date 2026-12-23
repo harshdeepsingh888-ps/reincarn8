@@ -42,6 +42,8 @@ interface Change {
   suffix?: string;
   /** Throws after its calls, instead of answering. */
   fail?: boolean;
+  /** The message it throws with, when it fails. Default: "boom". */
+  failWith?: string;
 }
 
 /** The agent: plans, looks up the weather, answers. `ran` counts real calls. */
@@ -67,7 +69,7 @@ function weatherAgent(at: Reincarn8, change: Change = {}) {
       const weather = change.skipTool === true ? "sunny" : await getWeather("Paris");
       const answer = await chat(`answer: ${weather}`);
       if (change.fail === true) {
-        throw new Error("boom");
+        throw new Error(change.failWith ?? "boom");
       }
       return `${answer}${change.suffix ?? ""}`;
     });
@@ -213,6 +215,42 @@ describe("cassetteTest", () => {
       "outcome: the recording succeeded, the replay failed with Error: boom",
     ]);
     assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("the recording failed and the replay succeeded: an outcome line, with no error of the run's", async () => {
+    const file = cassettePath();
+    const recorder = keyless();
+    await assert.rejects(
+      cassetteTest({ reincarn8: recorder, cassette: file, run: weatherAgent(recorder, { fail: true }).run, record: "all" }),
+      /boom/,
+    );
+    const at = keyless();
+    const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run }));
+    assert.deepEqual(error.failures, ["outcome: the recording failed with Error: boom, the replay succeeded"]);
+    assert.equal(error.cause, undefined);
+    assert.match(error.message, /REINCARN8_RECORD=all/);
+  });
+
+  test("another error message than recorded is an outcome line too", async () => {
+    const file = cassettePath();
+    const recorder = keyless();
+    await assert.rejects(
+      cassetteTest({
+        reincarn8: recorder,
+        cassette: file,
+        run: weatherAgent(recorder, { fail: true, failWith: "the city is unknown" }).run,
+        record: "all",
+      }),
+      /unknown/,
+    );
+    const at = keyless();
+    const error = await failure(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true, failWith: "the city is missing" }).run }),
+    );
+    assert.deepEqual(error.failures, [
+      "the run threw Error: the city is missing",
+      "outcome: the recording failed with Error: the city is unknown, the replay with Error: the city is missing",
+    ]);
   });
 
   test("a divergence the replay raised is not reported as the run throwing", async () => {
