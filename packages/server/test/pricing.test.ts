@@ -278,6 +278,14 @@ test("lookup: the Gemini API and Vertex AI are priced apart; a shared id needs t
   assert.equal(index.find("vertex_ai", "gemini-3.1-pro-preview")?.source, OFFICIAL_SOURCES.vertex_ai);
   assert.equal(index.find(normalizeProvider("gcp.vertex_ai"), "gemini-2.5-pro")?.model, "gemini-2.5-pro");
   assert.equal(index.find(null, "gemini-3.1-pro-preview"), null);
+  // On the Gemini API page only: found without a provider too, and flat above 200K tokens.
+  const flash = entry(null, "gemini-3-flash-preview");
+  assert.equal(flash.provider, "gemini");
+  assert.equal(flash.longContext, undefined);
+  // 300,000 × $0.50 + 1,000 × $3 + 100,000 read × $0.05.
+  assert.equal(computeCost(flash, usage(400_000, 1000, 100_000)), 0.158);
+  // 1M × $0.10 + 1M × $0.40.
+  assert.equal(computeCost(entry("gemini", "gemini-2.5-flash-lite"), usage(1_000_000, 1_000_000)), 0.5);
 });
 
 test("tiers: above a threshold the page has no prices for, no estimate", () => {

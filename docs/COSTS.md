@@ -205,9 +205,12 @@ prices were read from the pages on 2026-12-23. Notes:
 - Vertex AI: the prices are the global endpoint's. The page lists
   regional endpoints for Gemini 3 and later at about 1.1x, which a span
   does not tell apart.
-- Gemini 4 models have implicit caching only. The page says cache writes
-  on them cost 1.25x the input price from 2027-01-12; Gemini reports no
-  cache-write tokens, so none are priced.
+- Gemini 4 models have implicit caching only. Upcoming: the page says
+  cache writes on them cost 1.25x the input price from 2027-01-12. It is
+  not in effect yet, so there is no cache-write price (and Gemini reports
+  no cache-write tokens).
+- On the Gemini API only, Gemini 3 Flash Preview and Gemini 2.5
+  Flash-Lite have a flat price, with no long-context tier.
 - No Flex, Priority or Batch tiers yet: Reincarn8 does not record a
   Gemini call's service tier.
 
@@ -217,9 +220,10 @@ Left out for Google:
   3.8 Flash models: their prices are introductory "through December 31,
   2026", with higher prices from 2027-01-01;
 - Gemini 3 Flash Preview: the Vertex AI page has no standard output price;
-- models whose prices could not be read from the page itself: Gemini 2.5
-  Pro and 2.5 Flash on the Gemini API, Gemini 2.0 Flash and Flash-Lite,
-  and Gemini 2.5 Flash-Lite and 3 Flash Preview on the Gemini API;
+- Gemini 2.5 Pro and 2.5 Flash on the Gemini API, whose page has no
+  section for them (only for their image, speech and audio variants);
+- Gemini 2.0 Flash and Flash-Lite, whose prices could not be read from
+  the page itself;
 - image, video, audio, Live, speech, transcription and embedding models.
 
 Claude Opus 4, Opus 4.1 and Sonnet 4 are retired on the Claude API but
