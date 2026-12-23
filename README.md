@@ -374,9 +374,12 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
    trace. You get two things, for TypeScript and Python:
    - the command that pulls the trace into your repository as a cassette;
    - a test file that replays it offline.
-3. **Point the test at your agent and commit both.** The test checks the
-   outcome: it uses `outputMatches` and `toolCalled` (`output_matches`
-   and `tool_called` in Python), not the exact output. In CI, the action
+3. **Point the test at your agent and commit both.** The test checks
+   which tools ran (`toolCalled`, `tool_called` in Python). When the run
+   returned text, it also checks that text's first line (`outputMatches`,
+   `output_matches`). Otherwise the TypeScript test compares the run's
+   recorded output with the replay's (`compareOutput: true`), and you add
+   your own check of what it returns with `satisfies`. In CI, the action
    above runs it.
 
 Traces sent over OTLP have no sequence numbers, so they can't be replayed:

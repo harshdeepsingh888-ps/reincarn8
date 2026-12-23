@@ -45,6 +45,27 @@ def test_the_generated_pytest_file_is_valid_python() -> None:
     assert calls["output_matches"] == ["It's \"7°C\" ${not} `code`\\"]
     assert sorted(calls["tool_called"]) == sorted(['get "weather"', "send`email`"])
 
+    # It makes a Reincarn8 that sends nothing and passes it on: cassette_test needs one.
+    assert any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "reincarn8"
+        and [alias.name for alias in node.names] == ["Reincarn8"]
+        for node in tree.body
+    )
+    made = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "Reincarn8"
+    ]
+    assert [ast.unparse(node) for node in made] == ["Reincarn8(enabled=False)"]
+    fixture_calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "reincarn8_cassette"
+    ]
+    assert len(fixture_calls) == 1
+    assert {kw.arg: ast.unparse(kw.value) for kw in fixture_calls[0].keywords}["reincarn8"] == "r8"
+
 
 def test_the_generated_replay_code_is_valid_python() -> None:
     """The failed-run panel's Python replay code: r8.replay(fn, source_trace_id=, from_span_id=), as python/README."""
