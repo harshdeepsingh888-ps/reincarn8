@@ -16,8 +16,9 @@ FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "repla
 CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
 
 def _difference(found: messages.Difference | None) -> list[Any] | None:
-    """A Difference as the fixture writes it: [path, recorded, replayed, more], or null when the values are equal."""
-    return None if found is None else [found.path, found.recorded, found.replayed, found.more]
+    """A Difference as the fixture writes it: [path, recorded, replayed, more, start], or null when the values are
+    equal."""
+    return None if found is None else [found.path, found.recorded, found.replayed, found.more, found.start]
 
 
 #: The fixture's message names, which the TypeScript suite maps to the same functions.
@@ -35,6 +36,7 @@ BUILDERS: dict[str, Callable[..., str]] = {
     "difference_text": messages.difference_text,
     "call_label": messages.call_label,
     "stopped_line": messages.stopped_line,
+    "blocked_tool": messages.blocked_tool_message,
     "not_run": messages.not_run_message,
     "missing_call": messages.missing_call_message,
     "replay_point_not_reached": messages.point_not_reached_message,

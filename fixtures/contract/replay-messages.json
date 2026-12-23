@@ -429,7 +429,8 @@
         "messages[0].content",
         "\"You are a helper\"",
         "\"You are a careful helper\"",
-        0
+        0,
+        null
       ]
     },
     {
@@ -448,7 +449,8 @@
         "temperature",
         "(absent)",
         "0.2",
-        0
+        0,
+        null
       ]
     },
     {
@@ -469,7 +471,8 @@
         "tools",
         "[\"x\"]",
         "(absent)",
-        0
+        0,
+        null
       ]
     },
     {
@@ -489,7 +492,8 @@
         "input",
         "\"text\"",
         "{\"text\":\"text\"}",
-        0
+        0,
+        null
       ]
     },
     {
@@ -505,7 +509,8 @@
         "",
         "\"a\"",
         "[\"a\"]",
-        0
+        0,
+        null
       ]
     },
     {
@@ -527,7 +532,8 @@
         "[1]",
         "2",
         "3",
-        2
+        2,
+        null
       ]
     },
     {
@@ -547,7 +553,8 @@
         "[\"😀\"]",
         "1",
         "2",
-        1
+        1,
+        null
       ]
     },
     {
@@ -571,7 +578,8 @@
         "[\"a b\"].$ok",
         "1",
         "2",
-        1
+        1,
+        null
       ]
     },
     {
@@ -601,7 +609,8 @@
         "[1][0].content",
         "\"Be brief.\"",
         "\"Be very brief.\"",
-        0
+        0,
+        null
       ]
     },
     {
@@ -619,7 +628,8 @@
         "n",
         "1e+21",
         "1.5e-7",
-        0
+        0,
+        null
       ]
     },
     {
@@ -637,7 +647,8 @@
         "s",
         "\"half\\ud800\"",
         "\"half\"",
-        0
+        0,
+        null
       ]
     },
     {
@@ -655,7 +666,102 @@
         "t",
         "\"yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy…",
         "\"z\"",
-        0
+        0,
+        null
+      ]
+    },
+    {
+      "name": "first_difference: strings that first differ at code point 59 are shown from the start",
+      "message": "first_difference",
+      "args": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaYbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "expected": [
+        "",
+        "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…",
+        "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaYbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb…",
+        0,
+        null
+      ]
+    },
+    {
+      "name": "first_difference: strings that first differ at code point 60 are shown from 20 before it",
+      "message": "first_difference",
+      "args": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaYbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ],
+      "expected": [
+        "",
+        "…\"aaaaaaaaaaaaaaaaaaaaXbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"",
+        "…\"aaaaaaaaaaaaaaaaaaaaYbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"",
+        0,
+        41
+      ]
+    },
+    {
+      "name": "first_difference: a long prompt edited late",
+      "message": "first_difference",
+      "args": [
+        {
+          "content": "You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. Always be brief."
+        },
+        {
+          "content": "You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. You are a helper. Never be brief."
+        }
+      ],
+      "expected": [
+        "content",
+        "…\". You are a helper. Always be brief.\"",
+        "…\". You are a helper. Never be brief.\"",
+        0,
+        521
+      ]
+    },
+    {
+      "name": "first_difference: an emoji just before the window, and one inside it",
+      "message": "first_difference",
+      "args": [
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀ccccc😀ddddddddddddddXeeeeeeeeee",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀ccccc😀ddddddddddddddYeeeeeeeeee"
+      ],
+      "expected": [
+        "",
+        "…\"ccccc😀ddddddddddddddXeeeeeeeeee\"",
+        "…\"ccccc😀ddddddddddddddYeeeeeeeeee\"",
+        0,
+        81
+      ]
+    },
+    {
+      "name": "first_difference: one string a prefix of the other",
+      "message": "first_difference",
+      "args": [
+        "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp",
+        "pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp and more"
+      ],
+      "expected": [
+        "",
+        "…\"pppppppppppppppppppp\"",
+        "…\"pppppppppppppppppppp and more\"",
+        0,
+        81
+      ]
+    },
+    {
+      "name": "first_difference: a lone surrogate in the window",
+      "message": "first_difference",
+      "args": [
+        "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\ud800qqqqqqqqqX",
+        "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq\ud800qqqqqqqqqY"
+      ],
+      "expected": [
+        "",
+        "…\"qqqqqqqqqq\\ud800qqqqqqqqqX\"",
+        "…\"qqqqqqqqqq\\ud800qqqqqqqqqY\"",
+        0,
+        51
       ]
     },
     {
@@ -759,7 +865,8 @@
           "[1][0].content",
           "\"You are a helper\"",
           "\"You are a careful helper\"",
-          2
+          2,
+          null
         ]
       ],
       "expected": "The 3rd llm \"chat.completions.create\" call (step 5 of 200, recorded span ad5d47209986c30c) has another input than the recording: at [1][0].content, recorded \"You are a helper\" vs now \"You are a careful helper\" (+2 more differences)"
@@ -778,7 +885,8 @@
           "temperature",
           "(absent)",
           "0.2",
-          1
+          1,
+          null
         ]
       ],
       "expected": "The 2nd llm \"chat\" call (step 4 of 6, recorded span a964000000000001) has another input than the recording: at temperature, recorded (absent) vs now 0.2 (+1 more difference)"
@@ -797,7 +905,8 @@
           "city",
           "\"Oslo\"",
           "\"Paris\"",
-          0
+          0,
+          null
         ]
       ],
       "expected": "The tool \"get_weather\" call (step 2 of 3, recorded span a964000000000002) has another input than the recording: at city, recorded \"Oslo\" vs now \"Paris\""
@@ -816,7 +925,8 @@
           "",
           "\"a\"",
           "[\"a\"]",
-          0
+          0,
+          null
         ]
       ],
       "expected": "The tool \"plain\" call (step 1 of 1, recorded span a964000000000003) has another input than the recording: at the top level, recorded \"a\" vs now [\"a\"]"
@@ -849,10 +959,78 @@
           "goal",
           "\"a\"",
           "\"b\"",
-          0
+          0,
+          null
         ]
       ],
       "expected": "The function \"plan\" call (recorded span a964000000000005) has another input than the recording: at goal, recorded \"a\" vs now \"b\""
+    },
+    {
+      "name": "input_mismatch: a long string shown from where it differs",
+      "message": "input_mismatch",
+      "args": [
+        "llm",
+        "chat",
+        "a964000000000006",
+        1,
+        1,
+        4,
+        [
+          "[0][0].content",
+          "…\"Be brief. Always say so.\"",
+          "…\"Be brief. Never say so.\"",
+          0,
+          481
+        ]
+      ],
+      "expected": "The llm \"chat\" call (step 1 of 4, recorded span a964000000000006) has another input than the recording: at [0][0].content (from character 481), recorded …\"Be brief. Always say so.\" vs now …\"Be brief. Never say so.\""
+    },
+    {
+      "name": "input_mismatch: a long top-level string shown from where it differs",
+      "message": "input_mismatch",
+      "args": [
+        "tool",
+        "echo",
+        "a964000000000007",
+        1,
+        2,
+        2,
+        [
+          "",
+          "…\"tail one\"",
+          "…\"tail two\"",
+          0,
+          61
+        ]
+      ],
+      "expected": "The tool \"echo\" call (step 2 of 2, recorded span a964000000000007) has another input than the recording: at the top level (from character 61), recorded …\"tail one\" vs now …\"tail two\""
+    },
+    {
+      "name": "blocked_tool: Python's option",
+      "message": "blocked_tool",
+      "args": [
+        "lookup",
+        "live_tools"
+      ],
+      "expected": "The tool \"lookup\" would run live with a new input; add \"lookup\" to live_tools to allow it"
+    },
+    {
+      "name": "blocked_tool: TypeScript's option",
+      "message": "blocked_tool",
+      "args": [
+        "lookup",
+        "liveTools"
+      ],
+      "expected": "The tool \"lookup\" would run live with a new input; add \"lookup\" to liveTools to allow it"
+    },
+    {
+      "name": "blocked_tool: a name quoted as JSON",
+      "message": "blocked_tool",
+      "args": [
+        "get \"weather\"",
+        "live_tools"
+      ],
+      "expected": "The tool \"get \\\"weather\\\"\" would run live with a new input; add \"get \\\"weather\\\"\" to live_tools to allow it"
     },
     {
       "name": "stopped_line: plural",

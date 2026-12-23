@@ -26,6 +26,7 @@ from ._attributes import (
 from ._json import canonical_sha256
 from ._replay_messages import (
     Difference,
+    blocked_tool_message,
     describe_span,
     first_difference,
     input_mismatch_message,
@@ -209,7 +210,7 @@ class ReplayBlockedError(Exception):
     live_tools: running it could repeat a side effect the recording already made."""
 
     def __init__(self, tool_name: str) -> None:
-        super().__init__(f"tool {tool_name} would run live with new input; add it to live_tools to allow")
+        super().__init__(blocked_tool_message(tool_name, "live_tools"))
         self.tool_name = tool_name
 
 

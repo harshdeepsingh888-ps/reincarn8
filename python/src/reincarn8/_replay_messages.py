@@ -14,6 +14,10 @@ from ._json import canonical_json
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 #: How many code points of each value an input_mismatch shows.
 MAX_DIFFERENCE_TEXT = 120
+#: Two strings that first differ at this code point or later are shown from a little before it, not from the start.
+STRING_WINDOW_AFTER = 60
+#: How many equal code points such a window shows before the first difference.
+STRING_WINDOW_LEAD = 20
 _IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 _ABSENT: Any = object()
 
@@ -53,12 +57,15 @@ def unexpected_call_message(kind: str, name: str, parent: str) -> str:
 class Difference:
     """Where two inputs first differ: the JSON path ("" for the whole value) and each side's canonical JSON, cut
     to MAX_DIFFERENCE_TEXT code points ("(absent)" where one side has no such key or element), and how many more
-    differences the same walk found."""
+    differences the same walk found. Two strings that first differ at code point STRING_WINDOW_AFTER or later are
+    shown from STRING_WINDOW_LEAD code points before it: `start` is that first shown character, counted in code
+    points from 1, and each side starts with "\u2026" outside its quote. None when shown from the start."""
 
     path: str
     recorded: str
     replayed: str
     more: int
+    start: int | None = None
 
 
 def difference_text(value: Any) -> str:
@@ -111,6 +118,18 @@ def first_difference(recorded: Any, replayed: Any) -> Difference | None:
     if not found:
         return None
     path, left, right = found[0]
+    if isinstance(left, str) and isinstance(right, str):
+        shorter = min(len(left), len(right))
+        index = next((i for i in range(shorter) if left[i] != right[i]), shorter)
+        if index >= STRING_WINDOW_AFTER:
+            begin = index - STRING_WINDOW_LEAD
+            return Difference(
+                path,
+                "\u2026" + difference_text(left[begin:]),
+                "\u2026" + difference_text(right[begin:]),
+                count - 1,
+                begin + 1,
+            )
 
     def side(value: Any) -> str:
         return "(absent)" if value is _ABSENT else difference_text(value)
@@ -138,8 +157,16 @@ def input_mismatch_message(
     if difference is None:
         return text
     at = f"at {difference.path}" if difference.path else "at the top level"
+    if difference.start is not None:
+        at += f" (from character {difference.start})"
     more = f" (+{difference.more} more difference{'' if difference.more == 1 else 's'})" if difference.more else ""
     return f"{text}: {at}, recorded {difference.recorded} vs now {difference.replayed}{more}"
+
+
+def blocked_tool_message(name: str, option: str) -> str:
+    """A tool call a replay refused to run: it would run live with a new input, and the tool is not in the option
+    that allows it (live_tools in Python, liveTools in TypeScript)."""
+    return f"The tool {quoted(name)} would run live with a new input; add {quoted(name)} to {option} to allow it"
 
 
 def stopped_line(count: int, first: str, last: str) -> str:
