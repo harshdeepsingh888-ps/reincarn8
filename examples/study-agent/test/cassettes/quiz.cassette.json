@@ -1,25 +1,25 @@
 {
   "format": "reincarn8.cassette",
   "version": 1,
-  "exportedAt": "2026-12-13T15:24:41.058Z",
+  "exportedAt": "2026-12-23T16:44:59.354Z",
   "trace": {
-    "traceId": "79d7e318e60f3d2fac104d4a6a2f4a5c",
+    "traceId": "eb99809511e122aed29d435b40fac302",
     "name": "study-agent",
     "status": "ok",
-    "startedAt": "2026-12-13T15:24:40.897Z",
-    "endedAt": "2026-12-13T15:24:41.055Z",
-    "durationMs": 158,
+    "startedAt": "2026-12-23T16:44:59.069Z",
+    "endedAt": "2026-12-23T16:44:59.350Z",
+    "durationMs": 281,
     "spanCount": 8
   },
   "spans": [
     {
-      "spanId": "30f39ca36642dac1",
+      "spanId": "fd2055513a22f207",
       "parentSpanId": null,
       "name": "study-agent",
       "kind": "agent",
       "sequence": 0,
-      "startTime": "2026-12-13T15:24:40.897Z",
-      "endTime": "2026-12-13T15:24:41.055Z",
+      "startTime": "2026-12-23T16:44:59.069Z",
+      "endTime": "2026-12-23T16:44:59.350Z",
       "status": "ok",
       "attributes": {
         "reincarn8.output.source": "set_output"
@@ -39,15 +39,17 @@
       }
     },
     {
-      "spanId": "8299867ccdde62ac",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "0243f85c1b6ed183",
+      "parentSpanId": "fd2055513a22f207",
       "name": "chat llama3.1",
       "kind": "llm",
       "sequence": 1,
-      "startTime": "2026-12-13T15:24:40.973Z",
-      "endTime": "2026-12-13T15:24:40.980Z",
+      "startTime": "2026-12-23T16:44:59.187Z",
+      "endTime": "2026-12-23T16:44:59.196Z",
       "status": "ok",
       "attributes": {
+        "gen_ai.usage.cache_read.input_tokens": 0,
+        "gen_ai.usage.cache_creation.input_tokens": 0,
         "reincarn8.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
@@ -180,13 +182,13 @@
       ]
     },
     {
-      "spanId": "c1145f9c4a51991f",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "e3abced1f3dc9d2b",
+      "parentSpanId": "fd2055513a22f207",
       "name": "search_notes",
       "kind": "tool",
       "sequence": 2,
-      "startTime": "2026-12-13T15:24:40.991Z",
-      "endTime": "2026-12-13T15:24:41.025Z",
+      "startTime": "2026-12-23T16:44:59.209Z",
+      "endTime": "2026-12-23T16:44:59.245Z",
       "status": "ok",
       "attributes": {},
       "model": null,
@@ -213,15 +215,17 @@
       ]
     },
     {
-      "spanId": "6d9c5a65135c01ca",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "e0b1cece541d059b",
+      "parentSpanId": "fd2055513a22f207",
       "name": "chat llama3.1",
       "kind": "llm",
       "sequence": 3,
-      "startTime": "2026-12-13T15:24:41.033Z",
-      "endTime": "2026-12-13T15:24:41.034Z",
+      "startTime": "2026-12-23T16:44:59.254Z",
+      "endTime": "2026-12-23T16:44:59.256Z",
       "status": "ok",
       "attributes": {
+        "gen_ai.usage.cache_read.input_tokens": 0,
+        "gen_ai.usage.cache_creation.input_tokens": 0,
         "reincarn8.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
@@ -392,13 +396,13 @@
       ]
     },
     {
-      "spanId": "d10845e34fbb7414",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "32b352ffe4f19d08",
+      "parentSpanId": "fd2055513a22f207",
       "name": "read_note",
       "kind": "tool",
       "sequence": 4,
-      "startTime": "2026-12-13T15:24:41.036Z",
-      "endTime": "2026-12-13T15:24:41.037Z",
+      "startTime": "2026-12-23T16:44:59.259Z",
+      "endTime": "2026-12-23T16:44:59.262Z",
       "status": "ok",
       "attributes": {},
       "model": null,
@@ -414,15 +418,17 @@
       "output": "# OS: Deadlock\n\nA deadlock is a set of processes in which each one waits for a resource\nheld by another in the set, so none of them can ever continue.\n\n## The four Coffman conditions\n\nA deadlock can happen only when all four hold at once:\n\n1. **Mutual exclusion**: at least one resource can be held by only one\n   process at a time (a printer, a write lock).\n2. **Hold and wait**: a process holds one resource while it waits for\n   another.\n3. **No preemption**: a resource is released only by the process holding\n   it; the OS cannot take it away.\n4. **Circular wait**: there is a cycle P1 -> P2 -> ... -> Pn -> P1 in which\n   each process waits for a resource the next one holds.\n\nBreak any one condition and deadlock becomes impossible.\n\n## Handling deadlock\n\n- **Prevention**: design so one condition can never hold. Example: number\n  every resource and always acquire in increasing order, which rules out\n  circular wait.\n- **Avoidance**: grant a request only if the system stays in a safe state\n  (the Banker's algorithm checks this using each process's maximum need).\n- **Detection and recovery**: let deadlocks happen, find cycles in the\n  wait-for graph, then kill a process or roll one back.\n- **Ignore it** (the \"ostrich algorithm\"): what most desktop OSes do for\n  rare cases, leaving it to the user to restart.\n\n## Exam traps\n\n- Deadlock is not starvation: a starving process could run, but is always\n  passed over; deadlocked processes cannot run at all.\n- A cycle in a resource-allocation graph means deadlock only when every\n  resource has a single instance.\n"
     },
     {
-      "spanId": "64bdc1ceda6214bd",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "504e70df8f423377",
+      "parentSpanId": "fd2055513a22f207",
       "name": "chat llama3.1",
       "kind": "llm",
       "sequence": 5,
-      "startTime": "2026-12-13T15:24:41.040Z",
-      "endTime": "2026-12-13T15:24:41.041Z",
+      "startTime": "2026-12-23T16:44:59.268Z",
+      "endTime": "2026-12-23T16:44:59.269Z",
       "status": "ok",
       "attributes": {
+        "gen_ai.usage.cache_read.input_tokens": 0,
+        "gen_ai.usage.cache_creation.input_tokens": 0,
         "reincarn8.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
@@ -620,13 +626,13 @@
       ]
     },
     {
-      "spanId": "cf95c6b4f57af45b",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "1fc52cba4c895e11",
+      "parentSpanId": "fd2055513a22f207",
       "name": "save_flashcards",
       "kind": "tool",
       "sequence": 6,
-      "startTime": "2026-12-13T15:24:41.043Z",
-      "endTime": "2026-12-13T15:24:41.047Z",
+      "startTime": "2026-12-23T16:44:59.271Z",
+      "endTime": "2026-12-23T16:44:59.332Z",
       "status": "ok",
       "attributes": {},
       "model": null,
@@ -659,15 +665,17 @@
       }
     },
     {
-      "spanId": "427f1fc52241d654",
-      "parentSpanId": "30f39ca36642dac1",
+      "spanId": "c23f7343297a5974",
+      "parentSpanId": "fd2055513a22f207",
       "name": "chat llama3.1",
       "kind": "llm",
       "sequence": 7,
-      "startTime": "2026-12-13T15:24:41.050Z",
-      "endTime": "2026-12-13T15:24:41.051Z",
+      "startTime": "2026-12-23T16:44:59.337Z",
+      "endTime": "2026-12-23T16:44:59.339Z",
       "status": "ok",
       "attributes": {
+        "gen_ai.usage.cache_read.input_tokens": 0,
+        "gen_ai.usage.cache_creation.input_tokens": 0,
         "reincarn8.ai_sdk.usage": {
           "inputTokens": {
             "total": 120,
