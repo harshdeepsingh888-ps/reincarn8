@@ -429,6 +429,11 @@ with its function tool traced.
 by `wrap_openai` or `wrap_anthropic` and `agno_tool_hook()` in their `tool_hooks`: see
 [docs/AGNO.md](docs/AGNO.md).
 
+Pydantic AI agents record and replay with a wrapped client passed to their provider
+(`AnthropicProvider(anthropic_client=...)`, `OpenAIProvider(openai_client=...)`) and
+`trace_pydantic_ai_tools()` in their `capabilities`, or export Pydantic AI's own traces over OTLP: see
+[docs/PYDANTIC_AI.md](docs/PYDANTIC_AI.md).
+
 Each example's README gives the commands for PowerShell and bash.
 
 ## Self-hosting
