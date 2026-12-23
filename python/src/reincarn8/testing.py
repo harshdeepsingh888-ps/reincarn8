@@ -291,6 +291,7 @@ def _should_record(path: Path, mode: str) -> bool:
 
 
 def _write_cassette(path: Path, result: RecordResult) -> None:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     if result.cassette is None:
         raise AssertionError("the function started no trace, so there is nothing to record")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -298,6 +299,7 @@ def _write_cassette(path: Path, result: RecordResult) -> None:
 
 
 def _load_cassette(path: Path) -> dict[str, Any]:
+    __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     if not path.exists():
         raise AssertionError(
             f"no cassette at {path}: record it with REINCARN8_RECORD=missing (or all)"

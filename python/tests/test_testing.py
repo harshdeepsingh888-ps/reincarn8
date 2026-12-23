@@ -575,20 +575,31 @@ def test_a_failing_cassette_test_shows_the_test_and_the_message_not_the_sdk_fram
     pytester.makepyfile(agents=AGENT_MODULE)
     pytester.makepyfile(
         test_weather=(
-            "import os\n\nfrom agents import agent, r8\n\n\ndef test_weather(reincarn8_cassette):\n"
-            "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n"
+            "import os\n\nimport pytest\n\nfrom agents import agent, r8\n"
+            "from reincarn8.testing import output_equals\n\n\n"
+            "def test_weather(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent(os.environ.get('LABEL', 'rain')), reincarn8=r8)\n\n\n"
+            "@pytest.mark.asyncio\nasync def test_weather_async(reincarn8_cassette):\n"
+            "    async def run():\n        return agent(os.environ.get('LABEL', 'rain'))()\n"
+            "    await reincarn8_cassette.arun(run, reincarn8=r8)\n\n\n"
+            "def test_expect(reincarn8_cassette):\n"
+            "    reincarn8_cassette(agent('rain'), reincarn8=r8, expect=[output_equals('snow')])\n\n\n"
+            "def test_never_recorded(reincarn8_cassette):\n"
+            "    if os.environ.get('LABEL'):\n        reincarn8_cassette(agent('rain'), reincarn8=r8)\n"
         )
     )
     monkeypatch.setenv("REINCARN8_RECORD", "missing")
-    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=1)
+    pytester.runpytest_inprocess("-p", "no:cacheprovider").assert_outcomes(passed=3, failed=1)
     monkeypatch.setenv("REINCARN8_RECORD", "none")
     monkeypatch.setenv("LABEL", "sun")
     for style in ("long", "short"):
         result = pytester.runpytest_inprocess("-p", "no:cacheprovider", f"--tb={style}")
-        result.assert_outcomes(failed=1)
+        result.assert_outcomes(failed=4)
         output = result.stdout.str()
-        assert "CassetteMismatch: the replay did not follow the cassette" in output
-        assert "reincarn8_cassette(agent(" in output  # the test's own line
+        assert output.count("CassetteMismatch: the replay did not follow the cassette") == 2
+        assert "no cassette at " in output  # test_never_recorded
+        assert "does not meet its expectations" in output  # test_expect's outcome check
+        assert "reincarn8_cassette(agent(" in output and "await reincarn8_cassette.arun(run" in output
         assert "testing.py" not in output, output
 
 
