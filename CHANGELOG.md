@@ -337,6 +337,7 @@ If you ran it before the rename:
 - `npm run claude-agent -w examples/basic-agent`: a recorded Claude Agent SDK run (the CLI's JSON, in `src/claude-agent-run.json`) streamed through `traceClaudeAgent` to the server, so a Claude Agent SDK trace can be viewed with no CLI, no SDK install and no Claude API key: a plan, a `Read`, a subagent whose `Grep` fails, and the answer. (#63)
 - `docs/INTEGRATIONS.md`: one table of every integration in both languages (how it connects, whether it records and replays or is inspect-only, its main limit, its guide and the versions checked), with "Which should I use?" and "Not supported yet". The README's per-framework paragraphs are shortened to a link to it. (#94)
 - `actions/replay-tests/README.md`: the action's inputs, complete TypeScript and Python workflows that install the SDK from the repository (it is not published yet), and what the job summary shows. `examples/basic-agent/README.md`: its files, and `start` (`npm run example`), `replay`, `test:replay` and `record`, with their output. (#109)
+- How to price Google ADK's LiteLLM calls, which ADK labels `gcp.gemini` whatever the model: a prices file row under `gemini` (ADK.md, with a test of the recipe). (#129)
 
 #### Changed
 
