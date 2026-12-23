@@ -309,8 +309,14 @@ def test_a_handoff_runs_in_a_replay_and_is_not_traced() -> None:
     orchestrations = pytest.importorskip("agent_framework_orchestrations")
     r8, _ = make_trace()
     tools = trace_agent_framework_tools([get_weather], reincarn8=r8)
+    # With require_per_service_call_history_persistence, Agent Framework settles the handoff's short-circuited tool
+    # result with the service: a non-streamed request with tool_choice="none", whose reply must be plain text with an
+    # ID (its conversation_id). Then the forecaster runs.
+    settlement = response_object("Handing you to the forecaster.")
+    settlement["id"] = "resp_settlement"
     live = responses_mock(False, [
         responses_tool_call("handoff_to_forecaster", {}, "call_h"),
+        settlement,
         responses_tool_call("get_weather", {"city": "Oslo"}, "call_w"),
         responses_answer(),
     ])
@@ -340,13 +346,19 @@ def test_a_handoff_runs_in_a_replay_and_is_not_traced() -> None:
 
     recorded = r8.record(ask_workflow(live))
     assert recorded.outcome.ok, recorded.outcome.error
-    assert RAN == ["Oslo"] and len(live.requests) == 3
+    assert RAN == ["Oslo"] and len(live.requests) == 4
+    assert live.requests[1]["body"].get("tool_choice") == "none"
     assert [span["name"] for span in tool_spans(recorded.cassette)] == ["get_weather"]
+    llm_spans = [span for span in recorded.cassette["spans"] if span["kind"] == "llm"]
+    assert len(llm_spans) == 4
+    # The settlement is an llm span like any other, its tool_choice in the recorded input.
+    assert sum('"tool_choice": "none"' in json.dumps(span["input"]) for span in llm_spans) == 1
 
     offline = MockLlm("openai")
     RAN.clear()
     replay = r8.replay(ask_workflow(offline), cassette=recorded.cassette)
     assert offline.requests == [] and RAN == [] and replay.divergences == []
+    assert replay.calls["cached"] == 5  # the four model calls, the settlement among them, and the tool
 
 
 def test_agent_framework_s_own_telemetry_leaves_the_run_and_its_spans_as_they_are(
