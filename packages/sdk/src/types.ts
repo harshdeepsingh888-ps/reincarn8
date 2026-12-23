@@ -119,8 +119,15 @@ export interface Reincarn8Options {
   captureContent?: boolean;
   /** Largest serialized input, output or attributes per span, in UTF-8 bytes. Default 1 MiB. */
   maxPayloadBytes?: number;
-  /** Spans waiting to be sent; beyond this, new spans are dropped and counted. Default 10,000. */
+  /** Spans waiting to be sent; beyond this, the oldest are dropped and counted. Default 10,000. */
   maxQueueSize?: number;
+  /**
+   * UTF-8 bytes of span JSON waiting to be sent; beyond this, the oldest
+   * spans are dropped and counted, and the newest is always kept. Each
+   * input, output and attributes may be up to maxPayloadBytes, so a count
+   * alone does not bound the memory. Default 64 MiB.
+   */
+  maxQueueBytes?: number;
   /** Spans per request, at most 1000 (the server's limit). Default 200. */
   maxBatchSize?: number;
   /** Uncompressed request body size; larger batches are split. Default 4 MiB. */
@@ -165,10 +172,22 @@ export interface Reincarn8 {
    * returns, synchronously if fn is synchronous.
    */
   wrap<A extends unknown[], R>(fn: (...args: A) => R, options?: WrapOptions): (...args: A) => R;
-  /** Sends every span ended so far. Never rejects. */
-  flush(): Promise<void>;
-  /** Flushes, then stops: later spans run but are not recorded. Never rejects. */
-  shutdown(): Promise<void>;
+  /**
+   * Sends every span ended so far. Resolves to true once they are all sent
+   * or dropped, or to false if `timeoutMs` passed first; sending then goes
+   * on in the background. Without a timeout it waits until they are sent or
+   * given up on: against a server that cannot be reached, one batch's
+   * retries plus one request (about 33 + 10 s), after which the rest is
+   * dropped.
+   * Never rejects.
+   */
+  flush(timeoutMs?: number): Promise<boolean>;
+  /**
+   * Flushes, then stops: later spans run but are not recorded. Resolves as
+   * flush() does; it stops recording even when `timeoutMs` passes first.
+   * Never rejects.
+   */
+  shutdown(timeoutMs?: number): Promise<boolean>;
   stats(): Reincarn8Stats;
   /**
    * Runs fn again with the recorded trace standing in for every step before

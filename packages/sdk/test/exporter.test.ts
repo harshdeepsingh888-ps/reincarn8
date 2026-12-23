@@ -251,7 +251,10 @@ test("a server that never answers: the message asks whether it is running", asyn
   await flushed;
 
   assert.deepEqual(problems, ["export_failed"]);
-  assert.match(messages[0] ?? "", /they were dropped\. Is the server running\? Is REINCARN8_BASE_URL right\?$/);
+  assert.match(
+    messages[0] ?? "",
+    /they were dropped\. The next send tries one request before it retries again\. Is the server running\? Is REINCARN8_BASE_URL right\?$/,
+  );
 });
 
 test("400 is not retried: the batch is dropped with the server's message, later spans still go", async () => {
@@ -356,17 +359,20 @@ test("queue_full is reported once while the queue keeps filling, and again only 
   assert.deepEqual(exporter.stats(), { queuedSpans: 5, exportedSpans: 0, droppedSpans: 990 });
   assert.equal(queueFull(), 1);
 
-  // The batch fails for good (attempts at 0, 750 and 2250 ms) and is
-  // dropped. The drain ends with the queue still full, so the next one
-  // takes it out at once, and spans overflow behind that batch too: the
-  // same episode, not reported again.
-  await clock.advance(2250);
-  assert.equal(transport.requests.length, 4, "3 attempts of the first batch, the first of the second");
+  // More spans overflow while that batch is still retrying: the same
+  // episode, not reported again.
   for (let index = 0; index < 100; index += 1) {
     exporter.enqueue(span(`b${index}`));
   }
+  assert.equal(queueFull(), 1);
+  // The batch fails for good (attempts at 0, 750 and 2250 ms) and is
+  // dropped. The drain ends with the queue still full, so the next one
+  // takes it out at once, with a single attempt since the send before it
+  // gave up, and drops it.
+  await clock.advance(2250);
   await clock.advance(10_000);
-  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 990 + 5 + 95 + 5 + 5 });
+  assert.equal(transport.requests.length, 4, "3 attempts of the first batch, 1 of the second");
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 990 + 100 + 5 + 5 });
   assert.equal(queueFull(), 1);
 
   // The last drain left the queue below its limit: overflowing again is a
@@ -376,7 +382,7 @@ test("queue_full is reported once while the queue keeps filling, and again only 
   }
   assert.equal(exporter.stats().droppedSpans, 1100 + 10);
   assert.equal(queueFull(), 2);
-  assert.match(problems.join(","), /^queue_full,(export_failed,){3}queue_full$/);
+  assert.match(problems.join(","), /^queue_full,(export_failed,){2}queue_full$/);
   await clock.advance(10_000);
 });
 
@@ -471,4 +477,184 @@ test("flush() never rejects, even when fetch throws synchronously", async () => 
   await clock.advance(10_000);
   await flushed;
   assert.equal(exporter.stats().droppedSpans, 1);
+});
+
+/** A request that gets no answer within the request timeout, as AbortSignal.timeout reports it. */
+function noAnswer(): Error {
+  return Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+}
+
+/** A span of a fixed JSON size: the same name width and sequence. */
+function sized(name: string, inputBytes = 0): ExportedSpan {
+  return span(name, { sequence: 1, ...(inputBytes > 0 ? { input: "x".repeat(inputBytes) } : {}) });
+}
+const bytesOf = (value: ExportedSpan): number => Buffer.byteLength(JSON.stringify(value), "utf8");
+
+test("once a batch uses up its retries, the rest of that send is dropped untried, with one report", async () => {
+  // A server that does not answer: 40 spans in batches of 10 used to cost 4 batches x 3 attempts.
+  const one = bytesOf(sized("s00"));
+  const { exporter, clock, transport, problems, messages } = setup({
+    maxBatchSize: 200,
+    // 10 spans a batch, by bytes, so one flush's send has 4 batches.
+    maxBatchBytes: 12 + 10 * one + 9 + Math.floor(one / 2),
+  });
+  transport.fallback = noAnswer();
+  for (let index = 0; index < 40; index += 1) {
+    exporter.enqueue(sized(`s${String(index).padStart(2, "0")}`));
+  }
+  const flushed = exporter.flush();
+  await clock.advance(10_000);
+  assert.equal(await flushed, true);
+  assert.equal(transport.requests.length, 3, "one batch's attempts, no more");
+  assert.deepEqual(transport.requests.map((request) => request.spans.length), [10, 10, 10]);
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 40 });
+  assert.deepEqual(problems, ["export_failed"]);
+  const message = messages[0] ?? "";
+  assert.match(message, /Could not send 10 span\(s\) to .* after 3 attempts \(no response within 10000 ms\)/);
+  assert.match(message, /the 30 more span\(s\) of this send were dropped without being tried/);
+  assert.match(message, /Is the server running\?/);
+});
+
+test("after a failed send, the next one tries again", async () => {
+  const { exporter, clock, transport, problems } = setup({ maxBatchSize: 10 });
+  const up = transport.fallback;
+  transport.fallback = new TypeError("fetch failed");
+  for (let index = 0; index < 25; index += 1) {
+    exporter.enqueue(span(`a${index}`));
+  }
+  const first = exporter.flush();
+  await clock.advance(30_000);
+  assert.equal(await first, true);
+  assert.equal(exporter.stats().droppedSpans, 25);
+  assert.ok(problems.every((type) => type === "export_failed"));
+
+  transport.fallback = up;
+  const sent = transport.spans.length;
+  for (let index = 0; index < 25; index += 1) {
+    exporter.enqueue(span(`b${index}`));
+  }
+  const second = exporter.flush();
+  await clock.advance(1000);
+  assert.equal(await second, true);
+  assert.equal(exporter.stats().exportedSpans, 25);
+  assert.deepEqual(
+    transport.spans.slice(sent).filter((sentSpan) => sentSpan.name.startsWith("b")).map((sentSpan) => sentSpan.name),
+    Array.from({ length: 25 }, (_, index) => `b${index}`),
+  );
+});
+
+test("the queue is bounded in bytes too, dropping the oldest; the newest is always kept", async () => {
+  const one = bytesOf(sized("q0", 1000));
+  const { exporter, transport, problems, messages } = setup({
+    maxQueueSize: 1000,
+    maxQueueBytes: 3 * one,
+    maxBatchSize: 1000,
+    flushIntervalMs: 60_000,
+  });
+  for (let index = 0; index < 5; index += 1) {
+    exporter.enqueue(sized(`q${index}`, 1000));
+  }
+  assert.deepEqual(exporter.stats(), { queuedSpans: 3, exportedSpans: 0, droppedSpans: 2 });
+  assert.deepEqual(problems, ["queue_full"]);
+  assert.match(messages[0] ?? "", new RegExp(`${3 * one} bytes`));
+  // A span larger than the whole bound is still queued, alone.
+  exporter.enqueue(sized("big", 10 * one));
+  assert.equal(exporter.stats().queuedSpans, 1);
+  assert.equal(await exporter.flush(), true);
+  assert.deepEqual(names(transport), [["big"]]);
+  // The byte count went back to zero: three more fit without a drop.
+  for (let index = 0; index < 3; index += 1) {
+    exporter.enqueue(sized(`r${index}`, 1000));
+  }
+  assert.equal(exporter.stats().droppedSpans, 2 + 3);
+  assert.equal(exporter.stats().queuedSpans, 3);
+  await exporter.shutdown();
+});
+
+test("flush(timeoutMs) resolves false when the time passes first, and sending goes on", async () => {
+  const { exporter, clock, transport } = setup();
+  transport.thenReply(noAnswer(), reply(200));
+  exporter.enqueue(span("slow"));
+  const flushed = exporter.flush(500);
+  await clock.advance(500);
+  assert.equal(await flushed, false);
+  assert.equal(exporter.stats().queuedSpans, 0, "the batch is out, waiting to retry");
+  await clock.advance(1000);
+  assert.equal(await exporter.flush(100), true);
+  assert.equal(exporter.stats().exportedSpans, 1);
+  assert.ok(clock.allUnrefed());
+});
+
+test("shutdown(timeoutMs) resolves false when the time passes first, and still stops recording", async () => {
+  const { exporter, clock, transport } = setup();
+  transport.fallback = noAnswer();
+  exporter.enqueue(span("stuck"));
+  const stopped = exporter.shutdown(100);
+  await clock.advance(100);
+  assert.equal(await stopped, false);
+  exporter.enqueue(span("late"));
+  assert.equal(exporter.stats().droppedSpans, 1, "the late span");
+  await clock.advance(10_000);
+  assert.equal(await exporter.shutdown(), true);
+});
+
+test("after a send gave up, the next one tries once; full retries resume when the server answers", async () => {
+  const one = bytesOf(sized("s00"));
+  const { exporter, clock, transport, problems, messages } = setup({
+    maxBatchSize: 200,
+    // 10 spans a batch, by bytes.
+    maxBatchBytes: 12 + 10 * one + 9 + Math.floor(one / 2),
+  });
+  const accepted = transport.fallback;
+  /** The request, by count, that gets a 503. */
+  const state = { up: false, failAt: 0 };
+  transport.fallback = (request) => {
+    if (transport.requests.length === 1) {
+      // Spans that arrive while the first send runs: after its snapshot, so the next send takes them.
+      for (let index = 0; index < 15; index += 1) {
+        exporter.enqueue(sized(`l${String(index).padStart(2, "0")}`));
+      }
+    }
+    if (!state.up) {
+      return noAnswer();
+    }
+    if (transport.requests.length === state.failAt) {
+      return reply(503);
+    }
+    return typeof accepted === "function" ? accepted(request) : accepted;
+  };
+  for (let index = 0; index < 40; index += 1) {
+    exporter.enqueue(sized(`s${String(index).padStart(2, "0")}`));
+  }
+  const flushed = exporter.flush();
+  await clock.advance(10_000);
+  assert.equal(await flushed, true);
+  assert.equal(await exporter.flush(), true);
+  assert.equal(transport.requests.length, 3 + 1, "one batch's 3 attempts, then a single request");
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 0, droppedSpans: 55 });
+  assert.deepEqual(problems, ["export_failed", "export_failed"]);
+  assert.match(messages[0] ?? "", /after 3 attempts .*the 30 more span\(s\)/);
+  assert.match(messages[1] ?? "", /in one attempt, as the send before it also failed .*the 5 more span\(s\)/);
+
+  // The server is back: the first batch's single attempt succeeds, and the
+  // next batch gets its retries again: a 503, then accepted.
+  state.up = true;
+  for (let index = 0; index < 20; index += 1) {
+    exporter.enqueue(sized(`b${String(index).padStart(2, "0")}`));
+  }
+  const before = transport.requests.length;
+  const sent = transport.spans.length;
+  // The second batch's first try.
+  state.failAt = before + 2;
+  const back = exporter.flush();
+  await clock.advance(10_000);
+  assert.equal(await back, true);
+  assert.equal(transport.requests.length - before, 1 + 2, "one try for batch 1; batch 2 retried after a 503");
+  assert.equal(exporter.stats().exportedSpans, 20);
+  assert.equal(problems.length, 2);
+  // Each span once, in order (the 503'd request is recorded too).
+  assert.deepEqual(
+    [...new Set(transport.spans.slice(sent).map((sentSpan) => sentSpan.name).filter((name) => name.startsWith("b")))],
+    Array.from({ length: 20 }, (_, index) => `b${String(index).padStart(2, "0")}`),
+  );
 });

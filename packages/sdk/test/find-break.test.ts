@@ -584,3 +584,24 @@ test("candidates given are replayed in recorded order; unknown ones and bad opti
   await rejects({ cassette: source.cassette as Cassette, sourceTraceId: "a".repeat(32), run: agent.run }, "invalid_options");
   assert.deepEqual(agent.calls, before);
 });
+
+test("each attempt's replay trace is sent before the next: a small queue drops nothing over many attempts", async () => {
+  // A queue that holds one attempt's replay trace but not eight: without a
+  // flush between attempts, the oldest spans are dropped from it.
+  const source = await recordFailure(10);
+  const { at, transport } = createTestTrace({ maxQueueSize: 40 });
+  const result = await at.findBreak({
+    cassette: source.cassette,
+    run: bookingAgent(at, { fixed: false, notes: 10 }).run,
+    liveTools: ["book"],
+  });
+  assert.equal(result.stoppedBy, "max_attempts");
+  assert.equal(result.attempts.length, 8);
+  await at.flush();
+  assert.equal(at.stats().droppedSpans, 0);
+  for (const attempt of result.attempts) {
+    const replayed = transport.spans.filter((span) => span.traceId === attempt.replayTraceId);
+    assert.equal(replayed.find((span) => span.parentSpanId === undefined)?.name, "agent", attempt.name);
+  }
+  assert.ok(transport.spans.length > 40, String(transport.spans.length));
+});

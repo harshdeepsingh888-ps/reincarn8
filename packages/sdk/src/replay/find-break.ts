@@ -129,11 +129,22 @@ export interface FindBreakResult {
 export interface FindBreakTracer {
   sourceCassette(sourceTraceId: string | undefined, cassette: unknown): Promise<Cassette>;
   replay<T>(options: ReplayOptions, fn: () => T | Promise<T>, recorder: TraceRecorder): Promise<ReplayResult<Awaited<T>>>;
+  /** Sends the spans ended so far, waiting at most timeoutMs. */
+  flushAttempt(timeoutMs: number): Promise<unknown>;
 }
 
 const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
 const DEFAULT_KINDS: ReadonlySet<string> = new Set(["llm", "tool"]);
 export const DEFAULT_MAX_ATTEMPTS = 8;
+/**
+ * After each attempt, findBreak waits at most this long for the attempt's
+ * replay trace to be sent, before the next attempt adds its spans to the
+ * queue. A replay serves its recorded calls in about a millisecond each, so
+ * without this, the attempts of a long run end spans faster than they are
+ * sent, and the oldest are dropped from the queue: the replay traces the
+ * result links to would be incomplete. Python's ATTEMPT_FLUSH_TIMEOUT.
+ */
+export const ATTEMPT_FLUSH_TIMEOUT_MS = 30_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -395,6 +406,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
       options.run,
       recorder,
     );
+    await tracer.flushAttempt(ATTEMPT_FLUSH_TIMEOUT_MS);
     const divergences = replay.divergences.filter((divergence) => divergence.region !== "after");
     const diverged = new Set(divergences.map((divergence) => divergence.spanId).filter((id) => id !== undefined));
     const blockedTools = replay.steps
