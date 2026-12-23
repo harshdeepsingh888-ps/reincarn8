@@ -91,8 +91,8 @@ def _is_crewai_tool(tool: Any) -> bool:
 
 
 def _overridden(tool: Any, method: str) -> bool:
-    """Whether the tool's class defines `method` itself, rather than inheriting BaseTool's: BaseTool's _arun runs
-    _run, which is traced already."""
+    """Whether the tool's class defines `method` itself, rather than inheriting BaseTool's: BaseTool's own _arun
+    (crewai 1.15.54) only raises NotImplementedError: a tool that runs asynchronously overrides it."""
     for cls in type(tool).__mro__:
         if method in vars(cls):
             return not (cls.__name__ == "BaseTool" and (cls.__module__ or "").startswith("crewai"))

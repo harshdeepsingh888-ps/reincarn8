@@ -286,6 +286,7 @@ If you ran it before the rename:
 
 - The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
 - The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
+- `docs/CREWAI.md`: Anthropic streaming (`messages.stream()`) is recorded and served since #78, so its caveat is gone; `messages.count_tokens` still runs live, streaming or not; over OTLP, a CrewAI tool span is stored as `call tool <name>` since #79. (#80)
 
 #### Fixed
 

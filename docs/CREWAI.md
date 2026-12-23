@@ -20,7 +20,7 @@ Checked end to end against crewai 1.15.54, openai 2.54.0 and anthropic
 - a divergence, with the default retry limit and with `max_retry_limit=0`;
 - OTLP.
 
-OpenAI was checked with call and stream, Anthropic with call. CI does not
+OpenAI and Anthropic were checked with call and stream. CI does not
 install CrewAI.
 
 ## 1. Record and replay
@@ -114,7 +114,10 @@ Each run is a trace:
 - `execute crew` at the root, then `execute task` and `execute agent`;
 - a `call llm` span per model call (the model, tokens, and the input and
   output messages);
-- a `call tool` span per tool call (its arguments and result).
+- a `call tool` span per tool call (its arguments and result). The server
+  stores it as `call tool <name>`, such as `call tool get_weather`, so tool
+  calls can be told apart; the name CrewAI sent is kept in the
+  `reincarn8.otlp.span_name` attribute (see [OTLP.md](OTLP.md)).
 
 `crewai.telemetry.tracing.session` is not a documented public API (checked
 against crewai 1.15.54). Like every OTLP trace, these can be inspected and
@@ -144,12 +147,8 @@ OTLP, but they have not been tested with Reincarn8.
 - **Anthropic counts tokens first.** CrewAI's Anthropic LLM calls
   `messages.count_tokens` before each model call. Those calls are not
   recorded, so a replay or a cassette test still makes them, with your API
-  key; without network access CrewAI falls back to an estimate.
-- **Anthropic streaming** (`LLM("anthropic/...", stream=True)`) goes
-  through the Anthropic SDK's `messages.stream()`, which `wrap_anthropic`
-  does not record yet: a fix is in progress. Until it lands, those model
-  calls make no spans and are not replayed. Anthropic calls without
-  streaming are recorded and replay.
+  key, streaming or not; without network access CrewAI falls back to an
+  estimate.
 - **Tool cache.** With `Crew(cache=True)`, a cached tool result skips the
   tool, so there is no tool span. Keep the cache off (the default) when
   recording.

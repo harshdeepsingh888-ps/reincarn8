@@ -41,7 +41,8 @@ class BaseTool(pydantic.BaseModel):
         raise NotImplementedError
 
     async def _arun(self, **kwargs: Any) -> Any:
-        return self._run(**kwargs)
+        # As crewai 1.15.54's: a tool that runs asynchronously overrides it.
+        raise NotImplementedError
 
 
 BaseTool.__module__ = "crewai.tools.base_tool"
@@ -100,7 +101,7 @@ def test_a_base_tool_records_the_validated_arguments_once() -> None:
     # After args_schema: the default CrewAI filled in is recorded with what the model gave.
     assert span["input"] == {"city": "Oslo", "units": "C"}
     assert span["output"] == "Oslo: 14°C"
-    # BaseTool's own _arun calls _run, which is traced already: it is left alone.
+    # BaseTool's own _arun only raises NotImplementedError: it is left alone.
     assert "_arun" not in tool.__dict__
 
 
