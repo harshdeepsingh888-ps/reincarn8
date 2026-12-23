@@ -242,19 +242,32 @@ def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
 # -- the session ---------------------------------------------------------------
 
 
-def _missing_call(node: SourceNode, nodes: list[SourceNode]) -> str:
+def _sibling_positions(nodes: list[SourceNode]) -> dict[int, tuple[int, list[SourceNode]]]:
+    """For each node (by id), its index among its parent's calls of the same kind and name, in the order they
+    started, and that list. One pass: each parent's groups already hold its children in sequence order (the spans
+    are sorted before the tree is built). Nodes without a parent are grouped the same way among themselves."""
+    positions: dict[int, tuple[int, list[SourceNode]]] = {}
+    roots: dict[tuple[str, str], list[SourceNode]] = {}
+    for node in nodes:  # in sequence order
+        if node.parent is None:
+            roots.setdefault((node.span["kind"], node.span["name"]), []).append(node)
+        for group in node.groups.values():
+            siblings = group[0]
+            for index, child in enumerate(siblings):
+                positions[id(child)] = (index, siblings)
+    for siblings in roots.values():
+        for index, root in enumerate(siblings):
+            positions[id(root)] = (index, siblings)
+    return positions
+
+
+def _missing_call(node: SourceNode, positions: dict[int, tuple[int, list[SourceNode]]]) -> str:
     """A recorded call the replay has no counterpart for: which of its parent's calls of that kind and name it is,
     and whether the one before it failed (then it is that call's retry)."""
     span = node.span
-    kind, name, span_id = span["kind"], span["name"], span["spanId"]
-    candidates = node.parent.children if node.parent is not None else [other for other in nodes if other.parent is None]
-    siblings = sorted(
-        (other for other in candidates if other.span["kind"] == kind and other.span["name"] == name),
-        key=lambda other: other.span["sequence"],
-    )
-    index = next((i for i, other in enumerate(siblings) if other is node), -1)
+    index, siblings = positions.get(id(node), (0, [node]))
     retry = index >= 1 and siblings[index - 1].span.get("status") == "error"
-    return missing_call_message(kind, name, span_id, max(index, 0) + 1, retry)
+    return missing_call_message(span["kind"], span["name"], span["spanId"], index + 1, retry)
 
 
 class SourceNode:
@@ -669,18 +682,21 @@ class ReplaySession:
 
     def finish(self, outcome: Outcome, zero_trace_id: str) -> ReplayResult:
         if not self.finished:
+            positions: dict[int, tuple[int, list[SourceNode]]] | None = None
             for node in self.nodes:
                 if node.consumed or node is self.point:
                     continue
                 parent = node.parent
                 expected = (not self.root_claimed) if parent is None else (parent.consumed and parent.ran)
                 if expected:
+                    if positions is None:
+                        positions = _sibling_positions(self.nodes)
                     self.divergences.append(Divergence(
                         kind="missing_call", name=node.span["name"], span_kind=node.span["kind"],
                         # Never made, so placed where it was recorded.
                         region="after" if self._region(node) == "after" else "before",
                         source_span_id=node.span["spanId"],
-                        message=_missing_call(node, self.nodes),
+                        message=_missing_call(node, positions),
                     ))
             if self.point is not None and not self.point_started:
                 point = self.point.span

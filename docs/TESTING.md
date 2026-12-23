@@ -145,7 +145,9 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. Its `failures` has one line per failure, and its
+`allow_divergences=True`. Its message lists the first 20 divergences and
+says how many more there are; its `failures` has one line per failure, all of
+them, as does the report, and its
 `result` is the replay (`None` when a recorded run missed its `expect`
 checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
