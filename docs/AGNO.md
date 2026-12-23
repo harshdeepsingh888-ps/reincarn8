@@ -16,7 +16,8 @@ with a mock API:
 - an agent with a tool, on `OpenAIChat` (call and stream, sync and async)
   and `Claude` (call and stream);
 - record, full replay, and replay from a step with a live tool;
-- a divergence, with the model's `retries=2`.
+- a divergence, with the model's `retries=2`;
+- OTLP export with OpenInference's `AgnoInstrumentor`.
 
 CI does not install Agno.
 
@@ -136,11 +137,12 @@ AgnoInstrumentor().instrument(tracer_provider=provider)
 ```
 
 The spans carry OpenInference's attributes, which the server maps (see
-[OTLP.md](OTLP.md)): `{agent}.run` is an `agent` span, `{model}.invoke` an
-`llm` span, and each tool call a `tool` span named after the function. Like
+[OTLP.md](OTLP.md)): `Agent.run` is an `agent` span, `OpenAIChat.invoke`
+(the model class's `invoke`) an `llm` span with its model and tokens, and
+each tool call a `tool` span named after the function. Like
 every OTLP trace, these can be inspected and priced but not replayed: to
-replay, record with the helpers above. This export has not been checked end
-to end with Reincarn8.
+replay, record with the helpers above. Checked with
+openinference-instrumentation-agno 1.2.9 and OpenTelemetry 1.46.2.
 
 ## Caveats
 
