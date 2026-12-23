@@ -411,6 +411,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The launch drafts name the frameworks that record and replay (LangGraph in Python, CrewAI, Pydantic AI, LlamaIndex, the Vercel AI SDK, the OpenAI Agents SDK) and point to docs/INTEGRATIONS.md for the rest; the r/LangChain post says LangChain.js and LangGraph.js are partial (ChatAnthropic yes, ChatOpenAI not yet), as INTEGRATIONS.md does. (#174)
 - The weather example's fixture cassette moved to `tests/cassettes/test_weather_cassette/`, where the `reincarn8_cassette` fixture now looks for it. (#140)
 - The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
 - The Node.js floor is `^20.19.0 || >=22.12.0`, which the web tooling needs. (#4)
