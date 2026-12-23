@@ -452,7 +452,9 @@ else from its `statusCode` (the AI SDK's `APICallError`).
   `recorded_type`, `recorded_stack`, the status as both `status` and
   `status_code`, and `reincarn8_replayed = True`. A served openai or
   anthropic LLM call raises an instance of the SDK's own error class as
-  well, chosen as in TypeScript.
+  well, chosen as in TypeScript. `is_replayed_error(error)` (from
+  `reincarn8`) is true for all of these, and false for the replay's own
+  errors, your code's errors and anything that is not an exception.
 
 `isReplayedError(error)` (from `@reincarn8/sdk`) tells all of these apart
 from your code's own errors and from the replay's own errors

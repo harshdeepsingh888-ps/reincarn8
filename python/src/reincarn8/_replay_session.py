@@ -191,6 +191,20 @@ class RecordedCallError(Exception):
         return str(self.args[0]) if self.args else ""
 
 
+def is_replayed_error(error: object) -> bool:
+    """Whether error is one a replay raised again because the recorded call failed: a RecordedCallError, or the
+    provider SDK's own error class rebuilt for a served openai or anthropic llm call. False for the replay's own
+    errors (ReplayDivergenceError, ReplayBlockedError, ReplaySetupError), for any other exception, and for anything
+    that is not an exception. The counterpart of the TypeScript SDK's isReplayedError. Reads the
+    reincarn8_replayed marker without trusting the object: one whose attribute lookup raises gives False."""
+    if not isinstance(error, BaseException):
+        return False
+    try:
+        return getattr(error, "reincarn8_replayed", False) is True
+    except Exception:
+        return False
+
+
 def _builtin_exception(name: str) -> type[Exception] | None:
     """The built-in exception class the recorded type names (ValueError, KeyError, ConnectionError), if any."""
     found = getattr(builtins, name, None)
