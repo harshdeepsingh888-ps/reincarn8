@@ -213,8 +213,12 @@ def test_one_shot_iterators_are_sent_whole() -> None:
             tools=(tool for tool in [openai.pydantic_function_tool(GetWeather)]),
         )
 
+    # The oracle is the plain client given lists: given these iterators, openai 2.x
+    # consumes the tools while validating them and sends an empty list.
     plain = MockLlm("openai").json(tool_call_completion())
-    call(plain.client())
+    plain.client().chat.completions.parse(
+        model="gpt-4o-mini", messages=MESSAGES, tools=[openai.pydantic_function_tool(GetWeather)]
+    )
     _, result, recording = record_then_replay(tool_call_completion(), call)
     assert recording.requests == plain.requests
     assert recording.requests[0]["body"]["messages"] == MESSAGES
