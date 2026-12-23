@@ -349,7 +349,9 @@ def _on_response(
         span.end(True, None)
 
 
-def _start(adapter: LlmAdapter, tracer: Tracer, params: dict[str, Any]) -> RecordingSpan | None:
+def _start(
+    adapter: LlmAdapter, tracer: Tracer, params: dict[str, Any], recorded_input: dict[str, Any] | None = None
+) -> RecordingSpan | None:
     model = params.get("model")
     request_model = model if isinstance(model, str) else None
     try:
@@ -357,7 +359,7 @@ def _start(adapter: LlmAdapter, tracer: Tracer, params: dict[str, Any]) -> Recor
             StartSpanRequest(
                 name=f"chat {request_model}" if request_model else "chat",
                 kind="llm",
-                input=(request_input(params),),
+                input=(request_input(params) if recorded_input is None else recorded_input,),
                 new_trace=False,
                 can_serve=True,
             )
@@ -379,27 +381,42 @@ def _settle_from_recording(
     return settle_llm_from_recording(adapter, span, params, streamed, is_async)
 
 
+def _end_failed(adapter: LlmAdapter, tracer: Tracer, span: RecordingSpan, error: BaseException) -> None:
+    """Ends the span of a call that raised; an adapter with record_failure first reads what the error carries
+    (the response a parse() helper refused, with its usage)."""
+    record_failure = getattr(adapter, "record_failure", None)
+    if callable(record_failure):
+        try:
+            record_failure(span, error)
+        except Exception as problem:
+            tracer.report("internal", "Could not read a failed LLM response", problem)
+    span.end(False, error=error)
+
+
 def trace_llm_call(
     adapter: LlmAdapter, original: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any],
-    reincarn8: Any,
+    reincarn8: Any, *, recorded_input: dict[str, Any] | None = None, serve_params: dict[str, Any] | None = None,
+    tracer: Tracer | None = None,
 ) -> Any:
-    tracer = _resolve_tracer(reincarn8)
+    """recorded_input stands in for the call's keyword arguments as the span's input; serve_params, for the params
+    the adapter rebuilds a served value with."""
+    tracer = tracer or _resolve_tracer(reincarn8)
     if tracer is None or not tracer.active:
         return original(*args, **kwargs)
     params = dict(kwargs)
     streamed = params.get("stream") is True
-    span = _start(adapter, tracer, params)
+    span = _start(adapter, tracer, params, recorded_input)
     if span is None:
         return original(*args, **kwargs)
     raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
-        served = _settle_from_recording(adapter, span, params, streamed, False)
+        served = _settle_from_recording(adapter, span, serve_params or params, streamed, False)
         return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, False))
     token = tracer.activate(span)
     try:
         result = original(*args, **kwargs)
     except BaseException as error:
-        span.end(False, error=error)
+        _end_failed(adapter, tracer, span, error)
         raise
     finally:
         tracer.deactivate(token)
@@ -419,7 +436,7 @@ async def _finish_when_awaited(
     try:
         result = await pending
     except BaseException as error:
-        span.end(False, error=error)
+        _end_failed(adapter, tracer, span, error)
         raise
     if raw_mode is not None:
         _observe_raw(adapter, tracer, span, streamed, result, raw_mode, True)
@@ -430,25 +447,26 @@ async def _finish_when_awaited(
 
 async def trace_llm_call_async(
     adapter: LlmAdapter, original: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any],
-    reincarn8: Any,
+    reincarn8: Any, *, recorded_input: dict[str, Any] | None = None, serve_params: dict[str, Any] | None = None,
+    tracer: Tracer | None = None,
 ) -> Any:
-    tracer = _resolve_tracer(reincarn8)
+    tracer = tracer or _resolve_tracer(reincarn8)
     if tracer is None or not tracer.active:
         return await original(*args, **kwargs)
     params = dict(kwargs)
     streamed = params.get("stream") is True
-    span = _start(adapter, tracer, params)
+    span = _start(adapter, tracer, params, recorded_input)
     if span is None:
         return await original(*args, **kwargs)
     raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
-        served = _settle_from_recording(adapter, span, params, streamed, True)
+        served = _settle_from_recording(adapter, span, serve_params or params, streamed, True)
         return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, True))
     token = tracer.activate(span)
     try:
         result = await original(*args, **kwargs)
     except BaseException as error:
-        span.end(False, error=error)
+        _end_failed(adapter, tracer, span, error)
         raise
     finally:
         tracer.deactivate(token)

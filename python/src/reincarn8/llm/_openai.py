@@ -1,4 +1,5 @@
-"""OpenAI: chat.completions.create and responses.create (packages/sdk/src/llm/openai*.ts)."""
+"""OpenAI: chat.completions.create and responses.create (packages/sdk/src/llm/openai*.ts), and their parse()
+helpers (_openai_parse.py)."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from ._common import (
     read_string,
     resource_at,
 )
+from ._openai_parse import ParseAdapter, patch_parse
 from ._recorded import (
     RecordedLlmCall,
     created_seconds,
@@ -522,11 +524,19 @@ def _construct_event(event: dict[str, Any]) -> Any:
 
 CHAT_ADAPTER = OpenAIChatAdapter()
 RESPONSES_ADAPTER = OpenAIResponsesAdapter()
+CHAT_PARSE_ADAPTER = ParseAdapter(CHAT_ADAPTER)
+RESPONSES_PARSE_ADAPTER = ParseAdapter(RESPONSES_ADAPTER)
 
 
 def wrap_openai(client: Any, reincarn8: Any = None) -> Any:
-    """Records chat.completions.create and responses.create calls of an OpenAI or AsyncOpenAI
-    client as llm spans. Returns the same client."""
-    patch_method(resource_at(client, ("chat", "completions")), "create", CHAT_ADAPTER, reincarn8)
-    patch_method(resource_at(client, ("responses",)), "create", RESPONSES_ADAPTER, reincarn8)
+    """Records chat.completions.create and responses.create calls of an OpenAI or AsyncOpenAI client as llm
+    spans, with their parse() helpers and those of beta.chat.completions (a separate resource), and so the stream()
+    helpers, which call create. Returns the same client."""
+    for path in (("chat", "completions"), ("beta", "chat", "completions")):
+        completions = resource_at(client, path)
+        patch_method(completions, "create", CHAT_ADAPTER, reincarn8)
+        patch_parse(completions, CHAT_PARSE_ADAPTER, reincarn8)
+    responses = resource_at(client, ("responses",))
+    patch_method(responses, "create", RESPONSES_ADAPTER, reincarn8)
+    patch_parse(responses, RESPONSES_PARSE_ADAPTER, reincarn8)
     return client
