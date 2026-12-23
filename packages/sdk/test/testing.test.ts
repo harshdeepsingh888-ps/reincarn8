@@ -137,7 +137,11 @@ describe("cassetteTest", () => {
     const at = keyless();
     const agent = weatherAgent(at, { prompt: "plan: the weather in Rome?" });
     const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: agent.run }));
-    assert.match(error.message, /input_mismatch \(before\): llm "chat" has another input than the recorded llm "chat"/);
+    // Where and what, with no region: a full replay has no replay point.
+    assert.match(
+      error.message,
+      /input_mismatch: The llm "chat" call \(step 1 of 3, recorded span [0-9a-f]{16}\) has another input than the recording: at \[0\], recorded "plan: the weather in Paris\?" vs now "plan: the weather in Rome\?"/,
+    );
     assert.match(error.message, /REINCARN8_RECORD=all/);
     // The changed call was not made: the test stays offline.
     assert.equal(agent.ran.chat, 0);
@@ -163,7 +167,9 @@ describe("cassetteTest", () => {
     const at = keyless();
     const error = await failure(cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { skipTool: true }).run }));
     assert.deepEqual(error.failures.length, 1);
-    assert.match(error.failures[0] ?? "", /^missing_call \(before\): The recorded tool "get_weather" \([0-9a-f]{16}\) has no counterpart in the replay$/);
+    // Skipped, then the run went on: its own line, not folded.
+    assert.match(error.message, /\n  missing_call: The recorded tool "get_weather"/);
+    assert.match(error.failures[0] ?? "", /^missing_call: The recorded tool "get_weather" \([0-9a-f]{16}\) has no counterpart in the replay$/);
   });
 
   test("a run that throws: its error comes first, as the cause, before the divergences it led to", async () => {
@@ -181,8 +187,12 @@ describe("cassetteTest", () => {
     assert.match(error.message, /^the run threw TypeError: client is undefined\n/);
     assert.equal(error.cause, thrown);
     assert.equal(error.failures[0], "the run threw TypeError: client is undefined");
-    // The calls it never made still follow.
-    assert.match(error.message, /missing_call \(before\): The recorded llm "chat"/);
+    // The calls it never made follow, folded into one line; .failures keeps each.
+    assert.match(
+      error.message,
+      /\n  then the run stopped: the recording's 3 later calls were not made \(from the llm "chat" to the 2nd llm "chat"\); all of them are in \.failures$/,
+    );
+    assert.match(error.failures[1] ?? "", /^missing_call: The recorded llm "chat"/);
     // A bug in the code under test, not a change to record.
     assert.doesNotMatch(error.message, /REINCARN8_RECORD=all/);
     const report = JSON.parse(readFileSync(path.join(reports, "threw.json"), "utf8"));

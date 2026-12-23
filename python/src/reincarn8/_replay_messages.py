@@ -6,8 +6,20 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
+from typing import Any
+
+from ._json import canonical_json
 
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+#: How many code points of each value an input_mismatch shows.
+MAX_DIFFERENCE_TEXT = 120
+#: Two strings that first differ at this code point or later are shown from a little before it, not from the start.
+STRING_WINDOW_AFTER = 60
+#: How many equal code points such a window shows before the first difference.
+STRING_WINDOW_LEAD = 20
+_IDENTIFIER = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
+_ABSENT: Any = object()
 
 
 def quoted(name: str) -> str:
@@ -41,9 +53,131 @@ def unexpected_call_message(kind: str, name: str, parent: str) -> str:
     return f"{kind} {quoted(name)} has no recorded counterpart under {parent}"
 
 
-def input_mismatch_message(kind: str, name: str, source: str) -> str:
-    """`source` is the recorded span it was matched to, as describe_span writes it."""
-    return f"{kind} {quoted(name)} has another input than the recorded {source}"
+@dataclass(frozen=True)
+class Difference:
+    """Where two inputs first differ: the JSON path ("" for the whole value) and each side's canonical JSON, cut
+    to MAX_DIFFERENCE_TEXT code points ("(absent)" where one side has no such key or element), and how many more
+    differences the same walk found. Two strings that first differ at code point STRING_WINDOW_AFTER or later are
+    shown from STRING_WINDOW_LEAD code points before it: `start` is that first shown character, counted in code
+    points from 1, and each side starts with "\u2026" outside its quote. None when shown from the start."""
+
+    path: str
+    recorded: str
+    replayed: str
+    more: int
+    start: int | None = None
+
+
+def difference_text(value: Any) -> str:
+    """A value as an input_mismatch shows it: its canonical JSON (the text the input hash is taken of), cut to
+    MAX_DIFFERENCE_TEXT code points, with "\u2026" appended when cut. Nothing is re-closed. Code points, not UTF-16
+    units: an emoji is one, so a cut never splits it."""
+    text = canonical_json(value)
+    return text if len(text) <= MAX_DIFFERENCE_TEXT else text[:MAX_DIFFERENCE_TEXT] + "\u2026"
+
+
+def _utf16_key(key: str) -> bytes:
+    return key.encode("utf-16-be", "surrogatepass")
+
+
+def _child_path(path: str, key: str | int) -> str:
+    if isinstance(key, int):
+        return f"{path}[{key}]"
+    if _IDENTIFIER.fullmatch(key):
+        return f"{path}.{key}" if path else key
+    return f"{path}[{quoted(key)}]"
+
+
+def first_difference(recorded: Any, replayed: Any) -> Difference | None:
+    """The first place two JSON values differ, walking object keys in canonical order (UTF-16 code units) and
+    array indices; None when they are equal. Values of two different types, or a key or element on one side only,
+    are one difference each, not walked into. Values compare as canonical JSON, so 1.0 equals 1."""
+    found: list[tuple[str, Any, Any]] = []
+    count = 0
+    stack: list[tuple[str, Any, Any]] = [("", recorded, replayed)]
+    while stack:
+        path, left, right = stack.pop()
+        if isinstance(left, dict) and isinstance(right, dict):
+            keys = sorted(set(left) | set(right), key=_utf16_key)
+            stack.extend(
+                (_child_path(path, key), left.get(key, _ABSENT), right.get(key, _ABSENT)) for key in reversed(keys)
+            )
+        elif isinstance(left, list) and isinstance(right, list):
+            stack.extend(
+                (
+                    _child_path(path, index),
+                    left[index] if index < len(left) else _ABSENT,
+                    right[index] if index < len(right) else _ABSENT,
+                )
+                for index in reversed(range(max(len(left), len(right))))
+            )
+        elif left is _ABSENT or right is _ABSENT or canonical_json(left) != canonical_json(right):
+            count += 1
+            if not found:
+                found.append((path, left, right))
+    if not found:
+        return None
+    path, left, right = found[0]
+    if isinstance(left, str) and isinstance(right, str):
+        shorter = min(len(left), len(right))
+        index = next((i for i in range(shorter) if left[i] != right[i]), shorter)
+        if index >= STRING_WINDOW_AFTER:
+            begin = index - STRING_WINDOW_LEAD
+            return Difference(
+                path,
+                "\u2026" + difference_text(left[begin:]),
+                "\u2026" + difference_text(right[begin:]),
+                count - 1,
+                begin + 1,
+            )
+
+    def side(value: Any) -> str:
+        return "(absent)" if value is _ABSENT else difference_text(value)
+
+    return Difference(path, side(left), side(right), count - 1)
+
+
+def call_label(kind: str, name: str, nth: int) -> str:
+    """A recorded call by its place among its parent's calls of that kind and name: `the 3rd tool "get_weather"`,
+    or `the tool "get_weather"` for the first or only one."""
+    return f"the {ordinal(nth)} {kind} {quoted(name)}" if nth >= 2 else f"the {kind} {quoted(name)}"
+
+
+def input_mismatch_message(
+    kind: str, name: str, span_id: str, nth: int, step: int | None, total: int, difference: Difference | None
+) -> str:
+    """A call whose input differs from the recorded call it was matched to (span_id). `nth`: which of its
+    parent's calls of that kind and name it is. `step`: its place among the recording's llm, tool and retrieval
+    calls in sequence order, `total` of them (None for an agent or function span). `difference`: where the inputs
+    first differ, or None when it cannot be shown (the recorded input was cut by max_payload_bytes, or a side has
+    none)."""
+    label = call_label(kind, name, nth)
+    where = f"step {step} of {total}, " if step is not None else ""
+    text = f"{label[0].upper()}{label[1:]} call ({where}recorded span {span_id}) has another input than the recording"
+    if difference is None:
+        return text
+    at = f"at {difference.path}" if difference.path else "at the top level"
+    if difference.start is not None:
+        at += f" (from character {difference.start})"
+    more = f" (+{difference.more} more difference{'' if difference.more == 1 else 's'})" if difference.more else ""
+    return f"{text}: {at}, recorded {difference.recorded} vs now {difference.replayed}{more}"
+
+
+def blocked_tool_message(name: str, option: str) -> str:
+    """A tool call a replay refused to run: it would run live with a new input, and the tool is not in the option
+    that allows it (live_tools in Python, liveTools in TypeScript)."""
+    return f"The tool {quoted(name)} would run live with a new input; add {quoted(name)} to {option} to allow it"
+
+
+def stopped_line(count: int, first: str, last: str) -> str:
+    """The line a cassette test's message puts in place of the recorded calls a run never reached because it
+    stopped (raised) or ended first: `first` and `last` as call_label writes them."""
+    if count == 1:
+        return f"then the run stopped: the recording's 1 later call was not made ({first}); it is in .failures"
+    return (
+        f"then the run stopped: the recording's {count} later calls were not made (from {first} to {last}); "
+        "all of them are in .failures"
+    )
 
 
 def not_run_message(kind: str, name: str, at: str) -> str:

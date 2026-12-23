@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import * as messages from "../src/replay/messages";
+import type { JsonValue } from "../src/types";
 
 /**
  * fixtures/contract/replay-messages.json: the replay's messages, byte for
@@ -16,7 +17,7 @@ interface MessageCase {
   name: string;
   message: string;
   args: unknown[];
-  expected: string;
+  expected: unknown;
 }
 
 const cases = (JSON.parse(readFileSync(FIXTURE, "utf8")) as { cases: MessageCase[] }).cases;
@@ -29,16 +30,47 @@ const count = (value: unknown): number => {
   assert.equal(typeof value, "number");
   return value as number;
 };
+const countOrNull = (value: unknown): number | null => (value === null ? null : count(value));
+
+/** A Difference as the fixture writes it: [path, recorded, replayed, more, start]. */
+function difference(value: unknown): messages.Difference | null {
+  if (value === null) {
+    return null;
+  }
+  assert.ok(Array.isArray(value) && value.length === 5);
+  const [path, recorded, replayed, more, start] = value as unknown[];
+  return { path: text(path), recorded: text(recorded), replayed: text(replayed), more: count(more), start: countOrNull(start) };
+}
+
+/** The other way round, for first_difference: the fixture expects the array, or null. */
+function differenceArray(found: messages.Difference | null): unknown {
+  return found === null ? null : [found.path, found.recorded, found.replayed, found.more, found.start];
+}
 
 /** The fixture's message names, which the Python suite maps to the same functions. */
-const BUILDERS: Record<string, (args: unknown[]) => string> = {
+const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
   quoted: ([name]) => messages.quoted(text(name)),
   ordinal: ([n]) => messages.ordinal(count(n)),
   describe_span: ([kind, name, spanId]) => messages.describeSpan(text(kind), text(name), text(spanId)),
   unexpected_trace: ([name]) => messages.unexpectedTraceMessage(text(name)),
   name_mismatch: ([replayName, recordedName]) => messages.rootNameMismatchMessage(text(replayName), text(recordedName)),
   unexpected_call: ([kind, name, parent]) => messages.unexpectedCallMessage(text(kind), text(name), text(parent)),
-  input_mismatch: ([kind, name, source]) => messages.inputMismatchMessage(text(kind), text(name), text(source)),
+  input_mismatch: ([kind, name, spanId, nth, step, total, found]) =>
+    messages.inputMismatchMessage(
+      text(kind),
+      text(name),
+      text(spanId),
+      count(nth),
+      countOrNull(step),
+      count(total),
+      difference(found),
+    ),
+  first_difference: ([recorded, replayed]) =>
+    differenceArray(messages.firstDifference(recorded as JsonValue, replayed as JsonValue)),
+  difference_text: ([value]) => messages.differenceText(value as JsonValue),
+  call_label: ([kind, name, nth]) => messages.callLabel(text(kind), text(name), count(nth)),
+  stopped_line: ([n, first, last]) => messages.stoppedLine(count(n), text(first), text(last)),
+  blocked_tool: ([name, option]) => messages.blockedToolMessage(text(name), text(option)),
   not_run: ([kind, name, at]) => messages.notRunMessage(text(kind), text(name), text(at)),
   missing_call: ([kind, name, spanId, nth, retry]) => {
     assert.equal(typeof retry, "boolean");
@@ -54,7 +86,7 @@ for (const { name, message, args, expected } of cases) {
   test(`replay message, ${name}`, () => {
     const build = BUILDERS[message];
     assert.ok(build !== undefined, `no builder for ${message}`);
-    assert.equal(build(args), expected);
+    assert.deepEqual(build(args), expected);
   });
 }
 
