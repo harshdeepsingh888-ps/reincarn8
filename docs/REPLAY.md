@@ -439,9 +439,17 @@ responses rebuilt from the recording:
   code. A call recorded without streaming, or by an SDK from before this
   key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.
-- The promise has `withResponse()`, with `response: null`. `asResponse()`
-  rejects, and a served stream has no `tee()` or `toReadableStream()`: read
-  it with `for await`. There was no HTTP call to describe.
+- The promise has `withResponse()` and `asResponse()`. Their response is
+  a stand-in, since there was no HTTP call: status 200, a `content-type`
+  header and nothing else, no `url`, and `request_id` null. Its body is the
+  recorded reply as the API's JSON, which `json()` and `text()` read (for
+  the OpenAI Responses API, without the client's `output_text`). A call
+  recorded with `asResponse()` kept no output, since the body was yours to
+  read, so a replay has no recorded reply to serve for it.
+- A served stream is rebuilt as objects, not as the API's event-stream
+  text: its `withResponse()` response has a body that cannot be read, its
+  `asResponse()` rejects, and it has no `tee()` or `toReadableStream()`.
+  Read it with `for await`.
 
 Fields the recording did not keep (headers, `system_fingerprint`, request
 IDs, rate-limit information) are absent.
