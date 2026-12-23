@@ -71,7 +71,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (1):
-  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay
 
 Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:

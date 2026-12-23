@@ -156,8 +156,8 @@ No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (3):
   input_mismatch: llm 'chat gpt-4.1-mini' has another input than the recorded llm 'chat gpt-4.1-mini' (b73b...)
-  missing_call: The recorded tool 'get_weather' (6584...) was not called in the replay
-  missing_call: The recorded llm 'chat gpt-4.1-mini' (a964...) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, 6584...) has no counterpart in the replay
+  missing_call: The recording's 3rd llm "chat gpt-4.1-mini" call (a964...) has no counterpart in the replay
 
 Replay trace ID: a2ba... (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:

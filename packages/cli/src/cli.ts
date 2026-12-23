@@ -3,11 +3,11 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
+import { serverUrl, withDotEnv } from "./env";
 
 declare const CLI_VERSION: string | undefined;
 const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
 
-const DEFAULT_BASE_URL = "http://127.0.0.1:4000"; // not localhost: see the SDK's options.ts
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
 /** Exit codes: 0 done, 1 the command failed, 2 it was called wrongly. */
@@ -23,8 +23,10 @@ Usage:
   reincarn8 --help | --version
 
 pull writes .reincarn8/cassettes/<name>-<first 8 of the trace id>.cassette.json
-unless -o names another file. It reads:
-  REINCARN8_BASE_URL   the server (default ${DEFAULT_BASE_URL})
+unless -o names another file. It reads, from the shell or else from the
+.env in the current folder:
+  REINCARN8_BASE_URL   the server (default http://127.0.0.1:4000, or the
+                       port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
 
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
@@ -76,9 +78,12 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   }
   const apiKey = env.REINCARN8_API_KEY?.trim();
   if (apiKey === undefined || apiKey === "") {
-    throw new CliError("REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it.", USAGE);
+    throw new CliError(
+      "REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it in the shell or in .env here.",
+      USAGE,
+    );
   }
-  const baseUrl = (env.REINCARN8_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, "");
+  const baseUrl = serverUrl(env);
 
   let response: Response;
   try {
@@ -187,6 +192,6 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
 }
 
-void main(process.argv.slice(2), process.env).then((code) => {
+void main(process.argv.slice(2), withDotEnv(process.env, process.cwd())).then((code) => {
   process.exitCode = code;
 });

@@ -135,6 +135,67 @@ def test_disabled_without_api_key_runs_everything(monkeypatch: pytest.MonkeyPatc
     assert r8.stats().exported_spans == 0
 
 
+def test_enabled_false_says_so_at_its_first_use_not_when_created() -> None:
+    problems: list = []
+    r8 = Reincarn8(enabled=False, api_key="k", logger=problems.append)
+    # Not when created: in a cassette test, that is the recommended setup, and the notice would be noise.
+    assert problems == []
+    with r8.trace("a"):
+        pass
+    with r8.trace("b"):
+        pass
+    assert [(p.type, p.message) for p in problems] == [
+        ("disabled", "Reincarn8 is disabled (enabled=False): nothing is recorded")
+    ]
+
+
+def test_enabled_false_says_nothing_inside_record_and_replay() -> None:
+    from reincarn8.testing import cassette_test
+
+    problems: list = []
+    r8 = Reincarn8(enabled=False, logger=problems.append)
+
+    @r8.span(kind="tool")
+    def step() -> int:
+        return 1
+
+    @r8.trace("agent")
+    def agent() -> int:
+        return step()
+
+    rec = r8.record(agent)
+    assert r8.replay(agent, cassette=rec.cassette).outcome.ok
+    assert problems == []
+
+    # cassette_test, as the docs recommend it: Reincarn8(enabled=False).
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "agent.cassette.json"
+        cassette_test(agent, path, reincarn8=r8, record="all")
+        cassette_test(agent, path, reincarn8=r8, record="none")
+    assert problems == []
+
+    agent()
+    assert [p.type for p in problems] == ["disabled"]
+
+
+def test_enabled_false_is_reported_once_for_an_app_that_only_wraps_its_client() -> None:
+    from types import SimpleNamespace
+
+    from reincarn8 import wrap_openai
+
+    problems: list = []
+    r8 = Reincarn8(enabled=False, logger=problems.append)
+    completions = SimpleNamespace(create=lambda **_params: {"id": "c", "choices": []})
+    client = wrap_openai(SimpleNamespace(chat=SimpleNamespace(completions=completions)), reincarn8=r8)
+    assert problems == []
+    client.chat.completions.create(model="gpt-test")
+    client.chat.completions.create(model="gpt-test")
+    assert [p.type for p in problems] == ["disabled"]
+
+
 def test_environment_variables_configure_the_sdk() -> None:
     r8 = Reincarn8(_deps={"env": {"REINCARN8_API_KEY": "k", "REINCARN8_BASE_URL": "http://h:1/"}})
     assert r8.tracer.config.enabled and r8.tracer.config.endpoint == "http://h:1/v1/spans"

@@ -53,7 +53,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (1):
-  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay
 
 Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:
@@ -119,7 +119,7 @@ its binaries are compared by length only.
 | `unexpected_call` | Before the point, a call with no recorded counterpart |
 | `name_mismatch` | The replay's root span has another name than the recorded root |
 | `unexpected_trace` | A second root span (trace) started inside the replayed function. It is recorded as a normal trace |
-| `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself) |
+| `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself). When the recording made that call more than once in the same place, the message says which one (`The recording's 2nd tool "get_weather" call`), and "its retry" when the call before it failed |
 | `replay_point_not_reached` | The replayed function finished without reaching the point |
 
 Every divergence has a `region`, which says whether it matters:

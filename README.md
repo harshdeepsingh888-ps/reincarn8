@@ -313,7 +313,7 @@ Answer: It's 14°C with light rain in Oslo, so yes, take an umbrella.
 No divergences: up to the replay point, every call matched the recording.
 
 Changed after the replay point (1):
-  missing_call: The recorded tool "get_weather" (f0acff8f87a6b1cc) was not called in the replay
+  missing_call: The recording's 2nd tool "get_weather" call (its retry, f0acff8f87a6b1cc) has no counterpart in the replay
 
 Replay trace ID: ba1c8f92a7eecd60517810488c3f3aaa (4 spans sent, 0 dropped)
 Compare it with the recording in the web UI:
@@ -391,10 +391,10 @@ npx reincarn8 pull <traceId>        # .reincarn8/cassettes/<name>-<id>.cassette.
 npx reincarn8 inspect <file>        # the span tree, in the terminal
 ```
 
-`pull` reads the key from your shell, not from `.env`: run
-`export REINCARN8_API_KEY=at_...` first, or
-`$env:REINCARN8_API_KEY = "at_..."` in PowerShell. Set `REINCARN8_BASE_URL`
-too if the server isn't at `http://127.0.0.1:4000`.
+`pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from your shell,
+or else from the `.env` in the folder you run it in (in the clone, the one
+from the quickstart). Without `REINCARN8_BASE_URL` it calls
+`http://127.0.0.1` on the `PORT` that `.env` sets, else port 4000.
 
 In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
 - runs the tests with `REINCARN8_RECORD=none`;

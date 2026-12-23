@@ -87,6 +87,34 @@ export interface SourceNode {
 
 type Region = "point" | "ancestor" | "before" | "after";
 
+/** 1st, 2nd, 3rd, 4th, ..., 11th to 13th, 21st. */
+export function ordinal(n: number): string {
+  const lastTwo = n % 100;
+  const suffix = lastTwo >= 11 && lastTwo <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+}
+
+/**
+ * A recorded call the replay has no counterpart for. When its parent
+ * recorded the same call more than once, which one: "was not called"
+ * would read as a contradiction after that call ran live, when what is
+ * missing is, say, the retry the recording needed. A call after one of
+ * the same name that failed is called its retry. Python's message is the
+ * same, byte for byte.
+ */
+function missingCallMessage(node: SourceNode, nodes: readonly SourceNode[]): string {
+  const { kind, name, spanId } = node.span;
+  const siblings = (node.parent?.children ?? nodes.filter((other) => other.parent === undefined))
+    .filter((other) => other.span.kind === kind && other.span.name === name)
+    .sort((a, b) => a.span.sequence - b.span.sequence);
+  const index = siblings.indexOf(node);
+  if (index < 1) {
+    return `The recorded ${kind} ${JSON.stringify(name)} (${spanId}) has no counterpart in the replay`;
+  }
+  const retry = siblings[index - 1]?.span.status === "error" ? "its retry, " : "";
+  return `The recording's ${ordinal(index + 1)} ${kind} ${JSON.stringify(name)} call (${retry}${spanId}) has no counterpart in the replay`;
+}
+
 function groupKey(kind: SpanKind, name: string): string {
   return `${kind}\u0000${name}`;
 }
@@ -753,7 +781,7 @@ export class ReplaySession {
             name: node.span.name,
             spanKind: node.span.kind,
             sourceSpanId: node.span.spanId,
-            message: `The recorded ${node.span.kind} ${JSON.stringify(node.span.name)} (${node.span.spanId}) was not called in the replay`,
+            message: missingCallMessage(node, this.nodes),
           });
         }
       }

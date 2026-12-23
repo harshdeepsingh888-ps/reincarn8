@@ -54,12 +54,10 @@ test("the API key and base URL come from options, then the environment", () => {
   assert.equal(fromOptions.endpoint, "http://opt.example:4000/at/v1/spans");
 });
 
-test("without an API key, or with enabled: false, the SDK is disabled after one warning", () => {
+test("without an API key the SDK is disabled after one warning", () => {
   for (const [options, env] of [
     [{}, {}],
     [{ apiKey: "   " }, {}],
-    [{ apiKey: "k", enabled: false }, {}],
-    [{ enabled: false }, { REINCARN8_API_KEY: "k" }],
   ] as const) {
     const { config, problems } = resolve(options, env);
     assert.equal(config.enabled, false);
@@ -67,6 +65,19 @@ test("without an API key, or with enabled: false, the SDK is disabled after one 
       problems.map((problem) => problem.type),
       ["disabled"],
     );
+    assert.equal(config.disabledNotice, undefined);
+  }
+});
+
+test("with enabled: false the SDK is disabled, and the notice waits for its first use (the tracer reports it)", () => {
+  for (const [options, env] of [
+    [{ apiKey: "k", enabled: false }, {}],
+    [{ enabled: false }, { REINCARN8_API_KEY: "k" }],
+  ] as const) {
+    const { config, problems } = resolve(options, env);
+    assert.equal(config.enabled, false);
+    assert.deepEqual(problems, []);
+    assert.equal(config.disabledNotice, "Reincarn8 is disabled (enabled: false): nothing is recorded");
   }
 });
 

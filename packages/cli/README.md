@@ -42,12 +42,14 @@ script.
 
 ### pull
 
-`pull` reads two environment variables from your shell. It does not read `.env`.
+`pull` reads these from your shell, or else from the `.env` in the current
+folder (only these keys; a value set in the shell wins):
 
 | Variable | Meaning |
 | --- | --- |
 | `REINCARN8_API_KEY` | An API key of the trace's project. Required |
-| `REINCARN8_BASE_URL` | The server. Default `http://127.0.0.1:4000` |
+| `REINCARN8_BASE_URL` | The server. Default `http://127.0.0.1:<PORT>` |
+| `PORT` | The port of that default, as the server's `.env` sets it. Default 4000 |
 
 `pull` downloads `GET /v1/traces/<traceId>/cassette`. It writes the file to:
 
