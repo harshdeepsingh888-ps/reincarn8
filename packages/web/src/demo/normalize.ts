@@ -6,7 +6,8 @@ const ISO_TIME = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g;
 export type FixedId = (kind: "trace" | "span", index: number, length: 32 | 16) => string;
 
 /**
- * The recording made the same on every run, as text: trace and span ids
+ * The recording as text, the same on every run apart from the real runs'
+ * millisecond timings (their starts, ends and durations): trace and span ids
  * renumbered in a fixed order (oldest run first, then each run's spans as
  * the server listed them), every time shifted so the oldest run starts at
  * `start`, and the repository's path (in stack traces) replaced with
@@ -47,4 +48,30 @@ export function normalizeRecording(
     text = text.split(spelling).join("/reincarn8");
   }
   return text;
+}
+
+/**
+ * The ids of a run's own spans, from its outline (GET /v1/traces/:id): its
+ * span tree and orphans, children included. Only these: a replay's outline
+ * also names its source run's span (trace.replayOf.spanId), which belongs
+ * to another trace.
+ */
+export function outlineSpanIds(outline: unknown): string[] {
+  const ids: string[] = [];
+  const pending: unknown[] = [];
+  if (typeof outline === "object" && outline !== null) {
+    const { spans, orphans } = outline as { spans?: unknown; orphans?: unknown };
+    for (const list of [spans, orphans]) {
+      if (Array.isArray(list)) pending.push(...list);
+    }
+  }
+  // Iteratively: a deep run must not overflow the stack.
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (typeof node !== "object" || node === null) continue;
+    const { spanId, children } = node as { spanId?: unknown; children?: unknown };
+    if (typeof spanId === "string" && !ids.includes(spanId)) ids.push(spanId);
+    if (Array.isArray(children)) pending.push(...[...children].reverse());
+  }
+  return ids;
 }

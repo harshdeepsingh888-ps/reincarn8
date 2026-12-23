@@ -80,11 +80,13 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   await page.goto(DEMO_BASE);
   await page.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`).click();
   const costTree = page.getByRole("tree", { name: "Spans" });
-  const unpriced = costTree.getByRole("treeitem", { name: /^classify, llm, unpriced: / });
-  await expect(unpriced).toContainText("no $");
+  // The unpriced call is the run's last span, below the virtualized tree's
+  // first screen: the header's count scrolls it into view and selects it.
   await page.getByRole("button", { name: "1 of 28 LLM calls unpriced" }).click();
   await expect(page).toHaveURL(new RegExp(`/traces/${COST_RUN}\\?span=[0-9a-f]{16}$`));
+  const unpriced = costTree.getByRole("treeitem", { name: /^classify, llm, unpriced: / });
   await expect(unpriced).toHaveAttribute("aria-selected", "true");
+  await expect(unpriced).toContainText("no $");
 
   // A reload of a deep link loads the app there, with the span still selected.
   await page.reload();

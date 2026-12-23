@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { demoFixture } from "../test/fixtures/demo-data";
-import { normalizeRecording, type FixedId } from "./normalize";
+import { normalizeRecording, outlineSpanIds, type FixedId } from "./normalize";
 
 const fixedId: FixedId = (kind, index, length) =>
   `${kind === "trace" ? "7" : "5"}${index.toString(16)}`.padEnd(length, "0");
@@ -56,5 +56,32 @@ describe("normalizeRecording", () => {
   it("gives the same text for the same recording", () => {
     const options = { start: START, repoRoot: "/home/runner/work/reincarn8", fixedId };
     expect(normalizeRecording(demoFixture(), options)).toBe(normalizeRecording(demoFixture(), options));
+  });
+});
+
+describe("outlineSpanIds", () => {
+  it("takes a run's own spans, children and orphans included, and not the span its replay came from", () => {
+    const node = (spanId: string, children: unknown[] = []) => ({ spanId, children });
+    const outline = {
+      trace: {
+        traceId: "a0000000000000000000000000000002",
+        replayOf: { traceId: "a0000000000000000000000000000001", spanId: "f000000000000009" },
+      },
+      spans: [
+        node("c000000000000001", [node("c000000000000002", [node("c000000000000003")]), node("c000000000000004")]),
+      ],
+      orphans: [node("c000000000000005")],
+      failureSpanId: null,
+    };
+    expect([...outlineSpanIds(outline)].sort()).toEqual([
+      "c000000000000001",
+      "c000000000000002",
+      "c000000000000003",
+      "c000000000000004",
+      "c000000000000005",
+    ]);
+    expect(outlineSpanIds(outline)).toHaveLength(5);
+    expect(outlineSpanIds(outline)).not.toContain("f000000000000009");
+    expect(outlineSpanIds({ trace: {} })).toEqual([]);
   });
 });

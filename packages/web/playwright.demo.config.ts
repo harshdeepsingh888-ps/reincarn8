@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import path from "node:path";
 
 import { defineConfig } from "@playwright/test";
 
@@ -22,7 +23,7 @@ export default defineConfig({
   timeout: 60_000,
   reporter: [["list"]],
   webServer: {
-    command: `node ${JSON.stringify(require.resolve("vite/bin/vite.js"))} preview --mode demo --port ${PORT} --strictPort`,
+    command: `node ${JSON.stringify(path.join(path.dirname(require.resolve("vite/package.json")), "bin", "vite.js"))} preview --mode demo --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}${DEMO_BASE}`,
     reuseExistingServer: false,
     timeout: 60_000,

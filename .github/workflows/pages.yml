@@ -4,7 +4,10 @@ name: Demo on GitHub Pages
 # records the example agent's runs on a throwaway database, builds the
 # demo (npm run demo:ci also runs its browser test, which must pass) and
 # uploads it. The deploy job publishes it, which needs Pages turned on
-# once: Settings, Pages, Source: GitHub Actions.
+# once: Settings, Pages, Source: GitHub Actions. Until then a push to master
+# only builds (the build job's summary says Pages is off), and nothing fails;
+# once Pages is on, run this workflow by hand (workflow_dispatch) to deploy
+# the first time. Later pushes to master deploy by themselves.
 on:
   push:
     branches: [master]
@@ -58,10 +61,14 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: packages/web/dist-demo
+      - if: ${{ !github.event.repository.has_pages }}
+        run: echo "Pages is off: Settings → Pages → Source: GitHub Actions; then run this workflow." >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     name: deploy to GitHub Pages
     needs: build
+    # Not before Pages is on, unless run by hand: see the header.
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
     runs-on: ubuntu-latest
     permissions:
       pages: write

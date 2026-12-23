@@ -7,7 +7,8 @@
  * its replay from the failed call (examples/basic-agent), and a synthetic
  * run with many priced LLM calls and one unpriced. Then it fetches what the
  * viewer asks for, as the viewer asks, and writes .demo/demo-data.json:
- * ids and times made fixed, the repository's path made neutral, and checked
+ * ids and the start time made fixed (two recordings are identical apart
+ * from the real runs' millisecond timings), the repository's path made neutral, and checked
  * for keys, local paths, other hosts and emails (src/demo/scrub.ts). The
  * build (npm run build:demo) serves that file next to the page.
  */
@@ -19,7 +20,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import type { DemoData } from "../src/demo/demo-data";
-import { normalizeRecording } from "../src/demo/normalize";
+import { normalizeRecording, outlineSpanIds } from "../src/demo/normalize";
 import { scrubFindings } from "../src/demo/scrub";
 
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -166,9 +167,7 @@ async function fetchAll(apiKey: string, diffPairs: Array<[string, string]>): Pro
   for (const trace of traces) {
     const outline = await getJson(apiKey, `/v1/traces/${trace.traceId}?payloads=false`);
     outlines[trace.traceId] = outline;
-    const ids = [
-      ...new Set([...JSON.stringify(outline).matchAll(/"spanId":"([0-9a-f]{16})"/g)].map((m) => m[1] as string)),
-    ];
+    const ids = outlineSpanIds(outline);
     const details: Record<string, unknown> = {};
     for (const spanId of ids) {
       details[spanId] = await getJson(apiKey, `/v1/traces/${trace.traceId}/spans/${spanId}`);
