@@ -120,10 +120,11 @@ anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages.create,
   and through `with_raw_response`, are recorded as `create` is. The input is the request body sent, with the
   `response_format` or `text_format` class as its JSON schema; the output is what `create` records for the same
   reply. Served, the call returns a `ParsedChatCompletion` or `ParsedResponse` made from the recorded reply by the
-  SDK's own parser, so `parsed` and parsed tool arguments come back as they do live, and a finish reason the parser
-  refuses raises again. A call the parser refuses live (`LengthFinishReasonError`, `ContentFilterFinishReasonError`)
-  keeps its token usage on its failed span. The `stream()` helpers (`chat.completions.stream`, `responses.stream`)
-  call `create`, so they are recorded and served too.
+  SDK's own parser, so `parsed` and parsed tool arguments come back as they do live. A call the parser refuses live
+  (`LengthFinishReasonError`, `ContentFilterFinishReasonError`) keeps its token usage on its failed span; replayed,
+  it raises as any failed call does, a `RecordedCallError` subclass with the same name. The `stream()` helpers
+  (`chat.completions.stream`, `beta.chat.completions.stream`, `responses.stream`) call `create`, so they are recorded
+  and served too.
 - **Recorded Anthropic streams** keep each tool block's input JSON text exactly as the model streamed it (spacing,
   `1.0`, key order), under the reserved key `reincarn8.input_json` on the recorded block, as the TypeScript SDK does.
   A replayed stream sends that text again when it still parses to the block's `input`, and the key never reaches
