@@ -2,8 +2,10 @@
 
 [![CI](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml)
 
-Reincarn8 is a **replay-first debugger for AI agents**. It works with any
-agent framework, and TypeScript comes first.
+Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI and
+Anthropic calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
+CrewAI, Mastra, Pydantic AI and more ([the list](docs/INTEGRATIONS.md)); traces from any OpenTelemetry
+exporter can be viewed.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
 > for the steps before it.
