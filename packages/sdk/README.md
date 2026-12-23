@@ -125,9 +125,9 @@ test("the umbrella agent", async () => {
    REINCARN8_RECORD=missing node --test
    ```
 
-   A PowerShell variable stays set for the rest of the session, and every later run would then record instead of
-   replaying, so the line removes it again. The first recording in a run prints
-   `reincarn8: recording cassettes (missing, from REINCARN8_RECORD)`, so a variable left set shows. The run is
+   A PowerShell variable stays set for the rest of the session, and later runs would then record a missing cassette
+   instead of failing, so the line removes it again. A run that records says so once, on stderr:
+   `reincarn8: recording cassettes (missing, from REINCARN8_RECORD)`; a run that replays prints nothing. The run is
    recorded to `cassettes/umbrella-agent.cassette.json`. Commit it with the test.
 2. Run `node --test`. The test passes: it replays the cassette, and serves the tool and the model from it.
 3. In `agent.mjs`, change `Do I need an umbrella?` to `Should I take an umbrella?`, and run `node --test` again. The

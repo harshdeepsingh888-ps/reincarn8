@@ -111,7 +111,8 @@ test("README.md's Try it offline runs as written, with no network", { skip: !bui
     writeFileSync(agent, source.replace(before, after));
     const failed = nodeTest();
     assert.equal(failed.status, 1);
-    const block = /\n {2}error: \|-\n((?: {4}.*\n)+)/.exec(failed.stdout)?.[1] ?? "";
+    // TAP's "error: |-" block, at whatever depth this Node nests it: the lines indented two more.
+    const block = /\n( *)error: \|-\n((?:\1 {2}.*\n)+)/.exec(failed.stdout)?.[2] ?? "";
     const printed = block.trimEnd().split("\n").map((line) => line.trim());
     const id = /recorded span [0-9a-f]{16}/g;
     assert.deepEqual(
