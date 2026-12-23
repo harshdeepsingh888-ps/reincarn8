@@ -247,6 +247,7 @@ If you ran it before the rename:
 - When spans could not be sent because nothing answered, the message asks "Is the server running? Is REINCARN8_BASE_URL right?". (#108)
 - An AI SDK tool traced by one SDK build now joins the trace of the model call the other build streamed. The two builds share their tool call contexts, as they share their recorder since #106; before, such a tool started a trace of its own. (#110)
 - `reincarn8 pull` reads `REINCARN8_API_KEY` and `REINCARN8_BASE_URL` from the `.env` in the current folder when the shell does not set them, and defaults to `http://127.0.0.1:$PORT` when that `.env` sets `PORT`. A `missing_call` divergence says which of the recorded calls has no counterpart ("The recording's 2nd tool \"get_weather\" call (its retry, …) has no counterpart in the replay"), not that a tool which ran live "was not called". With `enabled: false`, the `disabled` message now comes at the first traced call outside `r8.record` and `r8.replay`, so a cassette test no longer prints it. (#111)
+- A span's input is serialized when the call starts, and a `setOutput` value when it is set: a function that mutates its arguments (a state object, a messages list it appends to, a messages list the caller appends to before reading a stream) records them as it was called with them, and its replay matches instead of reporting `input_mismatch`. Inputs over `maxPayloadBytes` are cut at the call and compared by the same hash. (#115)
 
 ### Python SDK
 
@@ -300,6 +301,7 @@ If you ran it before the rename:
 - `cassette_test`, `acassette_test` and the `reincarn8_cassette` fixture: when the run raised its own error and the replay diverged, the `CassetteMismatch` listed only the divergences, with no cause, so the real error (such as a `TypeError` in the agent) never showed. The message now starts with `the run threw <Type>: <message>`, then `replaying <file>, it led to:` and the divergences, with no re-record advice; it is raised `from` the error, and the report's `failure` is that first line. As in TypeScript. (#107)
 - The `missing_call` divergence has the TypeScript SDK's wording, byte for byte: which of the recorded calls has no counterpart, and "its retry" when the call before it failed. With `enabled=False`, the `disabled` message now comes at the first traced call outside `r8.record` and `r8.replay`, so `cassette_test` no longer prints it. (#111)
 - Replay messages (divergences, the "was not run" error, and the setup errors that name a span) quote names as JSON, `llm "chat"`, instead of `llm 'chat'`: byte for byte the TypeScript SDK's text. Both SDKs check theirs against one shared fixture, `fixtures/contract/replay-messages.json`. (#113)
+- A span's input is serialized when the call starts, and a `set_output` value when it is set: a function that mutates its arguments records them as it was called with them, and its replay matches instead of reporting `input_mismatch`. (#115)
 
 ### Examples and docs
 
