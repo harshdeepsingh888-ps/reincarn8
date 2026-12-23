@@ -5,6 +5,12 @@ import type { Reincarn8Options, Clock, FetchLike } from "./types";
 export const DEFAULT_BASE_URL = "http://127.0.0.1:4000";
 export const DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024;
 export const DEFAULT_MAX_QUEUE_SIZE = 10_000;
+/**
+ * The queue's bound in bytes of span JSON: each input, output and
+ * attributes may be up to maxPayloadBytes, so a count alone does not bound
+ * its memory.
+ */
+export const DEFAULT_MAX_QUEUE_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_MAX_BATCH_SIZE = 200;
 /** The server accepts at most 1000 spans per request. */
 export const MAX_BATCH_SIZE = 1000;
@@ -27,6 +33,7 @@ export interface ResolvedConfig {
   captureContent: boolean;
   maxPayloadBytes: number;
   maxQueueSize: number;
+  maxQueueBytes: number;
   maxBatchSize: number;
   maxBatchBytes: number;
   flushIntervalMs: number;
@@ -121,6 +128,14 @@ export function resolveConfig(
       "maxQueueSize",
       DEFAULT_MAX_QUEUE_SIZE,
       1,
+      Number.MAX_SAFE_INTEGER,
+      report,
+    ),
+    maxQueueBytes: readInteger(
+      options.maxQueueBytes,
+      "maxQueueBytes",
+      DEFAULT_MAX_QUEUE_BYTES,
+      MIN_PAYLOAD_BYTES,
       Number.MAX_SAFE_INTEGER,
       report,
     ),

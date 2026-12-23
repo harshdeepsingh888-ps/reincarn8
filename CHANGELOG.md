@@ -193,6 +193,7 @@ If you ran it before the rename:
 
 #### Added
 
+- `r8.flush(timeoutMs?)` and `r8.shutdown(timeoutMs?)` resolve to `true` once the spans queued so far are sent or given up on, or to `false` if `timeoutMs` passed first; sending goes on in the background. `shutdown` stops recording either way. (#135)
 - `@reincarn8/sdk`: `createReincarn8`, `r8.trace`, `r8.span`, `r8.wrap`, span handles (`setAttributes`, `setModel`, `setUsage`, `setOutput`) and `flush` / `shutdown` / `stats`, with background export (batched, gzip, retries) configured from `REINCARN8_API_KEY` and `REINCARN8_BASE_URL`. (#2)
 - `wrapOpenAI` and `wrapAnthropic` trace `chat.completions.create` and `messages.create`, streams included; an abandoned stream is marked `reincarn8.stream.incomplete`. (#2)
 - `wrapOpenAI` also traces `responses.create`, and `wrapAnthropic` traces `beta.messages.create`, `messages.stream()`, `beta.messages.stream()` and the beta tool runner without `stream: true`. (#3)
@@ -222,6 +223,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- A replay that diverges early in a long recording ends in time proportional to its length: each call it never made is placed among its recorded siblings in one pass, not by sorting them again per call. A 10,000-step run that diverged at step 3 took about 14 s to finish its replay; now 0.2 s, with the same divergences. `r8.findBreak` and `cassetteTest` find the calls inside a served call in one pass too, instead of walking each span's ancestors. (#137)
 - The SDK and the CLI use the server at `http://127.0.0.1:4000` by default, not `http://localhost:4000`, like the Python SDK. `localhost` can resolve to `::1` first, and the server listens on IPv4 only by default. (#47)
 - `ReplayOptions.fromSpanId` is optional. Leaving it out replays the whole run. (#6)
   - **Type change:** `ReplayResult.fromSpanId` is now `string | null`, and `ReplayResult.reachedReplayPoint` is `boolean | null`. Both are `null` for a full replay.
@@ -242,6 +244,9 @@ If you ran it before the rename:
 
 #### Fixed
 
+- When a server doesn't answer, `r8.flush()` waits for one batch's retries plus one request, not for every batch's retries. Once a batch has used up its 3 attempts (no answer, a network error, `408`, `429` or a `5xx`), the rest of that send is dropped without being tried, with one `export_failed` warning giving both counts, and the next send tries a single request before it retries again. Once the server answers, full retries resume. A flush to a server that accepted connections and never answered took 194 s for 1,000 spans; it is now bounded at about 33 + 10 s. (#135)
+- `r8.findBreak` waits up to 30 s after each attempt for that attempt's replay trace to be sent. A replay ends its spans faster than they are sent, so a long search overflowed the queue and the replay traces its result links to lost their oldest spans. (#135)
+- The span queue is bounded in bytes as well as in spans: `maxQueueBytes` (default 64 MiB) drops the oldest spans, as `maxQueueSize` does, and always keeps the newest. With inputs, outputs and attributes up to 1 MiB each, 10,000 queued spans could hold gigabytes. (#135)
 - A CommonJS project that loads the SDK from both an ESM script (`.mts`) and its CommonJS code no longer records and replays nothing. The two builds now share one recorder (on `globalThis`), so a replay started from one serves the calls a client wrapped by the other made; before, they were neither recorded nor served, with no warning. Two different SDK versions in one process print one warning. (#106)
 - `cassetteTest` no longer hides an error the run threw. When the replay also diverged, the test said only what the run did not call and to record the cassette again. Now the failure starts with `the run threw TypeError: client is undefined` (also the report's `failure`), the error is the `CassetteTestError`'s `cause`, the divergences it led to follow, and there is no advice to record again. A divergence the replay raised is reported as before. (#103)
 - A wrapped client broke `.asResponse()` followed by `response.json()`, and OpenAI's `chat.completions.parse()` and `responses.parse()` (`Body is unusable`); `responses.stream()` sent no span. (#3)

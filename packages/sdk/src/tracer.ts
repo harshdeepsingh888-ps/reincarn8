@@ -729,6 +729,11 @@ export class Tracer {
     return fetchCassette(this.server(), sourceTraceId, this.cassetteFetch);
   }
 
+  /** For findBreak: sends an attempt's replay trace before the next attempt. */
+  flushAttempt(timeoutMs: number): Promise<boolean> {
+    return this.exporter?.flush(timeoutMs) ?? Promise.resolve(true);
+  }
+
   /** r8.findBreak: see Reincarn8.findBreak. */
   findBreak<T>(options: FindBreakOptions<T>): Promise<FindBreakResult> {
     if (this.nested()) {
@@ -928,13 +933,13 @@ export function createReincarn8With(options: Reincarn8Options, deps: TracerDeps)
       return wrapped;
     },
 
-    flush() {
-      return tracer.exporter?.flush() ?? Promise.resolve();
+    flush(timeoutMs?: number) {
+      return tracer.exporter?.flush(timeoutMs) ?? Promise.resolve(true);
     },
 
-    shutdown() {
+    shutdown(timeoutMs?: number) {
       tracer.recording = false;
-      return tracer.exporter?.shutdown() ?? Promise.resolve();
+      return tracer.exporter?.shutdown(timeoutMs) ?? Promise.resolve(true);
     },
 
     stats(): Reincarn8Stats {

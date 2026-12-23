@@ -5,6 +5,7 @@ import { canonicalJson } from "./canonical";
 import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
+import { outermostServedAncestors } from "./replay/served-ancestors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
 import { describeError, toJsonValue } from "./serialize";
 import { tracerOf } from "./tracer";
@@ -72,32 +73,11 @@ export interface RunOutcome<T> {
   toolCalls: readonly string[];
 }
 
-/** Kinds a replay serves whole: what runs inside them is not replayed. */
-const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
 
 /** The names of tool spans with no llm, tool or retrieval ancestor, in the order given. */
 function topLevelTools(spans: ReadonlyArray<{ spanId: string; parentSpanId: string | null; name: string; kind: string }>): string[] {
-  const byId = new Map(spans.map((span) => [span.spanId, span]));
-  return spans
-    .filter((span) => {
-      if (span.kind !== "tool") {
-        return false;
-      }
-      const seen = new Set<string>();
-      for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
-        seen.add(parent);
-        const ancestor = byId.get(parent);
-        if (ancestor === undefined) {
-          break;
-        }
-        if (SERVED_KINDS.has(ancestor.kind)) {
-          return false;
-        }
-        parent = ancestor.parentSpanId;
-      }
-      return true;
-    })
-    .map((span) => span.name);
+  const outermost = outermostServedAncestors(spans);
+  return spans.filter((span) => span.kind === "tool" && outermost.get(span.spanId) === undefined).map((span) => span.name);
 }
 
 /** One expectation about a run's outcome: see outputEquals, outputMatches, toolCalled, toolNotCalled and satisfies. */

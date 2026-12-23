@@ -7,6 +7,7 @@ import {
   DEFAULT_MAX_BATCH_BYTES,
   DEFAULT_MAX_BATCH_SIZE,
   DEFAULT_MAX_PAYLOAD_BYTES,
+  DEFAULT_MAX_QUEUE_BYTES,
   DEFAULT_MAX_QUEUE_SIZE,
   resolveConfig,
 } from "../src/options";
@@ -33,6 +34,8 @@ test("defaults: every option has the documented default", () => {
   assert.equal(config.maxPayloadBytes, 1024 * 1024);
   assert.equal(config.maxQueueSize, DEFAULT_MAX_QUEUE_SIZE);
   assert.equal(config.maxQueueSize, 10_000);
+  assert.equal(config.maxQueueBytes, DEFAULT_MAX_QUEUE_BYTES);
+  assert.equal(config.maxQueueBytes, 64 * 1024 * 1024);
   assert.equal(config.maxBatchSize, DEFAULT_MAX_BATCH_SIZE);
   assert.equal(config.maxBatchSize, 200);
   assert.equal(config.maxBatchBytes, DEFAULT_MAX_BATCH_BYTES);
@@ -107,4 +110,11 @@ test("invalid numbers fall back to the default, out-of-range ones are clamped, b
   assert.equal(config.maxBatchBytes, 4 * 1024 * 1024);
   assert.equal(problems.length, 5);
   assert.ok(problems.every((problem) => problem.type === "invalid_option"));
+});
+
+test("maxQueueBytes is an option, at least 1 KiB: a smaller value is raised to it and reported", () => {
+  assert.equal(resolve({ apiKey: "k", maxQueueBytes: 5000 }).config.maxQueueBytes, 5000);
+  const { config, problems } = resolve({ apiKey: "k", maxQueueBytes: 10 });
+  assert.equal(config.maxQueueBytes, 1024);
+  assert.ok(problems.some((problem) => problem.message.includes("maxQueueBytes")), JSON.stringify(problems));
 });

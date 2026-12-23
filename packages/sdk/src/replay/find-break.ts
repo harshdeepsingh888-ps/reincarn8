@@ -4,6 +4,7 @@ import type { OutcomeMatcher, RunOutcome } from "../testing";
 import type { JsonValue, SpanKind } from "../types";
 import { ReplaySetupError } from "./errors";
 import { failurePoint } from "./failure-point";
+import { outermostServedAncestors, SERVED_KINDS } from "./served-ancestors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayOptions, ReplayResult, ReplayStep } from "./types";
 
 /**
@@ -129,11 +130,21 @@ export interface FindBreakResult {
 export interface FindBreakTracer {
   sourceCassette(sourceTraceId: string | undefined, cassette: unknown): Promise<Cassette>;
   replay<T>(options: ReplayOptions, fn: () => T | Promise<T>, recorder: TraceRecorder): Promise<ReplayResult<Awaited<T>>>;
+  /** Sends the spans ended so far, waiting at most timeoutMs. */
+  flushAttempt(timeoutMs: number): Promise<unknown>;
 }
 
-const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
 const DEFAULT_KINDS: ReadonlySet<string> = new Set(["llm", "tool"]);
 export const DEFAULT_MAX_ATTEMPTS = 8;
+/**
+ * After each attempt, findBreak waits at most this long for the attempt's
+ * replay trace to be sent, before the next attempt adds its spans to the
+ * queue. A replay serves its recorded calls in about a millisecond each, so
+ * without this, the attempts of a long run end spans faster than they are
+ * sent, and the oldest are dropped from the queue: the replay traces the
+ * result links to would be incomplete. Python's ATTEMPT_FLUSH_TIMEOUT.
+ */
+export const ATTEMPT_FLUSH_TIMEOUT_MS = 30_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -143,8 +154,8 @@ function bySequence(a: CassetteSpan, b: CassetteSpan): number {
   return a.sequence - b.sequence;
 }
 
-/** The spans under the recording's first root, which is the one a replay replays. */
-function replayableSpans(cassette: Cassette): CassetteSpan[] {
+/** The spans under the recording's first root, which is the one a replay replays. Exported for tests. */
+export function replayableSpans(cassette: Cassette): CassetteSpan[] {
   const root = cassette.spans.find((span) => span.parentSpanId === null);
   if (root === undefined) {
     return [];
@@ -152,7 +163,10 @@ function replayableSpans(cassette: Cassette): CassetteSpan[] {
   const children = new Map<string, CassetteSpan[]>();
   for (const span of cassette.spans) {
     if (span.parentSpanId !== null) {
-      children.set(span.parentSpanId, [...(children.get(span.parentSpanId) ?? []), span]);
+      // Appended, not copied: a copy per child made a flat recording quadratic.
+      const siblings = children.get(span.parentSpanId);
+      if (siblings === undefined) children.set(span.parentSpanId, [span]);
+      else siblings.push(span);
     }
   }
   const spans: CassetteSpan[] = [];
@@ -168,70 +182,43 @@ function replayableSpans(cassette: Cassette): CassetteSpan[] {
   return spans.sort(bySequence);
 }
 
-/** Whether an llm, tool or retrieval span encloses `span`: then a replay serves that one whole. */
-function insideServed(span: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>): boolean {
-  const seen = new Set<string>();
-  for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
-    seen.add(parent);
-    const ancestor = byId.get(parent);
-    if (ancestor === undefined) {
-      return false;
+/** The IDs of the spans under `ancestor`, among `spans`. */
+function descendantIds(spans: readonly CassetteSpan[], ancestor: CassetteSpan): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const span of spans) {
+    if (span.parentSpanId !== null) {
+      const siblings = children.get(span.parentSpanId);
+      if (siblings === undefined) children.set(span.parentSpanId, [span.spanId]);
+      else siblings.push(span.spanId);
     }
-    if (SERVED_KINDS.has(ancestor.kind)) {
-      return true;
-    }
-    parent = ancestor.parentSpanId;
   }
-  return false;
+  const inside = new Set<string>();
+  const pending = [...(children.get(ancestor.spanId) ?? [])];
+  for (let id = pending.pop(); id !== undefined; id = pending.pop()) {
+    if (!inside.has(id) && id !== ancestor.spanId) {
+      inside.add(id);
+      pending.push(...(children.get(id) ?? []));
+    }
+  }
+  return inside;
 }
 
-/** The span a replay can start from that holds `span`: itself, or its outermost served ancestor. */
-function reachable(span: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>): CassetteSpan {
-  let outermost = span;
-  const seen = new Set<string>();
-  for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
-    seen.add(parent);
-    const ancestor = byId.get(parent);
-    if (ancestor === undefined) {
-      break;
-    }
-    if (SERVED_KINDS.has(ancestor.kind)) {
-      outermost = ancestor;
-    }
-    parent = ancestor.parentSpanId;
-  }
-  return outermost;
-}
-
-/** Whether `ancestor` encloses `span`. */
-function isInside(span: CassetteSpan, ancestor: CassetteSpan, byId: ReadonlyMap<string, CassetteSpan>): boolean {
-  const seen = new Set<string>();
-  for (let parent = span.parentSpanId; parent !== null && !seen.has(parent); ) {
-    if (parent === ancestor.spanId) {
-      return true;
-    }
-    seen.add(parent);
-    parent = byId.get(parent)?.parentSpanId ?? null;
-  }
-  return false;
-}
-
-/** The default candidates, and the one replayed in full (see FindBreakStep.fullReplay). */
-function defaultCandidates(
-  spans: readonly CassetteSpan[],
-  byId: ReadonlyMap<string, CassetteSpan>,
-): { candidates: CassetteSpan[]; fullReplay: string | undefined } {
+/** The default candidates, and the one replayed in full (see FindBreakStep.fullReplay). Exported for tests. */
+export function defaultCandidates(spans: readonly CassetteSpan[]): { candidates: CassetteSpan[]; fullReplay: string | undefined } {
+  const outermost = outermostServedAncestors(spans);
   // Where the run failed: its failure point, which passes over failed calls
-  // the run recovered from (see failure-point.ts).
+  // the run recovered from (see failure-point.ts). A replay starts from the
+  // span that holds it: itself, or its outermost served ancestor.
   const point = failurePoint(spans);
-  const failure = point === undefined ? undefined : reachable(point, byId);
+  const failure = point === undefined ? undefined : (outermost.get(point.spanId) ?? point);
+  const inFailure = failure === undefined ? new Set<string>() : descendantIds(spans, failure);
   // The steps that ran before it failed: those that started before it, and
   // its own (an agent or function span starts before the calls it makes).
   const candidates = spans.filter(
     (span) =>
-      !insideServed(span, byId) &&
+      outermost.get(span.spanId) === undefined &&
       DEFAULT_KINDS.has(span.kind) &&
-      (failure === undefined || span.sequence <= failure.sequence || isInside(span, failure, byId)),
+      (failure === undefined || span.sequence <= failure.sequence || inFailure.has(span.spanId)),
   );
   if (failure === undefined || SERVED_KINDS.has(failure.kind)) {
     return { candidates, fullReplay: undefined };
@@ -241,7 +228,7 @@ function defaultCandidates(
   // span itself when it made no calls; when it did, replaying from it would
   // run them all live, so it is replayed in full instead.
   candidates.push(failure);
-  const madeCalls = spans.some((span) => SERVED_KINDS.has(span.kind) && isInside(span, failure, byId));
+  const madeCalls = spans.some((span) => SERVED_KINDS.has(span.kind) && inFailure.has(span.spanId));
   return { candidates, fullReplay: madeCalls ? failure.spanId : undefined };
 }
 
@@ -249,29 +236,12 @@ function step(span: CassetteSpan, fullReplay = false): FindBreakStep {
   return { spanId: span.spanId, name: span.name, kind: span.kind, fullReplay };
 }
 
-/** Top-level tool calls of the replay, served or live: those not inside another served call. */
-function toolCallsOf(steps: readonly ReplayStep[]): string[] {
+/** Top-level tool calls of the replay, served or live: those not inside another served call. Exported for tests. */
+export function toolCallsOf(steps: readonly ReplayStep[]): string[] {
   const ran = steps.filter((replayed) => replayed.mode !== "blocked");
-  const byId = new Map(ran.map((replayed) => [replayed.spanId, replayed]));
+  const outermost = outermostServedAncestors(ran);
   return ran
-    .filter((replayed) => {
-      if (replayed.kind !== "tool") {
-        return false;
-      }
-      const seen = new Set<string>();
-      for (let parent = replayed.parentSpanId; parent !== null && !seen.has(parent); ) {
-        seen.add(parent);
-        const ancestor = byId.get(parent);
-        if (ancestor === undefined) {
-          break;
-        }
-        if (SERVED_KINDS.has(ancestor.kind)) {
-          return false;
-        }
-        parent = ancestor.parentSpanId;
-      }
-      return true;
-    })
+    .filter((replayed) => replayed.kind === "tool" && outermost.get(replayed.spanId) === undefined)
     .map((replayed) => replayed.name);
 }
 
@@ -358,7 +328,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
   let chosen: CassetteSpan[];
   let fullReplay: string | undefined;
   if (settings.candidates === undefined) {
-    ({ candidates: chosen, fullReplay } = defaultCandidates(spans, byId));
+    ({ candidates: chosen, fullReplay } = defaultCandidates(spans));
   } else {
     chosen = settings.candidates.map((spanId) => {
       const span = byId.get(spanId);
@@ -395,6 +365,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
       options.run,
       recorder,
     );
+    await tracer.flushAttempt(ATTEMPT_FLUSH_TIMEOUT_MS);
     const divergences = replay.divergences.filter((divergence) => divergence.region !== "after");
     const diverged = new Set(divergences.map((divergence) => divergence.spanId).filter((id) => id !== undefined));
     const blockedTools = replay.steps
