@@ -215,6 +215,7 @@ If you ran it before the rename:
 - In a streamed Anthropic response, a `message_delta` that carried `input_tokens` erased the earlier cache-creation count when it sent `cache_creation_input_tokens` as `null`. (#19)
 - `npx reincarn8` failed in a clone, even after `npm run build`, because npm does not link a command whose file is missing at install. The command is now a committed file that loads the built CLI. (#30)
 - Error messages from `r8.replay` and `r8.record` called them `at.replay` and `at.record`, the name before the rename. (#43)
+- `r8.findBreak` missed every step when the agent's own code threw in a span that had made calls, such as the root: it cut the candidates off at the failed span's start, before its own calls, and replayed from it with every call live. The steps inside the failed span are now candidates, and the failed span itself is replayed in full (`fullReplay`), every recorded call served and only the fixed code live. See [docs/REPLAY.md](docs/REPLAY.md#find-where-it-broke). (#71)
 
 ### Python SDK
 
@@ -248,6 +249,7 @@ If you ran it before the rename:
 - A call made through `with_raw_response` or `with_streaming_response` recorded the raw HTTP response as its output, with no tokens, and a replay handed back the served value where a raw response was expected. The span now reads the value `parse()` returns, and a served call returns a stand-in whose `parse()` gives the served value. (#25)
 - `wrap_openai` missed OpenAI's structured-output helpers: `chat.completions.parse`, `beta.chat.completions.parse` and `responses.parse` post directly rather than calling `create`, so they sent no span and went live in a replay, and the whole `beta.chat.completions` resource (with its `stream()`) was unwrapped. They are now recorded as `create` is, with the request body sent (the `response_format` or `text_format` class as its JSON schema) as the input, and served as the `ParsedChatCompletion` or `ParsedResponse` the SDK's own parser makes from the recorded reply. A served stream's `response` is now a stand-in that closes it rather than `None`, so the `stream()` helpers, which call `create`, also work when served. A parse call the parser refuses keeps its token usage. (#66)
 - A traced function returning a pydantic value pydantic warns about while dumping it, such as openai's `ParsedChatCompletion` (whose `parsed` field is typed as a TypeVar), made the SDK emit `PydanticSerializationUnexpectedValue`; under `-W error` the warning raised and the output was recorded as `[Unserializable]`. Values are now dumped with pydantic's warnings off. A value that cannot be dumped still records as `[Unserializable]`. (#67)
+- `r8.find_break`, the same fix as `r8.findBreak`: the steps inside a failed agent or function span are candidates, and the span itself is replayed in full (`full_replay`). (#71)
 
 ### Examples and docs
 
