@@ -299,6 +299,13 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  * back counted, as a JSON object, for mostCommonCostNote: picking the
  * most common in SQL would put a sort in every trace's plan.
  *
+ * An LLM span with a span below it that reports tokens or a cost is not an
+ * unpriced call either: its usage is a total over the calls below it (see
+ * docs/INGESTION_API.md#usage-totals), which the trace totals count
+ * instead, so its own missing cost leaves nothing out. Only a span that is
+ * otherwise unpriced is walked down, and the walk stops at the first span
+ * with usage, or at a span it has reached (a cycle).
+ *
  * Each trace's LLM spans are read through the spans primary key, which
  * also passes over its other spans. Measured on a list page of 50: about
  * 10 ms more for traces of 50 spans, about 130 ms more for traces of
@@ -310,20 +317,39 @@ const LLM_COUNTS = `
     SELECT
       COALESCE(sum(g.spans), 0)::int AS llm_span_count,
       COALESCE(sum(g.unpriced), 0)::int AS unpriced_llm_span_count,
-      jsonb_object_agg(g.cost_note, g.spans) FILTER (WHERE g.cost_note IS NOT NULL) AS unpriced_cost_notes
+      jsonb_object_agg(g.cost_note, g.unpriced) FILTER (WHERE g.cost_note IS NOT NULL AND g.unpriced > 0)
+        AS unpriced_cost_notes
     FROM (
-      SELECT
-        s.cost_note,
-        count(*) AS spans,
-        count(*) FILTER (
-          WHERE s.cost_usd IS NULL
-            AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
-            AND (s.attributes->'reincarn8.replay.mode' IS NULL
-              OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
-        ) AS unpriced
-      FROM spans AS s
-      WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
-      GROUP BY s.cost_note
+      SELECT one.cost_note, count(*) AS spans, count(*) FILTER (WHERE one.unpriced) AS unpriced
+      FROM (
+        SELECT
+          s.cost_note,
+          -- CASE, so only an otherwise unpriced span is walked down.
+          CASE
+            WHEN s.cost_usd IS NULL
+              AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
+              AND (s.attributes->'reincarn8.replay.mode' IS NULL
+                OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
+            THEN NOT EXISTS (
+              WITH RECURSIVE below (span_id, has_usage) AS (
+                SELECT c.span_id, (c.input_tokens IS NOT NULL OR c.output_tokens IS NOT NULL OR c.cost_usd IS NOT NULL)
+                FROM spans AS c
+                WHERE c.project_id = s.project_id AND c.trace_id = s.trace_id AND c.parent_span_id = s.span_id
+                UNION
+                SELECT c.span_id, (c.input_tokens IS NOT NULL OR c.output_tokens IS NOT NULL OR c.cost_usd IS NOT NULL)
+                FROM below AS b
+                JOIN spans AS c
+                  ON c.project_id = s.project_id AND c.trace_id = s.trace_id AND c.parent_span_id = b.span_id
+                WHERE NOT b.has_usage
+              )
+              SELECT 1 FROM below WHERE below.has_usage
+            )
+            ELSE false
+          END AS unpriced
+        FROM spans AS s
+        WHERE s.project_id = t.project_id AND s.trace_id = t.trace_id AND s.kind = 'llm'
+      ) AS one
+      GROUP BY one.cost_note
     ) AS g
   ) AS llm`;
 

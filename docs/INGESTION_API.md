@@ -509,7 +509,7 @@ traces stored before them have them too.
 | `costUsd` | number or null | Sum over the spans that [count](#usage-totals). `null` if none recorded it |
 | `costSource` | string or null | `"estimated"` if any counted span's cost is an estimate, else `"reported"` if any counted span has a cost, else `null` |
 | `llmSpanCount` | integer | Spans of kind `"llm"` |
-| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off |
+| `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off. An LLM span with a span below it that reports tokens or a cost is not counted: its usage is a [total](#usage-totals) over the calls below it, whose own usage the totals count |
 | `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `r8.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `null` otherwise, and until the root arrives |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
