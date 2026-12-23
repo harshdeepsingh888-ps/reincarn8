@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
 import { unpricedReason } from "../lib/costNotes";
 import { formatDuration } from "../lib/format";
+import { indentPx } from "../lib/indent";
 import type { SpanRow, TreeRow } from "../lib/tree";
 import { axisTicks, barLayout, isOutsideParent, type TimeWindow } from "../lib/waterfall";
+import { DepthMarker } from "./DepthMarker";
 import { KindIcon, kindStyle } from "./KindIcon";
 import { RecoveredBadge } from "./RecoveredBadge";
 
 export const ROW_HEIGHT = 28;
-const INDENT_PX = 14;
 
 export function spanRowDomId(spanId: string): string {
   return `span-row-${spanId}`;
@@ -299,7 +300,7 @@ function SpanTreeRow({
     >
       <div
         className="flex w-[45%] shrink-0 items-center gap-1.5 pr-2"
-        style={{ paddingLeft: 4 + depth * INDENT_PX }}
+        style={{ paddingLeft: indentPx(depth) }}
       >
         {row.hasChildren ? (
           <button
@@ -317,6 +318,7 @@ function SpanTreeRow({
         ) : (
           <span className="w-4 shrink-0" />
         )}
+        <DepthMarker depth={depth} />
         <KindIcon kind={span.kind} />
         <span
           className={`truncate ${

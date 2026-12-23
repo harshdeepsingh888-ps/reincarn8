@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import type { DiffRow, DiffState, JsonValue, SpanBrief, SpanDetail, TraceDiff } from "../api/types";
 import { diffRowDomId } from "../components/DiffTree";
-import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
+import { connectedStorage, fakeFetch, fakeTreeScrolling, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 
 const BASE = "a".repeat(32);
 const HEAD = "b".repeat(32);
@@ -490,6 +490,42 @@ describe("the diff page", () => {
       expect(document.getElementById(diffRowDomId(rows[1999]?.key ?? ""))).toHaveAccessibleName(/^step-1999/),
     );
     expect(within(tree()).getAllByRole("treeitem").length).toBeLessThan(60);
+  });
+
+  test("a row 300 levels deep keeps room for its name: the indent stops at 24 levels, and a marker gives its depth", async () => {
+    const restoreScrolling = fakeTreeScrolling();
+    try {
+      const user = userEvent.setup();
+      const id = (side: string, index: number) => `${side}${index.toString(16).padStart(15, "0")}`;
+      const rows = Array.from({ length: 301 }, (_, depth) =>
+        row(depth, depth === 300 ? "changed" : "same", brief(id("a", depth), `step-${depth}`), brief(id("b", depth), `step-${depth}`)),
+      );
+      renderApp(PATH, {
+        fetchImpl: diffServer(diffFixture({ summary: { ...diffFixture().summary, firstDivergence: rows[300]?.key ?? null } }, rows)),
+        storage: connectedStorage(),
+      });
+
+      const shallow = within(await screen.findByRole("tree", { name: "Aligned spans" })).getAllByRole("treeitem");
+      for (const item of shallow.filter((element) => Number(element.getAttribute("aria-level")) <= 25)) {
+        const depth = Number(item.getAttribute("aria-level")) - 1;
+        expect((item.firstElementChild as HTMLElement).style.paddingLeft).toBe(`${4 + depth * 14}px`);
+        expect(item.querySelector("[data-depth-marker]")).toBeNull();
+      }
+
+      await user.click(screen.getByRole("button", { name: "Jump to first divergence" }));
+      const deepest = await waitFor(() => {
+        const element = document.getElementById(diffRowDomId(rows[300]?.key ?? ""));
+        expect(element).not.toBeNull();
+        return element as HTMLElement;
+      });
+      expect(deepest).toHaveAttribute("aria-level", "301");
+      const cell = deepest.firstElementChild as HTMLElement;
+      expect(cell.style.paddingLeft).toBe("340px");
+      expect(cell).toHaveTextContent("step-300");
+      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("depth 300");
+    } finally {
+      restoreScrolling();
+    }
   });
 
   test("with no row in the URL, the page selects the first divergence, replacing the history entry, without taking focus", async () => {

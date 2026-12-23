@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import type { JsonObject, JsonValue, SpanDetail, SpanOutlineNode, TraceOutline } from "../api/types";
-import { connectedStorage, fakeFetch, jsonResponse, renderApp } from "../test/helpers";
+import { connectedStorage, fakeFetch, fakeTreeScrolling, jsonResponse, renderApp } from "../test/helpers";
 import { at, exampleOutline, outlineSpan, TRACE_ID, usageTotalsOutline } from "../test/spans";
 
 interface Payloads {
@@ -372,6 +372,66 @@ describe("the trace detail page", () => {
     // No failed span: no jump of any kind.
     for (const name of ["Jump to failure", "Jump to first error", "Jump to first failed span"]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+  });
+
+  test("a span 2,000 levels deep keeps room for its name: the indent stops at 24 levels, and a marker gives its depth", async () => {
+    const restoreScrolling = fakeTreeScrolling();
+    try {
+      const id = (index: number) => (0x1000 + index).toString(16).padStart(16, "0");
+      let chain = outlineSpan({ spanId: id(1999), name: "step 1999", startTime: at(1999), endTime: at(2000), sequence: 2000 });
+      for (let index = 1998; index >= 0; index -= 1) {
+        chain = outlineSpan(
+          { spanId: id(index), name: `step ${index}`, startTime: at(index), endTime: at(2000), sequence: index + 1 },
+          [chain],
+        );
+      }
+      const outline = exampleOutline();
+      outline.spans = [chain];
+      outline.trace = { ...outline.trace, spanCount: 2000, errorCount: 0, durationMs: 2000, endTime: at(2000) };
+
+      // The test worker's stack is too small for JSON.stringify 2,000 levels deep (a
+      // browser's, and the server's, are not): the response is written without recursion.
+      let json = "";
+      let closing = "";
+      for (let span: SpanOutlineNode | undefined = chain; span !== undefined; span = span.children[0]) {
+        const { children: _children, ...fields } = span;
+        json += `${JSON.stringify(fields).slice(0, -1)},"children":[`;
+        closing += "]}";
+      }
+      const body = `{"trace":${JSON.stringify(outline.trace)},"spans":[${json}${closing}],"orphans":[]}`;
+      const fetchImpl = fakeFetch({
+        [`/v1/traces/${TRACE_ID}`]: () => new Response(body, { headers: { "content-type": "application/json" } }),
+        "/v1/traces": () => jsonResponse({ traces: [], nextCursor: null }),
+      });
+      const user = userEvent.setup();
+      renderApp(`/traces/${TRACE_ID}`, { fetchImpl, storage: connectedStorage() });
+      // End: the last row, the deepest; the tree scrolls its virtual list to it.
+      (await screen.findByRole("tree", { name: "Spans" })).focus();
+      await user.keyboard("{End}");
+
+      const deepest = await waitFor(() => {
+        const row = document.getElementById(`span-row-${id(1999)}`);
+        expect(row).not.toBeNull();
+        return row as HTMLElement;
+      });
+      expect(deepest).toHaveAttribute("aria-level", "2000");
+      const cell = deepest.firstElementChild as HTMLElement;
+      expect(cell.style.paddingLeft).toBe("340px");
+      expect(cell).toHaveTextContent("step 1999");
+      expect(cell.querySelector("[data-depth-marker]")).toHaveTextContent("depth 1,999");
+    } finally {
+      restoreScrolling();
+    }
+  });
+
+  test("a shallow span is indented a level at a time, with no depth marker", async () => {
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(exampleOutline()), storage: connectedStorage() });
+    const tree = await screen.findByRole("tree", { name: "Spans" });
+    for (const item of within(tree).getAllByRole("treeitem")) {
+      const depth = Number(item.getAttribute("aria-level")) - 1;
+      expect((item.firstElementChild as HTMLElement).style.paddingLeft).toBe(`${4 + depth * 14}px`);
+      expect(item.querySelector("[data-depth-marker]")).toBeNull();
     }
   });
 
