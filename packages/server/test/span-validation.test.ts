@@ -105,6 +105,20 @@ test("a full span keeps every field", () => {
   assert.deepEqual(span.attributes, { temperature: 0.2, tags: ["a"] });
 });
 
+test("an error's HTTP status is kept when it is an integer from 100 to 599", () => {
+  for (const status of [100, 400, 429, 599]) {
+    const span = acceptOne(validSpan({ status: "error", error: { message: "failed", status } }));
+    assert.deepEqual(span.error, { message: "failed", status });
+  }
+});
+
+test("any other error status is dropped, like an unknown key, and the span is still accepted", () => {
+  for (const status of [99, 600, 400.5, "400", true, null, -1, 1e9]) {
+    const span = acceptOne(validSpan({ status: "error", error: { message: "failed", status } }));
+    assert.deepEqual(span.error, { message: "failed" }, String(status));
+  }
+});
+
 test("costSource is the server's: a cost is reported, and a costSource in the request is not read", () => {
   assert.equal(acceptOne(validSpan({ costUsd: 0.25, costSource: "estimated" })).costSource, "reported");
   assert.equal(acceptOne(validSpan({ costUsd: 0 })).costSource, "reported");

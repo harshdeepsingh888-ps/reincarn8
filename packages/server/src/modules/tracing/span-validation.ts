@@ -325,7 +325,16 @@ function readSpanError(raw: unknown, report: Report): SpanError | undefined {
   if (stack !== null) {
     error.stack = stack;
   }
+  // An HTTP status, kept so a replay can rebuild it; anything else is
+  // dropped like an unknown key, not rejected.
+  if (isHttpStatus(raw.status)) {
+    error.status = raw.status;
+  }
   return error;
+}
+
+function isHttpStatus(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 100 && (value as number) <= 599;
 }
 
 /**
