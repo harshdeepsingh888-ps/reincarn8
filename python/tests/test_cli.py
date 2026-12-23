@@ -430,6 +430,14 @@ def test_the_tree_is_drawn_as_the_recursive_version_drew_it(seed: int) -> None:
     assert _cli.render_tree(cassette) == old_render_tree(cassette), f"seed {seed}"
 
 
+def test_inspect_ends_when_spans_share_an_id(run, tmp_path: Path) -> None:
+    # B has A's id and A as its parent, so it is its own child: each id's children are drawn once.
+    spans = [cli_span(1, None, "a", "agent"), cli_span(1, ROOT, "b", "tool")]
+    (tmp_path / "dup.json").write_text(json.dumps({**CASSETTE, "spans": spans}), encoding="utf-8")
+    result = run("inspect", "dup.json")
+    assert result.code == 0 and result.stdout.splitlines()[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+
+
 @pytest.mark.parametrize(("depth", "kinds"), [(2000, ("agent", "function")), (5000, ("function",))],
                          ids=["2000-deep agent and function chain", "5000-deep"])
 def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple[str, ...]) -> None:
