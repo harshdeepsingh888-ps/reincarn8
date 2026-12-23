@@ -73,9 +73,15 @@ bash:
 .venv/bin/python -m pytest
 ```
 
-The test replays [`tests/cassettes/agents-weather.cassette.json`](tests/cassettes/agents-weather.cassette.json). Both
+It runs every test in `tests/`: the scripts' own tests (`test_scripts.py`, and `test_root_env.py` for how
+`config.py` reads the root `.env`) and two cassette tests.
+`test_the_agents_sdk_weather_agent_still_does_what_its_cassette_recorded` replays
+[`tests/cassettes/agents-weather.cassette.json`](tests/cassettes/agents-weather.cassette.json). Both
 model calls and the tool are served from the cassette, so no model is called. It fails if the agent makes another
 call, sends another input, or ends another way.
+`test_a_replay_from_the_failed_tool_call_serves_the_model_call_before_it` does what `replay.py` does, without a
+server: it records a run whose tool times out, replays it from the failed call with the tool fixed, and checks that
+the first model call is served and nothing diverges before the replay point.
 
 An upgrade of `openai-agents` keeps the cassette valid as long as what it sends the model stays the same; its
 `User-Agent` header isn't recorded. After an intended change, record the cassette again:
@@ -180,7 +186,9 @@ Open the link to see the two runs side by side. To replay from another step, pas
 
 ## Tests in CI
 
-- **Cassette test:** the Python workflow runs this folder's cassette test with the dev extra's `openai-agents`.
+- **Cassette test:** the Python workflow installs this folder's `requirements.txt`, the pinned `openai-agents` and
+  `openai`, and runs this folder's tests. The cassette holds what the pinned `openai-agents` sends the model; the newest
+  release is covered by `python/tests/test_openai_agents.py`.
 - **End to end:** [`python/tests/test_agents_example_e2e.py`](../../python/tests/test_agents_example_e2e.py) runs `main.py`, then `replay.py`, against a real server when `TEST_DATABASE_URL` is set. It checks the replay hint, the served step's printed time and the diff through the API:
   - the first model call was served;
   - `get_weather` went from error to ok and is the first divergence;
