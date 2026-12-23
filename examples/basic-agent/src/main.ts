@@ -4,6 +4,7 @@ import path from "node:path";
 import { createReincarn8 } from "@reincarn8/sdk";
 
 import { runAgent } from "./agent";
+import { serverUrl } from "./base-url";
 import { createFakeOpenAI } from "./fake-openai";
 import { NO_KEY_MESSAGE, runSummary } from "./summary";
 
@@ -15,8 +16,8 @@ if (existsSync(rootEnv) && typeof process.loadEnvFile === "function") {
 }
 
 async function main(): Promise<void> {
-  // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
-  const r8 = createReincarn8();
+  // Reads REINCARN8_API_KEY; the server is REINCARN8_BASE_URL, or this repository's own (PORT in .env).
+  const r8 = createReincarn8({ baseUrl: serverUrl() });
 
   const { traceId, answer } = await runAgent(r8, createFakeOpenAI());
 

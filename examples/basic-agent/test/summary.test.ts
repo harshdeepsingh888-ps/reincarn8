@@ -17,6 +17,14 @@ test("the viewer link comes first, then the command that fetches the JSON", () =
   ]);
 });
 
+test("nothing sent: where it should have gone, and no link to a trace the server never got", () => {
+  assert.deepEqual(runSummary(TRACE, { exportedSpans: 0, droppedSpans: 5 }, { PORT: "4100" }, "linux"), [
+    `Trace ID: ${TRACE} (0 spans sent, 5 dropped)`,
+    "",
+    "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?",
+  ]);
+});
+
 test("both lines use the server the example sends to", () => {
   const lines = runSummary(TRACE, { exportedSpans: 5, droppedSpans: 0 }, { REINCARN8_BASE_URL: "https://r8.example.com/" }, "win32");
   assert.equal(lines[3], `  https://r8.example.com/traces/${TRACE}`);

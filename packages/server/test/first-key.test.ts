@@ -60,6 +60,8 @@ test("the first-key lines: the key, then the connect link when the UI is served"
 test("a failed check says what to do, with the error's message only", () => {
   const missing = Object.assign(new Error('relation "api_keys" does not exist'), { code: "42P01" });
   assert.match(describeFirstKeyError(missing), /no api_keys table yet\. Run the migrations/);
+  // The root script that runs them.
+  assert.match(describeFirstKeyError(missing), /\(npm run db:migrate, or MIGRATE_ON_START=1\)/);
   assert.equal(
     describeFirstKeyError(new Error("connect ECONNREFUSED 127.0.0.1:5432")),
     "Reincarn8: could not check for a first API key: connect ECONNREFUSED 127.0.0.1:5432. Create one with npm run keys:create.",

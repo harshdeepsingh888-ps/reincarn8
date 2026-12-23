@@ -111,3 +111,38 @@ export function createUiRouter(uiDir: string): Router {
 
   return router;
 }
+
+/** Text for an HTML page. */
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/**
+ * Without a UI build: a page a browser asks for gets a short page saying
+ * how to build it (404, so nothing caches it as the viewer), not the API's
+ * JSON 404. Anything else falls through to that 404, as before.
+ */
+export function createUiNotBuiltRouter(uiDir: string): Router {
+  const router = express.Router();
+  const page = [
+    "<!DOCTYPE html>",
+    '<html lang="en">',
+    '<head><meta charset="utf-8"><title>Reincarn8: the web UI isn\'t built</title></head>',
+    "<body>",
+    "<h1>The web UI isn't built</h1>",
+    "<p>Run <code>npm run build</code> in the repository, then restart the server.</p>",
+    `<p>The server looked for it in <code>${escapeHtml(uiDir)}</code>. The API works without it.</p>`,
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
+  router.use((request, response, next) => {
+    if ((request.method !== "GET" && request.method !== "HEAD") || isApiPath(request.path) || !wantsHtml(request.headers.accept)) {
+      next();
+      return;
+    }
+    response.status(404).setHeader("Cache-Control", "no-store");
+    response.type("html").send(page);
+  });
+  return router;
+}

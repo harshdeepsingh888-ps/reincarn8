@@ -121,10 +121,12 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
    cp .env.example .env
    ```
 
-3. Install dependencies and create the tables:
+3. Install dependencies, build the web UI and the packages, and create
+   the tables:
 
    ```bash
    npm install
+   npm run build
    npm run db:migrate
    ```
 
@@ -134,9 +136,9 @@ You need Node.js 20.19 or later (or 22.12 or later) and Docker.
    npm run dev
    ```
 
-   On its first start it prints an API key (`at_...`) **once**; when the
-   web UI is built (`npm run build`), also a link that opens it already
-   connected. Only its hash is stored, so copy it now. `npm run keys:create -- --project "my-agent"` makes more
+   On its first start it prints an API key (`at_...`) **once**, and a
+   link that opens the web UI already connected. (Without the build from
+   step 3, the server says so: run `npm run build`, then restart it.) Only its hash is stored, so copy it now. `npm run keys:create -- --project "my-agent"` makes more
    keys.
 
 ## Trace an agent with the SDK

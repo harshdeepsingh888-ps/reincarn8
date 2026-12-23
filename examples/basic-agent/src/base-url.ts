@@ -1,6 +1,12 @@
-/** The server's address: REINCARN8_BASE_URL, or where the server listens by default. */
+/**
+ * The server's address: REINCARN8_BASE_URL, or where the server listens
+ * when started from this repository: the PORT its .env sets, else 4000.
+ */
 export function serverUrl(env: NodeJS.ProcessEnv = process.env): string {
-  return (env.REINCARN8_BASE_URL?.trim() || "http://127.0.0.1:4000").replace(/\/+$/, "");
+  const port = env.PORT?.trim() ?? "";
+  const valid = /^\d{1,5}$/.test(port) && Number(port) > 0 && Number(port) < 65536;
+  const fallback = `http://127.0.0.1:${valid ? Number(port) : 4000}`;
+  return (env.REINCARN8_BASE_URL?.trim() || fallback).replace(/\/+$/, "");
 }
 
 /**

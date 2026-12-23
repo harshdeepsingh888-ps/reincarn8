@@ -136,6 +136,7 @@ If you ran it before the rename:
 - When its port was already in use, the server said it was listening and then exited with code 0. It now says that the port is in use and exits with code 1. (#40)
 - **Security:** a client with a valid API key could crash the server with one malformed gzip body on `/v1/spans` or `/otlp/v1/traces`. `body-parser` is updated to 2.4.0 ([GHSA-27r3-jxmh-p828](https://github.com/advisories/GHSA-27r3-jxmh-p828)). (#44)
 - Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
+- A browser that opens the server before the web UI is built gets a page saying so ("Run `npm run build` in the repository, then restart the server."), not a JSON 404; the startup hint says to restart too. The first-key hint names the real migration script, `npm run db:migrate`. (#108)
 
 ### Web UI
 
@@ -170,6 +171,7 @@ If you ran it before the rename:
 - The diff page's span-pair panel wraps text at word boundaries: an identifier such as `WeatherTimeoutError:` moves to the next line whole, or splits only at its own boundaries, instead of mid-word. (#18)
 - On the trace list, a status clicked right after a search no longer drops the search. (#34)
 - Trace detail: in a failed run, **Jump to failure** goes to the server's failure point instead of the first failed span, which could be a call the run recovered from (a retried 429, a tool error the model was shown). A run that finished keeps **Jump to first error**. A failed span the run recovered from is amber with a visible **↻ recovered** label and a "Failed, then the run continued" tooltip, not red. (#85)
+- The SDK snippet on the empty trace list runs in an `async main()`: its top-level `await` failed in a `.ts` file of a default CommonJS project. (#108)
 
 ### TypeScript SDK, CLI and GitHub Action
 
@@ -241,6 +243,7 @@ If you ran it before the rename:
 - A call served in a replay: `.withResponse()` gave `response: null`, so code that read the response (its status, headers or body) failed, and `.asResponse()` rejected. Both now give a stand-in response with status 200, a `content-type` header, no `url`, and the recorded reply as the API's JSON body (for the OpenAI Responses API, without the client's `output_text`); `request_id` stays null. A served stream's `withResponse()` response has a body that cannot be read, and its `asResponse()` still rejects: read the stream with `for await`. (#92)
 - AI SDK replays: a served `APICallError` was thrown as a plain error, so the AI SDK never retried it. A replay of a call that failed with a 429, then succeeded, failed at the 429 with the later attempts unused; three recorded failures threw that plain error instead of the AI SDK's `RetryError`. A recorded `APICallError` is now served as one the AI SDK recognises (`APICallError.isInstance`), with its recorded `statusCode` and `isRetryable` (newly recorded, as `reincarn8.ai_sdk.error.retryable`), so the AI SDK retries it as it did live and each retry is served from the next recorded attempt. Its `responseHeaders` hold `retry-after-ms: 0`, so a replay skips the 2 s and 4 s waits; the retry count, order and final error are unchanged. Replay errors keep `isRetryable: false`. (#97)
 - A recorded error that carries its HTTP status only as `statusCode` (the AI SDK's `APICallError`) now records it as the span error's `status`, so signals and the trace viewer show it. (#97)
+- When spans could not be sent because nothing answered, the message asks "Is the server running? Is REINCARN8_BASE_URL right?". (#108)
 
 ### Python SDK
 
@@ -334,3 +337,4 @@ If you ran it before the rename:
 - The Python examples' install steps say to run them from the repository root. (#35)
 - The README says to stop the Docker server and clear its API key before running from source. Otherwise the two servers share a port, and the old key is used instead of the one in `.env`. (#40)
 - The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
+- The TypeScript and Python examples say "Nothing reached the server at <url>. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?" when no span was sent, instead of a link to a trace that does not exist. Without `REINCARN8_BASE_URL` they use the `PORT` from the repository's `.env`. The README quickstart builds the web UI in step 3. (#108)
