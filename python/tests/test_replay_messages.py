@@ -15,6 +15,11 @@ from reincarn8 import _replay_messages as messages
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "contract" / "replay-messages.json"
 CASES: list[dict[str, Any]] = json.loads(FIXTURE.read_text(encoding="utf-8"))["cases"]
 
+def _difference(found: messages.Difference | None) -> list[Any] | None:
+    """A Difference as the fixture writes it: [path, recorded, replayed, more], or null when the values are equal."""
+    return None if found is None else [found.path, found.recorded, found.replayed, found.more]
+
+
 #: The fixture's message names, which the TypeScript suite maps to the same functions.
 BUILDERS: dict[str, Callable[..., str]] = {
     "quoted": messages.quoted,
@@ -23,7 +28,13 @@ BUILDERS: dict[str, Callable[..., str]] = {
     "unexpected_trace": messages.unexpected_trace_message,
     "name_mismatch": messages.root_name_mismatch_message,
     "unexpected_call": messages.unexpected_call_message,
-    "input_mismatch": messages.input_mismatch_message,
+    "input_mismatch": lambda kind, name, span_id, nth, step, total, difference: messages.input_mismatch_message(
+        kind, name, span_id, nth, step, total, None if difference is None else messages.Difference(*difference)
+    ),
+    "first_difference": lambda recorded, replayed: _difference(messages.first_difference(recorded, replayed)),
+    "difference_text": messages.difference_text,
+    "call_label": messages.call_label,
+    "stopped_line": messages.stopped_line,
     "not_run": messages.not_run_message,
     "missing_call": messages.missing_call_message,
     "replay_point_not_reached": messages.point_not_reached_message,
