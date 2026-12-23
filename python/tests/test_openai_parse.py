@@ -12,7 +12,7 @@ import pytest
 
 from helpers import make_trace
 from llm_helpers import MockLlm, chat_completion, response_object
-from reincarn8 import wrap_openai
+from reincarn8 import RecordedCallError, wrap_openai
 
 
 class Weather(pydantic.BaseModel):
@@ -170,36 +170,89 @@ def test_responses_parse_serves_output_parsed() -> None:
     assert served.output_parsed == Weather(city="Oslo", celsius=14)
 
 
-def test_a_refused_completion_keeps_its_usage() -> None:
+@pytest.mark.parametrize("raw", [False, True], ids=["plain", "with_raw_response"])
+def test_a_refused_completion_keeps_its_usage_and_raises_again_when_replayed(raw: bool) -> None:
     r8, transport = make_trace()
     length = weather_completion()
     length["choices"][0]["finish_reason"] = "length"
-    mock = MockLlm("openai").json(length)
-    client = wrap_openai(mock.client(), reincarn8=r8)
 
-    @r8.trace("agent")
-    def run():
-        with pytest.raises(openai.LengthFinishReasonError):
-            client.chat.completions.parse(model="gpt-4o-mini", messages=MESSAGES, response_format=Weather)
+    def call(client):
+        try:
+            if raw:
+                client.chat.completions.with_raw_response.parse(
+                    model="gpt-4o-mini", messages=MESSAGES, response_format=Weather
+                ).parse()
+            else:
+                client.chat.completions.parse(model="gpt-4o-mini", messages=MESSAGES, response_format=Weather)
+        except Exception as error:
+            return error
+        return None
 
-    run()
+    client = wrap_openai(MockLlm("openai").json(length).client(), reincarn8=r8)
+    rec = r8.record(r8.trace("agent")(lambda: call(client)))
+    assert isinstance(rec.outcome.value, openai.LengthFinishReasonError)
     r8.flush()
     [span] = [span for span in transport.spans if span["kind"] == "llm"]
     assert span["status"] == "error"
     assert span["inputTokens"] == 12 and span["outputTokens"] == 5
     assert span["output"]["content"] == WEATHER_JSON
 
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    served = result.outcome.value
+    assert isinstance(served, RecordedCallError) and type(served).__name__ == "LengthFinishReasonError"
+    assert offline.requests == []
+
+
+def test_one_shot_iterators_are_sent_whole() -> None:
+    def call(client):
+        return client.chat.completions.parse(
+            model="gpt-4o-mini",
+            messages=iter(MESSAGES),
+            tools=(tool for tool in [openai.pydantic_function_tool(GetWeather)]),
+        )
+
+    plain = MockLlm("openai").json(tool_call_completion())
+    call(plain.client())
+    _, result, recording = record_then_replay(tool_call_completion(), call)
+    assert recording.requests == plain.requests
+    assert recording.requests[0]["body"]["messages"] == MESSAGES
+    assert len(recording.requests[0]["body"]["tools"]) == 1
+    assert result.outcome.value.choices[0].message.tool_calls[0].function.parsed_arguments == GetWeather(city="Oslo")
+
+
+def test_responses_parse_with_raw_response_and_a_function_tool() -> None:
+    def call(client):
+        raw = client.responses.with_raw_response.parse(
+            model="gpt-4.1", input="Weather in Oslo?", tools=[openai.pydantic_function_tool(GetWeather)]
+        )
+        return raw.parse()
+
+    reply = response_object("")
+    reply["output"] = [{"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "GetWeather",
+                        "arguments": '{"city":"Oslo"}', "status": "completed"}]
+    rec, result, _ = record_then_replay(reply, call)
+    [span] = llm_spans(rec.cassette)
+    assert all("parsed_arguments" not in item for item in span["output"])
+    assert result.outcome.value.output[0].parsed_arguments == GetWeather(city="Oslo")
+
 
 async def test_async_chat_and_responses_parse_are_served() -> None:
     r8, _ = make_trace()
-    recording = MockLlm("openai").json(weather_completion()).json(response_object(WEATHER_JSON))
+    recording = MockLlm("openai").json(weather_completion()).json(weather_completion()).json(
+        response_object(WEATHER_JSON)
+    )
     client = wrap_openai(recording.client(is_async=True), reincarn8=r8)
 
     async def run(client):
         chat = await client.chat.completions.parse(model="m", messages=MESSAGES, response_format=Weather)
+        raw_chat = await client.chat.completions.with_raw_response.parse(
+            model="m", messages=MESSAGES, response_format=Weather
+        )
         raw = await client.responses.with_raw_response.parse(model="m", input="x", text_format=Weather)
         response = raw.parse()
-        return chat.choices[0].message.parsed, response.output_parsed
+        return chat.choices[0].message.parsed, raw_chat.parse().choices[0].message.parsed, response.output_parsed
 
     rec = await r8.arecord(r8.trace("agent")(lambda: run(client)))
     assert rec.outcome.ok, rec.outcome.error
@@ -207,7 +260,7 @@ async def test_async_chat_and_responses_parse_are_served() -> None:
     client = wrap_openai(offline.client(is_async=True), reincarn8=r8)
     result = await r8.areplay(r8.trace("agent")(lambda: run(client)), cassette=rec.cassette)
     assert result.outcome.ok, result.outcome.error
-    assert result.outcome.value == rec.outcome.value == (Weather(city="Oslo", celsius=14),) * 2
+    assert result.outcome.value == rec.outcome.value == (Weather(city="Oslo", celsius=14),) * 3
     assert offline.requests == []
 
 
@@ -226,9 +279,11 @@ def weather_chunks() -> list[dict[str, Any]]:
     ]
 
 
-def test_the_chat_stream_manager_is_recorded_and_served() -> None:
+@pytest.mark.parametrize("path", ["chat", "beta"])
+def test_the_chat_stream_manager_is_recorded_and_served(path: str) -> None:
     def call(client):
-        with client.chat.completions.stream(
+        completions = client.chat.completions if path == "chat" else client.beta.chat.completions
+        with completions.stream(
             model="gpt-4o-mini", messages=MESSAGES, response_format=Weather, stream_options={"include_usage": True}
         ) as stream:
             for _event in stream:
@@ -270,3 +325,32 @@ def test_the_responses_stream_manager_is_recorded_and_served() -> None:
     [span] = llm_spans(rec.cassette)
     assert span["usage"]["inputTokens"] == 7
     assert result.outcome.value.output_parsed == Weather(city="Oslo", celsius=14)
+
+
+async def test_the_async_stream_managers_are_recorded_and_served() -> None:
+    r8, _ = make_trace()
+    recording = MockLlm("openai").sse(weather_chunks()).sse(response_events(WEATHER_JSON))
+    client = wrap_openai(recording.client(is_async=True), reincarn8=r8)
+
+    async def run(client):
+        async with client.chat.completions.stream(
+            model="gpt-4o-mini", messages=MESSAGES, response_format=Weather, stream_options={"include_usage": True}
+        ) as stream:
+            async for _event in stream:
+                pass
+            chat = await stream.get_final_completion()
+        async with client.responses.stream(model="gpt-4.1", input="x", text_format=Weather) as stream:
+            async for _event in stream:
+                pass
+            response = await stream.get_final_response()
+        return chat.choices[0].message.parsed, response.output_parsed
+
+    rec = await r8.arecord(r8.trace("agent")(lambda: run(client)))
+    assert rec.outcome.ok, rec.outcome.error
+    assert len(llm_spans(rec.cassette)) == 2
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(is_async=True), reincarn8=r8)
+    result = await r8.areplay(r8.trace("agent")(lambda: run(client)), cassette=rec.cassette)
+    assert result.outcome.ok, result.outcome.error
+    assert result.outcome.value == rec.outcome.value == (Weather(city="Oslo", celsius=14),) * 2
+    assert offline.requests == []
