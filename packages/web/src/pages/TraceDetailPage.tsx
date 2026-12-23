@@ -196,7 +196,18 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const index = useMemo(() => indexSpans(spans, orphans), [spans, orphans]);
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
   const timeline = useMemo(() => timeWindow(trace.startTime, trace.endTime), [trace.startTime, trace.endTime]);
-  const failed = useMemo(() => firstError(index), [index]);
+  const firstFailed = useMemo(() => firstError(index), [index]);
+  // A failed run: jump to where it failed, past failed calls it recovered
+  // from (the server's failure point). A run that finished: to its first
+  // failed span. A server before the failure point: the first failed span.
+  const jump = useMemo(() => {
+    const point = outline.failureSpanId;
+    if (trace.status === "error" && typeof point === "string" && index.has(point)) {
+      return { spanId: point, label: "Jump to failure" };
+    }
+    return firstFailed === null ? null : { spanId: firstFailed.spanId, label: "Jump to first error" };
+  }, [trace.status, outline.failureSpanId, index, firstFailed]);
+  const recoveredIds = useMemo(() => new Set(outline.recoveredSpanIds ?? []), [outline.recoveredSpanIds]);
   const unpriced = useMemo(() => firstInTreeOrder(spans, orphans, isUnpricedCall), [spans, orphans]);
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const replay = useMemo(
@@ -270,13 +281,13 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
             <MakeTestButton outline={outline} />
-            {failed !== null && (
+            {jump !== null && (
               <button
                 type="button"
-                onClick={() => reveal(failed.spanId)}
+                onClick={() => reveal(jump.spanId)}
                 className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
               >
-                Jump to first error
+                {jump.label}
               </button>
             )}
             <button
@@ -340,6 +351,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               onActiveChange={setActiveId}
               onSelect={select}
               onToggle={toggle}
+              recoveredIds={recoveredIds}
             />
           )}
         </section>
