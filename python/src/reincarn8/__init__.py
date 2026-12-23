@@ -9,6 +9,7 @@
 """
 
 from ._exporter import Response, Stats
+from ._find_break import FindBreakAttempt, FindBreakFound, FindBreakResult, FindBreakSkipped, FindBreakStep
 from ._langchain import trace_langchain_tools
 from ._replay_session import (
     Divergence,
@@ -33,6 +34,11 @@ __all__ = [
     "SDK_VERSION",
     "ClaudeAgentReplayError",
     "Divergence",
+    "FindBreakAttempt",
+    "FindBreakFound",
+    "FindBreakResult",
+    "FindBreakSkipped",
+    "FindBreakStep",
     "Outcome",
     "Problem",
     "RecordResult",

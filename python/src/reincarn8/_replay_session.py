@@ -252,6 +252,8 @@ class ReplaySession:
         capture_content: bool,
     ) -> None:
         self.cassette = cassette
+        #: When set (find_break), the replay trace's spans are collected here as they end.
+        self.capture: list[dict[str, Any]] | None = None
         self.live_tools = live_tools
         self.on_divergence = on_divergence
         self.inputs_verified = capture_content
