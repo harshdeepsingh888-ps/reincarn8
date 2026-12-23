@@ -172,10 +172,14 @@ export interface SpanDetail extends StoredSpan {
   costBreakdownNote?: "prices_changed";
 }
 
-/** Where a replay came from: the trace it replayed, and the span it replayed from. */
+/**
+ * Where a replay came from: the trace it replayed, and the span it replayed
+ * from. spanId is null for a full replay, which has no replay point: every
+ * recorded call is served.
+ */
 export interface ReplayOf {
   traceId: TraceId;
-  spanId: SpanId;
+  spanId: SpanId | null;
 }
 
 /** One row of the trace list, recomputed from the trace's spans on ingest. */
@@ -217,8 +221,9 @@ export interface TraceSummary {
   updatedAt: string;
   /**
    * Set when the trace is a replay recorded by the SDK's r8.replay: from
-   * its root span's reincarn8.replay.source_trace_id and
-   * reincarn8.replay.from_span_id attributes. Null otherwise.
+   * its root span's reincarn8.replay.source_trace_id and, for a replay
+   * from a span, reincarn8.replay.from_span_id attributes (spanId is null
+   * for a full replay). Null otherwise.
    */
   replayOf: ReplayOf | null;
 }

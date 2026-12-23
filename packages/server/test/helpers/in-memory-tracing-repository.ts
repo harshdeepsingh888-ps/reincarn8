@@ -100,8 +100,15 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
 
 function replayOfRoot(root: IngestSpan | undefined): TraceSummary["replayOf"] {
   const traceId = idAttribute(root, "reincarn8.replay.source_trace_id", /^[0-9a-f]{32}$/);
+  if (traceId === null) {
+    return null;
+  }
+  // Absent: a full replay. Present, it must be a span id.
+  if (root === undefined || !Object.hasOwn(root.attributes, "reincarn8.replay.from_span_id")) {
+    return { traceId, spanId: null };
+  }
   const spanId = idAttribute(root, "reincarn8.replay.from_span_id", /^[0-9a-f]{16}$/);
-  return traceId !== null && spanId !== null ? { traceId, spanId } : null;
+  return spanId !== null ? { traceId, spanId } : null;
 }
 
 /** JSON with sorted keys, like JSONB's text: equal values, equal text. */

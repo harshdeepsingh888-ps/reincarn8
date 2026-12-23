@@ -204,9 +204,10 @@ spans are not gated.
 **The replay trace.** The replay is recorded like any run, with these
 attributes:
 
-- on its root span, `reincarn8.replay.source_trace_id` and
-  `reincarn8.replay.from_span_id`, from which the server links it to its
-  source (`GET /v1/traces?replayOf=`);
+- on its root span, `reincarn8.replay.source_trace_id` and, for a replay
+  from a span, `reincarn8.replay.from_span_id`, from which the server links
+  it to its source (`GET /v1/traces?replayOf=`). A full replay, such as a
+  cassette test's, has no `from_span_id`; its `replayOf.spanId` is `null`;
 - on every span, `reincarn8.replay.mode` (`cached`, `live` or `blocked`),
   `reincarn8.replay.source_span_id` when it was matched, and
   `reincarn8.replay.divergence` when it diverged.

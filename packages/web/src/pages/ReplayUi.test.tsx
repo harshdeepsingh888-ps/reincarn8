@@ -80,6 +80,35 @@ describe("replays on the trace detail page", () => {
     );
   });
 
+  test("a full replay says so, every recorded call served, and links to the comparison", async () => {
+    const full = replayOutline();
+    full.trace = { ...full.trace, replayOf: { traceId: TRACE_ID, spanId: null } };
+    renderApp(`/traces/${REPLAY_ID}`, { fetchImpl: server([full, exampleOutline()]), storage: connectedStorage() });
+
+    const banner = await screen.findByRole("note", { name: "Replay" });
+    await waitFor(() => expect(banner).toHaveTextContent("A full replay of weather-agent: every recorded call served"));
+    expect(within(banner).getByRole("link", { name: "weather-agent" })).toHaveAttribute("href", `/traces/${TRACE_ID}`);
+    expect(within(banner).getByRole("link", { name: "Compare with source" })).toHaveAttribute(
+      "href",
+      `/diff?base=${TRACE_ID}&head=${REPLAY_ID}`,
+    );
+    expect(within(banner).getAllByRole("link")).toHaveLength(2);
+  });
+
+  test("a full replay whose source this server does not have says so, with no comparison", async () => {
+    const full = replayOutline();
+    full.trace = { ...full.trace, replayOf: { traceId: TRACE_ID, spanId: null } };
+    renderApp(`/traces/${REPLAY_ID}`, { fetchImpl: server([full], {}, [TRACE_ID]), storage: connectedStorage() });
+
+    const banner = await screen.findByRole("note", { name: "Replay" });
+    await waitFor(() =>
+      expect(banner).toHaveTextContent(
+        `A full replay of trace ${TRACE_ID}. This server does not have that trace: it may have been deleted.`,
+      ),
+    );
+    expect(within(banner).queryByRole("link")).not.toBeInTheDocument();
+  });
+
   test("a replay whose source this server does not have shows the ids, and no comparison", async () => {
     renderApp(`/traces/${REPLAY_ID}`, {
       fetchImpl: server([replayOutline()], {}, [TRACE_ID]),

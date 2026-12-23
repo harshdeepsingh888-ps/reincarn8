@@ -132,6 +132,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A full replay (`r8.replay` with no `fromSpanId`, which is what every `cassetteTest` replay is) is linked to the trace it replays. Its root span has no `reincarn8.replay.from_span_id`, and the server used to keep lineage only when both IDs were there, so the replay got `replayOf: null`: no banner or "Compare with source" link, missing from the source's `?replayOf=` list, and `/v1/diff` called the pair unrelated. Now `replayOf.spanId` is `null` for a full replay, and the web says "A full replay of …: every recorded call served". Migration 012 relaxes the lineage check and links full replays already stored; a `from_span_id` that is present but malformed still means no lineage. (#138)
 - `npm start` without a build stops with `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` (exit 1) instead of Node's `MODULE_NOT_FOUND`: a dependency-free `prestart` check in `packages/server/scripts/check-built.mjs`. The Docker image deletes the hook, as its `CMD` runs `node dist/server.js` and its `dist/` is always built. (#128)
 - Deeply nested JSON in a span (for example 100,000 nested arrays) caused a 500 on `/v1/spans` and OTLP; it is now a 400. (#9)
 - OTLP spans that name their cache counts or served tier differently were priced as if every prompt token were uncached input. OTLP ingest now copies these to the canonical names when the canonical one is absent (`/v1/spans` stays canonical-only): (#20)
