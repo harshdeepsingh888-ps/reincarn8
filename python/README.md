@@ -288,7 +288,9 @@ claude = ChatAnthropic(
 
 openai_sync = wrap_openai(OpenAI(), reincarn8=r8)
 openai_async = wrap_openai(AsyncOpenAI(), reincarn8=r8)
-gpt = ChatOpenAI(  # all four: ChatOpenAI builds none of them once client is given
+# All four: ChatOpenAI builds the sync pair only when client is missing, and the async pair only when async_client
+# is missing, so a pair left out is built unwrapped and its calls are not recorded.
+gpt = ChatOpenAI(
     model="gpt-4.1",
     root_client=openai_sync,
     client=openai_sync.chat.completions,
@@ -329,8 +331,10 @@ answer = ask("Umbrella in Oslo?", thread_id="t1")
   `r8.replay`, `r8.record` and `acassette_test` work on the run as on any other: replayed from a tool call, the model
   calls and tool calls before it are served. Parallel tool calls are matched by their arguments, in any order.
 - **`ChatAnthropic`** uses `client` and `async_client` as they are. **`ChatOpenAI`** needs all four of `root_client`,
-  `client`, `root_async_client` and `async_client`: given `client`, it builds no client of its own, so without
-  `root_client` it has none for the Responses API.
+  `client`, `root_async_client` and `async_client`. It builds the sync pair (`root_client`, `client`) only when
+  `client` is missing, and the async pair only when `async_client` is missing: a pair left out is built unwrapped, so
+  its calls are not recorded (and building it needs an `OPENAI_API_KEY`), and given `client` without `root_client` it
+  has no client for the Responses API.
 - **`trace_langchain_tools(tools, reincarn8=None)`** returns copies of the `StructuredTool`s you give it (what `@tool`
   and `StructuredTool.from_function` make), sync and async, and leaves the tools passed in unchanged. Each call is
   recorded with only the arguments the model gave: what LangChain or LangGraph injects (`InjectedState`,
@@ -351,8 +355,12 @@ answer = ask("Umbrella in Oslo?", thread_id="t1")
 - **Not recorded:** chat models Reincarn8 has no wrapper for (Gemini, Bedrock, Ollama and others), and token counting
   (`get_num_tokens_from_messages`, which calls the provider's count endpoint and goes live in a replay). LangChain's
   own callbacks and LangSmith tracing are separate and unchanged.
-- **How this is verified:** by reading langchain-core 1.9.6, langchain-openai 1.8.11, langchain-anthropic 1.9.3 and
-  langgraph 1.3.6, and with stand-ins for them in the tests. CI does not install LangChain.
+- **In a replay**, the traced function must get the same input as the recording (the same question): only what
+  happens after the replay point may differ.
+- **How this is verified:** checked end to end against langchain-core 1.9.6, langchain-openai 1.8.11,
+  langchain-anthropic 1.9.3 and langgraph 1.3.6: `ChatOpenAI` and `ChatAnthropic`, a tool with an injected
+  `tool_call_id`; a recording, a full replay, and a replay from a step with a refused and an allowed tool. CI does not
+  install LangChain; `tests/test_readme.py` checks the example above with stand-ins for it.
 
 ## Claude Agent SDK
 
