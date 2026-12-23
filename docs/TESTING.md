@@ -234,11 +234,15 @@ The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 <traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.
 The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
 Reincarn8 where `npm install` and `npm run build` have run once, and
-`python -m reincarn8` comes with the package installed from GitHub. Its
-cassette path is the one the test reads: for Python, the `reincarn8_cassette`
-fixture's `tests/cassettes/<test file stem>/<test name>.json`.
+`python -m reincarn8` comes with the package installed from GitHub. Both
+read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
+default, from your shell (or from a `.env` file in the folder you run it
+from). Its cassette path is the one the test reads: for Python, the
+`reincarn8_cassette` fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
+- that the run ends as recorded, succeeded or failed with the same error,
+  and makes the recorded calls in order (every cassette test does);
 - the tools the run called, `toolCalled` (`tool_called`);
 - when the run returned text, its first line, `outputMatches`
   (`output_matches`). Not when the output was set with `setOutput`
@@ -246,8 +250,8 @@ What the test checks:
   returns `{ answer, traceId }` but records `{ answer }` would never
   pass. No equals check of a whole value either: it can hold what changes
   every run;
-- otherwise, in TypeScript, the recorded output against the replay's
-  (`compareOutput: true`). Add your own check of the result with
+- otherwise, the recorded output against the replay's (`compareOutput: true`,
+  `compare_output=True`). Add your own check of the result with
   `satisfies`.
 
 The Python test makes a `Reincarn8(enabled=False)` and passes it to the

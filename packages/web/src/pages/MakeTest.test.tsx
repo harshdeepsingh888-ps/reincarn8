@@ -90,6 +90,9 @@ describe("Make this a test, on the trace detail page", () => {
     expect(within(dialog).getByText("test/weather-agent-0af76519.cassette.test.ts")).toBeInTheDocument();
     // The server is not the CLI's default, so the panel names it.
     expect(dialog).toHaveTextContent("REINCARN8_BASE_URL=http://reincarn8.test");
+    expect(dialog).toHaveTextContent(
+      "with REINCARN8_API_KEY and REINCARN8_BASE_URL=http://reincarn8.test set in your shell (or in a .env file in the folder you run it from):",
+    );
     // The packages are not on npm yet: the CLI comes from a clone.
     expect(dialog).toHaveTextContent("The packages aren't on npm or PyPI yet. The command runs the CLI from a clone of Reincarn8");
 
