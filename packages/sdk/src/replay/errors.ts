@@ -1,6 +1,21 @@
 import type { ReplayDivergence, ReplaySetupErrorCode } from "./types";
 
 /**
+ * LangChain.js (@langchain/core 1.3.0 and newer) reads this global-registry
+ * symbol before retrying a failed call: false means "do not retry". Its
+ * default AsyncCaller, which every ChatAnthropic call goes through, otherwise
+ * retries any error without a non-retryable HTTP status six times with
+ * backoff, and each retry of a replay error meets the next recorded call: a
+ * diverging replay then takes minutes and ends with the wrong error. Set
+ * non-enumerable, so it changes neither JSON nor what is recorded.
+ */
+const LANGCHAIN_RETRYABLE = Symbol.for("langchain.errors.retryable");
+
+function markNotRetryable(error: Error): void {
+  Object.defineProperty(error, LANGCHAIN_RETRYABLE, { value: false, configurable: true });
+}
+
+/**
  * r8.replay could not start: the only error r8.replay rejects with, before
  * the replayed function runs. `code` says why.
  */
@@ -14,6 +29,7 @@ export class ReplaySetupError extends Error {
     super(message);
     this.code = code;
     this.spanIds = spanIds;
+    markNotRetryable(this);
   }
 }
 
@@ -28,6 +44,7 @@ export class ReplayDivergenceError extends Error {
   constructor(divergence: ReplayDivergence) {
     super(divergence.message);
     this.divergence = divergence;
+    markNotRetryable(this);
   }
 }
 
@@ -43,5 +60,6 @@ export class ReplayBlockedError extends Error {
   constructor(toolName: string) {
     super(`tool ${toolName} would run live with new input; add it to liveTools to allow`);
     this.toolName = toolName;
+    markNotRetryable(this);
   }
 }
