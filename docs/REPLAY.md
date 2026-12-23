@@ -239,10 +239,28 @@ Python result is the same, in snake case (`FindBreakResult`,
 `strategy` and `max_attempts`.
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
-order they started, that ran before the run failed. The run failed at the
-first failed span with no failed child; the steps before it are those that
-started before it and those inside it, since an `agent` or `function`
-span makes its calls before it throws. All of them when nothing failed.
+order they started, that ran before the run failed. The run failed at its
+failure point; the steps before it are those that started before it and
+those inside it, since an `agent` or `function` span makes its calls
+before it throws. All of them when nothing failed.
+
+**The failure point** passes over failed calls the run recovered from, such
+as a 429 that was retried, a tool error the model was shown, or the
+Anthropic SDK's client-side refusal that Pydantic AI answers with a stream.
+A failed span is recovered when a later span with the same parent started
+at or after it ended: its caller went on to do more work. From the failed
+root (the one that ended last, if there are several), the search goes down
+through the failed children that were not recovered, taking the one that
+ended last, until none remain. That span is the failure point: a call that
+ended the run, or the agent's own code when it failed after only recovered
+failures. The TypeScript SDK exports it as `failurePoint(spans)`.
+
+Times are compared in whole milliseconds, so a parallel call that started
+in the millisecond a failed call ended, though before it ended, makes that
+call read as recovered. A framework that catches an error, makes another
+call, then raises the same error again makes the real failure read as
+recovered too; the failure point is then its parent, which replays more
+than needed but never blames the wrong step.
 
 When the failed span is an `agent` or `function` span, a bug in the
 agent's own code, it is the latest candidate too, so linear tries it
