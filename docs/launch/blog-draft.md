@@ -35,7 +35,7 @@ What happens in the replay:
   - no network calls, no tokens;
   - your own code runs again for real.
 - **The chosen span and everything after it** run live, except some tool calls (below).
-- **Matching:** each call is matched to the recording by kind, name and a hash of its input.
+- **Matching:** each call is matched to the recording by kind and name in its place in the tree, then, among those, by a hash of its input.
   - If your change altered a call before the replay point, the replay reports a divergence at that call, instead of quietly serving a recorded answer to a different question.
 - **Tools after the replay point:**
   - a tool called with a recorded input returns its recorded result, without running;
@@ -53,6 +53,8 @@ The diff page puts the two runs side by side:
 
 ![The diff page](../screenshots/diff.png)
 
+In the viewer, **Make this a test** on a trace gives the command that pulls it into your repository and a test file that replays it, for TypeScript and Python.
+
 ## Traces as tests
 
 A recording you can replay is also a regression test.
@@ -66,8 +68,17 @@ A recording you can replay is also a regression test.
   - ends differently;
   - returns something else (shown as a line diff).
 
+The failure leads with the first difference:
+
+```text
+the replay did not follow the cassette (input_mismatch at the 2nd tool "lookup" call, step 2 of 2):
+- input_mismatch: The 2nd tool "lookup" call (step 2 of 2, recorded span 388b25e6631652b4) has another input than the recording: at [0], recorded "Bergen" vs now "Paris"
+```
+
+In Python, `cassette_test` does the same, and the pytest fixture `reincarn8_cassette` names each test's cassette after its file and test, `tests/cassettes/<file stem>/<test name>.json`. `python -m reincarn8 pull <traceId> -o <that path>` saves a trace there.
+
 Under the hood:
-- **Recording** is one environment variable, `REINCARN8_RECORD=all`.
+- **Recording** is one environment variable: `REINCARN8_RECORD=missing` records a test's first cassette; `all` records it again.
 - **Pulling a trace from the server**, in a clone of the repository with the key in `REINCARN8_API_KEY`:
 
   ```bash
@@ -99,7 +110,7 @@ Reincarn8 is not:
 - **A framework.** LangGraph's checkpoints serve agents built on LangGraph.
 - **An eval platform.**
 
-It records and replays calls from any TypeScript or Python agent.
+It records and replays the OpenAI and Anthropic calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); other providers' models aren't recorded yet.
 
 The current limits:
 - There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
@@ -107,7 +118,7 @@ The current limits:
 
 ## Try it
 
-The README's 60-second quickstart:
+The README's Docker quickstart:
 1. starts the server with Docker Compose;
 2. runs the example agent;
 3. replays it from the failed step.
