@@ -12,7 +12,7 @@ from __future__ import annotations
 import functools
 import inspect
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any, Protocol
 
 from .._serialize import UNDEFINED, safe_getattr
@@ -167,7 +167,12 @@ class ServedRawResponse:
     read(), text() and json() methods (awaitable from an async client) for with_streaming_response and the newer
     with_raw_response (anthropic 2.x). Frameworks read it before parse(): CrewAI (1.15.54) checks the text for a
     gateway error returned with status 200. It is serialized only when read. A served stream has no body: reading
-    it raises; iterate parse() instead."""
+    it raises; iterate parse() instead.
+
+    The live response's iterators read the same body: iter_bytes(chunk_size) and iter_text(chunk_size) give it in
+    one piece, or in pieces of chunk_size; iter_lines() gives its lines. They are generators, async generators from
+    an async client, as on openai 3.68 and anthropic 2.20's APIResponse and AsyncAPIResponse (there is no
+    iter_raw). A served stream's raise the same TypeError as read(), when iterated."""
 
     request_id: str | None = None
     status_code = 200
@@ -184,6 +189,9 @@ class ServedRawResponse:
             self.read = self._read_async  # type: ignore[method-assign]
             self.text = self._text_async  # type: ignore[method-assign]
             self.json = self._json_async  # type: ignore[method-assign]
+            self.iter_bytes = self._iter_bytes_async  # type: ignore[method-assign]
+            self.iter_text = self._iter_text_async  # type: ignore[method-assign]
+            self.iter_lines = self._iter_lines_async  # type: ignore[method-assign]
 
     def parse(self, *, to: Any = None) -> Any:
         return self._value
@@ -214,6 +222,36 @@ class ServedRawResponse:
 
     async def _json_async(self) -> Any:
         return json.loads(_served_text(self._value))
+
+    def iter_bytes(self, chunk_size: int | None = None) -> Iterator[bytes]:
+        yield from _pieces(_served_text(self._value).encode("utf-8"), chunk_size)
+
+    def iter_text(self, chunk_size: int | None = None) -> Iterator[str]:
+        yield from _pieces(_served_text(self._value), chunk_size)
+
+    def iter_lines(self) -> Iterator[str]:
+        yield from _served_text(self._value).splitlines()
+
+    async def _iter_bytes_async(self, chunk_size: int | None = None) -> AsyncIterator[bytes]:
+        for piece in _pieces(_served_text(self._value).encode("utf-8"), chunk_size):
+            yield piece
+
+    async def _iter_text_async(self, chunk_size: int | None = None) -> AsyncIterator[str]:
+        for piece in _pieces(_served_text(self._value), chunk_size):
+            yield piece
+
+    async def _iter_lines_async(self) -> AsyncIterator[str]:
+        for line in _served_text(self._value).splitlines():
+            yield line
+
+
+def _pieces(body: Any, chunk_size: int | None) -> list[Any]:
+    """The body in one piece, or in pieces of chunk_size (as httpx's iterators cut it); none when it is empty."""
+    if not body:
+        return []
+    if chunk_size is None or chunk_size <= 0:
+        return [body]
+    return [body[start : start + chunk_size] for start in range(0, len(body), chunk_size)]
 
 
 class ServedLegacyRawResponse:
