@@ -302,18 +302,36 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
  * An LLM span with a span below it that reports tokens or a cost is not an
  * unpriced call either: its usage is a total over the calls below it (see
  * docs/INGESTION_API.md#usage-totals), which the trace totals count
- * instead, so its own missing cost leaves nothing out. Only a span that is
- * otherwise unpriced is walked down, and the walk stops at the first span
- * with usage, or at a span it has reached (a cycle).
+ * instead, so its own missing cost leaves nothing out. That holds for a
+ * total by cost alone too (tokens nowhere below it, a cost somewhere
+ * below): the trace totals count its tokens, but its call's cost is the
+ * one below it, so it is priced. "Below it" is worked out once per trace,
+ * walking up: covered holds every ancestor of a span with usage, each step
+ * a primary-key lookup, and UNION ends a cycle. It is read only for a span
+ * that is otherwise unpriced, so a trace with none never works it out.
  *
  * Each trace's LLM spans are read through the spans primary key, which
- * also passes over its other spans. Measured on a list page of 50: about
- * 10 ms more for traces of 50 spans, about 130 ms more for traces of
- * 2,000 spans, a quarter of them LLM calls. A partial index on LLM spans
- * would cut the second to about 40 ms; it is left out until that matters.
+ * also passes over its other spans. Measured on a list page of 50, before
+ * covered: about 10 ms more for traces of 50 spans, about 130 ms more for
+ * traces of 2,000 spans, a quarter of them LLM calls. A partial index on
+ * LLM spans would cut the second to about 40 ms; it is left out until that
+ * matters. With covered, where every LLM call is unpriced (an unknown
+ * model, say): a page of 50 traces of 50 spans in about 34 ms.
  */
 const LLM_COUNTS = `
   CROSS JOIN LATERAL (
+    WITH RECURSIVE covered (span_id) AS (
+      SELECT u.parent_span_id
+      FROM spans AS u
+      WHERE u.project_id = t.project_id AND u.trace_id = t.trace_id
+        AND u.parent_span_id IS NOT NULL
+        AND (u.input_tokens IS NOT NULL OR u.output_tokens IS NOT NULL OR u.cost_usd IS NOT NULL)
+      UNION
+      SELECT p.parent_span_id
+      FROM covered AS c
+      JOIN spans AS p ON p.project_id = t.project_id AND p.trace_id = t.trace_id AND p.span_id = c.span_id
+      WHERE p.parent_span_id IS NOT NULL
+    )
     SELECT
       COALESCE(sum(g.spans), 0)::int AS llm_span_count,
       COALESCE(sum(g.unpriced), 0)::int AS unpriced_llm_span_count,
@@ -324,26 +342,13 @@ const LLM_COUNTS = `
       FROM (
         SELECT
           s.cost_note,
-          -- CASE, so only an otherwise unpriced span is walked down.
+          -- CASE, so covered is read only for an otherwise unpriced span.
           CASE
             WHEN s.cost_usd IS NULL
               AND (s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL)
               AND (s.attributes->'reincarn8.replay.mode' IS NULL
                 OR s.attributes->'reincarn8.replay.mode' = '"live"'::jsonb)
-            THEN NOT EXISTS (
-              WITH RECURSIVE below (span_id, has_usage) AS (
-                SELECT c.span_id, (c.input_tokens IS NOT NULL OR c.output_tokens IS NOT NULL OR c.cost_usd IS NOT NULL)
-                FROM spans AS c
-                WHERE c.project_id = s.project_id AND c.trace_id = s.trace_id AND c.parent_span_id = s.span_id
-                UNION
-                SELECT c.span_id, (c.input_tokens IS NOT NULL OR c.output_tokens IS NOT NULL OR c.cost_usd IS NOT NULL)
-                FROM below AS b
-                JOIN spans AS c
-                  ON c.project_id = s.project_id AND c.trace_id = s.trace_id AND c.parent_span_id = b.span_id
-                WHERE NOT b.has_usage
-              )
-              SELECT 1 FROM below WHERE below.has_usage
-            )
+            THEN NOT EXISTS (SELECT 1 FROM covered WHERE covered.span_id = s.span_id)
             ELSE false
           END AS unpriced
         FROM spans AS s
