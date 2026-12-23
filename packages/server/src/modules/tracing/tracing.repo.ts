@@ -184,8 +184,32 @@ const INSERT_SPANS_SQL = `
  * Lineage (source_trace_id, replayed_from_span_id) comes from the root
  * span's reincarn8.replay.* attributes, and only when both are ids: a
  * malformed value is ignored, never a reason to reject the span.
+ *
+ * Tokens and cost are totalled by the rule in usage-totals.ts: a span's
+ * tokens count unless a span below it reports tokens, and its cost unless
+ * one below reports a cost, so usage that a source also reports, summed,
+ * on an agent span is counted once. `below` walks up the parent links
+ * from every span with usage, one primary-key lookup per step; UNION, not
+ * UNION ALL, stops each walk at an ancestor already reached (and on a
+ * parent cycle). It runs over the spans present, so a late batch brings
+ * the totals right when the summary is recomputed.
  */
 const UPSERT_TRACE_SUMMARIES_SQL = `
+  WITH RECURSIVE below (project_id, trace_id, span_id, what) AS (
+    SELECT s.project_id, s.trace_id, s.parent_span_id, usage.what
+    FROM spans AS s
+    CROSS JOIN LATERAL (
+      SELECT 'tokens'::text WHERE s.input_tokens IS NOT NULL OR s.output_tokens IS NOT NULL
+      UNION ALL
+      SELECT 'cost'::text WHERE s.cost_usd IS NOT NULL
+    ) AS usage (what)
+    WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[]) AND s.parent_span_id IS NOT NULL
+    UNION
+    SELECT p.project_id, p.trace_id, p.parent_span_id, b.what
+    FROM below AS b
+    JOIN spans AS p ON p.project_id = b.project_id AND p.trace_id = b.trace_id AND p.span_id = b.span_id
+    WHERE p.parent_span_id IS NOT NULL
+  )
   INSERT INTO traces (
     project_id, trace_id, name, root_span_id, status, started_at, ended_at,
     span_count, error_count, input_tokens, output_tokens, cost_usd, cost_source,
@@ -215,16 +239,25 @@ const UPSERT_TRACE_SUMMARIES_SQL = `
     max(s.ended_at),
     count(*),
     count(*) FILTER (WHERE s.status = 'error'),
-    sum(s.input_tokens),
-    sum(s.output_tokens),
-    sum(s.cost_usd),
+    sum(s.input_tokens) FILTER (WHERE NOT counted.tokens_below),
+    sum(s.output_tokens) FILTER (WHERE NOT counted.tokens_below),
+    sum(s.cost_usd) FILTER (WHERE NOT counted.cost_below),
     CASE
-      WHEN bool_or(s.cost_source = 'estimated') THEN 'estimated'
-      WHEN bool_or(s.cost_usd IS NOT NULL) THEN 'reported'
+      WHEN bool_or(s.cost_source = 'estimated') FILTER (WHERE NOT counted.cost_below) THEN 'estimated'
+      WHEN bool_or(s.cost_usd IS NOT NULL) FILTER (WHERE NOT counted.cost_below) THEN 'reported'
     END,
     (array_agg(s.attributes ORDER BY s.started_at, s.sequence NULLS LAST, s.span_id)
       FILTER (WHERE s.parent_span_id IS NULL))[1]
   FROM spans AS s
+  LEFT JOIN (
+    SELECT project_id, trace_id, span_id, bool_or(what = 'tokens'), bool_or(what = 'cost')
+    FROM below
+    GROUP BY project_id, trace_id, span_id
+  ) AS marked (project_id, trace_id, span_id, tokens_below, cost_below)
+    ON marked.project_id = s.project_id AND marked.trace_id = s.trace_id AND marked.span_id = s.span_id
+  CROSS JOIN LATERAL (
+    SELECT COALESCE(marked.tokens_below, false), COALESCE(marked.cost_below, false)
+  ) AS counted (tokens_below, cost_below)
   WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[])
   GROUP BY s.project_id, s.trace_id
   ) AS summary (

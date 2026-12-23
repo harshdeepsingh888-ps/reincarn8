@@ -1,5 +1,6 @@
 import { classifyDivergence, type DivergenceClass } from "./divergence";
 import { compareSpans } from "./trace-tree";
+import { usageTotalFlags, type UsageTotalFlags } from "./usage-totals";
 import type {
   CostSource,
   DiffChange,
@@ -134,7 +135,7 @@ function pathKeys(
   return keys;
 }
 
-function brief(span: DiffSpan): SpanBrief {
+function brief(span: DiffSpan, usage: UsageTotalFlags | undefined): SpanBrief {
   return {
     spanId: span.spanId,
     parentSpanId: span.parentSpanId,
@@ -158,6 +159,8 @@ function brief(span: DiffSpan): SpanBrief {
     hasInput: span.inputHash !== null,
     hasOutput: span.outputHash !== null,
     replayMode: span.replayMode,
+    tokensIncludeChildren: usage?.tokensIncludeChildren ?? false,
+    costIncludesChildren: usage?.costIncludesChildren ?? false,
   };
 }
 
@@ -348,6 +351,9 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
   const relation: DiffRelation =
     head.trace.replayOf?.traceId === base.trace.traceId ? "replay" : "unrelated";
   const baseForest = buildForest(base.spans);
+  // Saved usage counts each recorded model call once, as the trace totals do.
+  const baseUsage = usageTotalFlags(base.spans);
+  const headUsage = usageTotalFlags(head.spans);
   const headForest = buildForest(head.spans);
   const roots = pairTree(baseForest, headForest, align(relation, baseForest, headForest));
 
@@ -401,18 +407,23 @@ export function diffTraces(base: DiffSource, head: DiffSource): TraceDiff {
       if (state === "cached") {
         savedDurationMs += baseSpan.durationMs;
       }
-      savedInputTokens = plusRecorded(savedInputTokens, baseSpan.inputTokens);
-      savedOutputTokens = plusRecorded(savedOutputTokens, baseSpan.outputTokens);
-      savedCostUsd = plusRecorded(savedCostUsd, baseSpan.costUsd);
-      savedCostSources.push(baseSpan.costSource);
+      const usage = baseUsage.get(baseSpan.spanId);
+      if (usage?.tokensIncludeChildren !== true) {
+        savedInputTokens = plusRecorded(savedInputTokens, baseSpan.inputTokens);
+        savedOutputTokens = plusRecorded(savedOutputTokens, baseSpan.outputTokens);
+      }
+      if (usage?.costIncludesChildren !== true) {
+        savedCostUsd = plusRecorded(savedCostUsd, baseSpan.costUsd);
+        savedCostSources.push(baseSpan.costSource);
+      }
     }
 
     const index = rows.length;
     rows.push({
       key: rowKey(pair),
       depth,
-      base: baseSpan === undefined ? null : brief(baseSpan),
-      head: headSpan === undefined ? null : brief(headSpan),
+      base: baseSpan === undefined ? null : brief(baseSpan, baseUsage.get(baseSpan.spanId)),
+      head: headSpan === undefined ? null : brief(headSpan, headUsage.get(headSpan.spanId)),
       state,
       changes,
       divergence,
