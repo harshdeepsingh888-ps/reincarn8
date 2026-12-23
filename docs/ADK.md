@@ -187,6 +187,27 @@ output. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY`
 and results. `true` or `1` puts the content on events only, which the
 server does not read.
 
+**Models through LiteLLM are labelled Gemini.** ADK names the provider
+of every model call `gcp.gemini`, whatever the model: a real capture had
+`generate_content gpt-4.1` under `gcp.gemini`. The price table has no
+`gpt-4.1` for Gemini, so those calls get no cost, with the note
+`unknown_model`, and the trace counts them as unpriced. If you know what
+they are, price them in your own prices file
+([COSTS.md](COSTS.md#your-own-prices)) under the provider `gemini`,
+which is what `gcp.gemini` resolves to, at the real provider's price:
+
+```json
+{
+  "tableDate": "2026-12-23",
+  "models": [
+    { "provider": "gemini", "model": "gpt-4.1", "input": 2, "output": 8, "cacheRead": 0.5 }
+  ]
+}
+```
+
+The calls are then estimated at those prices like any other. The server
+does not guess the provider from the model's name.
+
 Like every OTLP trace, these can be inspected and priced but not replayed:
 to replay, record with the helpers above. If you do both, each model and
 tool call is reported twice, once in each trace.
