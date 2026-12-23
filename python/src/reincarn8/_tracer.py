@@ -28,8 +28,10 @@ from ._attributes import (
     OUTPUT_SOURCE_ATTRIBUTE,
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
+from ._dotenv import dotenv_has_api_key
 from ._exporter import Exporter, ExporterConfig, Stats, Transport
 from ._ids import INVALID_SPAN_ID, INVALID_TRACE_ID, RandomBytes, new_span_id, new_trace_id
+from ._replay_messages import dotenv_key_hint
 from ._report import Logger, Report, create_report
 from ._serialize import (
     MAX_INT4,
@@ -140,10 +142,8 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         config.disabled_notice = "Reincarn8 is disabled (enabled=False): nothing is recorded"
         return config
     if not config.api_key:
-        report(
-            "disabled",
-            "Reincarn8 is disabled: no API key. Pass api_key or set REINCARN8_API_KEY. Nothing is recorded",
-        )
+        message = "Reincarn8 is disabled: no API key. Pass api_key or set REINCARN8_API_KEY. Nothing is recorded"
+        report("disabled", f"{message}. {dotenv_key_hint()}" if dotenv_has_api_key() else message)
         config.enabled = False
         return config
     base_url = (

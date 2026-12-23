@@ -152,7 +152,9 @@ send traces to the viewer as well, carry on with the quickstart.
 Start the server and create an API key (see the
 [root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set
 it in the shell that runs your code. The SDK reads its settings from the environment only, never from a `.env` file:
-the key you saved in the root `.env` in that quickstart is read only by the example scripts.
+the key you saved in the root `.env` in that quickstart is read only by the example scripts and the CLI. To use a
+`.env` anyway, load it when you start your code: `node --env-file=.env app.js` (Node 20.6 or later) or
+`npx tsx --env-file=.env app.ts`. When the SDK finds no key but `./.env` has one, its warning says so.
 
 bash:
 

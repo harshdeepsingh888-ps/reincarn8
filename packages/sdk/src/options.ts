@@ -1,3 +1,5 @@
+import { dotEnvHasApiKey } from "./dotenv";
+import { dotenvKeyHint } from "./replay/messages";
 import type { Report } from "./report";
 import type { Reincarn8Options, Clock, FetchLike } from "./types";
 
@@ -172,10 +174,8 @@ export function resolveConfig(
     return { ...config, disabledNotice: "Reincarn8 is disabled (enabled: false): nothing is recorded" };
   }
   if (config.apiKey === "") {
-    report(
-      "disabled",
-      "Reincarn8 is disabled: no API key. Pass apiKey or set REINCARN8_API_KEY. Nothing is recorded",
-    );
+    const message = "Reincarn8 is disabled: no API key. Pass apiKey or set REINCARN8_API_KEY. Nothing is recorded";
+    report("disabled", dotEnvHasApiKey() ? `${message}. ${dotenvKeyHint()}` : message);
     return { ...config, enabled: false };
   }
 

@@ -402,6 +402,15 @@ export function rerecordHint(): string {
  * mode is "missing" or "all"; source is where it came from
  * (REINCARN8_RECORD, the record option, pytest's --reincarn8-record).
  */
+/**
+ * Added to the "disabled: no API key" message when ./.env has a
+ * REINCARN8_API_KEY line with a value: the CLI reads that file, the SDKs only
+ * the environment. The same sentence in both SDKs.
+ */
+export function dotenvKeyHint(): string {
+  return "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key.";
+}
+
 export function recordingHeader(mode: string, source: string): string {
   return `reincarn8: recording cassettes (${mode}, from ${source})`;
 }

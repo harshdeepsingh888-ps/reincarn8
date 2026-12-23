@@ -242,7 +242,7 @@ Reincarn8 where `npm install` and `npm run build` have run once, and
 `python -m reincarn8` comes with the package installed from GitHub. Both
 read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
 default, from your shell (or from a `.env` file in the folder you run it
-from). Its cassette path is the one the test reads: for Python, the
+from; the SDKs themselves read only the environment). Its cassette path is the one the test reads: for Python, the
 `reincarn8_cassette` fixture's `tests/cassettes/<test file stem>/<test name>.json`.
 
 What the test checks:
