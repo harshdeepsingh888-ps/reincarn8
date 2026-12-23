@@ -46,8 +46,13 @@ You need:
 - Node.js 20.19 or later on the 20 line, or 22.12 or later (`^20.19.0 || >=22.12.0`);
 - PostgreSQL 16: Docker can run it, or use your own.
 
-The example agent uses a scripted model, so no model API key is needed. Run every command from the
-repository root.
+The example agent uses a scripted model, so no model API key is needed. Clone the repository, then run
+every command from its root:
+
+```bash
+git clone https://github.com/harshdeepsingh888-ps/reincarn8.git
+cd reincarn8
+```
 
 1. **Start PostgreSQL.** With Docker:
 
@@ -95,11 +100,12 @@ repository root.
 
    On its first start it prints an API key **once**, on the line
    `Reincarn8: your first API key (shown once, save it now): at_...`, and on the next line a link that
-   opens the viewer already connected. (Without the build from step 3, the server says so: run
-   `npm run build`, then restart it.) Only the key's hash is stored, so copy it now. Then add it to
-   `.env`:
+   opens the viewer already connected. Without the build from step 3, `npm start` stops with
+   `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` With the
+   server built but not the viewer, it starts, serves only the API, and says to run `npm run build`
+   and restart it. Only the key's hash is stored, so copy the key now. Then add this line to `.env`:
 
-   ```bash
+   ```text
    REINCARN8_API_KEY=at_...
    ```
 
@@ -114,6 +120,9 @@ repository root.
 
    It prints the agent's answer, the trace ID and a link to the trace. Its `get_weather` call times out
    once and is retried. What it records is in [Trace an agent with the SDK](#trace-an-agent-with-the-sdk).
+
+   Python instead? Run [`examples/python-weather-agent`](examples/python-weather-agent/README.md), steps 1
+   to 4, against this server: its README gives each command for PowerShell and bash.
 
 6. **Open the viewer.** Open the link the server printed in step 4, or open http://localhost:4000 and
    paste the key. Open the run, and select its first `get_weather` span: it failed with
@@ -437,6 +446,10 @@ The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI and Anthropic
 clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
+
+The server and the viewer are Node.js, so a Python agent still needs them running: from source, as in the
+[quickstart](#quickstart-the-first-10-minutes) (Node.js and PostgreSQL), or with
+[Docker](#or-the-60-second-path-with-docker).
 
 It isn't on PyPI yet, so install it from this repository: see
 [Use the SDK in your own project](#use-the-sdk-in-your-own-project).
