@@ -482,14 +482,17 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   }
 
   const passed = failures.length === 0;
+  // A run that fails as its recording did differs in nothing, but the test still fails with the run's error (thrown
+  // below), so the report says failed too: the Action's summary and the test result agree.
+  const reported = passed && !replay.outcome.ok ? `the run threw ${errorText(replay.outcome.error)}` : null;
   writeReport({
     name,
     cassette: file,
-    status: passed ? "passed" : "failed",
+    status: passed && reported === null ? "passed" : "failed",
     durationMs: Date.now() - started,
     calls: replay.calls,
     divergences: replay.divergences.map(reportDivergence),
-    failure: passed ? null : (failures[0] as string),
+    failure: passed ? reported : (failures[0] as string),
   });
   if (!passed) {
     const intended = thrown === undefined && failures.some((failure) => !failure.startsWith("expect: "));

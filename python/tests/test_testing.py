@@ -514,6 +514,22 @@ def test_the_rerecord_hint_ends_a_changed_replay_but_not_a_thrown_run_or_failed_
     # Another output: test_another_output_fails_with_a_line_diff checks the whole message, hint included.
 
 
+def test_a_run_that_fails_as_its_recording_did_is_reported_failed(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The test fails with the run's own error, and the report says so, as cassetteTest's does."""
+    r8, _ = make_trace()
+    state = {"city": "Paris", "bug": "after"}
+    path, reports = tmp_path / "weather.json", tmp_path / "reports"
+    with pytest.raises(KeyError):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="all")
+    monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+    with pytest.raises(KeyError, match="answer"):
+        cassette_test(build_failing(r8, state), path, reincarn8=r8, record="none", name="same failure")
+    report = json.loads((reports / f"{cassette_file_name('same failure')}.json").read_text("utf-8"))
+    assert report["status"] == "failed"
+    assert report["failure"] == "the run threw KeyError: 'answer'"
+    assert report["divergences"] == []
+
+
 def build_outcome(r8, state):
     """An agent whose last step, after its served call, can raise or format its answer another way."""
 

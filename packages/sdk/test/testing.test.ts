@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
+import { cassetteFileName } from "../src/replay/file-name";
 import { rerecordHint } from "../src/replay/messages";
 import {
   CassetteTestError,
@@ -276,6 +277,26 @@ describe("cassetteTest", () => {
       cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, expect: [outputMatches(/snow/)] }),
     );
     assert.doesNotMatch(expected.message, /REINCARN8_RECORD/);
+  });
+
+  test("a run that fails as its recording did throws its own error, and its report says failed", async () => {
+    const file = cassettePath();
+    const recorder = keyless();
+    await assert.rejects(
+      cassetteTest({ reincarn8: recorder, cassette: file, run: weatherAgent(recorder, { fail: true }).run, record: "all" }),
+      /boom/,
+    );
+    const reports = path.join(dir, "reports-same-failure");
+    process.env.REINCARN8_REPORT_DIR = reports;
+    const at = keyless();
+    await assert.rejects(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at, { fail: true }).run, name: "same failure" }),
+      (error: unknown) => !(error instanceof CassetteTestError) && error instanceof Error && error.message === "boom",
+    );
+    const report = JSON.parse(readFileSync(path.join(reports, `${cassetteFileName("same failure")}.json`), "utf8"));
+    assert.equal(report.status, "failed");
+    assert.equal(report.failure, "the run threw Error: boom");
+    assert.deepEqual(report.divergences, []);
   });
 
   test("a divergence the replay raised is not reported as the run throwing", async () => {

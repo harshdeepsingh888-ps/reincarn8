@@ -258,6 +258,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A cassette test whose replay fails exactly as its recording did (the same error, no divergence) wrote a `passed` report while the test failed with the run's error, so the Action's summary could show a red job as passed. The report now says `failed`, with `failure` `the run threw <Type>: <message>`. The Python SDK already reported it failed; its `failure` now has the same wording (it was the error alone). (#156)
 - The CLI reads `.env` with its own parser, the Python CLI's, on every Node version, so both CLIs read a file the same way. Node's `util.parseEnv` ignored `.env` before Node 20.12 and, on Node 20.20, read `export` lines with extra spaces and lines without `=` differently. (#151)
 - A cassette or report write that fails part-way (a full disk, an error, Ctrl-C) no longer leaves a truncated file, or destroys the cassette that was there when `reincarn8 pull -o` or a re-record overwrites one. `cassetteTest`, its reports and `pull` write each file beside it as `.<name>.<pid>.tmp`, flush it to disk and rename it over the file, and remove the temporary file on any failure. Ctrl-C or SIGTERM while `pull` writes stops it the same way, with exit 130 or 143. Only SIGKILL, which cannot be caught, can leave the `.tmp`, never a partial file. (#149)
 - `r8.findBreak` no longer fails with `RangeError: Maximum call stack size exceeded` on a recording nested more than about 8,000 spans deep: it walks the tree iteratively, as the Python SDK does, with no depth limit. (#141)
