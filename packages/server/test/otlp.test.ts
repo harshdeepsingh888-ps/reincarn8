@@ -1028,7 +1028,10 @@ function namedExport(spans: ReadonlyArray<readonly [name: string, attributes: Re
   return named;
 }
 
+const LONG_NAME = `call tool ${"x".repeat(1010)}`;
+
 test("a tool span whose name does not have its tool's name gets it appended; the original is kept", async (t) => {
+  assert.equal(LONG_NAME.length, 1020);
   const { batches, post } = await startApp(t);
   const tool = (name: string | number) => ({
     "gen_ai.operation.name": str("execute_tool"),
@@ -1051,6 +1054,8 @@ test("a tool span whose name does not have its tool's name gets it appended; the
     ["call tool", tool(7), "call tool", undefined],
     // A tool span without any tool name.
     ["call tool", { "gen_ai.operation.name": str("execute_tool") }, "call tool", undefined],
+    // A valid name the tool's name would take past the 1024 characters a span name may have: kept as sent.
+    [LONG_NAME, tool("get_weather"), LONG_NAME, undefined],
   ];
   const response = await post(JSON.stringify(namedExport(cases.map(([sent, attributes]) => [sent, attributes] as const))));
   assert.equal(response.status, 200);

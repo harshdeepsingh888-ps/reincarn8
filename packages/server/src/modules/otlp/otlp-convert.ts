@@ -1,5 +1,6 @@
 import { exceedsJsonDepth, MAX_JSON_DEPTH, type JsonObject, type JsonValue } from "../../shared/json";
 import { CACHE_CREATION_ATTRIBUTE, CACHE_READ_ATTRIBUTE, SERVICE_TIER_ATTRIBUTE } from "../pricing/estimate";
+import { MAX_NAME_LENGTH } from "../tracing/span-validation";
 
 /**
  * OTLP/HTTP (an ExportTraceServiceRequest in its JSON form, which
@@ -599,7 +600,9 @@ export const OTLP_SPAN_NAME_ATTRIBUTE = "reincarn8.otlp.span_name";
  * the tool's name (Mastra's, Pydantic AI's, OpenInference's) keeps as it
  * is. The original name goes to OTLP_SPAN_NAME_ATTRIBUTE, set only when
  * the name changes. Other kinds keep their names: the model has a column
- * of its own.
+ * of its own. A name that would be longer than a span name may be
+ * (MAX_NAME_LENGTH) is kept as sent: renaming never makes a valid span
+ * invalid.
  */
 function spanName(name: unknown, kind: SpanKind, attributes: Attributes): unknown {
   if (kind !== "tool" || typeof name !== "string" || name === "") {
@@ -608,11 +611,12 @@ function spanName(name: unknown, kind: SpanKind, attributes: Attributes): unknow
   for (const key of ["gen_ai.tool.name", "ai.toolCall.name"]) {
     const tool = attributes.get(key);
     if (typeof tool === "string" && tool !== "") {
-      if (name.includes(tool)) {
+      const renamed = `${name} ${tool}`;
+      if (name.includes(tool) || renamed.length > MAX_NAME_LENGTH) {
         return name;
       }
       attributes.set(OTLP_SPAN_NAME_ATTRIBUTE, name);
-      return `${name} ${tool}`;
+      return renamed;
     }
   }
   return name;
