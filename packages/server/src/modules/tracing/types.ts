@@ -248,6 +248,13 @@ export interface TraceDetail {
   orphans: SpanNode[];
   /** Rule-based failure flags on the trace's spans (see signals.ts). */
   signals: Signal[];
+  /**
+   * Where the run failed, past failed calls it recovered from (see
+   * failure-point.ts); null when the run did not fail.
+   */
+  failureSpanId: SpanId | null;
+  /** The failed spans the run recovered from: a later sibling started after each ended. */
+  recoveredSpanIds: SpanId[];
 }
 
 /** GET /v1/traces/:traceId?payloads=false: the tree without payloads. */
@@ -257,6 +264,10 @@ export interface TraceOutline {
   orphans: SpanOutlineNode[];
   /** As TraceDetail's, the same for both forms. */
   signals: Signal[];
+  /** As TraceDetail's, the same for both forms. */
+  failureSpanId: SpanId | null;
+  /** As TraceDetail's, the same for both forms. */
+  recoveredSpanIds: SpanId[];
 }
 
 /** One span of a cassette: a stored span with its usage grouped. */

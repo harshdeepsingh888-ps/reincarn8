@@ -3,6 +3,7 @@ import type { CostEstimator } from "../pricing/estimate";
 import { buildCassette } from "./cassette";
 import { encodeCursor } from "./cursor";
 import { diffTraces } from "./diff";
+import { failureOutline } from "./failure-point";
 import { signalFacts, traceSignals, type SignalFacts, type SignalSpan } from "./signals";
 import { buildSpanTree } from "./trace-tree";
 import { createTracingRepository, type TracingRepository } from "./tracing.repo";
@@ -86,13 +87,13 @@ export async function getTraceDetail(
 
   const { roots, orphans } = buildSpanTree(stored.spans);
   const signals = traceSignals(stored.spans.map((span) => ({ ...signalSpan(span), ...signalFacts(span) })));
-  return { trace: stored.trace, spans: roots, orphans, signals };
+  return { trace: stored.trace, spans: roots, orphans, signals, ...failureOutline(stored.spans) };
 }
 
 /** The fields of a span the failure signals read, besides its payload facts. */
 function signalSpan(span: Omit<SignalSpan, keyof SignalFacts>): Omit<SignalSpan, keyof SignalFacts> {
-  const { spanId, parentSpanId, name, kind, status, startTime, endTime, error } = span;
-  return { spanId, parentSpanId, name, kind, status, startTime, endTime, error };
+  const { spanId, parentSpanId, sequence, name, kind, status, startTime, endTime, error } = span;
+  return { spanId, parentSpanId, sequence, name, kind, status, startTime, endTime, error };
 }
 
 /**
@@ -112,7 +113,7 @@ export async function getTraceOutline(
 
   const signals = traceSignals(stored.spans.map((span) => ({ ...signalSpan(span), ...span.signalFacts })));
   const { roots, orphans } = buildSpanTree(stored.spans.map(({ signalFacts: _facts, ...span }) => span));
-  return { trace: stored.trace, spans: roots, orphans, signals };
+  return { trace: stored.trace, spans: roots, orphans, signals, ...failureOutline(stored.spans) };
 }
 
 /**

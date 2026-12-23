@@ -1,0 +1,179 @@
+# Google ADK
+
+[Google ADK](https://google.github.io/adk-docs/) (Agent Development Kit)
+agents (Python) work with Reincarn8 in two ways:
+
+1. **Record and replay:** give the agent an `OpenAILlm` or `AnthropicLlm`
+   whose client is wrapped with `wrap_openai` or `wrap_anthropic`, and wrap
+   its function tools with `trace_adk_tools`. Runs are recorded like any
+   other, and replay from any step.
+2. **Over OTLP:** ADK's own tracing can export to the server's OTLP
+   endpoint. You can inspect these traces, but not replay them.
+
+Checked end to end against google-adk 2.17.1, openai 3.76.1 and anthropic
+2.25.0, with a mock API and `InMemoryRunner`:
+
+- an `LlmAgent` with a tool, on `OpenAILlm` and on `AnthropicLlm`;
+- record, full replay, and replay from a step with a live tool;
+- a divergence;
+- OTLP export.
+
+Gemini models (ADK's default) and models that go through LiteLLM
+(`"openai/..."`, `LiteLlm`) are not recorded: Reincarn8 does not wrap the
+Google GenAI SDK, and LiteLLM takes no client. Their runs can still be
+exported over OTLP. CI does not install ADK.
+
+## 1. Record and replay
+
+```python
+from google.adk.agents import LlmAgent
+from google.adk.integrations.openai import OpenAILlm
+from google.adk.runners import InMemoryRunner
+from google.genai import types
+from openai import AsyncOpenAI
+
+from reincarn8 import Reincarn8, trace_adk_tools, wrap_openai
+
+r8 = Reincarn8()
+
+
+def get_weather(city: str) -> str:
+    """The current weather in a city."""
+    return look_up_weather(city)
+
+
+agent = LlmAgent(
+    name="forecaster",
+    model=OpenAILlm(model="gpt-4.1", client=wrap_openai(AsyncOpenAI(), reincarn8=r8)),
+    instruction="Answer weather questions.",
+    tools=trace_adk_tools([get_weather], reincarn8=r8),
+)
+
+
+@r8.trace("ask")
+async def ask(question: str) -> str:
+    runner = InMemoryRunner(agent=agent, app_name="weather")
+    session = await runner.session_service.create_session(app_name="weather", user_id="user")
+    message = types.Content(role="user", parts=[types.Part(text=question)])
+    answer = ""
+    async for event in runner.run_async(user_id="user", session_id=session.id, new_message=message):
+        if event.is_final_response() and event.content and event.content.parts:
+            answer = "".join(part.text or "" for part in event.content.parts)
+    return answer
+```
+
+**Models.** Pass a model **object** whose client you wrapped:
+
+- `OpenAILlm(model=..., client=wrap_openai(AsyncOpenAI()))`, from
+  `google.adk.integrations.openai` (install `google-adk[openai]`);
+- `AnthropicLlm(model=..., client=wrap_anthropic(AsyncAnthropic()))`, from
+  `google.adk.models.anthropic_llm` (it is not exported from
+  `google.adk.models`).
+
+Each model call is an `llm` span, streamed or not. The client must be the
+async one (`AsyncOpenAI`, `AsyncAnthropic`): ADK's field takes only those
+types (a sync client was not tried).
+
+A model given as a **string** is not recorded: `model="gpt-4.1"` makes an
+`OpenAILlm` with a client of its own, and `model="claude-..."` makes ADK's
+Vertex AI `Claude` class, which takes only a Vertex AI client.
+
+**`trace_adk_tools(tools)`** records each call of a function tool as a
+`tool` span named after the function, with the model's arguments as its
+input.
+
+- The functions keep their signature, name and docstring, so ADK builds the
+  same declaration for the model.
+- What ADK passes in itself is still passed to the function, and left out
+  of the recorded input: its context (a parameter named `tool_context`, or
+  annotated with `ToolContext`, `CallbackContext` or `Context`) and, in
+  live mode, the `input_stream` of a streaming tool.
+- It returns a new list. Plain functions, sync or async, are wrapped;
+  anything else (a `FunctionTool`, a `BaseTool`, an `AgentTool`, a toolset)
+  is returned unchanged. To trace a `FunctionTool` you build yourself, wrap
+  its function first: `FunctionTool(trace_adk_tools([fn], reincarn8=r8)[0])`.
+- A call the replay refuses (a tool after the replay point that is not in
+  `live_tools`) raises, like any tool error. An `on_tool_error_callback` can
+  turn it into a result for the model.
+
+Replay works as for any agent (see [REPLAY.md](REPLAY.md)):
+
+```python
+result = r8.replay(lambda: asyncio.run(ask("Umbrella in Oslo?")), source_trace_id=trace_id,
+                   from_span_id=span_id, live_tools=["get_weather"])
+```
+
+The served calls make no HTTP request, and a tool before the replay point
+is not run.
+
+## A served tool does not touch the context
+
+In a replay, a tool call before the replay point is served from the
+recording: the function does not run, so **neither do its effects on
+ADK's context**. Writes to `tool_context.state`, its `actions` (such as
+`escalate`, `transfer_to_agent` and `skip_summarization`) and saved
+artifacts do not happen. If the rest of the run depends on them, the
+replay can take another path than the recording did.
+
+Put a tool that changes its `tool_context` in `live_tools`, so it runs in
+the replay as well.
+
+## 2. Over OTLP
+
+ADK traces with the global OpenTelemetry tracer provider, which a script
+sets up itself:
+
+```python
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(
+    endpoint="http://127.0.0.1:4000/otlp/v1/traces",
+    headers={"Authorization": f"Bearer {REINCARN8_API_KEY}"},
+)))
+trace.set_tracer_provider(provider)
+```
+
+Give the full path in `endpoint=` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`):
+`OTEL_EXPORTER_OTLP_ENDPOINT` gets `/v1/traces` appended.
+
+The spans carry the OpenTelemetry GenAI attributes the server reads (see
+[OTLP.md](OTLP.md)):
+
+- `invoke_workflow forecaster`, then `invoke_agent forecaster`: `agent`
+  spans;
+- `generate_content gpt-4.1` per model call: an `llm` span with the model
+  and tokens;
+- `execute_tool get_weather` per tool call: a `tool` span.
+
+**Content is off by default.** Without it, the spans have no input or
+output. Set `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=SPAN_ONLY`
+(or `SPAN_AND_EVENT`) to add the model's messages and the tools' arguments
+and results. `true` or `1` puts the content on events only, which the
+server does not read.
+
+Like every OTLP trace, these can be inspected and priced but not replayed:
+to replay, record with the helpers above. If you do both, each model and
+tool call is reported twice, once in each trace.
+
+## Caveats
+
+- **A served tool does not touch the context**: see
+  [above](#a-served-tool-does-not-touch-the-context).
+- **Tool results as the model sees them.** ADK hands a result that is not a
+  dict to the model as `{"result": ...}`, and the OTLP tool span's output
+  is that too. The recorded `tool` span keeps what the function returned.
+- **Errors are raised.** A model or tool error, and a replay divergence,
+  propagate out of `runner.run_async`, so the traced function fails as the
+  run did. ADK's traceback then also shows a `ModuleNotFoundError` for
+  `opentelemetry.util.genai`, an optional import ADK tried while handling
+  the error. It is unrelated: the raised error is the one that matters.
+- **A warning on import.** With opentelemetry 1.46 or later, importing ADK
+  shows a `DeprecationWarning` for `opentelemetry._logs`, from ADK's own
+  telemetry. It is harmless.
+- **Sync tools run on the event loop** unless ADK's tool thread pool is
+  configured (`RunConfig`). That is ADK's behaviour, with or without
+  Reincarn8.

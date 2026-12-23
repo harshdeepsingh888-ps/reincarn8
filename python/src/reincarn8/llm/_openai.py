@@ -16,6 +16,7 @@ from ._common import (
     SERVICE_TIER_ATTRIBUTE,
     as_list,
     as_record,
+    patch_copies,
     patch_method,
     read_number,
     read_string,
@@ -531,7 +532,7 @@ RESPONSES_PARSE_ADAPTER = ParseAdapter(RESPONSES_ADAPTER)
 def wrap_openai(client: Any, reincarn8: Any = None) -> Any:
     """Records chat.completions.create and responses.create calls of an OpenAI or AsyncOpenAI client as llm
     spans, with their parse() helpers and those of beta.chat.completions (a separate resource), and so the stream()
-    helpers, which call create. Returns the same client."""
+    helpers, which call create. Copies from with_options() and copy() are wrapped too. Returns the same client."""
     for path in (("chat", "completions"), ("beta", "chat", "completions")):
         completions = resource_at(client, path)
         patch_method(completions, "create", CHAT_ADAPTER, reincarn8)
@@ -539,4 +540,5 @@ def wrap_openai(client: Any, reincarn8: Any = None) -> Any:
     responses = resource_at(client, ("responses",))
     patch_method(responses, "create", RESPONSES_ADAPTER, reincarn8)
     patch_parse(responses, RESPONSES_PARSE_ADAPTER, reincarn8)
+    patch_copies(client, lambda copy: wrap_openai(copy, reincarn8))
     return client

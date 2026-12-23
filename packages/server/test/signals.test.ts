@@ -34,6 +34,7 @@ function span(spec: SpanSpec): SignalSpan {
   return {
     spanId: spec.id ?? `s${counter}`,
     parentSpanId: spec.parent === undefined ? "root" : spec.parent,
+    sequence: spec.at,
     name: spec.name ?? (kind === "llm" ? "chat gpt-4o-mini" : "get_weather"),
     kind,
     status: spec.error === undefined ? "ok" : "error",
@@ -76,13 +77,35 @@ function normalRun(): SignalSpan[] {
 }
 
 describe("failure signals", () => {
-  test("a normal run with retries, parallel sampling and odd but valid arguments raises nothing but its rate limit", () => {
-    const signals = traceSignals(normalRun());
-    assert.deepEqual(
-      signals.map((signal) => signal.kind),
-      ["provider_error"],
-      "the 429 is a provider failure; nothing else is flagged",
+  test("a normal run with retries, parallel sampling and odd but valid arguments raises nothing", () => {
+    // The 429 was retried: the run recovered from it, so it is not flagged.
+    assert.deepEqual(traceSignals(normalRun()), []);
+  });
+
+  test("provider_error: only a failure the run did not recover from, with the retries before it", () => {
+    const rateLimited = (id: string, at: number) =>
+      span({ id, kind: "llm", at, input: messages("Rain in Oslo?"), error: { type: "RateLimitError", message: "Error code: 429" } });
+    // Retries exhausted: the first two attempts were retried, the third ended the run.
+    const exhausted = traceSignals([root(0, 100, { type: "RateLimitError", message: "Error code: 429" }), rateLimited("a1", 1), rateLimited("a2", 3), rateLimited("a3", 5)]);
+    assert.deepEqual(exhausted.map((signal) => [signal.kind, signal.spanIds]), [["provider_error", ["a3"]]]);
+    assert.equal(exhausted[0]?.message, "1 LLM call failed on the provider's rate limit (429), after 2 retries: a provider failure, not the agent's mistake.");
+    // Not retried: no "after".
+    assert.equal(
+      traceSignals([root(), rateLimited("b1", 1)])[0]?.message,
+      "1 LLM call failed on the provider's rate limit (429): a provider failure, not the agent's mistake.",
     );
+    // A 429 under a sub-agent, retried by its own loop, is recovered; one under
+    // another parent does not recover it.
+    const nested = traceSignals([
+      root(),
+      span({ id: "sub", kind: "agent", at: 1, seconds: 10 }),
+      span({ id: "c1", parent: "sub", kind: "llm", at: 2, input: messages("x"), error: { type: "RateLimitError", message: "Error code: 429" } }),
+      span({ id: "c2", parent: "sub", kind: "llm", at: 4, input: messages("x") }),
+      span({ id: "d1", parent: "other", kind: "llm", at: 20, input: messages("y"), error: { type: "RateLimitError", message: "Error code: 429" } }),
+      span({ id: "other", kind: "agent", at: 19, seconds: 2 }),
+      span({ id: "d2", kind: "llm", at: 30, input: messages("y") }),
+    ]);
+    assert.deepEqual(nested.map((signal) => signal.spanIds), [["d1"]]);
   });
 
   test("a run with no failures at all raises nothing", () => {
@@ -145,7 +168,8 @@ describe("failure signals", () => {
   });
 
   test("provider_error: rate limits, overload, 5xx, timeouts, content filters and refusals, by class or message, grouped", () => {
-    const llm = (id: string, error: SpanError) => span({ id, kind: "llm", at: 1 + Number(id.slice(1)), input: messages(id), error });
+    // Overlapping calls, so none is retried by the next: each is a failure of its own.
+    const llm = (id: string, error: SpanError) => span({ id, kind: "llm", at: 1 + Number(id.slice(1)), seconds: 50, input: messages(id), error });
     const spans = [
       root(),
       llm("p1", { type: "openai.RateLimitError", message: "rate limited" }),

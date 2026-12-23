@@ -283,25 +283,121 @@ describe("openai chat.completions in a replay", () => {
     assertServed(spans, cassette);
   });
 
-  test("withResponse() resolves with no HTTP response; asResponse() rejects", async () => {
-    const { result } = await recordAndReplay(
+  test("withResponse() and asResponse(): a stand-in HTTP response whose body is the recorded reply", async () => {
+    // Recorded with withResponse() twice (asResponse() records no output:
+    // the body is the caller's); replayed with withResponse(), then
+    // asResponse() for the second call. A live body was read by the client.
+    let runs = 0;
+    const { result, network } = await recordAndReplay(
       (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json(COMPLETION), json(COMPLETION)),
       async (client) => {
-        const { data, response } = await client.chat.completions.create(CHAT_REQUEST).withResponse();
-        let asResponse = "resolved";
-        try {
-          await client.chat.completions.create(CHAT_REQUEST).asResponse();
-        } catch (error) {
-          asResponse = error instanceof Error ? error.message : String(error);
+        runs += 1;
+        const { data, response, request_id } = await client.chat.completions.create(CHAT_REQUEST).withResponse();
+        if (runs === 1) {
+          await client.chat.completions.create(CHAT_REQUEST).withResponse();
+          return { content: "", status: 0, contentType: null, body: null, requestId: null, raw: undefined, data };
         }
-        return { content: data.choices[0]?.message.content, response: response === null ? null : "a response", asResponse };
+        const raw = await client.chat.completions.create(CHAT_REQUEST).asResponse();
+        return {
+          content: data.choices[0]?.message.content,
+          status: response.status,
+          contentType: response.headers.get("content-type"),
+          body: (await response.json()) as { choices: Array<{ message: { content: string } }> },
+          requestId: request_id,
+          raw: { status: raw.status, body: (await raw.json()) as unknown },
+          data,
+        };
       },
     );
     const replayed = value(result);
+    assert.equal(network, 0);
     assert.equal(replayed.content, "Hello from the API!");
-    assert.equal(replayed.response, null);
-    assert.match(replayed.asResponse, /no HTTP response/);
+    assert.equal(replayed.status, 200);
+    assert.equal(replayed.contentType, "application/json");
+    assert.deepEqual(replayed.body, JSON.parse(JSON.stringify(replayed.data)));
+    assert.equal(replayed.body?.choices[0]?.message.content, "Hello from the API!");
+    assert.equal(replayed.requestId, null);
+    assert.deepEqual(replayed.raw, { status: 200, body: replayed.body });
+  });
+
+  test("withResponse() of a served stream: the events in data, and a response whose body cannot be read", async () => {
+    const request = { ...CHAT_REQUEST, stream: true as const, stream_options: { include_usage: true } };
+    let runs = 0;
+    const { result } = await recordAndReplay(
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
+      fakeApi(sse(TOOL_CALL_CHUNKS.map((data) => ({ data })), { done: true }), sse(TOOL_CALL_CHUNKS.map((data) => ({ data })), { done: true })),
+      async (client) => {
+        runs += 1;
+        const { data, response } = await client.chat.completions.create(request).withResponse();
+        const chunks = await readAll(data);
+        if (runs === 1) {
+          await readAll((await client.chat.completions.create(request).withResponse()).data);
+          return { chunks: chunks.length, status: 0, contentType: null, text: "", asResponse: "" };
+        }
+        let text = "resolved";
+        await response.text().catch((error: unknown) => {
+          text = error instanceof Error ? error.message : String(error);
+        });
+        let asResponse = "resolved";
+        await client.chat.completions
+          .create(request)
+          .asResponse()
+          .catch((error: unknown) => {
+            asResponse = error instanceof Error ? error.message : String(error);
+          });
+        return { chunks: chunks.length, status: response.status, contentType: response.headers.get("content-type"), text, asResponse };
+      },
+    );
+    const replayed = value(result);
+    assert.ok(replayed.chunks > 0);
+    assert.equal(replayed.status, 200);
+    assert.equal(replayed.contentType, "text/event-stream");
+    assert.match(replayed.text, /has no HTTP body; read the stream with for await/);
+    assert.match(replayed.asResponse, /has no HTTP body; read the stream with for await/);
+  });
+
+  test("withResponse() of a served Responses call: the body is the API's, without the client's output_text", async () => {
+    const { result } = await recordAndReplay(
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
+      fakeApi(json(RESPONSE)),
+      async (client) => {
+        const { data, response } = await client.responses.create({ model: "gpt-4.1-mini", input: "Hi" }).withResponse();
+        // Live, the client has read the body; served, it is the stand-in's.
+        const body = response.bodyUsed ? {} : ((await response.json()) as Record<string, unknown>);
+        return { outputText: data.output_text, body };
+      },
+    );
+    const replayed = value(result);
+    assert.equal(typeof replayed.outputText, "string");
+    assert.equal("output_text" in replayed.body, false);
+    assert.equal(replayed.body.id, "resp_recorded");
+  });
+
+  test("withResponse() of a served Anthropic call, and a served error rejects it", async () => {
+    let runs = 0;
+    const { result } = await recordAndReplay(
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
+      fakeApi(json(MESSAGE), json({ type: "error", error: { type: "invalid_request_error", message: "bad" } }, 400)),
+      async (client) => {
+        runs += 1;
+        const { data, response } = await client.messages.create(CLAUDE_REQUEST).withResponse();
+        let failed = "resolved";
+        await client.messages
+          .create({ ...CLAUDE_REQUEST, max_tokens: 1 })
+          .withResponse()
+          .catch((error: unknown) => {
+            failed = error instanceof Error ? error.constructor.name : String(error);
+          });
+        const body = response.bodyUsed ? {} : ((await response.json()) as Record<string, unknown>);
+        return { id: data.id, body, failed, runs };
+      },
+    );
+    const replayed = value(result);
+    assert.equal(replayed.id, "msg_recorded");
+    assert.equal(replayed.body.id, "msg_recorded");
+    assert.equal(replayed.body.type, "message");
+    assert.notEqual(replayed.failed, "resolved");
   });
 
   test("a stream with tool calls and usage replays chunk by chunk, and through the stream() helper", async () => {
@@ -343,7 +439,7 @@ describe("openai chat.completions in a replay", () => {
     assertServed(helper.spans, helper.cassette);
   });
 
-  test("a recorded API error is thrown again, as a plain Error", async () => {
+  test("a recorded API error is thrown again, as the client's own error class", async () => {
     const { result, spans } = await recordAndReplay(
       (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
       fakeApi(json({ error: { message: "Invalid model", type: "invalid_request_error" } }, 400)),
@@ -357,12 +453,12 @@ describe("openai chat.completions in a replay", () => {
       },
     );
     const error = value(result);
-    assert.ok(error instanceof Error);
-    assert.equal(error.name, "BadRequestError");
+    assert.ok(error instanceof OpenAI.BadRequestError);
     assert.match(error.message, /Invalid model/);
+    assert.equal(error.status, 400);
     assert.equal(Reflect.get(error, "reincarn8Replayed"), true);
-    assert.equal(error instanceof OpenAI.BadRequestError, false);
     assert.equal(llmSpan(spans).status, "error");
+    assert.equal(llmSpan(spans).error?.type, "BadRequestError");
   });
 });
 

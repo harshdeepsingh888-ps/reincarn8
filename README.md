@@ -186,29 +186,13 @@ call failed, but the retry succeeded and the agent answered. Its 4 steps
 come back as children of `weather-agent`, in the order they ran, with the
 token counts of both LLM calls.
 
-### Vercel AI SDK
+### Frameworks
 
-An [AI SDK](https://ai-sdk.dev) agent is traced by a middleware on its
-model and a wrapper around its tools:
-
-```ts
-import { reincarn8Middleware, traceTools } from "@reincarn8/sdk";
-import { generateText, wrapLanguageModel } from "ai";
-
-const model = wrapLanguageModel({ model: yourModel, middleware: reincarn8Middleware() });
-const result = await r8.trace("agent", () =>
-  generateText({ model, tools: traceTools({ weather }), prompt: "Umbrella in Oslo?" }),
-);
-```
-
-Every model call is an `llm` span and every tool execution a `tool`
-span, with `generateText` and `streamText` alike. Both replay from any
-step. Details, and what is not supported, are in
-[docs/AI_SDK.md](docs/AI_SDK.md).
-
-[Mastra](https://mastra.ai) agents record and replay the same way, through
-a wrapped model and `traceToolExecute`, or send their traces over OTLP
-with no code: see [docs/MASTRA.md](docs/MASTRA.md).
+The Vercel AI SDK, the OpenAI Agents SDK, LangChain.js and Mastra are
+recorded and replayed through a wrapped client or a model middleware,
+plus a helper for their tools. The Claude Agent SDK is traced but can't be replayed. Which helper
+each one takes, its limits and the versions checked are in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 ## Open the trace viewer
 
@@ -229,10 +213,15 @@ server URL defaults to the page's own address.
   seconds while the tab is visible.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
-  red; **Jump to first error** goes to the earliest one. A **Signals**
+  red. A failed call the run recovered from (retried, or followed by more
+  work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
+  failure** goes to where it failed, past the calls it recovered from; in a
+  run that finished, **Jump to first failed span** goes to the earliest failed
+  span. A **Signals**
   strip above the tree flags what is worth a look, with no LLM: a tool or
-  model call repeated in a loop, provider failures (rate limits, outages,
-  content filters), a turn limit hit, tool arguments that are not JSON.
+  model call repeated in a loop, provider failures the run did not recover
+  from (rate limits, outages, content filters), a turn limit hit, tool
+  arguments that are not JSON.
   Click one to select its span. Select a span (or
   use the arrow keys and Enter) to see its error and stack, its input and
   output, and its attributes. LLM calls read as a transcript (OpenAI Chat
@@ -416,6 +405,10 @@ pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=
 [`examples/python-openai-agents`](examples/python-openai-agents/README.md) does the same with an
 [OpenAI Agents SDK](https://openai.github.io/openai-agents-python/) agent: `Runner.run` over a wrapped `AsyncOpenAI`,
 with its function tool traced.
+
+LangChain and LangGraph, CrewAI, Agno, Pydantic AI, Google ADK and the Claude Agent SDK
+have Python helpers too. Which helper each one takes, its limits and the versions checked are in
+[docs/INTEGRATIONS.md](docs/INTEGRATIONS.md).
 
 Each example's README gives the commands for PowerShell and bash.
 
@@ -614,7 +607,7 @@ once more and replay it with `npm run replay`'s script.
 
 - The smoke test connects in Chromium, opens a trace, checks its 5 spans,
   selects the failed `get_weather` span and finds its `WeatherTimeoutError`,
-  then checks that **Jump to first error** moves keyboard focus to the tree.
+  then checks that **Jump to first failed span** moves keyboard focus to the tree.
 - The diff test, in light and in dark mode, opens the replay, follows
   **Compare with source**, checks the summary, and checks that **Jump to
   first divergence** moves focus to the failed `get_weather` call, which
@@ -665,7 +658,7 @@ it delegates to the right package.
 | `examples/python-openai-agents/` | The weather agent on the OpenAI Agents SDK: record, replay from the failed tool call, and a cassette test |
 | `actions/replay-tests/` | The GitHub Action that runs cassette tests and summarizes them |
 | `scripts/` | `with-env.mjs` (set variables portably in npm scripts) and `pack-test.mjs` |
-| `docs/` | The vision, the ingestion contract, replay, testing, the AI SDK, releasing, and screenshots |
+| `docs/` | The vision, the ingestion contract, replay, testing, the integrations and their guides, releasing, and screenshots |
 
 The server source is under `packages/server/src/`.
 

@@ -8,12 +8,14 @@ retrieval call is served, and nothing runs live but agent and function code.
 
 from __future__ import annotations
 
+import builtins
 import copy
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ._attributes import (
     OUTPUT_SOURCE_ATTRIBUTE,
+    REPLAY_BLOCKED_REASON_ATTRIBUTE,
     REPLAY_DIVERGENCE_ATTRIBUTE,
     REPLAY_FROM_SPAN_ATTRIBUTE,
     REPLAY_MODE_ATTRIBUTE,
@@ -143,10 +145,12 @@ class ReplaySetupError(Exception):
 
 
 class ReplayDivergenceError(Exception):
-    """Raised at a call that differs from the recording (on_divergence="error", the default)."""
+    """Raised at a call that differs from the recording (on_divergence="error", the default); and then at every
+    later model, tool or retrieval call of that replay, which does not run: divergence is always the first one,
+    and the message says the call was not run."""
 
-    def __init__(self, divergence: Divergence) -> None:
-        super().__init__(divergence.message)
+    def __init__(self, divergence: Divergence, message: str | None = None) -> None:
+        super().__init__(divergence.message if message is None else message)
         self.divergence = divergence
 
 
@@ -161,12 +165,18 @@ class ReplayBlockedError(Exception):
 
 class RecordedCallError(Exception):
     """A call that failed in the recording, raised again by a replay. Its class is named after
-    the recorded error type; catch it by that name, or as RecordedCallError."""
+    the recorded error type; catch it by that name, or as RecordedCallError. When that type is a built-in
+    exception (ValueError, KeyError, ConnectionError), it is also an instance of the built-in. A served openai or
+    anthropic llm call raises an instance of the SDK's own error class as well (see _served_errors)."""
 
     reincarn8_replayed = True
 
     def __init__(
-        self, message: str, recorded_type: str, recorded_stack: str | None, status: int | None = None
+        self,
+        message: str,
+        recorded_type: str = "Error",
+        recorded_stack: str | None = None,
+        status: int | None = None,
     ) -> None:
         super().__init__(message)
         self.recorded_type = recorded_type
@@ -176,13 +186,31 @@ class RecordedCallError(Exception):
         self.status_code = status
         self.status = status
 
+    def __str__(self) -> str:
+        # The recorded message as is: a KeyError's own __str__ would quote it a second time.
+        return str(self.args[0]) if self.args else ""
+
+
+def _builtin_exception(name: str) -> type[Exception] | None:
+    """The built-in exception class the recorded type names (ValueError, KeyError, ConnectionError), if any."""
+    found = getattr(builtins, name, None)
+    return found if isinstance(found, type) and issubclass(found, Exception) and found is not Exception else None
+
 
 def replayed_error(recorded: dict[str, Any] | None) -> RecordedCallError:
     recorded = recorded or {}
     name = recorded.get("type") if isinstance(recorded.get("type"), str) else "Error"
     message = recorded.get("message") if isinstance(recorded.get("message"), str) else "The recorded call failed"
-    error_class = type(name, (RecordedCallError,), {})
-    return error_class(message, name, recorded.get("stack"), http_status(recorded.get("status")))
+    stack, status = recorded.get("stack"), http_status(recorded.get("status"))
+    builtin = _builtin_exception(name)
+    if builtin is not None:
+        # Also an instance of the built-in, so `except ValueError` catches it as it caught the live error. A
+        # built-in whose constructor needs more (UnicodeDecodeError's five arguments) gets the plain class.
+        try:
+            return type(name, (RecordedCallError, builtin), {})(message, name, stack, status)
+        except TypeError:
+            pass
+    return type(name, (RecordedCallError,), {})(message, name, stack, status)
 
 
 # -- the session ---------------------------------------------------------------
@@ -327,6 +355,9 @@ class ReplaySession:
         self.replay_trace_id: str | None = None
         self.point_started = False
         self.finished = False
+        #: The divergence that raised, once one has: every later model, tool or retrieval call of the replay then
+        #: raises too (see attach).
+        self.diverged: Divergence | None = None
         self.divergences: list[Divergence] = []
         self.steps: list[ReplayStep] = []
         self._check_needed_recordings()
@@ -463,6 +494,8 @@ class ReplaySession:
 
         name = span_name_text(request.name)
         kind = request.kind
+        if self.diverged is not None and parent is not None:
+            return self._after_divergence(self.diverged, span, parent, name, kind)
         parent_replay = parent.replay if parent is not None else None
         live_hash, legacy_hash = live_input_hashes(request.input) if self.capture_content else (None, None)
         source: SourceNode | None = None
@@ -536,6 +569,8 @@ class ReplaySession:
             span.set_sdk_attribute(REPLAY_DIVERGENCE_ATTRIBUTE, divergence[0])
             if action == "throw" and blocked_tool is None:
                 error = ReplayDivergenceError(recorded_divergence)
+                if self.diverged is None:
+                    self.diverged = recorded_divergence
         if blocked_tool is not None:
             error = ReplayBlockedError(blocked_tool)
         span.set_sdk_attribute(REPLAY_MODE_ATTRIBUTE, mode)
@@ -546,6 +581,31 @@ class ReplaySession:
             if self.point is not None:
                 span.set_sdk_attribute(REPLAY_FROM_SPAN_ATTRIBUTE, self.point.span["spanId"])
         return SpanReplay(self, source, action, mode, error, step)
+
+    def _after_divergence(self, first: Divergence, span: Any, parent: Any, name: str, kind: str) -> SpanReplay:
+        """A span that starts after the replay raised a divergence. It is matched to no recording, adds no
+        divergence, and is never served:
+        - a model, tool or retrieval call does not run: it raises the first divergence again, with a message that
+          says this call was not run. A retry of the call that diverged (a framework's, such as CrewAI's task
+          retry, or the user's) would otherwise be matched to the next recorded call, could start the replay point
+          and run live from there, and the replay would end as if nothing had happened;
+        - an agent or function span runs (the user's own code): its calls stop here.
+        Not after a ReplayBlockedError, which a framework hands back to the model on purpose; a ReplaySetupError
+        is raised before the replayed function runs."""
+        stop = kind in CACHED_KINDS
+        mode = "blocked" if stop else "live"
+        step = ReplayStep(
+            span_id=span.span_id, parent_span_id=parent.span_id, source_span_id=None, name=name, kind=kind, mode=mode,
+        )
+        if not self.finished:
+            self.steps.append(step)
+        span.set_sdk_attribute(REPLAY_MODE_ATTRIBUTE, mode)
+        if not stop:
+            return SpanReplay(self, None, "run", mode, None, step)
+        span.set_sdk_attribute(REPLAY_BLOCKED_REASON_ATTRIBUTE, "after_divergence")
+        at = f"{first.span_kind} {first.name!r} ({first.source_span_id or first.span_id})"
+        error = ReplayDivergenceError(first, f"{kind} {name!r} was not run: the replay already diverged at {at}")
+        return SpanReplay(self, None, "throw", mode, error, step)
 
     def _decide(
         self, request: Any, kind: str, name: str, source: SourceNode | None, region: str | None, diverged: bool,

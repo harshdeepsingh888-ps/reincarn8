@@ -337,6 +337,10 @@ test("protobuf and JSON store the same spans", async (t) => {
     assert.deepEqual([asJson.status, asJson.type, asJson.body.toString()], [200, "application/json; charset=utf-8", "{}"]);
     assert.ok((batches[0]?.length ?? 0) > 0);
     assert.deepEqual(batches[0], batches[1]);
+    if (name === "vercel-ai-sdk.json") {
+      // A tool span's name gets the tool's name in protobuf too.
+      assert.ok(batches[0]?.some((span) => span.name === "ai.toolCall weather"));
+    }
   }
 });
 

@@ -3,6 +3,7 @@ import { describeError, toJsonValue } from "../serialize";
 import type { OutcomeMatcher, RunOutcome } from "../testing";
 import type { JsonValue, SpanKind } from "../types";
 import { ReplaySetupError } from "./errors";
+import { failurePoint } from "./failure-point";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayOptions, ReplayResult, ReplayStep } from "./types";
 
 /**
@@ -28,7 +29,8 @@ export interface FindBreakOptions<T> {
   /**
    * Span ids to replay from. Default: the recording's llm and tool spans,
    * in the order they started, that ran before the run failed: those that
-   * started before the first failed span with no failed child, and those
+   * started before its failure point (see failurePoint: a failed call the
+   * run recovered from, such as a retried 429, is passed over), and those
    * inside it (an agent or function span makes its calls before it throws).
    * All of them when nothing failed. When the failed span is an agent or
    * function span (a bug in the agent's own code), it is the latest
@@ -219,12 +221,10 @@ function defaultCandidates(
   spans: readonly CassetteSpan[],
   byId: ReadonlyMap<string, CassetteSpan>,
 ): { candidates: CassetteSpan[]; fullReplay: string | undefined } {
-  // Where the run failed: the first failed span with no failed child.
-  const failedParents = new Set(
-    spans.filter((span) => span.status === "error" && span.parentSpanId !== null).map((span) => span.parentSpanId),
-  );
-  const failedLeaf = spans.find((span) => span.status === "error" && !failedParents.has(span.spanId));
-  const failure = failedLeaf === undefined ? undefined : reachable(failedLeaf, byId);
+  // Where the run failed: its failure point, which passes over failed calls
+  // the run recovered from (see failure-point.ts).
+  const point = failurePoint(spans);
+  const failure = point === undefined ? undefined : reachable(point, byId);
   // The steps that ran before it failed: those that started before it, and
   // its own (an agent or function span starts before the calls it makes).
   const candidates = spans.filter(

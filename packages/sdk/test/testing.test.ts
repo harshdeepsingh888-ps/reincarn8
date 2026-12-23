@@ -225,6 +225,37 @@ describe("cassetteTest", () => {
     assert.match(failed.failure, /^missing_call/);
   });
 
+  test("a replay that raises before it has a result writes a failed report, and still raises", async () => {
+    const file = cassettePath();
+    await recordOnce(file);
+    const reports = path.join(dir, "reports-raised");
+    process.env.REINCARN8_REPORT_DIR = reports;
+    const at = keyless();
+
+    // A cassette the replay cannot use: a ReplaySetupError.
+    const cassette = JSON.parse(readFileSync(file, "utf8"));
+    cassette.spans = [];
+    writeFileSync(file, JSON.stringify(cassette), "utf8");
+    await assert.rejects(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, name: "setup" }),
+      (error: unknown) => error instanceof ReplaySetupError,
+    );
+    const setup = JSON.parse(readFileSync(path.join(reports, "setup.json"), "utf8"));
+    assert.deepEqual([setup.status, setup.calls, setup.divergences], ["failed", null, []]);
+    assert.match(setup.failure, /^ReplaySetupError: /);
+    assert.equal(typeof setup.durationMs, "number");
+
+    // A file that is not JSON.
+    writeFileSync(file, "{ nope", "utf8");
+    await assert.rejects(
+      cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run, name: "corrupt" }),
+      (error: unknown) => error instanceof ReplaySetupError && error.code === "invalid_cassette",
+    );
+    const corrupt = JSON.parse(readFileSync(path.join(reports, "corrupt.json"), "utf8"));
+    assert.equal(corrupt.status, "failed");
+    assert.match(corrupt.failure, /Cannot read the cassette/);
+  });
+
   test("a Windows-style path works", async () => {
     const separator = process.platform === "win32" ? "\\" : "/";
     const file = [dir, "win style", "nested", "weather.cassette.json"].join(separator);

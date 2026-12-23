@@ -140,6 +140,14 @@ export interface TraceOutline {
   orphans: SpanOutlineNode[];
   /** Absent from a server before failure signals. */
   signals?: Signal[];
+  /**
+   * Where the run failed, past failed calls it recovered from
+   * (docs/INGESTION_API.md, "Failure point"); null when it did not fail.
+   * Absent from a server before the failure point.
+   */
+  failureSpanId?: string | null;
+  /** The failed spans the run recovered from. Absent from a server before the failure point. */
+  recoveredSpanIds?: string[];
 }
 
 /**

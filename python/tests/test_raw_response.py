@@ -190,3 +190,180 @@ def test_a_served_raw_response_closes(is_async: bool) -> None:
         assert served.parse() == "value"
         served.close()
     assert served.is_closed
+
+
+def anthropic_major() -> int:
+    import anthropic
+
+    return int(anthropic.__version__.split(".")[0])
+
+
+# Each test reads the response the same way when recording (the live SDK object) and when replaying (the served
+# stand-in), with only the API the live class has for that SDK and mode: so a served response must offer it too.
+
+
+def test_a_served_openai_with_raw_response_has_the_body_as_properties() -> None:
+    # openai's with_raw_response is the legacy response: text and content are properties, there is no json().
+    # CrewAI (1.15.54) reads raw.text before raw.parse(), to catch a gateway error returned with status 200.
+    import json
+
+    def call(client):
+        raw = client.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES)
+        assert not hasattr(raw, "json")
+        assert raw.content == raw.text.encode("utf-8")
+        return json.loads(raw.text), raw.parse()
+
+    r8, rec = record(call, [lambda m: m.json(chat_completion())])
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, completion = result.outcome.value
+    assert body["object"] == "chat.completion"
+    assert body["choices"][0]["message"] == {"role": "assistant", "content": "Sunny, 21°C"}
+    # A served reply is rebuilt from what was recorded: its body has the same message, not the same bytes.
+    assert body["choices"][0]["message"] == rec.outcome.value[0]["choices"][0]["message"]
+    assert completion.choices[0].message.content == "Sunny, 21°C"
+
+
+async def test_an_async_served_openai_with_raw_response_has_the_body_as_properties() -> None:
+    import json
+
+    async def call(client):
+        raw = await client.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES)
+        assert not hasattr(raw, "json")
+        assert raw.content == raw.text.encode("utf-8")
+        return json.loads(raw.text), raw.parse()
+
+    r8, _ = make_trace()
+    mock = MockLlm("openai").json(chat_completion())
+    client = wrap_openai(mock.client(is_async=True), reincarn8=r8)
+    rec = await r8.arecord(r8.trace("agent")(lambda: call(client)))
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(is_async=True), reincarn8=r8)
+    result = await r8.areplay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, completion = result.outcome.value
+    assert body["choices"][0]["message"] == rec.outcome.value[0]["choices"][0]["message"]
+    assert completion.choices[0].message.content == "Sunny, 21°C"
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+async def test_a_served_anthropic_with_raw_response_has_the_body_as_the_live_class_reads_it(is_async: bool) -> None:
+    import json
+
+    modern = anthropic_major() >= 2
+
+    async def maybe(value):
+        return await value if is_async else value
+
+    async def call(client):
+        raw = await maybe(client.messages.with_raw_response.create(
+            model="claude-sonnet-4-5", max_tokens=100, messages=MESSAGES
+        ))
+        if modern:
+            # anthropic 2.x: the newer response, with text(), json() and read() methods; awaitable when async.
+            text = await maybe(raw.text())
+            assert await maybe(raw.json()) == json.loads(text)
+            assert await maybe(raw.read()) == text.encode("utf-8")
+            message = await maybe(raw.parse())
+        else:
+            # anthropic before 2.x: the legacy response, as openai's.
+            text = raw.text
+            assert raw.content == text.encode("utf-8")
+            message = raw.parse()
+        return json.loads(text), message
+
+    r8, _ = make_trace()
+    mock = MockLlm("anthropic").json(anthropic_message())
+    client = wrap_anthropic(mock.client(is_async), reincarn8=r8)
+    rec = await r8.arecord(r8.trace("agent")(lambda: call(client)))
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("anthropic")
+    client = wrap_anthropic(offline.client(is_async), reincarn8=r8)
+    result = await r8.areplay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, message = result.outcome.value
+    assert body["content"] == rec.outcome.value[0]["content"]
+    assert body["type"] == "message" and body["content"][0]["text"] == "Sunny in Paris."
+    assert message.content[0].text == "Sunny in Paris."
+
+
+def test_a_served_with_streaming_response_reads_its_body() -> None:
+    import json
+
+    def call(client):
+        with client.chat.completions.with_streaming_response.create(model="gpt-4o-mini", messages=MESSAGES) as raw:
+            body = json.loads(raw.read())
+            return body, raw.parse()
+
+    r8, rec = record(call, [lambda m: m.json(chat_completion())])
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, completion = result.outcome.value
+    assert body["choices"][0]["message"]["content"] == "Sunny, 21°C"
+    assert body["choices"][0]["message"] == rec.outcome.value[0]["choices"][0]["message"]
+    assert completion.choices[0].message.content == "Sunny, 21°C"
+
+
+class _Model:
+    """Stands in for a provider's model: to_dict() gives its API JSON, and counts how often it was asked."""
+
+    def __init__(self, body: dict) -> None:
+        self._body = body
+        self.dumps: list[dict] = []
+
+    def to_dict(self, **options) -> dict:
+        self.dumps.append(options)
+        return dict(self._body)
+
+
+def test_a_served_legacy_raw_response_gives_its_body_as_properties_when_read() -> None:
+    from reincarn8.llm._common import ServedLegacyRawResponse
+
+    value = _Model({"id": "chatcmpl-1", "object": "chat.completion", "note": "21°C"})
+    raw = ServedLegacyRawResponse(value)
+    # Nothing is serialized until the body is read, and then with pydantic's warnings off.
+    assert value.dumps == [] and raw.headers == {}
+    assert raw.text == '{"id": "chatcmpl-1", "object": "chat.completion", "note": "21°C"}'
+    assert raw.content == raw.text.encode("utf-8")
+    assert value.dumps[0] == {"mode": "json", "warnings": False}
+    assert not hasattr(raw, "json")
+    assert raw.parse() is value
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_a_served_raw_response_reads_its_body_through_methods(is_async: bool) -> None:
+    import asyncio
+
+    from reincarn8.llm._common import ServedRawResponse
+
+    value = _Model({"id": "msg_1", "type": "message"})
+    raw = ServedRawResponse(value, async_parse=is_async)
+    assert value.dumps == [] and raw.headers == {} and not hasattr(raw, "content")
+
+    def run(result):
+        return asyncio.run(result) if is_async else result
+
+    assert run(raw.text()) == '{"id": "msg_1", "type": "message"}'
+    assert run(raw.json()) == {"id": "msg_1", "type": "message"}
+    assert run(raw.read()) == b'{"id": "msg_1", "type": "message"}'
+    assert run(raw.parse()) is value
+
+
+def test_a_served_stream_has_no_body_to_read() -> None:
+    from reincarn8.llm._common import ServedLegacyRawResponse, ServedRawResponse
+
+    with pytest.raises(TypeError, match="no body"):
+        ServedLegacyRawResponse(iter([])).text  # noqa: B018
+    with pytest.raises(TypeError, match="no body"):
+        ServedRawResponse(iter([]), async_parse=False).read()

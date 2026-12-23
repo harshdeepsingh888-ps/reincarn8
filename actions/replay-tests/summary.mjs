@@ -44,7 +44,7 @@ function calls(report) {
 /** The Markdown summary of `reports`. */
 export function renderSummary(reports) {
   if (reports.length === 0) {
-    return "### Reincarn8 replay tests\n\nNo reports were written. Do the tests call cassetteTest from @reincarn8/sdk/testing?\n";
+    return "### Reincarn8 replay tests\n\nNo reports were written. Do the tests call cassetteTest from @reincarn8/sdk/testing, or cassette_test from reincarn8.testing?\n";
   }
   const failed = reports.filter((report) => report.status !== "passed" && report.status !== "recorded");
   const lines = [

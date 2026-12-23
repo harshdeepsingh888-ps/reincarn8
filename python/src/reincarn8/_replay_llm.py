@@ -5,9 +5,17 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+from ._served_errors import served_provider_error
 from .llm._recorded import RecordedLlmCall
 
 _NO_METHOD = "reincarn8: a stream served from a replay recording has no {}; iterate it instead"
+
+
+class _ServedRequest:
+    """The `request` of a served stream's response: no request was sent."""
+
+    def __init__(self) -> None:
+        self.headers: dict[str, str] = {}
 
 
 class ServedHttpResponse:
@@ -20,6 +28,9 @@ class ServedHttpResponse:
     def __init__(self, stream: Any) -> None:
         self._stream = stream
         self.headers: dict[str, str] = {}
+        #: The request it answered, as anthropic's beta stream helper reads it (request.headers, for which beta
+        #: features were asked for): none was sent, so its headers are empty too.
+        self.request = _ServedRequest()
 
     def close(self) -> None:
         self._stream._closed = True
@@ -142,6 +153,8 @@ def settle_llm_from_recording(adapter: Any, span: Any, params: dict[str, Any], s
             span.set_output(value)
             span.end(True, None)
             return result
+        # An openai or anthropic call that failed raises the SDK's own error class, as it did live.
+        value = served_provider_error(adapter.provider, value, source.span.get("error"))
         span.end(False, error=value)
         raise value
     error = replay.error or RuntimeError("reincarn8: replay refused this call")

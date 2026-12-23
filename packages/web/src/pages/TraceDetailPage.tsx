@@ -196,7 +196,23 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const index = useMemo(() => indexSpans(spans, orphans), [spans, orphans]);
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
   const timeline = useMemo(() => timeWindow(trace.startTime, trace.endTime), [trace.startTime, trace.endTime]);
-  const failed = useMemo(() => firstError(index), [index]);
+  const firstFailed = useMemo(() => firstError(index), [index]);
+  // A failed run: jump to where it failed, past failed calls it recovered
+  // from (the server's failure point), or to its first failed span from a
+  // server before the failure point. A run that finished, with failed spans
+  // along the way: to the first of them, with a neutral button, since the
+  // run went on.
+  const jump = useMemo(() => {
+    const point = outline.failureSpanId;
+    if (trace.status === "error" && typeof point === "string" && index.has(point)) {
+      return { spanId: point, label: "Jump to failure", alarming: true };
+    }
+    if (firstFailed === null) return null;
+    return trace.status === "error"
+      ? { spanId: firstFailed.spanId, label: "Jump to first error", alarming: true }
+      : { spanId: firstFailed.spanId, label: "Jump to first failed span", alarming: false };
+  }, [trace.status, outline.failureSpanId, index, firstFailed]);
+  const recoveredIds = useMemo(() => new Set(outline.recoveredSpanIds ?? []), [outline.recoveredSpanIds]);
   const unpriced = useMemo(() => firstInTreeOrder(spans, orphans, isUnpricedCall), [spans, orphans]);
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const replay = useMemo(
@@ -270,13 +286,17 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
             <MakeTestButton outline={outline} />
-            {failed !== null && (
+            {jump !== null && (
               <button
                 type="button"
-                onClick={() => reveal(failed.spanId)}
-                className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+                onClick={() => reveal(jump.spanId)}
+                className={
+                  jump.alarming
+                    ? "rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+                    : "rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
+                }
               >
-                Jump to first error
+                {jump.label}
               </button>
             )}
             <button
@@ -340,6 +360,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               onActiveChange={setActiveId}
               onSelect={select}
               onToggle={toggle}
+              recoveredIds={recoveredIds}
             />
           )}
         </section>
@@ -350,7 +371,13 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           className="min-h-0 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
         >
           {selected !== null ? (
-            <SpanPanel key={selected.spanId} traceId={trace.traceId} span={selected} replay={replay} />
+            <SpanPanel
+              key={selected.spanId}
+              traceId={trace.traceId}
+              span={selected}
+              replay={replay}
+              recovered={recoveredIds.has(selected.spanId)}
+            />
           ) : (
             <div className="p-4 text-sm text-gray-600 dark:text-gray-400">
               {selectedId !== null ? (

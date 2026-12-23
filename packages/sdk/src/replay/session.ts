@@ -1,5 +1,6 @@
 import {
   OUTPUT_SOURCE_ATTRIBUTE,
+  REPLAY_BLOCKED_REASON_ATTRIBUTE,
   REPLAY_DIVERGENCE_ATTRIBUTE,
   REPLAY_FROM_SPAN_ATTRIBUTE,
   REPLAY_MODE_ATTRIBUTE,
@@ -8,7 +9,7 @@ import {
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
-import { legacyBinaryValue, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
+import { legacyBinaryValue, safeGet, TRUNCATED_KEY, TRUNCATED_SHA256_KEY, toJsonValue } from "../serialize";
 import type { JsonValue, SpanKind, SpanStatus } from "../types";
 import { isSpanId } from "./cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./errors";
@@ -140,13 +141,15 @@ export function liveInputHashes(input: { value: unknown } | undefined): { hash: 
 /**
  * Rebuilds the error a recorded span ended with, to throw it again: its
  * name, message, stack and HTTP status as recorded, marked reincarn8Replayed. It is a
- * plain Error, so instanceof checks on the original class do not hold.
+ * plain Error, so instanceof checks on the original class do not hold; a
+ * served openai or anthropic llm call rejects with the SDK's own class
+ * instead (llm/served-errors.ts).
  */
 export function replayedError(recorded: CassetteSpan["error"]): Error {
   const error = new Error(recorded?.message ?? "The recorded call failed");
   error.name = recorded?.type ?? "Error";
   error.stack = recorded?.stack ?? `${error.name}: ${error.message}`;
-  Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable: true });
+  markReplayed(error, recorded, true);
   // The recorded HTTP status, where openai's and anthropic's errors keep it,
   // so a retry policy (LangChain.js's, the client's) decides as it did live.
   if (recorded?.status !== undefined) {
@@ -158,6 +161,29 @@ export function replayedError(recorded: CassetteSpan["error"]): Error {
     });
   }
   return error;
+}
+
+/**
+ * Marks an error a replay raised again: reincarn8Replayed, and the recorded
+ * type and stack as recordedType and recordedStack (not enumerable).
+ */
+export function markReplayed(error: Error, recorded: CassetteSpan["error"], enumerable: boolean): void {
+  Object.defineProperty(error, "reincarn8Replayed", { value: true, enumerable });
+  Object.defineProperty(error, "recordedType", { value: recorded?.type ?? "Error", configurable: true });
+  Object.defineProperty(error, "recordedStack", { value: recorded?.stack, configurable: true });
+}
+
+/**
+ * Whether error is one a replay raised again because the recorded call
+ * failed: a plain replayed Error, or a provider SDK's error class rebuilt
+ * for a served llm call.
+ */
+export function isReplayedError(error: unknown): error is Error & {
+  reincarn8Replayed: true;
+  recordedType: string;
+  recordedStack: string | undefined;
+} {
+  return error instanceof Error && safeGet(error, "reincarn8Replayed") === true;
 }
 
 export interface SessionSettings {
@@ -187,6 +213,11 @@ export class ReplaySession {
   private pointStarted = false;
   private inputsVerified: boolean;
   private finished = false;
+  /**
+   * The divergence that threw, once one has: every later model, tool or
+   * retrieval call of the replay then throws too (see attach).
+   */
+  private diverged: ReplayDivergence | undefined;
   private readonly divergences: ReplayDivergence[] = [];
   private readonly steps: ReplayStep[] = [];
 
@@ -468,6 +499,9 @@ export class ReplaySession {
     parent: SpanReplay | undefined,
     sink: ReplayAttributeSink,
   ): SpanReplay {
+    if (this.diverged !== undefined && parent !== undefined) {
+      return this.afterDivergence(this.diverged, spanId, parentSpanId, call, sink);
+    }
     const hashes = this.settings.captureContent ? liveInputHashes(call.input) : undefined;
     const liveHash = hashes?.hash;
     const legacyHash = hashes?.legacy;
@@ -564,6 +598,7 @@ export class ReplaySession {
       sink.setSdkAttribute(REPLAY_DIVERGENCE_ATTRIBUTE, divergence.kind);
       if (decided.action === "throw" && decided.blockedTool === undefined) {
         error = new ReplayDivergenceError(recorded);
+        this.diverged ??= recorded;
       }
     }
     if (decided.blockedTool !== undefined) {
@@ -582,6 +617,56 @@ export class ReplaySession {
     }
 
     return { session: this, source, action: decided.action, mode: decided.mode, error, step };
+  }
+
+  /**
+   * A span that starts after the replay threw a divergence. It is matched
+   * to no recording, adds no divergence, and is never served:
+   * - a model, tool or retrieval call does not run: it throws the first
+   *   divergence again, with a message that says this call was not run.
+   *   A retry of the call that diverged (a framework's, or the user's)
+   *   would otherwise be matched to the next recorded call, could start
+   *   the replay point and run live from there, and the replay would end
+   *   as if nothing had happened;
+   * - an agent or function span runs (the user's own code): its calls stop
+   *   here.
+   * Not after a ReplayBlockedError, which a framework hands back to the
+   * model on purpose; a ReplaySetupError is thrown before the replayed
+   * function runs.
+   */
+  private afterDivergence(
+    first: ReplayDivergence,
+    spanId: string,
+    parentSpanId: string | undefined,
+    call: ReplayCall,
+    sink: ReplayAttributeSink,
+  ): SpanReplay {
+    const stop = CACHED_KINDS.has(call.kind);
+    const mode: ReplayMode = stop ? "blocked" : "live";
+    const step: ReplayStep = {
+      spanId,
+      parentSpanId: parentSpanId ?? null,
+      sourceSpanId: null,
+      name: call.name,
+      kind: call.kind,
+      mode,
+      status: null,
+      durationMs: null,
+    };
+    if (!this.finished) {
+      this.steps.push(step);
+    }
+    sink.setSdkAttribute(REPLAY_MODE_ATTRIBUTE, mode);
+    if (!stop) {
+      return { session: this, source: undefined, action: "run", mode, error: undefined, step };
+    }
+    sink.setSdkAttribute(REPLAY_BLOCKED_REASON_ATTRIBUTE, "after_divergence");
+    const at = `${first.spanKind} ${JSON.stringify(first.name)} (${first.sourceSpanId ?? first.spanId})`;
+    const error = new ReplayDivergenceError(
+      first,
+      `${call.kind} ${JSON.stringify(call.name)} was not run: the replay already diverged at ${at}`,
+    );
+    return { session: this, source: undefined, action: "throw", mode, error, step };
   }
 
   /**

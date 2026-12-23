@@ -136,6 +136,21 @@ the region of the recorded span: `after` when it was recorded after the
 point, `before` otherwise. A test that replays a recording should fail on
 `before` and `point` divergences only.
 
+**After a divergence throws, the replay stops making calls.** Every later
+`llm`, `tool` or `retrieval` call in that replay throws `ReplayDivergenceError`
+too, with the first divergence as its `divergence` and a message that says
+the call was not run (`llm "chat" was not run: the replay already
+diverged at llm "chat" (…)`). It is not served, not run, matched to no
+recording and adds no divergence; its span has `reincarn8.replay.mode`
+`"blocked"` and `reincarn8.replay.blocked_reason` `"after_divergence"`.
+`agent` and `function` spans still run. Without this, a retry of the call
+that diverged (a framework's, such as CrewAI's task retry, or your own)
+would be matched to the next recorded call, could start the replay point
+and run live from there, and the replay would end as a success. Code that
+catches the error and goes on can make no more model or tool calls in that
+replay. A `ReplayBlockedError` does not do this: a blocked tool is handed
+back to the model, and the run goes on.
+
 **The side-effect gate.** After the point, a `tool` call with an input the
 recording does not have would do something new: send another email, charge
 another card. It throws `ReplayBlockedError` instead, unless the tool is in
@@ -224,10 +239,28 @@ Python result is the same, in snake case (`FindBreakResult`,
 `strategy` and `max_attempts`.
 
 **Candidates.** By default: the recording's `llm` and `tool` spans, in the
-order they started, that ran before the run failed. The run failed at the
-first failed span with no failed child; the steps before it are those that
-started before it and those inside it, since an `agent` or `function`
-span makes its calls before it throws. All of them when nothing failed.
+order they started, that ran before the run failed. The run failed at its
+failure point; the steps before it are those that started before it and
+those inside it, since an `agent` or `function` span makes its calls
+before it throws. All of them when nothing failed.
+
+**The failure point** passes over failed calls the run recovered from, such
+as a 429 that was retried, a tool error the model was shown, or the
+Anthropic SDK's client-side refusal that Pydantic AI answers with a stream.
+A failed span is recovered when a later span with the same parent started
+at or after it ended: its caller went on to do more work. From the failed
+root (the one that ended last, if there are several), the search goes down
+through the failed children that were not recovered, taking the one that
+ended last, until none remain. That span is the failure point: a call that
+ended the run, or the agent's own code when it failed after only recovered
+failures. The TypeScript SDK exports it as `failurePoint(spans)`.
+
+Times are compared in whole milliseconds, so a parallel call that started
+in the millisecond a failed call ended, though before it ended, makes that
+call read as recovered. A framework that catches an error, makes another
+call, then raises the same error again makes the real failure read as
+recovered too; the failure point is then its parent, which replays more
+than needed but never blames the wrong step.
 
 When the failed span is an `agent` or `function` span, a bug in the
 agent's own code, it is the latest candidate too, so linear tries it
@@ -406,9 +439,17 @@ responses rebuilt from the recording:
   code. A call recorded without streaming, or by an SDK from before this
   key, has no such text: its input is written out with `JSON.stringify`.
 - The recorded model is kept, even if the request now names another.
-- The promise has `withResponse()`, with `response: null`. `asResponse()`
-  rejects, and a served stream has no `tee()` or `toReadableStream()`: read
-  it with `for await`. There was no HTTP call to describe.
+- The promise has `withResponse()` and `asResponse()`. Their response is
+  a stand-in, since there was no HTTP call: status 200, a `content-type`
+  header and nothing else, no `url`, and `request_id` null. Its body is the
+  recorded reply as the API's JSON, which `json()` and `text()` read (for
+  the OpenAI Responses API, without the client's `output_text`). A call
+  recorded with `asResponse()` kept no output, since the body was yours to
+  read, so a replay has no recorded reply to serve for it.
+- A served stream is rebuilt as objects, not as the API's event-stream
+  text: its `withResponse()` response has a body that cannot be read, its
+  `asResponse()` rejects, and it has no `tee()` or `toReadableStream()`.
+  Read it with `for await`.
 
 Fields the recording did not keep (headers, `system_fingerprint`, request
 IDs, rate-limit information) are absent.
@@ -468,7 +509,7 @@ diverged. This is the replay that [traces as tests](TESTING.md) use.
 | Error | When |
 | --- | --- |
 | `ReplaySetupError` | `r8.replay` could not start. `code` says why (below); for `not_replayable`, `spanIds` lists the spans that cannot be served |
-| `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`. `divergence` describes it |
+| `ReplayDivergenceError` | Thrown at a call before the point that differs from the recording, with `onDivergence: "error"`, and then at every later model, tool or retrieval call of the replay, which does not run. `divergence` describes the first |
 | `ReplayBlockedError` | Thrown at a tool call after the point with a new input, when the tool is not in `liveTools`. `toolName` names it |
 
 | `ReplaySetupError.code` | Meaning |

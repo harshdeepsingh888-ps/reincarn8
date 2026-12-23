@@ -1,8 +1,10 @@
 import type { SpanReplay } from "../replay/session";
+import type { CassetteSpan } from "../replay/types";
 import { safeGet } from "../serialize";
 import { getDefaultTracer, tracerOf, type RecordingSpan, type Tracer } from "../tracer";
 import type { Reincarn8 } from "../types";
 import { recordedNumber, recordedString, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
+import { servedProviderError } from "./served-errors";
 
 /** Set on an abandoned stream's span: the consumer stopped before the end. */
 export const STREAM_INCOMPLETE_ATTRIBUTE = "reincarn8.stream.incomplete";
@@ -67,6 +69,13 @@ export interface LlmAdapter {
    * recorded output.
    */
   replayEvents(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown[];
+  /**
+   * In a replay: the JSON body the API sent for a recorded call, which a
+   * served withResponse() or asResponse() response holds. Default: the
+   * response replayResponse rebuilds, when it adds nothing the API did not
+   * send.
+   */
+  replayBody?(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown;
 }
 
 type Method = (...args: unknown[]) => unknown;
@@ -420,7 +429,7 @@ export function traceLlmCall(
   }
   const replay = span.replay;
   if (replay !== undefined && replay.action !== "run") {
-    return settleFromRecording(adapter, span, replay, params, streamed, args[1]);
+    return settleFromRecording(adapter, span, replay, params, streamed, args[1], thisArg);
   }
 
   const active = span;
@@ -462,13 +471,15 @@ export function serveLlmCall(
   span: RecordingSpan,
   replay: SpanReplay,
   provider: string,
+  servedError?: (error: unknown, recorded: CassetteSpan["error"]) => unknown,
 ): { ok: true; call: RecordedLlmCall } | { ok: false; error: unknown } {
   const source = replay.source;
   if (replay.action === "serve" && source !== undefined) {
     const outcome = replay.session.servedOutcome(source);
     if (!outcome.ok) {
-      span.end({ ok: false, error: outcome.error });
-      return outcome;
+      const error = servedError === undefined ? outcome.error : servedError(outcome.error, source.span.error);
+      span.end({ ok: false, error });
+      return { ok: false, error };
     }
     const recorded = source.span;
     span.setModel(recorded.model ?? undefined, recorded.provider ?? provider);
@@ -503,15 +514,24 @@ function settleFromRecording(
   params: Record<string, unknown> | undefined,
   streamed: boolean,
   transport: unknown,
+  resource: unknown,
 ): Promise<unknown> {
-  const served = serveLlmCall(span, replay, adapter.provider);
+  const served = serveLlmCall(span, replay, adapter.provider, (error, recorded) =>
+    // An openai or anthropic call that failed rejects with the SDK's own
+    // error class, built from the wrapped client's (resource._client).
+    servedProviderError(isObjectLike(resource) ? safeGet(resource, "_client") : undefined, error, recorded),
+  );
   if (!served.ok) {
     return servedApiPromise(Promise.reject(served.error));
   }
-  const value = streamed
-    ? replayStream(adapter.replayEvents(served.call, params), transport)
-    : adapter.replayResponse(served.call, params);
-  return servedApiPromise(Promise.resolve(value));
+  if (streamed) {
+    return servedApiPromise(Promise.resolve(replayStream(adapter.replayEvents(served.call, params), transport)), {
+      kind: "stream",
+    });
+  }
+  const value = adapter.replayResponse(served.call, params);
+  const body = adapter.replayBody === undefined ? value : adapter.replayBody(served.call, params);
+  return servedApiPromise(Promise.resolve(value), { kind: "json", body });
 }
 
 function isObjectLike(value: unknown): value is object {
@@ -698,6 +718,38 @@ export function resourceAt(root: unknown, path: readonly string[]): object | und
  * Wrapping twice does nothing; a missing method is left alone, and so is
  * one that cannot be replaced (a frozen resource). Never throws.
  */
+/**
+ * Makes client.withOptions() return a wrapped copy too, by `wrap`: a copy
+ * builds its resources afresh, without this instance's traced methods, so a
+ * caller that sends a request through one would otherwise go unrecorded.
+ * Idempotent.
+ */
+export function patchCopies(client: object, wrap: (copy: object) => unknown): void {
+  const original = safeGet(client, "withOptions");
+  if (typeof original !== "function" || safeGet(original, WRAPPED_MARK) === true) {
+    return;
+  }
+  const withOptions = function (this: unknown, ...args: unknown[]): unknown {
+    const copy = (original as (...a: unknown[]) => unknown).apply(this, args);
+    if (copy === null || typeof copy !== "object") {
+      return copy;
+    }
+    try {
+      wrap(copy);
+    } catch {
+      // Leave the copy untraced rather than break it.
+    }
+    return copy;
+  };
+  try {
+    Object.defineProperty(withOptions, WRAPPED_MARK, { value: true });
+    Object.defineProperty(withOptions, "name", { value: original.name, configurable: true });
+    Object.defineProperty(client, "withOptions", { configurable: true, writable: true, enumerable: false, value: withOptions });
+  } catch {
+    // An unexpected client shape: leave its copies untraced rather than break it.
+  }
+}
+
 export function patchMethod(
   resource: object | undefined,
   method: string,

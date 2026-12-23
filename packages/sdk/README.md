@@ -161,6 +161,9 @@ active span.
 | `wrapAnthropic` | `client.messages.create` |
 | `wrapAnthropic` | `client.beta.messages.create`, if the client has it |
 
+A copy made with `client.withOptions(...)` is wrapped too, with the same
+options, so a request sent through one is recorded and served.
+
 | Field | Value |
 | --- | --- |
 | name | `chat <model>`, with the model from the request |
