@@ -138,6 +138,7 @@ If you ran it before the rename:
 - Invalid percent-encoding in a path, such as `/v1/traces/%ff`, caused a 500; it is now a 400. (#44)
 - A browser that opens the server before the web UI is built gets a page saying so ("Run `npm run build` in the repository, then restart the server."), not a JSON 404; the startup hint says to restart too. The first-key hint names the real migration script, `npm run db:migrate`. (#108)
 - Trace token and cost totals count each model call once when a source also reports, on an agent span, the sum of the calls under it (Microsoft Agent Framework's and the AI SDK's `invoke_agent`, the AI SDK's `ai.generateText`), which counted them twice. A span's tokens count unless a span below it reports tokens, and its cost unless one below reports a cost; usage reported only on an agent span still counts. Replay savings in the diff follow the same rule, and span nodes and diff rows carry `tokensIncludeChildren` and `costIncludesChildren`. (#118)
+- A trace's count of unpriced LLM calls leaves out an LLM span whose usage is a total over the calls below it, such as an agent's invoke span with a model the price table does not know. (#123)
 
 ### Web UI
 
