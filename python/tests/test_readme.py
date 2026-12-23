@@ -652,6 +652,22 @@ def test_every_exported_name_is_in_the_readme() -> None:
     assert missing == [], f"exported, but not in python/README.md (document it, or list it in UNDOCUMENTED): {missing}"
 
 
+#: Names in reincarn8.testing.__all__ deliberately left out of docs/TESTING.md.
+UNDOCUMENTED_TESTING: frozenset[str] = frozenset()
+
+
+def test_every_testing_name_is_in_testing_md() -> None:
+    """docs/TESTING.md is the reference for both SDKs' testing APIs. The check is per name, not per section: a name
+    both SDKs export (OutcomeMatcher, RunOutcome) is satisfied by either language's mention, so each language names
+    it at its own spot."""
+    import reincarn8.testing
+
+    text = (README.parents[1] / "docs" / "TESTING.md").read_text(encoding="utf-8")
+    missing = [name for name in reincarn8.testing.__all__
+               if name not in UNDOCUMENTED_TESTING and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    assert missing == [], f"in reincarn8.testing, but not in docs/TESTING.md (document it, or list it): {missing}"
+
+
 def test_every_python_block_has_a_test() -> None:
     blocks = python_blocks()
     assert set(blocks) == set(COVERAGE), "a python block in python/README.md has no test in test_readme.py"

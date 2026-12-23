@@ -293,6 +293,8 @@ def test_with_fixture(reincarn8_cassette):        # cassette: tests/cassettes/te
 - **Outcome checks:** pass `expect=[output_matches("umbrella"), tool_called("get_weather")]` to check what the run
   returned and which tools it called. There are also `output_equals`, `tool_not_called` and `satisfies`, all in
   `reincarn8.testing`. Divergences still fail.
+- **The full reference** is [docs/TESTING.md](../docs/TESTING.md): `cassette_test`'s keywords, the `CassetteRun` it
+  returns, the fixture (`CassetteRunner`, `cassette_path_for`), the record modes and the outcome checks.
 
 ## OpenAI Agents SDK
 

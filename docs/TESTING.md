@@ -60,8 +60,39 @@ each attempt served from its recording.
 See [recorded failures](REPLAY.md#a-call-that-failed-in-the-recording).
 
 `cassetteTest` is a plain async function that throws. It works the same
-under `node:test`, vitest and jest. When the cassette passes, it resolves to
-`{ value, replay, recorded }`, or throws what `run` threw, as `run` would.
+under `node:test`, vitest and jest. Its options are a `CassetteTestOptions`:
+`reincarn8`, `cassette` (the file's path), `run`, `name` (names the test in
+errors and reports; default: the cassette file's name), `record` (see
+[Record modes](#record-modes)), `fromSpanId`, `liveTools`, `compareOutput`
+and `expect`. When the cassette passes, it resolves to a
+`CassetteTestResult`, `{ value, replay, recorded }`, or throws what `run`
+threw, as `run` would. A failing test throws a `CassetteTestError`: its
+`failures` has one line per difference, and its `replay` is the replay's
+result (`undefined` when there was none).
+
+In Python, the same test is
+`cassette_test(fn, cassette, *, reincarn8=None, live_tools=(), on_divergence="error", record=None, name=None, allow_divergences=False, expect=())`,
+and `acassette_test`, with the same parameters, for an async `fn`:
+- `reincarn8` defaults to the most recently created `Reincarn8`; with none,
+  it raises `RuntimeError`. `live_tools` and `on_divergence` are passed to
+  `r8.replay`, which replays the whole run (there is no `from_span_id`).
+- `record` and `expect` are as in TypeScript, `name` names the test in
+  errors and reports (default: the cassette file's stem), and
+  `allow_divergences` is explained [below](#check-the-outcome-not-every-detail).
+- It returns a `CassetteRun`: `mode` (`"recorded"` or `"replayed"`),
+  `cassette_path`, `record` (the `RecordResult`, when it recorded), `replay`
+  (the `ReplayResult`, when it replayed) and `value`, what `fn` returned.
+
+With pytest, the `reincarn8_cassette` fixture is a `CassetteRunner`, with
+`path` and `name` (the test's node id). Call it as
+`reincarn8_cassette(fn, **keywords)`, or `await reincarn8_cassette.arun(fn, **keywords)`,
+with `cassette_test`'s keywords. Its cassette path is
+`cassette_path_for(test_file, test_name)`, where `test_name` is the test's
+name as pytest gives it (`request.node.name`, with its `[params]`): a
+`cassettes` directory beside the test file, and the name with each run of
+characters other than letters, digits, `_`, `.` and `-` replaced by one `_`,
+leading and trailing `_` removed, plus `.json`. So `test_b[case 1/2]` reads
+`cassettes/test_b_case_1_2.json`, and `[x]` reads `cassettes/x.json`.
 
 ## Check the outcome, not every detail
 
@@ -93,7 +124,10 @@ await cassetteTest({
 | `toolNotCalled(name)` | the run never called it |
 | `satisfies(description, predicate)` | `predicate({ value, output, toolCalls })` returns true. It may be async; a throw fails the check |
 
-Every check that fails is listed in the `CassetteTestError`.
+Every check that fails is listed in the `CassetteTestError`. Each check is
+an `OutcomeMatcher`, `{ description, check(run) }`: `check` returns
+`undefined` when it holds, else why not. `run` is a `RunOutcome`,
+`{ value, output, toolCalls }`, the same object `satisfies`' predicate gets.
 
 What `expect` changes, and what it doesn't:
 - **The exact output check is off,** unless you set `compareOutput: true`.
@@ -111,11 +145,16 @@ fixture take `expect=[...]`. The checks are the same, in snake case:
 comparison of its own: a run that raises fails the test with its error, and
 without `expect` nothing checks what a run returned. Any divergence fails
 it with a `CassetteMismatch` listing them, unless
-`allow_divergences=True`. When the run also raised an error of its own (not
+`allow_divergences=True`. Its `failures` has one line per failure, and its
+`result` is the replay (`None` when a recorded run missed its `expect`
+checks). When the run also raised an error of its own (not
 one the replay raised to stop it), that error comes first: the message starts
 `the run threw <Type>: <message>`, the divergences follow as what it led to,
 and the `CassetteMismatch` is raised `from` the error, so pytest shows its
-traceback.
+traceback. In Python too, each check is an `OutcomeMatcher(description, check)`,
+whose `check` returns `None` when it holds, else why not; it gets a
+`RunOutcome(value, output, tool_calls)`: what the function returned, that
+value as JSON, and the tool calls by span name, in the order they started.
 
 `toolCalled` counts the tool calls a replay makes. A tool called inside
 another tool, LLM or retrieval call isn't counted, in a recorded run either:
@@ -183,7 +222,7 @@ not in CI. See [REPLAY.md](REPLAY.md).
 
 ## Record modes
 
-| `record` (or `REINCARN8_RECORD`) | Cassette file exists | Cassette file missing |
+| `record` (a `RecordMode`), or `REINCARN8_RECORD` | Cassette file exists | Cassette file missing |
 | --- | --- | --- |
 | `none` (default) | replay | fail: record it first |
 | `missing` | replay | record |
@@ -191,8 +230,12 @@ not in CI. See [REPLAY.md](REPLAY.md).
 
 - The `record` option wins over the environment variable. Leave it out of
   your tests, so that one command re-records them all.
-- `fromSpanId` replays from one span instead of the whole run. That span
-  and what follows run live. Use `liveTools` to allow tools to run after it.
+- In Python, `record_mode(env=None)` reads `REINCARN8_RECORD` (from
+  `os.environ` by default), and `RECORD_MODES` is `("none", "missing", "all")`.
+  Any other value raises `ValueError`.
+- `fromSpanId` (TypeScript) replays from one span instead of the whole run.
+  That span and what follows run live. Use `liveTools` to allow tools to run
+  after it.
 
 ## Scripts that work in PowerShell and on Linux
 
@@ -245,6 +288,7 @@ job summary.
 | `r8.replay({ cassette })` | Without `fromSpanId`, replays the whole run: every divergence has region `before`, and `fromSpanId` and `reachedReplayPoint` are `null`. |
 | `loadCassette(path)` | Reads and validates a cassette file. Throws `ReplaySetupError` `invalid_cassette`. |
 | `saveCassette(path, cassette)` | Writes pretty JSON with LF line endings and a final newline, and creates the directory. |
+| `lineDiff(recorded, replayed, limit = 30)` | The line diff `cassetteTest`'s output mismatch (and `outputEquals`) shows, exported for your own messages: given two arrays of lines, the lines only in the first as `-` and those only in the second as `+`, with one line of context, at most `limit` lines. |
 
 This repository marks `*.cassette.json` as `text eol=lf` in
 `.gitattributes`, so a cassette is byte-identical on every OS.
