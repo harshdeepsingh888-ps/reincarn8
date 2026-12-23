@@ -28,7 +28,20 @@ console.log(result.traceId, result.divergences);
 
 The trace viewer gives you this snippet, with both IDs filled in, under
 **Replay from here** on any span. It also says how many steps, tokens and
-dollars will be served from the recording.
+dollars will be served from the recording. The viewer does not run the
+replay itself: it can't run your agent. Paste the snippet into your code,
+put your agent's entry point where it says `runAgent()`, and run it; the
+replay then shows up in the viewer, linked to its source. (The example
+agent has a script for this: see below.)
+
+## Which replay do I want?
+
+| You want to | Use | See |
+| --- | --- | --- |
+| Rerun a recorded run offline, every call served, to check your code around it | A full replay: `r8.replay` without `fromSpanId` | [Full replay](#full-replay) |
+| Fix a step and run the rest live, the steps before it served | A replay from a span: `fromSpanId` | [Try it with the example agent](#try-it-with-the-example-agent), [Concepts](#concepts) |
+| Keep a run as a test that CI replays with no server and no key | A cassette test: `npx reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
+| Find the step where a failed run went wrong | `r8.findBreak` (`r8.find_break` in Python): replays from one step after another until the fixed agent passes | [Find where it broke](#find-where-it-broke) |
 
 ## Try it with the example agent
 
@@ -39,6 +52,10 @@ then replay it from the failed `get_weather` call with the API fixed:
 npm run example                                   # prints the trace ID
 npm run replay -w examples/basic-agent -- <traceId>
 ```
+
+(If the script can't replay, it says why, and npm adds `npm error Lifecycle
+script` lines of its own after the message; `npm run -s replay ...` leaves
+them out.)
 
 ```text
 Replaying trace e38b03f481a90be7afca1039d1a27b8a from span 98c0f8d81ebc5d34, with the weather API fixed.

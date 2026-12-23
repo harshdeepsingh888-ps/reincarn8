@@ -81,6 +81,10 @@ Compare it with the recording in the web UI:
 The tool succeeds this time, so the recorded retry never happens: that is the `missing_call` after the replay
 point. [docs/REPLAY.md](../../docs/REPLAY.md) explains the output.
 
+When the script can't replay (no trace ID, an unknown one, no key), it says why and exits with code 1. npm then adds
+its own `npm error Lifecycle script ... failed` lines, which say only that the script failed. Add `-s`
+(`npm run -s replay -w examples/basic-agent -- <traceId>`) to leave them out; the exit code stays the same.
+
 ## Test it offline
 
 ```bash
