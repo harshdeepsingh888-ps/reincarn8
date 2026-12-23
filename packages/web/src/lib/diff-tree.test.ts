@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import type { DiffRow } from "../api/types";
-import { ancestorKeys, indexDiffRows, visibleDiffRows } from "./diff-tree";
+import { ancestorKeys, indexDiffRows, notRunGroupOf, notRunKey, visibleDiffRows } from "./diff-tree";
 
 function row(key: string, depth: number): DiffRow {
   return {
@@ -57,5 +57,42 @@ describe("the diff tree", () => {
 
     expect(ancestorKeys(index, "r9999")).toHaveLength(9999);
     expect(visibleDiffRows(index, new Set(["r5000"]))).toHaveLength(5001);
+  });
+  test("each run of not_run rows is one row, at its first row's depth, until opened; a nested tail included", () => {
+    // a
+    //   b
+    //   x (not run)
+    //     y (not run)
+    //   z (not run)
+    // e
+    const notRun = (key: string, depth: number): DiffRow => ({ ...row(key, depth), state: "not_run" });
+    const rows = [row("a", 0), row("b", 1), notRun("x", 1), notRun("y", 2), notRun("z", 1), row("e", 0)];
+    const index = indexDiffRows(rows);
+    const keys = (open: Set<string>, collapsed = new Set<string>()) =>
+      visibleDiffRows(index, collapsed, open).map((visible) => visible.row.key);
+
+    const closed = visibleDiffRows(index, new Set());
+    expect(closed.map((visible) => visible.row.key)).toEqual(["a", "b", notRunKey("x"), "e"]);
+    const summary = closed[2];
+    expect(summary?.depth).toBe(1);
+    expect(summary?.expanded).toBe(false);
+    expect(summary?.notRun?.count).toBe(3);
+    expect([summary?.notRun?.first.key, summary?.notRun?.last.key]).toEqual(["x", "z"]);
+
+    expect(keys(new Set([notRunKey("x")]))).toEqual(["a", "b", notRunKey("x"), "x", "y", "z", "e"]);
+    // Under a collapsed parent, the group is hidden with it.
+    expect(keys(new Set(), new Set(["a"]))).toEqual(["a", "e"]);
+    expect([notRunGroupOf(rows, 3), notRunGroupOf(rows, 1)]).toEqual([notRunKey("x"), null]);
+  });
+
+  test("two runs apart are two rows", () => {
+    const notRun = (key: string, depth: number): DiffRow => ({ ...row(key, depth), state: "not_run" });
+    const index = indexDiffRows([row("a", 0), notRun("p", 1), row("b", 1), notRun("q", 1)]);
+    expect(visibleDiffRows(index, new Set()).map((visible) => visible.row.key)).toEqual([
+      "a",
+      notRunKey("p"),
+      "b",
+      notRunKey("q"),
+    ]);
   });
 });

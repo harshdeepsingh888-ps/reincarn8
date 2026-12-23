@@ -66,7 +66,7 @@ const ROWS: DiffRow[] = [
 ];
 
 function diffFixture(overrides: Partial<TraceDiff> = {}, rows: DiffRow[] = ROWS): TraceDiff {
-  const counts: Record<DiffState, number> = { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0 };
+  const counts: Record<DiffState, number> = { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0, not_run: 0 };
   for (const each of rows) {
     counts[each.state] += 1;
   }
@@ -322,7 +322,9 @@ describe("the diff page", () => {
     const active = () => tree().getAttribute("aria-activedescendant");
 
     (await screen.findByRole("tree", { name: "Aligned spans" })).focus();
-    await user.keyboard("{ArrowDown}");
+    // The page opened on the first divergence: Home goes to the top.
+    expect(active()).toBe(diffRowDomId("a000000000000003:b000000000000003"));
+    await user.keyboard("{Home}");
     expect(active()).toBe(diffRowDomId("a000000000000001:b000000000000001"));
     await user.keyboard("{ArrowDown}{ArrowDown}");
     expect(active()).toBe(diffRowDomId("a000000000000003:b000000000000003"));
@@ -366,6 +368,11 @@ describe("the diff page", () => {
     // The markup in the payload is text, never an element.
     expect(document.querySelector('img[src="x"]')).toBeNull();
     expect((window as unknown as { __xss?: number }).__xss).toBeUndefined();
+
+    // The input differs: it comes before the status and usage table.
+    const facts = within(screen.getByRole("region", { name: "Selected span pair" })).getAllByRole("table")[1];
+    expect(facts?.getAttribute("aria-label")).not.toBe("Input");
+    expect(input.compareDocumentPosition(facts as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const output = screen.getByRole("table", { name: "Output" });
     expect(output).toHaveTextContent('"It is raining."');
@@ -459,6 +466,83 @@ describe("the diff page", () => {
       expect(document.getElementById(diffRowDomId(rows[1999]?.key ?? ""))).toHaveAccessibleName(/^step-1999/),
     );
     expect(within(tree()).getAllByRole("treeitem").length).toBeLessThan(60);
+  });
+
+  test("with no row in the URL, the page selects the first divergence, replacing the history entry, without taking focus", async () => {
+    const { router } = renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+
+    await waitFor(() => expect(router.state.location.search).toContain("row=a000000000000003%3Ab000000000000003"));
+    expect(router.state.historyAction).toBe("REPLACE");
+    expect(tree()).not.toHaveFocus();
+    expect(await within(screen.getByRole("region", { name: "Selected span pair" })).findByText("Differs in: status, error")).toBeInTheDocument();
+  });
+
+  test("a row in the URL is kept: nothing else is selected on load", async () => {
+    const { router } = renderApp(`${PATH}&row=a000000000000002%3Ab000000000000002`, {
+      fetchImpl: diffServer(diffFixture()),
+      storage: connectedStorage(),
+    });
+    await screen.findByRole("tree", { name: "Aligned spans" });
+    expect(router.state.location.search).toContain("row=a000000000000002%3Ab000000000000002");
+  });
+
+  test("a replay that stopped: the spans it never ran are one row, opened to list them", async () => {
+    const user = userEvent.setup();
+    const stopped: DiffRow[] = [
+      row(0, "changed", brief("a000000000000001", "weather-agent", { kind: "agent" }), brief("b000000000000001", "weather-agent", { kind: "agent", status: "error", replayMode: "live" }), { changes: ["status", "error"], divergence: null }),
+      row(1, "cached", brief("a000000000000002", "choose", { kind: "llm" }), brief("b000000000000002", "choose", { kind: "llm", replayMode: "cached" })),
+      row(1, "changed", brief("a000000000000003", "lookup"), brief("b000000000000003", "lookup", { status: "error", replayMode: "blocked" }), { changes: ["status", "error", "input"], divergence: "arguments" }),
+      row(1, "not_run", brief("a000000000000004", "choose", { kind: "llm" }), null),
+      row(2, "not_run", brief("a000000000000005", "inner"), null),
+      row(1, "not_run", brief("a000000000000006", "summarize"), null),
+    ];
+    const diff = diffFixture({}, stopped);
+    diff.summary.firstDivergence = "a000000000000003:b000000000000003";
+    renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
+
+    const summary = await screen.findByRole("treeitem", {
+      name: "The run stopped here: the recording's 3 later spans were not run (from choose to summarize)",
+    });
+    expect(summary).toHaveAttribute("aria-expanded", "false");
+    expect(within(tree()).getAllByRole("treeitem")).toHaveLength(4);
+    expect(within(screen.getByRole("list", { name: "Span counts" })).getByText("not run")).toBeInTheDocument();
+    // Greyed, not struck through: the run never got there.
+    expect(within(tree()).queryByText("inner")).toBeNull();
+
+    await user.click(summary);
+    expect(within(tree()).getAllByRole("treeitem")).toHaveLength(7);
+    const inner = within(tree()).getByRole("treeitem", { name: /^inner, tool, not run/ });
+    expect(within(inner).getByText("inner")).not.toHaveClass("line-through");
+
+    await user.click(screen.getByRole("button", { name: "Hide the spans not run" }));
+    expect(within(tree()).getAllByRole("treeitem")).toHaveLength(4);
+  });
+
+  test("when the only difference is where the run stopped, the page jumps there", async () => {
+    const stopped: DiffRow[] = [
+      row(0, "same", brief("a000000000000001", "agent", { kind: "agent" }), brief("b000000000000001", "agent", { kind: "agent" })),
+      row(1, "same", brief("a000000000000002", "first"), brief("b000000000000002", "first")),
+      row(1, "not_run", brief("a000000000000003", "second"), null),
+    ];
+    const diff = diffFixture({}, stopped);
+    diff.summary.firstDivergence = null;
+    const { router } = renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
+
+    expect(await screen.findByRole("button", { name: "Jump to where the run stopped" })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.search).toContain("row=a000000000000003%3A-"));
+    // Its group opened to show it.
+    expect(within(tree()).getByRole("treeitem", { name: /^second, tool, not run/ })).toBeInTheDocument();
+  });
+
+  test("a server before not_run sends no such count: the counts still show", async () => {
+    const diff = diffFixture();
+    const counts: Partial<Record<DiffState, number>> = { ...diff.summary.counts };
+    delete counts.not_run;
+    diff.summary.counts = counts as Record<DiffState, number>;
+    renderApp(PATH, { fetchImpl: diffServer(diff), storage: connectedStorage() });
+    const list = await screen.findByRole("list", { name: "Span counts" });
+    expect(within(list).queryByText("not run")).toBeNull();
+    expect(within(list).getByText("changed")).toBeInTheDocument();
   });
 
   test("identical runs say so instead of offering a jump", async () => {

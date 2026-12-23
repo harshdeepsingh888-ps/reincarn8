@@ -61,17 +61,113 @@ export interface VisibleDiffRow {
   siblings: number;
   /** Key of the parent row, null at the top. */
   parentKey: string | null;
+  /** Set on the summary row of a run of not_run rows: `row` is its first, keyed notRunKey. */
+  notRun?: NotRunGroup;
 }
 
-/** The rows on screen: every row whose ancestors are all expanded. */
-export function visibleDiffRows(index: DiffTreeIndex, collapsed: ReadonlySet<string>): VisibleDiffRow[] {
+/** A run of consecutive not_run rows, shown as one row until opened. */
+export interface NotRunGroup {
+  /** The key of the group's own row: see notRunKey. */
+  key: string;
+  /** The rows in it, the first and the last named in the summary. */
+  count: number;
+  first: DiffRow;
+  last: DiffRow;
+}
+
+const NOT_RUN_PREFIX = "not-run:";
+
+/** The key of the row that stands for the not_run rows starting at `firstKey`. */
+export function notRunKey(firstKey: string): string {
+  return NOT_RUN_PREFIX + firstKey;
+}
+
+export function isNotRunKey(key: string): boolean {
+  return key.startsWith(NOT_RUN_PREFIX);
+}
+
+/** Each maximal run of consecutive not_run rows, in tree order, by the index of its first row. */
+export function notRunGroups(rows: readonly DiffRow[]): Map<number, NotRunGroup> {
+  const groups = new Map<number, NotRunGroup>();
+  let start = -1;
+  rows.forEach((row, at) => {
+    if (row.state !== "not_run") {
+      start = -1;
+      return;
+    }
+    if (start === -1) {
+      start = at;
+      groups.set(at, { key: notRunKey(row.key), count: 0, first: row, last: row });
+    }
+    const group = groups.get(start) as NotRunGroup;
+    group.count += 1;
+    group.last = row;
+  });
+  return groups;
+}
+
+/** The group row's key for the not_run row at `at`, or null when that row is not not_run. */
+export function notRunGroupOf(rows: readonly DiffRow[], at: number): string | null {
+  if (rows[at]?.state !== "not_run") {
+    return null;
+  }
+  let start = at;
+  while (start > 0 && rows[start - 1]?.state === "not_run") {
+    start -= 1;
+  }
+  return notRunKey((rows[start] as DiffRow).key);
+}
+
+/**
+ * The rows on screen: every row whose ancestors are all expanded. Each run
+ * of not_run rows (a replay that stopped) is one summary row, `notRun`,
+ * at the depth of its first visible row; its rows follow it only when its
+ * key is in `openNotRun`.
+ */
+export function visibleDiffRows(
+  index: DiffTreeIndex,
+  collapsed: ReadonlySet<string>,
+  openNotRun: ReadonlySet<string> = new Set(),
+): VisibleDiffRow[] {
   const visible: VisibleDiffRow[] = [];
+  const groups = notRunGroups(index.rows);
   let hiddenBelowDepth = Number.POSITIVE_INFINITY;
+  let group: NotRunGroup | null = null;
+  let groupShown = false;
   index.rows.forEach((row, at) => {
+    const starts = groups.get(at);
+    if (starts !== undefined) {
+      group = starts;
+      groupShown = false;
+    } else if (row.state !== "not_run") {
+      group = null;
+    }
     if (row.depth > hiddenBelowDepth) {
       return;
     }
     hiddenBelowDepth = Number.POSITIVE_INFINITY;
+    const current = group as NotRunGroup | null;
+    if (current !== null) {
+      const open = openNotRun.has(current.key);
+      if (!groupShown) {
+        groupShown = true;
+        const up = index.parent[at] as number;
+        visible.push({
+          row: { ...current.first, key: current.key },
+          index: at,
+          depth: row.depth,
+          hasChildren: true,
+          expanded: open,
+          position: index.position[at] as number,
+          siblings: index.siblings[at] as number,
+          parentKey: up === -1 ? null : (index.rows[up] as DiffRow).key,
+          notRun: current,
+        });
+      }
+      if (!open) {
+        return;
+      }
+    }
     const hasChildren = index.hasChildren[at] === 1;
     const expanded = hasChildren && !collapsed.has(row.key);
     const up = index.parent[at] as number;
@@ -112,6 +208,7 @@ export const STATE_LABELS: Record<DiffState, string> = {
   removed: "only in base",
   cached: "served from recording",
   skipped: "skipped",
+  not_run: "not run",
 };
 
 /** The span a row is named after: head's, or base's when only base has one. */

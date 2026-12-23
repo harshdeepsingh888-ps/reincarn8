@@ -139,7 +139,7 @@ describe("replay, end to end", { skip: TEST_DATABASE_URL === undefined ? SKIP_RE
     assert.ok(changed !== undefined);
     assert.deepEqual([changed.base?.status, changed.head?.status], ["error", "ok"]);
     assert.equal(diff.summary.firstDivergence, changed.key);
-    assert.deepEqual(diff.summary.counts, { same: 2, changed: 1, added: 0, removed: 1, cached: 1, skipped: 0 });
+    assert.deepEqual(diff.summary.counts, { same: 2, changed: 1, added: 0, removed: 1, cached: 1, skipped: 0, not_run: 0 });
     // What the served call cost when it was recorded.
     assert.deepEqual(
       [diff.summary.saved?.inputTokens, diff.summary.saved?.outputTokens],
@@ -381,7 +381,7 @@ describe("replay input matching through PostgreSQL", { skip: TEST_DATABASE_URL =
     assert.deepEqual(result.calls, { cached: inputs.length, live: 2, blocked: 0 });
 
     const diff = await server.getJson<TraceDiff>(`/v1/diff?base=${sourceTraceId}&head=${result.traceId}`);
-    assert.deepEqual(diff.summary.counts, { same: 2, changed: 0, added: 0, removed: 0, cached: inputs.length, skipped: 0 });
+    assert.deepEqual(diff.summary.counts, { same: 2, changed: 0, added: 0, removed: 0, cached: inputs.length, skipped: 0, not_run: 0 });
     assert.equal(diff.summary.firstDivergence, null);
   });
 });

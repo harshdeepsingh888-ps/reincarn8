@@ -823,7 +823,7 @@ of a row with [`GET /v1/traces/{traceId}/spans/{spanId}`](#get-v1tracestraceidsp
   "base": <trace summary>,
   "head": <trace summary>,
   "summary": {
-    "counts": { "same": 2, "changed": 1, "added": 0, "removed": 1, "cached": 1, "skipped": 0 },
+    "counts": { "same": 2, "changed": 1, "added": 0, "removed": 1, "cached": 1, "skipped": 0, "not_run": 0 },
     "totals": {
       "base":  { "durationMs": 141, "inputTokens": 166, "outputTokens": 39, "costUsd": 0.0000483, "costSource": "estimated" },
       "head":  { "durationMs": 89, "inputTokens": 104, "outputTokens": 21, "costUsd": 0.0000282, "costSource": "estimated" },
@@ -869,6 +869,7 @@ base order. Each row:
 | `added` | Only in the head |
 | `removed` | Only in the base |
 | `skipped` | Only in the base, under a `cached` row: never reached, because its parent was served |
+| `not_run` | In a replay only: the run stopped before it. Only in the base and after the last row that has a head span (in row order), or a call the replay blocked (`replayMode` `"blocked"`, `ReplayDivergenceError` or `ReplayBlockedError`) with the recorded input. Not counted in `removed` and has no divergence class. Unmatched base spans between matched ones stay `removed` |
 
 Input and output are compared by their JSON value (key order does not
 count), and only when both sides recorded them; a model only when both
@@ -881,7 +882,7 @@ row gets one class. When several apply, the first in this table wins.
 
 | `divergence` | Meaning |
 | --- | --- |
-| `status` | One side `ok`, the other `error`; or both `error` with another `error.type`. A different message alone is `wording`: messages often hold ids and timestamps |
+| `status` | One side `ok`, the other `error`; or both `error` with another `error.type`. A different message alone is `wording`: messages often hold ids and timestamps. In a replay, a call the replay blocked with another input is `arguments`, not `status`: the input is why it stopped. Its ancestors that failed with the same error type and message only carried that error up: still `changed`, with no class |
 | `path` | The run went another way: a row only on one side (`added`, `removed`), another name or kind, or an `llm` span that now calls other tools, more or fewer of them, or none |
 | `arguments` | The same step made with other parameters: a `tool` or `retrieval` span's input, the arguments of an `llm` span's tool calls, or another model |
 | `wording` | The same step with other text: an `llm` span with the same model and tool calls (or none on both sides), a `tool` span with the same input and another output, both sides failing with another message, or an `agent` or `function` span whose payloads differ (its children say how) |

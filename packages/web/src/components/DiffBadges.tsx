@@ -9,6 +9,7 @@ const STATE_STYLES: Record<DiffState, string> = {
   removed: "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200",
   cached: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
   skipped: "bg-gray-100 italic text-gray-500 dark:bg-gray-900 dark:text-gray-400",
+  not_run: "bg-gray-100 text-gray-500 dark:bg-gray-900 dark:text-gray-400",
 };
 
 /** A diff row's state, in words: never colour alone. */

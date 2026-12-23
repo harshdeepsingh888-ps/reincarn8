@@ -242,7 +242,7 @@ describe("Make this a test, on the diff page", () => {
       base: traceSummary({ traceId: TRACE_ID, name: "weather-agent", status: "error" }),
       head: traceSummary({ traceId: HEAD, name: "weather-agent", replayOf: { traceId: TRACE_ID, spanId: "a000000000000003" } }),
       summary: {
-        counts: { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0 },
+        counts: { same: 0, changed: 0, added: 0, removed: 0, cached: 0, skipped: 0, not_run: 0 },
         totals: { base: zero, head: zero, delta: zero },
         saved: null,
         firstDivergence: null,

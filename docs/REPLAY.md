@@ -250,7 +250,12 @@ for two unrelated traces, by their place in the tree (kind, name and order
 among siblings). Each row is `same`, `changed` (with the fields that differ:
 name, status, error, input, output, model), `added` (only in the head),
 `removed` (only in the base), `cached` (served from the recording) or
-`skipped` (recorded under a span that was served, so never reached). The
+`skipped` (recorded under a span that was served, so never reached) or
+`not_run` (the replay stopped before it: a recorded span after the last
+one the replay reached, or a call it blocked with the recorded input). A
+call the replay blocked because its input differed is an `arguments`
+divergence, and the agent that failed only because of it is not counted
+again. The
 first divergence is the earliest changed, added or removed row with no
 differing row below it: the deepest place the runs first went apart.
 
