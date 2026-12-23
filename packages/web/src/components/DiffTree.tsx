@@ -281,7 +281,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       }`}
     >
       {/* A size container: below 30rem the first-divergence badge collapses to a flag, so the name keeps its room. */}
-      {/* Clipped, so a badge never lies over the durations; the name is cut only when it alone is too wide. */}
+      {/* Clipped, so a badge never lies over the durations. */}
       <div
         className="@container relative flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden pr-2"
         style={{ paddingLeft: indentPx(depth) }}
@@ -303,11 +303,16 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
           <span className="w-4 shrink-0" />
         )}
         <DepthMarker depth={depth} />
-        {/* The badges take all the shrinking, clipped: the name loses nothing until they are gone. */}
+        {/*
+          The badges take all the shrinking, clipped, and the name loses nothing until they are gone:
+          with a shrink factor a million times the name's, the name's share of a deficit is far below
+          a layout unit (1/64 px), so no false ellipsis. Once the badges reach 0, the name shrinks and
+          ellipsizes as usual, keeping at least 3rem.
+        */}
         <span
           aria-hidden="true"
           data-badges=""
-          className="flex min-w-0 shrink items-center gap-1.5 overflow-hidden"
+          className="flex min-w-0 shrink-[1000000] items-center gap-1.5 overflow-hidden"
         >
           {muted ? (
             <span className="inline-flex shrink-0 items-center rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-500 dark:bg-gray-800 dark:text-gray-400">
@@ -323,7 +328,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
         </span>
         <span
           data-span-name=""
-          className={`max-w-full shrink-0 truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
+          className={`min-w-12 shrink truncate ${row.state === "removed" ? "line-through decoration-red-400" : ""}`}
           title={name}
         >
           {row.base !== null && row.head !== null && row.base.name !== row.head.name ? (

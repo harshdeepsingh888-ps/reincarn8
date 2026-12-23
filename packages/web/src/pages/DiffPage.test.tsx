@@ -717,7 +717,8 @@ describe("the diff on a phone", () => {
     ]);
     const name = item.querySelector("[data-span-name]") as HTMLElement;
     expect(name).toHaveTextContent("get_weather");
-    expect(name).toHaveClass("shrink-0", "max-w-full", "truncate");
+    expect(name).toHaveClass("min-w-12", "shrink", "truncate");
+    expect(name).not.toHaveClass("shrink-0");
     expect(name.parentElement).toHaveClass("overflow-hidden", "min-w-0");
   });
 
@@ -793,8 +794,8 @@ describe("the diff tree's badges on a phone", () => {
     expect(within(changed).getByText("changed")).not.toHaveAttribute("title");
 
     const badges = served.querySelector("[data-badges]");
-    // They take all the shrinking: the name does not shrink.
-    expect(badges).toHaveClass("shrink", "min-w-0", "overflow-hidden");
+    // They take all the shrinking before the name loses anything.
+    expect(badges).toHaveClass("shrink-[1000000]", "min-w-0", "overflow-hidden");
     expect(badges).toHaveAttribute("aria-hidden", "true");
   });
 
