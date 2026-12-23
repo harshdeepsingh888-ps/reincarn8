@@ -282,7 +282,11 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
         f"{'?' if status is None else js_text(status)}  {js_text(count)} span{'' if count == 1 else 's'}{duration}"
     ]
 
-    def visit(span: dict[str, Any], prefix: str, last: bool) -> None:
+    # Depth first, in order, with a stack: a deep recording would exceed Python's recursion limit.
+    roots = children.get(None, [])
+    stack = [(root, "", index == len(roots) - 1) for index, root in reversed(list(enumerate(roots)))]
+    while stack:
+        span, prefix, last = stack.pop()
         model = span.get("model")
         shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
         lines.append(
@@ -290,12 +294,8 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
             f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
         )
         kids = children.get(span["spanId"], [])
-        for index, child in enumerate(kids):
-            visit(child, f"{prefix}{'   ' if last else '|  '}", index == len(kids) - 1)
-
-    roots = children.get(None, [])
-    for index, root in enumerate(roots):
-        visit(root, "", index == len(roots) - 1)
+        below = f"{prefix}{'   ' if last else '|  '}"
+        stack.extend((child, below, index == len(kids) - 1) for index, child in reversed(list(enumerate(kids))))
     return lines
 
 
