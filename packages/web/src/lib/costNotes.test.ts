@@ -8,10 +8,12 @@ import {
   isUnpricedCall,
   pricingTerms,
   unpricedCalls,
+  unpricedCallIds,
   unpricedCaution,
   unpricedReason,
   type CallCost,
 } from "./costNotes";
+import { outlineSpan, usageTotalsOutline } from "../test/spans";
 
 const TIER = "reincarn8.llm.service_tier";
 const SPEED = "reincarn8.llm.speed";
@@ -185,5 +187,31 @@ describe("unpricedCaution", () => {
   test("nothing when neither total leaves a call out, or the server does not count them", () => {
     expect(unpricedCaution(counts(0), counts(0))).toBeNull();
     expect(unpricedCaution({}, {})).toBeNull();
+  });
+});
+
+describe("unpricedCallIds", () => {
+  test("leaves out an LLM span with tokens or a cost below it, as the server counts", () => {
+    const { spans, orphans, trace } = usageTotalsOutline();
+    const ids = unpricedCallIds(spans, orphans);
+    expect([...ids].sort()).toEqual(["a00000000000000a", "a00000000000000c"]);
+    expect(ids.size).toBe(trace.unpricedLlmSpanCount);
+  });
+
+  test("works over orphans too, each its own tree", () => {
+    const call = { kind: "llm" as const, inputTokens: 10, outputTokens: 2, costNote: "unknown_model", replayMode: null };
+    const orphan = outlineSpan({ spanId: "b000000000000001", name: "orphan-total", parentSpanId: "ffffffffffffffff", ...call }, [
+      outlineSpan({ spanId: "b000000000000002", name: "priced", kind: "llm", inputTokens: 10, outputTokens: 2, costUsd: 0.001, replayMode: null }),
+    ]);
+    const lone = outlineSpan({ spanId: "b000000000000003", name: "orphan-call", parentSpanId: "fffffffffffffffe", ...call });
+    expect([...unpricedCallIds([], [orphan, lone])]).toEqual(["b000000000000003"]);
+  });
+
+  test("a tree 20,000 deep does not overflow the stack", () => {
+    let node = outlineSpan({ name: "leaf", kind: "llm", inputTokens: 1, outputTokens: 1, costUsd: 0.001, replayMode: null });
+    for (let depth = 0; depth < 20_000; depth += 1) {
+      node = { ...outlineSpan({ name: `level-${depth}`, kind: "llm", inputTokens: 1, outputTokens: 1, costNote: "unknown_model", replayMode: null }), children: [node] };
+    }
+    expect(unpricedCallIds([node], []).size).toBe(0);
   });
 });

@@ -1,7 +1,10 @@
 import { Pool } from "pg";
 
+import { connectionSettings } from "./connection-settings";
+
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
+  onConnect: connectionSettings(),
 });
 
 // When PostgreSQL restarts it closes every connection, and pg emits "error"
