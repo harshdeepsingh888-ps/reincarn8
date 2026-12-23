@@ -145,7 +145,8 @@ def test_a_plain_call_is_served_to_with_raw_response() -> None:
 
     def agent():
         raw = client.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES)
-        assert raw.request_id is None and raw.status_code == 200 and raw.headers == {}
+        assert raw.request_id is None and raw.status_code == 200
+        assert raw.headers == {"content-type": "application/json"}
         return raw.parse()
 
     result = r8.replay(r8.trace("agent")(agent), cassette=rec.cassette)
@@ -190,3 +191,116 @@ def test_a_served_raw_response_closes(is_async: bool) -> None:
         assert served.parse() == "value"
         served.close()
     assert served.is_closed
+
+
+def served_body_checks(raw) -> dict:
+    """with_raw_response's body, served: text is the API's JSON, content its bytes, json() the same value."""
+    import json
+
+    body = json.loads(raw.text)
+    assert raw.content == raw.text.encode("utf-8")
+    assert raw.json() == body
+    return body
+
+
+def test_a_served_with_raw_response_has_the_served_body() -> None:
+    # CrewAI (1.15.54) reads raw.text before raw.parse(), to catch a gateway error returned with status 200.
+    r8, rec = record(
+        lambda c: c.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES).parse(),
+        [lambda m: m.json(chat_completion())],
+    )
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(), reincarn8=r8)
+
+    def agent():
+        raw = client.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES)
+        return served_body_checks(raw), raw.parse()
+
+    result = r8.replay(r8.trace("agent")(agent), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, completion = result.outcome.value
+    assert body["object"] == "chat.completion"
+    assert body["choices"][0]["message"] == {"role": "assistant", "content": "Sunny, 21°C"}
+    assert body == completion.to_dict()
+
+
+async def test_an_async_served_with_raw_response_has_the_served_body() -> None:
+    async def call(client):
+        raw = await client.chat.completions.with_raw_response.create(model="gpt-4o-mini", messages=MESSAGES)
+        return served_body_checks(raw), raw.parse()
+
+    r8, rec = await _arecord(call, lambda m: m.json(chat_completion()))
+    offline = MockLlm("openai")
+    client = wrap_openai(offline.client(is_async=True), reincarn8=r8)
+    result = await r8.areplay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, completion = result.outcome.value
+    assert body["choices"][0]["message"]["content"] == "Sunny, 21°C"
+    assert completion.choices[0].message.content == "Sunny, 21°C"
+
+
+async def _arecord(call, reply):
+    r8, _ = make_trace()
+    mock = MockLlm("openai")
+    reply(mock)
+    client = wrap_openai(mock.client(is_async=True), reincarn8=r8)
+    rec = await r8.arecord(r8.trace("agent")(lambda: call(client)))
+    assert rec.outcome.ok, rec.outcome.error
+    return r8, rec
+
+
+def test_a_served_anthropic_with_raw_response_has_the_served_body() -> None:
+    r8, _ = make_trace()
+    mock = MockLlm("anthropic").json(anthropic_message())
+
+    def call(client):
+        raw = client.messages.with_raw_response.create(model="claude-sonnet-4-5", max_tokens=100, messages=MESSAGES)
+        return served_body_checks(raw), raw.parse()
+
+    rec = r8.record(r8.trace("agent")(lambda: call(wrap_anthropic(mock.client(), reincarn8=r8))))
+    assert rec.outcome.ok, rec.outcome.error
+    offline = MockLlm("anthropic")
+    client = wrap_anthropic(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == []
+    assert result.divergences == [] and result.calls["cached"] == 1
+    body, message = result.outcome.value
+    assert body["type"] == "message" and body["content"][0]["text"] == "Sunny in Paris."
+    assert message.content[0].text == "Sunny in Paris."
+
+
+class _Model:
+    """Stands in for a provider's model: to_dict() gives its API JSON."""
+
+    def __init__(self, body: dict) -> None:
+        self._body = body
+
+    def to_dict(self) -> dict:
+        return dict(self._body)
+
+
+@pytest.mark.parametrize("is_async", [False, True])
+def test_a_served_legacy_raw_response_gives_its_body(is_async: bool) -> None:
+    from reincarn8.llm._common import ServedLegacyRawResponse
+
+    value = _Model({"id": "chatcmpl-1", "object": "chat.completion", "note": "21°C"})
+    raw = ServedLegacyRawResponse(value, async_parse=is_async)
+    assert raw.headers == {"content-type": "application/json"}
+    assert served_body_checks(raw) == {"id": "chatcmpl-1", "object": "chat.completion", "note": "21°C"}
+    assert "21°C" in raw.text
+    assert ServedLegacyRawResponse({"a": [1]}, async_parse=False).json() == {"a": [1]}
+
+
+def test_a_served_stream_has_no_body_and_other_raw_responses_no_body_attributes() -> None:
+    from reincarn8.llm._common import ServedLegacyRawResponse, ServedRawResponse
+
+    stream = ServedLegacyRawResponse(iter([]), async_parse=False)
+    assert stream.headers == {}
+    with pytest.raises(TypeError, match="no body"):
+        stream.text  # noqa: B018
+    # with_streaming_response reads its body through methods: a served one offers none rather than wrong ones.
+    plain = ServedRawResponse(_Model({"id": "x"}), async_parse=False)
+    assert not hasattr(plain, "text") and not hasattr(plain, "json") and plain.headers == {}

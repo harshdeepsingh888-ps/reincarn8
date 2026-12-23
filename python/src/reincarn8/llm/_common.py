@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
 from collections.abc import Callable, Mapping
 from typing import Any, Protocol
 
@@ -132,6 +133,23 @@ def _parse_is_async(mode: str, is_async: bool) -> bool:
     return is_async and mode != "true"
 
 
+def _served_body(value: Any) -> Any:
+    """The JSON body a served value stands for, as the API returned it: the providers' models give their API
+    field names and only the fields that were set; None for a value with no JSON body, such as a stream."""
+    to_dict = safe_getattr(value, "to_dict")
+    if callable(to_dict):
+        try:
+            return to_dict()
+        except Exception:
+            pass
+    model_dump = safe_getattr(value, "model_dump")
+    if callable(model_dump):
+        return model_dump(mode="json", by_alias=True, exclude_unset=True)
+    if isinstance(value, (dict, list)):
+        return value
+    return None
+
+
 class ServedRawResponse:
     """Stands in for the raw HTTP response of a call served from a recording, for code that called
     with_raw_response or with_streaming_response: parse() returns the served value. There was no HTTP exchange,
@@ -161,6 +179,42 @@ class ServedRawResponse:
 
     async def _close_async(self) -> None:
         self.is_closed = True
+
+
+class ServedLegacyRawResponse(ServedRawResponse):
+    """with_raw_response's response, served: also has the body, as text and content properties and json(), which
+    give the served value as the API's JSON (its field names, only the fields that were set). Frameworks read it
+    before parse(): CrewAI (1.15.54) checks raw.text for a gateway error returned with status 200.
+    with_streaming_response's response reads its body through methods instead, and is left without one.
+    A served stream has no body to read: iterate parse() instead."""
+
+    def __init__(self, value: Any, async_parse: bool) -> None:
+        super().__init__(value, async_parse)
+        if _served_body(value) is not None:
+            self.headers["content-type"] = "application/json"
+
+    def _body(self) -> Any:
+        body = _served_body(self._value)
+        if body is None:
+            raise TypeError("a served stream has no body to read; iterate parse() instead")
+        return body
+
+    @property
+    def text(self) -> str:
+        return json.dumps(self._body(), ensure_ascii=False)
+
+    @property
+    def content(self) -> bytes:
+        return self.text.encode("utf-8")
+
+    def json(self) -> Any:
+        return json.loads(self.text)
+
+
+def _served_raw(served: Any, mode: str, is_async: bool) -> ServedRawResponse:
+    """The raw response of a served call: with its body for with_raw_response ("true")."""
+    kind = ServedLegacyRawResponse if mode == "true" else ServedRawResponse
+    return kind(served, _parse_is_async(mode, is_async))
 
 
 def _observe_raw(
@@ -411,7 +465,7 @@ def trace_llm_call(
     raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
         served = _settle_from_recording(adapter, span, serve_params or params, streamed, False)
-        return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, False))
+        return served if raw_mode is None else _served_raw(served, raw_mode, False)
     token = tracer.activate(span)
     try:
         result = original(*args, **kwargs)
@@ -461,7 +515,7 @@ async def trace_llm_call_async(
     raw_mode = raw_response_mode(params)
     if span.replay is not None and span.replay.action != "run":
         served = _settle_from_recording(adapter, span, serve_params or params, streamed, True)
-        return served if raw_mode is None else ServedRawResponse(served, _parse_is_async(raw_mode, True))
+        return served if raw_mode is None else _served_raw(served, raw_mode, True)
     token = tracer.activate(span)
     try:
         result = await original(*args, **kwargs)
