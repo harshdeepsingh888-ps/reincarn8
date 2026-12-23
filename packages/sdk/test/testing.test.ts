@@ -6,7 +6,7 @@ import { after, beforeEach, describe, test } from "node:test";
 
 import { ReplaySetupError } from "../src/index";
 import { cassetteFileName } from "../src/replay/file-name";
-import { rerecordHint } from "../src/replay/messages";
+import { recordingHeader, rerecordHint } from "../src/replay/messages";
 import {
   CassetteTestError,
   cassetteTest,
@@ -112,6 +112,63 @@ after(() => {
       process.env[key] = value;
     }
   }
+});
+
+/** What fn writes to stderr, with the once-per-process recording line reset first, so this test sees it. */
+async function stderrOf(fn: () => Promise<unknown>): Promise<string[]> {
+  delete (globalThis as Record<symbol, unknown>)[Symbol.for("reincarn8.testing.recordingAnnounced")];
+  const written: string[] = [];
+  const write = process.stderr.write;
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    written.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  try {
+    await fn();
+  } finally {
+    process.stderr.write = write;
+  }
+  return written;
+}
+
+describe("cassetteTest's recording line", () => {
+  test("the first recording in a process says so on stderr, with where the mode came from; replays say nothing", async () => {
+    const file = cassettePath();
+    process.env.REINCARN8_RECORD = "missing";
+    const written = await stderrOf(async () => {
+      const at = keyless();
+      await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run });
+      // A second recording in the same process does not say it again.
+      const again = keyless();
+      await cassetteTest({ reincarn8: again, cassette: cassettePath("other"), run: weatherAgent(again).run });
+    });
+    assert.deepEqual(written, ["reincarn8: recording cassettes (missing, from REINCARN8_RECORD)\n"]);
+    assert.equal(written[0], `${recordingHeader("missing", "REINCARN8_RECORD")}\n`);
+
+    // The cassette exists now, so "missing" replays: nothing is printed.
+    const replayed = await stderrOf(async () => {
+      const at = keyless();
+      assert.equal((await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run })).recorded, false);
+    });
+    assert.deepEqual(replayed, []);
+    delete process.env.REINCARN8_RECORD;
+    assert.deepEqual(
+      await stderrOf(async () => {
+        const at = keyless();
+        await cassetteTest({ reincarn8: at, cassette: file, run: weatherAgent(at).run });
+      }),
+      [],
+    );
+  });
+
+  test("a test's own record option is named as the source", async () => {
+    process.env.REINCARN8_RECORD = "none";
+    const written = await stderrOf(async () => {
+      const at = keyless();
+      await cassetteTest({ reincarn8: at, cassette: cassettePath(), run: weatherAgent(at).run, record: "all" });
+    });
+    assert.deepEqual(written, ["reincarn8: recording cassettes (all, from the record option)\n"]);
+  });
 });
 
 describe("cassetteTest", () => {

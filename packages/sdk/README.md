@@ -40,6 +40,113 @@ npm install @reincarn8/sdk
 
 `SDK_VERSION` is the SDK's version, as in its `package.json` (the Python SDK exports the same name).
 
+## Try it offline
+
+A cassette test, in two minutes, with no server, no API key and no network: record a run of a small agent, replay it
+as a `node:test` test, then change one line and watch the test fail. It needs Node.js 20 or later and nothing else.
+The files are plain JavaScript (`.mjs`), so they run without a build step; in TypeScript the code is the same.
+
+<!-- pre-release-note: npm -->
+The SDK isn't on npm yet, so this builds it from a clone of the repository, then installs it in a new folder beside
+the clone. The commands are the same in PowerShell and bash:
+
+```bash
+git clone https://github.com/harshdeepsingh888-ps/reincarn8.git
+cd reincarn8
+npm install
+npm run build -w @reincarn8/sdk
+cd ..
+mkdir umbrella
+cd umbrella
+npm install ../reincarn8/packages/sdk
+```
+
+### The agent
+
+Save this as `agent.mjs`. Its model is a plain function wrapped as an `llm` span, standing in for a real model
+call: a cassette serves an OpenAI or Anthropic call the same way.
+
+```js
+import { createReincarn8 } from "@reincarn8/sdk";
+
+export const r8 = createReincarn8({ enabled: false }); // no server and no key: nothing is sent anywhere
+
+const getWeather = r8.wrap(async (city) => ({ city, sky: "light rain", temperatureC: 14 }), {
+  name: "get_weather",
+  kind: "tool",
+});
+
+// Stands in for a real model call. A replay serves what it returned, so the test never calls it.
+const model = r8.wrap(
+  async (prompt) => (prompt.includes("rain") ? "Yes, take an umbrella." : "No umbrella needed."),
+  { name: "model", kind: "llm" },
+);
+
+export function umbrellaAgent(city) {
+  return r8.trace("umbrella-agent", async () => {
+    const weather = await getWeather(city);
+    const prompt = `It is ${weather.temperatureC} degrees with ${weather.sky} in ${city}. Do I need an umbrella?`;
+    return model(prompt);
+  });
+}
+```
+
+### The test
+
+Save this as `agent.test.mjs`, beside it:
+
+```js
+import assert from "node:assert/strict";
+import test from "node:test";
+import { cassetteTest } from "@reincarn8/sdk/testing";
+import { r8, umbrellaAgent } from "./agent.mjs";
+
+test("the umbrella agent", async () => {
+  const { value } = await cassetteTest({
+    reincarn8: r8,
+    cassette: "cassettes/umbrella-agent.cassette.json",
+    run: () => umbrellaAgent("Oslo"),
+  });
+  assert.equal(value, "Yes, take an umbrella.");
+});
+```
+
+### Record it, replay it, break it
+
+1. Record the cassette. PowerShell:
+
+   ```powershell
+   $env:REINCARN8_RECORD = "missing"; node --test; Remove-Item Env:REINCARN8_RECORD
+   ```
+
+   bash:
+
+   ```bash
+   REINCARN8_RECORD=missing node --test
+   ```
+
+   A PowerShell variable stays set for the rest of the session, and later runs would then record a missing cassette
+   instead of failing, so the line removes it again. A run that records says so once, on stderr:
+   `reincarn8: recording cassettes (missing, from REINCARN8_RECORD)`; a run that replays prints nothing. The run is
+   recorded to `cassettes/umbrella-agent.cassette.json`. Commit it with the test.
+2. Run `node --test`. The test passes: it replays the cassette, and serves the tool and the model from it.
+3. In `agent.mjs`, change `Do I need an umbrella?` to `Should I take an umbrella?`, and run `node --test` again. The
+   model now gets another prompt than the one recorded, and the test fails with:
+
+   ```text
+   cassetteTest "umbrella-agent": the replay differs from cassettes/umbrella-agent.cassette.json (input_mismatch at the llm "model" call, step 2 of 2)
+     input_mismatch: The llm "model" call (step 2 of 2, recorded span 8ab65342070c5e7e) has another input than the recording: at [0], recorded "It is 14 degrees with light rain in Oslo. Do I need an umbrella?" vs now "It is 14 degrees with light rain in Oslo. Should I take an umbrella?"
+   If the change is intended, record the cassette again with REINCARN8_RECORD=all.
+   ```
+
+   The span id is your run's. If the change is intended, record again with `REINCARN8_RECORD=all` in place of
+   `missing` in step 1.
+
+The same works with a real model: wrap your client with `wrapOpenAI` or `wrapAnthropic`, record once with your key,
+and the test replays without it. [Traces as tests](#traces-as-tests) and
+[docs/TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md) have the rest. To
+send traces to the viewer as well, carry on with the quickstart.
+
 ## Quickstart
 
 Start the server and create an API key (see the
