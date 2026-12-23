@@ -10,7 +10,7 @@ import { MAX_NAME_LENGTH } from "../tracing/span-validation";
  *
  *   name                            the span's name; a tool span whose name does not
  *                                   contain its tool's name (gen_ai.tool.name, else
- *                                   ai.toolCall.name) gets it appended, the original
+ *                                   ai.toolCall.name, else tool.name) gets it appended, the original
  *                                   kept in reincarn8.otlp.span_name (see spanName)
  *   traceId, spanId, parentSpanId   the OTLP hex ids, as they are
  *   startTime, endTime              start/endTimeUnixNano, to RFC 3339; stored to the
@@ -594,7 +594,9 @@ export const OTLP_SPAN_NAME_ATTRIBUTE = "reincarn8.otlp.span_name";
  * The stored name of a span. A tool span whose name does not contain its
  * tool's name gets the tool's name appended, so tool calls can be told
  * apart: CrewAI (1.15.54, telemetry/tracing/handlers.py) names every tool
- * span "call tool" (or "tool failure"), the Vercel AI SDK "ai.toolCall".
+ * span "call tool" (or "tool failure"), the Vercel AI SDK "ai.toolCall",
+ * and OpenInference names smolagents' tool spans after the tool's class
+ * ("SimpleTool"), with the tool's own name in tool.name.
  * "call tool get_weather" keeps the source recognizable, unlike the
  * conventions' "execute_tool get_weather", which a name that already has
  * the tool's name (Mastra's, Pydantic AI's, OpenInference's) keeps as it
@@ -608,7 +610,7 @@ function spanName(name: unknown, kind: SpanKind, attributes: Attributes): unknow
   if (kind !== "tool" || typeof name !== "string" || name === "") {
     return name;
   }
-  for (const key of ["gen_ai.tool.name", "ai.toolCall.name"]) {
+  for (const key of ["gen_ai.tool.name", "ai.toolCall.name", "tool.name"]) {
     const tool = attributes.get(key);
     if (typeof tool === "string" && tool !== "") {
       const renamed = `${name} ${tool}`;

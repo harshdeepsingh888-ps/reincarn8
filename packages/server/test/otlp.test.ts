@@ -1047,6 +1047,10 @@ test("a tool span whose name does not have its tool's name gets it appended; the
     ["execute_tool get_weather", tool("get_weather"), "execute_tool get_weather", undefined],
     // OpenInference: a TOOL span named after the tool, with tool.name.
     ["get_weather", { "openinference.span.kind": str("TOOL"), "tool.name": str("get_weather") }, "get_weather", undefined],
+    // OpenInference's smolagents instrumentation names a tool span after its class: tool.name is the fallback.
+    ["SimpleTool", { "openinference.span.kind": str("TOOL"), "tool.name": str("get_weather") }, "SimpleTool get_weather", "SimpleTool"],
+    // gen_ai.tool.name comes before tool.name.
+    ["call tool", { ...tool("get_weather"), "tool.name": str("search") }, "call tool get_weather", "call tool"],
     // Only tool spans: an llm span with a tool name, should an exporter set one, keeps its name.
     ["call llm", { "gen_ai.operation.name": str("chat"), "gen_ai.tool.name": str("get_weather") }, "call llm", undefined],
     // No usable tool name: an empty one, or a number.
