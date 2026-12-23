@@ -4,7 +4,7 @@ import path from "node:path";
 import { canonicalJson } from "./canonical";
 import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
-import { ReplaySetupError } from "./replay/errors";
+import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
 import type { Cassette, CassetteSpan, ReplayDivergence, ReplayResult } from "./replay/types";
 import { describeError, toJsonValue } from "./serialize";
 import { tracerOf } from "./tracer";
@@ -223,8 +223,8 @@ export class CassetteTestError extends Error {
   /** The replay that differed, if it ran. */
   readonly replay: ReplayResult<unknown> | undefined;
 
-  constructor(message: string, failures: readonly string[], replay?: ReplayResult<unknown>) {
-    super(message);
+  constructor(message: string, failures: readonly string[], replay?: ReplayResult<unknown>, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.failures = failures;
     this.replay = replay;
   }
@@ -299,6 +299,11 @@ function writeReport(report: Report): void {
   }
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, `${slug(report.name)}.json`), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+}
+
+/** The errors a replay raises to stop a run: a divergence, a blocked tool, a cassette it cannot use. */
+function isReplayError(error: unknown): boolean {
+  return error instanceof ReplayDivergenceError || error instanceof ReplayBlockedError || error instanceof ReplaySetupError;
 }
 
 function errorText(error: unknown): string {
@@ -487,6 +492,15 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     failures.push(...(await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls })));
   }
 
+  // An error the run threw itself, not one the replay raised to stop it:
+  // most likely a bug in the code under test, so it comes first, and the
+  // divergences after it are what it led to, not changes to record.
+  const thrown =
+    failures.length > 0 && !replay.outcome.ok && !isReplayError(replay.outcome.error) ? replay.outcome.error : undefined;
+  if (thrown !== undefined) {
+    failures.unshift(`the run threw ${errorText(thrown)}`);
+  }
+
   const passed = failures.length === 0;
   writeReport({
     name,
@@ -498,15 +512,18 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     failure: passed ? null : (failures[0] as string),
   });
   if (!passed) {
-    const intended = failures.some((failure) => !failure.startsWith("expect: "));
+    const intended = thrown === undefined && failures.some((failure) => !failure.startsWith("expect: "));
     const message = [
-      intended
+      ...(thrown === undefined ? [] : [failures[0] as string]),
+      thrown !== undefined
+        ? `cassetteTest ${JSON.stringify(name)}: replaying ${file}, it led to`
+        : intended
         ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}`
         : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations`,
-      ...failures.map((failure) => `  ${failure}`),
+      ...failures.slice(thrown === undefined ? 0 : 1).map((failure) => `  ${failure}`),
       ...(intended ? ["If the change is intended, record the cassette again with REINCARN8_RECORD=all."] : []),
     ].join("\n");
-    throw new CassetteTestError(message, failures, replay);
+    throw new CassetteTestError(message, failures, replay, thrown);
   }
   if (!replay.outcome.ok) {
     throw replay.outcome.error;
