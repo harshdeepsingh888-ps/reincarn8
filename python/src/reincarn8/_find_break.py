@@ -4,6 +4,7 @@ it broke". The same rules as the TypeScript SDK's r8.findBreak."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 import time
 from collections.abc import Callable, Generator, Sequence
@@ -22,6 +23,11 @@ _SERVED_KINDS = frozenset({"llm", "tool", "retrieval"})
 #: Kinds that are candidates by default.
 _DEFAULT_KINDS = frozenset({"llm", "tool"})
 DEFAULT_MAX_ATTEMPTS = 8
+#: After each attempt, find_break waits at most this long for the attempt's replay trace to be sent, before the
+#: next attempt adds its spans to the queue. A replay serves its recorded calls in about a millisecond each, so
+#: without this, the attempts of a long run end spans faster than they are sent, and the oldest are dropped from the
+#: queue: the replay traces the result links to would be incomplete.
+ATTEMPT_FLUSH_TIMEOUT = 30.0
 
 #: How a replay from a candidate went.
 STATUSES = ("succeeded", "failed", "expect_failed", "blocked", "diverged", "not_reached")
@@ -239,6 +245,7 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
         chosen, full_replay = _default_candidates(spans, by_id)
     else:
         chosen = []
+        seen: set[str] = set()
         for span_id in settings.candidates:
             if span_id not in by_id:
                 raise ReplaySetupError(
@@ -246,7 +253,8 @@ def plan(cassette: dict[str, Any], settings: _Settings) -> Plan:
                     f"r8.find_break: the recording of trace {cassette['trace']['traceId']} has no span "
                     f"{span_id!r} under its root to replay from",
                 )
-            if all(span["spanId"] != span_id for span in chosen):
+            if span_id not in seen:
+                seen.add(span_id)
                 chosen.append(by_id[span_id])
         chosen.sort(key=lambda span: span["sequence"])
 
@@ -406,6 +414,13 @@ def _start(tracer: Any, cassette_fetch: Any, run: Any, options: dict[str, Any]) 
     return target, search(target)
 
 
+def _flush_attempt(tracer: Any) -> None:
+    """Sends the attempt's replay trace before the next attempt starts, for at most ATTEMPT_FLUSH_TIMEOUT."""
+    exporter = tracer.exporter
+    if exporter is not None:
+        exporter.flush(ATTEMPT_FLUSH_TIMEOUT)
+
+
 def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options: dict[str, Any]) -> FindBreakResult:
     from .testing import _check_expectations, _replayed_outcome
 
@@ -415,6 +430,7 @@ def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options
         while True:
             started, captured = time.monotonic(), []
             result = tracer.replay(run, replay_options(target, span), cassette_fetch, captured)
+            _flush_attempt(tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 attempt = with_checks(attempt, _check_expectations(target.settings.expect, _replayed_outcome(result)))
@@ -434,6 +450,7 @@ async def afind_break(
         while True:
             started, captured = time.monotonic(), []
             result = await tracer.areplay(run, replay_options(target, span), cassette_fetch, captured)
+            await asyncio.to_thread(_flush_attempt, tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
                 failures = await _acheck_expectations(target.settings.expect, _replayed_outcome(result))
