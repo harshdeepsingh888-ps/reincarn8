@@ -76,14 +76,17 @@ Pass a wrapped client to the chat client; no other helper is needed. Each model 
 Not recorded:
 
 - **Background responses** (`background=True` with a `continuation_token`): Agent Framework polls them with
-  `responses.with_raw_response.retrieve`, which `wrap_openai` does not wrap. They are neither recorded nor served.
+  `responses.with_raw_response.retrieve`, which `wrap_openai` does not wrap. The first call is recorded and served,
+  but the polls are not recorded, and in a replay they go out to the API live, for a response the replay never
+  created. Don't replay runs that use them.
 - Embeddings (`OpenAIEmbeddingClient`).
 
 Agent Framework does not retry a failed call itself; the client's own `max_retries` applies, inside one `llm` span.
 
 **Streaming.** `agent.run(question, stream=True)` returns a stream of updates. Their text is not meant to be joined:
-an update can carry text to append or text that replaces what came before (the Responses API ends a message with its
-whole text), so joining every `update.text` doubles it. Use the final response for the answer:
+an update can carry text to append or text that replaces what came before. With `OpenAIChatClient`, the Responses API
+ends a message with its whole text (`response.output_text.done`), so joining every `update.text` doubles it. Use the
+final response for the answer:
 
 ```python
 stream = agent.run(question, stream=True)

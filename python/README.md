@@ -473,12 +473,13 @@ print(await ask("Do I need an umbrella in Oslo?"))
 
 - **Models:** `OpenAIChatClient` (Responses), `OpenAIChatCompletionClient` and Azure OpenAI take a wrapped client as
   `async_client=`, and `AnthropicClient` (a beta) as `anthropic_client=`. Background responses (`background=True`)
-  are not recorded.
+  are not recorded, and their polls go out live in a replay.
 - **Tools:** the functions are traced, not the tools, so Agent Framework validates the arguments and builds each
   tool result itself, served or not. A `FunctionTool` or an `Agent` is traced in place. The
   `FunctionInvocationContext` a tool takes is left out of the recorded input, a tool error is served as the same
   error, and `HandoffBuilder`'s handoff tools are never traced.
-- **Streaming:** read the answer from `await stream.get_final_response()`; joining every update's text doubles it.
+- **Streaming:** read the answer from `await stream.get_final_response()`; with `OpenAIChatClient`, joining every
+  update's text doubles it.
 
 The details (models, the session, OTLP) are in [docs/AGENT_FRAMEWORK.md](../docs/AGENT_FRAMEWORK.md).
 
