@@ -15,7 +15,7 @@ import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
-import { isUnpricedCall } from "../lib/costNotes";
+import { unpricedCallIds } from "../lib/costNotes";
 import { ancestorIds, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
 
@@ -213,7 +213,11 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
       : { spanId: firstFailed.spanId, label: "Jump to first failed span", alarming: false };
   }, [trace.status, outline.failureSpanId, index, firstFailed]);
   const recoveredIds = useMemo(() => new Set(outline.recoveredSpanIds ?? []), [outline.recoveredSpanIds]);
-  const unpriced = useMemo(() => firstInTreeOrder(spans, orphans, isUnpricedCall), [spans, orphans]);
+  const unpricedIds = useMemo(() => unpricedCallIds(spans, orphans), [spans, orphans]);
+  const unpriced = useMemo(
+    () => firstInTreeOrder(spans, orphans, (span) => unpricedIds.has(span.spanId)),
+    [spans, orphans, unpricedIds],
+  );
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const replay = useMemo(
     () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
@@ -361,6 +365,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               onSelect={select}
               onToggle={toggle}
               recoveredIds={recoveredIds}
+              unpricedIds={unpricedIds}
             />
           )}
         </section>

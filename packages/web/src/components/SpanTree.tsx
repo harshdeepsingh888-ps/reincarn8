@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 
-import { isUnpricedCall, unpricedReason } from "../lib/costNotes";
+import { unpricedReason } from "../lib/costNotes";
 import { formatDuration } from "../lib/format";
 import type { SpanRow, TreeRow } from "../lib/tree";
 import { axisTicks, barLayout, isOutsideParent, type TimeWindow } from "../lib/waterfall";
@@ -37,6 +37,8 @@ interface SpanTreeProps {
   onToggle(spanId: string, expanded: boolean): void;
   /** Failed spans the run recovered from: shown as recovered, not as failures. */
   recoveredIds?: ReadonlySet<string>;
+  /** The calls the trace's cost leaves out (unpricedCallIds): marked "no $". */
+  unpricedIds?: ReadonlySet<string>;
 }
 
 /**
@@ -55,6 +57,7 @@ export function SpanTree({
   onSelect,
   onToggle,
   recoveredIds,
+  unpricedIds,
 }: SpanTreeProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -220,6 +223,7 @@ export function SpanTree({
                 selected={row.span.spanId === selectedId}
                 active={row.span.spanId === activeId}
                 recovered={recoveredIds?.has(row.span.spanId) ?? false}
+                unpriced={unpricedIds?.has(row.span.spanId) ?? false}
                 onClick={() => {
                   onActiveChange(row.span.spanId);
                   onSelect(row.span.spanId);
@@ -242,17 +246,29 @@ interface SpanTreeRowProps {
   active: boolean;
   /** A failed span the run recovered from. */
   recovered: boolean;
+  /** A call the trace's cost leaves out. */
+  unpriced: boolean;
   onClick(): void;
   onToggle(): void;
 }
 
-function SpanTreeRow({ row, timeline, style, selected, active, recovered: recoveredFrom, onClick, onToggle }: SpanTreeRowProps) {
+function SpanTreeRow({
+  row,
+  timeline,
+  style,
+  selected,
+  active,
+  recovered: recoveredFrom,
+  unpriced: isUnpriced,
+  onClick,
+  onToggle,
+}: SpanTreeRowProps) {
   const { span, depth } = row;
   const recovered = span.status === "error" && recoveredFrom;
   const failed = span.status === "error" && !recovered;
   const bar = barLayout(span, timeline);
   const outside = isOutsideParent(span, row.parent);
-  const unpriced = isUnpricedCall(span) ? unpricedReason(span) : null;
+  const unpriced = isUnpriced ? unpricedReason(span) : null;
 
   const background = selected
     ? "bg-indigo-100 dark:bg-indigo-950"

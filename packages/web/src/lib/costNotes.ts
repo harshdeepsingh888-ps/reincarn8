@@ -1,4 +1,4 @@
-import type { JsonObject, SpanBase } from "../api/types";
+import type { JsonObject, SpanBase, SpanOutlineNode } from "../api/types";
 
 /**
  * What a span's estimate was based on, and why a span has none, in words.
@@ -242,6 +242,52 @@ export function isUnpricedCall(span: CallCost): boolean {
     (span.inputTokens !== null || span.outputTokens !== null) &&
     (span.replayMode === null || span.replayMode === "live")
   );
+}
+
+/** Whether a span reports usage of its own: tokens or a cost. */
+function hasUsage(span: SpanOutlineNode): boolean {
+  return span.inputTokens !== null || span.outputTokens !== null || span.costUsd !== null;
+}
+
+/**
+ * The unpriced calls of a trace's outline, by the rule its
+ * unpricedLlmSpanCount counts by: isUnpricedCall, unless a span below it
+ * reports tokens or a cost. Such a span's usage is a total over the calls
+ * below it, which the trace's totals count instead, so its missing cost
+ * leaves nothing out, even with a cost note (an agent's invoke span with a
+ * model the price table does not know, say). Worked out in one pass over
+ * the tree, children before their parent, with no recursion, so a deep
+ * tree cannot overflow the stack.
+ */
+export function unpricedCallIds(
+  roots: readonly SpanOutlineNode[],
+  orphans: readonly SpanOutlineNode[],
+): Set<string> {
+  const unpriced = new Set<string>();
+  // Spans with usage at or below them, filled in children first.
+  const usageAtOrBelow = new Set<SpanOutlineNode>();
+  const stack: Array<{ span: SpanOutlineNode; visited: boolean }> = [...roots, ...orphans].map((span) => ({
+    span,
+    visited: false,
+  }));
+  for (let item = stack.pop(); item !== undefined; item = stack.pop()) {
+    const { span } = item;
+    if (!item.visited) {
+      stack.push({ span, visited: true });
+      for (const child of span.children) {
+        stack.push({ span: child, visited: false });
+      }
+      continue;
+    }
+    const below = span.children.some((child) => usageAtOrBelow.has(child));
+    if (below || hasUsage(span)) {
+      usageAtOrBelow.add(span);
+    }
+    if (!below && isUnpricedCall(span)) {
+      unpriced.add(span.spanId);
+    }
+  }
+  return unpriced;
 }
 
 /**

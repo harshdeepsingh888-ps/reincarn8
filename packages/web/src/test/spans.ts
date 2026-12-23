@@ -122,3 +122,61 @@ export function exampleOutline(): TraceOutline {
     orphans: [],
   };
 }
+
+/**
+ * The tree of the server's coverage test (cost-estimates.integration,
+ * "an LLM span whose usage is a total…"): three LLM spans whose usage is a
+ * total over spans below them, each with the note unknown_model and no
+ * cost, beside two unpriced calls. The server counts 8 LLM spans, 2 of
+ * them unpriced: a00000000000000a and a00000000000000c.
+ */
+export function usageTotalsOutline(): TraceOutline {
+  const mini = { kind: "llm" as const, model: "gpt-4o-mini", provider: "openai", inputTokens: 166, outputTokens: 39, costUsd: 0.0000483, replayMode: null };
+  const aggregate = {
+    kind: "llm" as const,
+    model: "gpt-9",
+    provider: "openai",
+    inputTokens: 332,
+    outputTokens: 78,
+    costNote: "unknown_model",
+    replayMode: null,
+  };
+  const id = (n: number) => `a${n.toString(16).padStart(15, "0")}`;
+  const spans = [
+    outlineSpan({ spanId: id(1), name: "agent", kind: "agent", replayMode: null }, [
+      outlineSpan({ spanId: id(2), name: "invoke_agent", ...aggregate }, [
+        outlineSpan({ spanId: id(3), name: "chat-1", ...mini }),
+        outlineSpan({ spanId: id(4), name: "chat-2", ...mini }),
+      ]),
+      outlineSpan({ spanId: id(5), name: "invoke_agent_deep", ...aggregate }, [
+        outlineSpan({ spanId: id(6), name: "step", kind: "agent", replayMode: null }, [
+          outlineSpan({ spanId: id(7), name: "chat-3", ...mini }),
+        ]),
+      ]),
+      outlineSpan({ spanId: id(8), name: "invoke_agent_cost", ...aggregate }, [
+        outlineSpan({ spanId: id(9), name: "priced-tool", kind: "tool", costUsd: 0.01, replayMode: null }),
+      ]),
+      outlineSpan({ spanId: id(10), name: "chat-unknown", ...mini, model: "gpt-9", costUsd: null, costNote: "unknown_model" }, [
+        outlineSpan({ spanId: id(11), name: "plain-tool", kind: "tool", replayMode: null }),
+      ]),
+      outlineSpan({
+        spanId: id(12),
+        name: "chat-priority",
+        kind: "llm",
+        model: "claude-opus-5-5",
+        provider: "anthropic",
+        inputTokens: 1000,
+        outputTokens: 100,
+        costNote: "tier_unpriced",
+        replayMode: null,
+      }),
+    ]),
+  ];
+  const base = exampleOutline();
+  return {
+    ...base,
+    trace: { ...base.trace, costUsd: 0.0101932, llmSpanCount: 8, unpricedLlmSpanCount: 2, unpricedCostNote: "tier_unpriced" },
+    spans,
+    orphans: [],
+  };
+}
