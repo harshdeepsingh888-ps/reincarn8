@@ -7,6 +7,8 @@ puts a URL, a reason or a server's message in. None of them takes an API key: no
 
 from __future__ import annotations
 
+import json
+
 from ._replay_messages import dotenv_key_hint
 
 OK = "ok"
@@ -24,6 +26,18 @@ VERSIONS = "versions"
 
 #: The authenticated request that checks the key: the cheapest GET the server has (no database query beyond the key).
 KEY_CHECK_PATH = "/v1/pricing"
+
+#: How long doctor waits for each answer, in seconds.
+TIMEOUT_SECONDS = 3
+
+
+def quoted(value: str) -> str:
+    """A value as the user typed it, in JSON's double quotes, so every language quotes it the same way."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def doctor_usage_error(arg: str) -> str:
+    return f"doctor takes no arguments but --allow-insecure, not {quoted(arg)}"
 
 
 def doctor_line(status: str, check: str, detail: str) -> str:
@@ -51,12 +65,32 @@ def server_url_detail(url: str, source: str) -> str:
     return f"{url} (from {url_source(source)})"
 
 
+def server_url_credentials_detail(url: str, source: str) -> str:
+    """The URL (shown without its user:password@), its source, and why it fails."""
+    return (
+        f"{server_url_detail(url, source)}. REINCARN8_BASE_URL has a user:password@ in it, which the CLI and the SDKs "
+        "can't use: remove it"
+    )
+
+
+def no_answer_reason(kind: str, detail: str = "") -> str:
+    """Why a request got no answer, the same in every language: kind is "refused", "timeout", "not_found" (detail:
+    the host) or "other" (detail: the error's own text)."""
+    if kind == "refused":
+        return "connection refused"
+    if kind == "timeout":
+        return f"no answer within {TIMEOUT_SECONDS} s"
+    if kind == "not_found":
+        return f"host not found: {detail}"
+    return detail
+
+
 def reachable_detail(url: str, version: str | None) -> str:
     return f"{url}/health answered{'' if version is None else f', server version {version}'}"
 
 
 def unreachable_detail(url: str, reason: str) -> str:
-    return f"no answer from {url}/health: {reason}"
+    return f"{url}/health: {reason}"
 
 
 def health_status_detail(url: str, status: int) -> str:
@@ -84,9 +118,14 @@ def key_only_in_dotenv_detail() -> str:
 
 def key_missing_detail() -> str:
     return (
-        "REINCARN8_API_KEY is not set. Create a key with npm run keys:create (the server prints the first one when "
-        "it starts) and set it in the environment"
+        "REINCARN8_API_KEY is not set. Create a key with npm run keys:create (a new server prints its first key once, "
+        "the first time it starts) and set it in the environment"
     )
+
+
+def key_empty_detail(hides_dotenv: bool) -> str:
+    hides = ", which hides the one in ./.env" if hides_dotenv else ""
+    return f"REINCARN8_API_KEY is set but empty in the environment{hides}"
 
 
 def key_accepted_detail() -> str:
@@ -102,7 +141,7 @@ def key_check_status_detail(status: int, message: str | None) -> str:
 
 
 def key_check_unreachable_detail(reason: str) -> str:
-    return f"GET {KEY_CHECK_PATH} got no answer: {reason}"
+    return f"GET {KEY_CHECK_PATH}: {reason}"
 
 
 def key_skipped_unreachable_detail() -> str:
@@ -145,12 +184,12 @@ def record_records_detail(mode: str) -> str:
 
 
 def record_invalid_detail(value: str) -> str:
-    """The pytest plugin's and record_mode's wording for an invalid REINCARN8_RECORD."""
-    return f"REINCARN8_RECORD must be one of none, missing, all, not {value!r}"
+    """record_mode's wording for an invalid REINCARN8_RECORD, with the value as typed (stripped) in JSON quotes."""
+    return f"REINCARN8_RECORD must be one of none, missing, all, not {quoted(value)}"
 
 
-def versions_detail(sdk: str, python: str) -> str:
-    return f"reincarn8 {sdk}, Python {python}"
+def versions_detail(package: str, version: str, runtime: str, runtime_version: str) -> str:
+    return f"{package} {version}, {runtime} {runtime_version}"
 
 
 def doctor_summary(fails: int, warns: int) -> str:

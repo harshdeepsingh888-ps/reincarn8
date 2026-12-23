@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,7 +21,7 @@ from ._dotenv import parse_dotenv
 from ._version import SDK_VERSION
 
 #: How long doctor waits for each answer.
-TIMEOUT_SECONDS = 3.0
+TIMEOUT_SECONDS = float(m.TIMEOUT_SECONDS)
 
 Fetch = Callable[[str, dict[str, str]], tuple[int, str]]
 
@@ -111,10 +112,24 @@ def _password(url: str) -> str:
         return ""
 
 
-def _reason(error: BaseException) -> str:
-    reason = getattr(error, "reason", None)
-    text = str(reason if reason is not None else error) or type(error).__name__
-    return text
+def _reason(error: BaseException, url: str) -> str:
+    """Why a request got no answer, in the shared wording: refused, a timeout and an unknown host read the same in
+    every language; anything else is the error's own text (masked and made ASCII with every line)."""
+    cause = getattr(error, "reason", None)  # urllib's URLError wraps the socket's error
+    for candidate in (cause, error):
+        if isinstance(candidate, ConnectionRefusedError):
+            return m.no_answer_reason("refused")
+        if isinstance(candidate, TimeoutError):  # socket.timeout is TimeoutError since Python 3.10
+            return m.no_answer_reason("timeout")
+        if isinstance(candidate, socket.gaierror):
+            # The host as urllib looked it up: the netloc without its port, so a user:password@ shows (masked) there.
+            try:
+                parts = urllib.parse.urlsplit(url)
+                host = parts.netloc[: -len(f":{parts.port}")] if parts.port is not None else parts.netloc
+            except ValueError:
+                host = ""
+            return m.no_answer_reason("not_found", host)
+    return m.no_answer_reason("other", str(cause if cause is not None else error) or type(error).__name__)
 
 
 def _server_message(text: str) -> str | None:
@@ -149,7 +164,7 @@ def doctor(
         if arg == "--allow-insecure":
             allow_insecure = True
         else:
-            raise ValueError(f"doctor takes no arguments but --allow-insecure, not {arg!r}")
+            raise ValueError(_ascii(m.doctor_usage_error(arg)))
     fetch = fetch or urllib_fetch
     dotenv = _read_dotenv(cwd)
     lines: list[str] = []
@@ -163,14 +178,17 @@ def doctor(
     # 1. The server URL.
     url, source = server_url(environ, dotenv)
     shown = _shown_url(url)
-    say(m.OK, m.SERVER_URL, m.server_url_detail(shown, source))
+    if shown != url:
+        say(m.FAIL, m.SERVER_URL, m.server_url_credentials_detail(shown, source))
+    else:
+        say(m.OK, m.SERVER_URL, m.server_url_detail(shown, source))
 
     # 2. Whether it answers.
     reachable = False
     try:
         status, text = fetch(f"{url}/health", {"Accept": "application/json"})
     except Exception as error:  # refused, a timeout, a bad URL: all mean no answer
-        say(m.FAIL, m.REACHABLE, m.unreachable_detail(shown, _reason(error)), m.start_commands())
+        say(m.FAIL, m.REACHABLE, m.unreachable_detail(shown, _reason(error, url)), m.start_commands())
     else:
         if status == 200:
             reachable = True
@@ -183,8 +201,13 @@ def doctor(
     if key:
         say(m.OK, m.API_KEY, m.key_in_environment_detail())
     else:
-        key = _text(dotenv, "REINCARN8_API_KEY") if "REINCARN8_API_KEY" not in environ else ""
-        if key:
+        in_dotenv = _text(dotenv, "REINCARN8_API_KEY")
+        if "REINCARN8_API_KEY" in environ:
+            # Set but empty (or blank): it wins over ./.env, as it does for pull, so the key there isn't used.
+            key = ""
+            say(m.FAIL, m.API_KEY, m.key_empty_detail(bool(in_dotenv)))
+        elif in_dotenv:
+            key = in_dotenv
             say(m.WARN, m.API_KEY, m.key_only_in_dotenv_detail())
         else:
             say(m.FAIL, m.API_KEY, m.key_missing_detail())
@@ -210,7 +233,7 @@ def doctor(
                 f"{url}{m.KEY_CHECK_PATH}", {"Authorization": f"Bearer {key}", "Accept": "application/json"}
             )
         except Exception as error:
-            say(m.FAIL, m.KEY_ACCEPTED, m.key_check_unreachable_detail(_reason(error)))
+            say(m.FAIL, m.KEY_ACCEPTED, m.key_check_unreachable_detail(_reason(error, url)))
         else:
             message = _server_message(text)
             if status == 200:
@@ -239,7 +262,7 @@ def doctor(
         try:
             mode = record_mode({"REINCARN8_RECORD": raw})
         except ValueError:
-            say(m.FAIL, m.RECORD_MODE, m.record_invalid_detail(raw.strip().lower()))
+            say(m.FAIL, m.RECORD_MODE, m.record_invalid_detail(raw.strip()))
         else:
             if mode == "none":
                 say(m.OK, m.RECORD_MODE, m.record_none_detail())
@@ -247,7 +270,7 @@ def doctor(
                 say(m.WARN, m.RECORD_MODE, m.record_records_detail(mode))
 
     # 7. The versions.
-    say(m.OK, m.VERSIONS, m.versions_detail(SDK_VERSION, platform.python_version()))
+    say(m.OK, m.VERSIONS, m.versions_detail("reincarn8", SDK_VERSION, "Python", platform.python_version()))
 
     lines.append(m.doctor_summary(counts[m.FAIL], counts[m.WARN]))
     # No builder takes the key, but a server's message or an error's reason is not trusted to leave it, or the URL's

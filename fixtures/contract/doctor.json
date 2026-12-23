@@ -10,6 +10,7 @@
     "versions"
   ],
   "keyCheckPath": "/v1/pricing",
+  "timeoutSeconds": 3,
   "cases": [
     {
       "name": "doctor_line 1",
@@ -48,6 +49,30 @@
         "  npm start"
       ],
       "expected": "        npm start"
+    },
+    {
+      "name": "doctor_usage_error",
+      "builder": "doctor_usage_error",
+      "args": [
+        "--bogus"
+      ],
+      "expected": "doctor takes no arguments but --allow-insecure, not \"--bogus\""
+    },
+    {
+      "name": "quoted 1",
+      "builder": "quoted",
+      "args": [
+        "Bogus"
+      ],
+      "expected": "\"Bogus\""
+    },
+    {
+      "name": "quoted 2",
+      "builder": "quoted",
+      "args": [
+        "a \"b\" \\ c"
+      ],
+      "expected": "\"a \\\"b\\\" \\\\ c\""
     },
     {
       "name": "server_url_detail 1",
@@ -95,6 +120,15 @@
       "expected": "http://127.0.0.1:4300 (from PORT in ./.env)"
     },
     {
+      "name": "server_url_credentials_detail",
+      "builder": "server_url_credentials_detail",
+      "args": [
+        "http://127.0.0.1:4210",
+        "env-url"
+      ],
+      "expected": "http://127.0.0.1:4210 (from REINCARN8_BASE_URL in the environment). REINCARN8_BASE_URL has a user:password@ in it, which the CLI and the SDKs can't use: remove it"
+    },
+    {
       "name": "reachable_detail 1",
       "builder": "reachable_detail",
       "args": [
@@ -113,13 +147,56 @@
       "expected": "http://127.0.0.1:4000/health answered, server version 0.2.0"
     },
     {
-      "name": "unreachable_detail",
+      "name": "no_answer_reason 1",
+      "builder": "no_answer_reason",
+      "args": [
+        "refused"
+      ],
+      "expected": "connection refused"
+    },
+    {
+      "name": "no_answer_reason 2",
+      "builder": "no_answer_reason",
+      "args": [
+        "timeout"
+      ],
+      "expected": "no answer within 3 s"
+    },
+    {
+      "name": "no_answer_reason 3",
+      "builder": "no_answer_reason",
+      "args": [
+        "not_found",
+        "r8.example.invalid"
+      ],
+      "expected": "host not found: r8.example.invalid"
+    },
+    {
+      "name": "no_answer_reason 4",
+      "builder": "no_answer_reason",
+      "args": [
+        "other",
+        "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"
+      ],
+      "expected": "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"
+    },
+    {
+      "name": "unreachable_detail 1",
       "builder": "unreachable_detail",
       "args": [
         "http://127.0.0.1:4000",
-        "timed out"
+        "connection refused"
       ],
-      "expected": "no answer from http://127.0.0.1:4000/health: timed out"
+      "expected": "http://127.0.0.1:4000/health: connection refused"
+    },
+    {
+      "name": "unreachable_detail 2",
+      "builder": "unreachable_detail",
+      "args": [
+        "http://127.0.0.1:4000",
+        "no answer within 3 s"
+      ],
+      "expected": "http://127.0.0.1:4000/health: no answer within 3 s"
     },
     {
       "name": "health_status_detail",
@@ -158,7 +235,23 @@
       "name": "key_missing_detail",
       "builder": "key_missing_detail",
       "args": [],
-      "expected": "REINCARN8_API_KEY is not set. Create a key with npm run keys:create (the server prints the first one when it starts) and set it in the environment"
+      "expected": "REINCARN8_API_KEY is not set. Create a key with npm run keys:create (a new server prints its first key once, the first time it starts) and set it in the environment"
+    },
+    {
+      "name": "key_empty_detail 1",
+      "builder": "key_empty_detail",
+      "args": [
+        false
+      ],
+      "expected": "REINCARN8_API_KEY is set but empty in the environment"
+    },
+    {
+      "name": "key_empty_detail 2",
+      "builder": "key_empty_detail",
+      "args": [
+        true
+      ],
+      "expected": "REINCARN8_API_KEY is set but empty in the environment, which hides the one in ./.env"
     },
     {
       "name": "key_accepted_detail",
@@ -171,9 +264,9 @@
       "builder": "key_refused_detail",
       "args": [
         401,
-        "Missing, malformed, unknown or revoked API key"
+        "Invalid or revoked API key"
       ],
-      "expected": "the server refused the key (401): Missing, malformed, unknown or revoked API key"
+      "expected": "the server refused the key (401): Invalid or revoked API key"
     },
     {
       "name": "key_refused_detail 2",
@@ -197,18 +290,18 @@
       "name": "key_check_status_detail 2",
       "builder": "key_check_status_detail",
       "args": [
-        404,
+        302,
         null
       ],
-      "expected": "GET /v1/pricing answered 404"
+      "expected": "GET /v1/pricing answered 302"
     },
     {
       "name": "key_check_unreachable_detail",
       "builder": "key_check_unreachable_detail",
       "args": [
-        "timed out"
+        "no answer within 3 s"
       ],
-      "expected": "GET /v1/pricing got no answer: timed out"
+      "expected": "GET /v1/pricing: no answer within 3 s"
     },
     {
       "name": "key_skipped_unreachable_detail",
@@ -280,18 +373,31 @@
       "name": "record_invalid_detail",
       "builder": "record_invalid_detail",
       "args": [
-        "sometimes"
+        "Bogus"
       ],
-      "expected": "REINCARN8_RECORD must be one of none, missing, all, not 'sometimes'"
+      "expected": "REINCARN8_RECORD must be one of none, missing, all, not \"Bogus\""
     },
     {
-      "name": "versions_detail",
+      "name": "versions_detail 1",
       "builder": "versions_detail",
       "args": [
-        "0.2.0",
-        "3.12.10"
+        "reincarn8",
+        "0.1.0",
+        "Python",
+        "3.13.18"
       ],
-      "expected": "reincarn8 0.2.0, Python 3.12.10"
+      "expected": "reincarn8 0.1.0, Python 3.13.18"
+    },
+    {
+      "name": "versions_detail 2",
+      "builder": "versions_detail",
+      "args": [
+        "@reincarn8/cli",
+        "0.1.0",
+        "Node",
+        "22.23.4"
+      ],
+      "expected": "@reincarn8/cli 0.1.0, Node 22.23.4"
     },
     {
       "name": "doctor_summary 1",

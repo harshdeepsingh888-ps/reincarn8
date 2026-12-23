@@ -7,6 +7,8 @@ from __future__ import annotations
 import io
 import json
 import platform
+import socket
+import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from typing import Any
@@ -71,7 +73,8 @@ def test_the_contract_cases(case: dict[str, Any]) -> None:
 
 
 def test_the_contract_names_every_builder_and_check_and_is_ascii() -> None:
-    builders = {name for name in vars(m) if name.endswith(("_detail", "_line", "_more", "_summary", "_commands"))}
+    builders = {name for name in vars(m) if name.endswith(("_detail", "_line", "_more", "_summary", "_commands",
+                                                           "_error", "_reason")) or name == "quoted"}
     assert builders == {case["builder"] for case in CONTRACT["cases"]}
     assert CONTRACT["checks"] == [m.SERVER_URL, m.REACHABLE, m.API_KEY, m.KEY_ACCEPTED, m.TRANSPORT, m.RECORD_MODE,
                                   m.VERSIONS]
@@ -79,10 +82,12 @@ def test_the_contract_names_every_builder_and_check_and_is_ascii() -> None:
     assert json.dumps(CONTRACT, ensure_ascii=False).isascii()
 
 
-def test_the_invalid_record_mode_line_is_the_plugins_wording() -> None:
+def test_the_invalid_record_mode_line_is_record_modes_wording_with_json_quotes_and_the_value_as_typed() -> None:
     with pytest.raises(ValueError) as raised:
-        record_mode({"REINCARN8_RECORD": "Sometimes "})
-    assert str(raised.value) == m.record_invalid_detail("sometimes")
+        record_mode({"REINCARN8_RECORD": "sometimes"})
+    assert str(raised.value).replace("'sometimes'", '"sometimes"') == m.record_invalid_detail("sometimes")
+    assert m.record_invalid_detail("Bogus") == 'REINCARN8_RECORD must be one of none, missing, all, not "Bogus"'
+    assert m.doctor_usage_error("--bogus") == 'doctor takes no arguments but --allow-insecure, not "--bogus"'
 
 
 def test_the_key_hint_is_the_sdks() -> None:
@@ -99,7 +104,8 @@ def test_a_working_setup_is_all_ok_in_order_and_exits_0(tmp_path: Path) -> None:
     assert {status for status, _ in checks.values()} == {m.OK}
     assert lines[0] == m.doctor_line(m.OK, m.SERVER_URL, m.server_url_detail(LOCAL, "default"))
     assert checks[m.KEY_ACCEPTED] == (m.OK, m.key_accepted_detail())
-    assert checks[m.VERSIONS] == (m.OK, m.versions_detail(SDK_VERSION, platform.python_version()))
+    versions = m.versions_detail("reincarn8", SDK_VERSION, "Python", platform.python_version())
+    assert checks[m.VERSIONS] == (m.OK, versions)
     assert lines[-1] == "Every check passed."
     assert [url for url, _ in server.requests] == [f"{LOCAL}/health", f"{LOCAL}/v1/pricing"]
     assert "Authorization" not in server.requests[0][1], "the health check doesn't carry the key"
@@ -136,21 +142,51 @@ def test_the_server_url_is_pulls_and_says_where_it_came_from(
     assert _cli.server_url(merged) == url
 
 
-def test_a_password_in_the_url_is_not_printed(tmp_path: Path) -> None:
-    checks, lines, _, _ = run(tmp_path, {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": "https://me:hunter22@r8.test:8443/"})
-    assert checks[m.SERVER_URL] == (m.OK, m.server_url_detail("https://r8.test:8443", "env-url"))
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        ("https://me:hunter22@r8.test:8443/", "https://r8.test:8443"),
+        ("http://me:hunter22@127.0.0.1:4210", "http://127.0.0.1:4210"),
+        ("http://me@127.0.0.1:4210", "http://127.0.0.1:4210"),
+    ],
+)
+def test_a_user_or_password_in_the_url_fails_is_not_printed_and_the_other_checks_go_on(
+    tmp_path: Path, url: str, shown: str
+) -> None:
+    checks, lines, code, _ = run(tmp_path, {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": url})
+    assert code == 1
+    assert checks[m.SERVER_URL] == (m.FAIL, m.server_url_credentials_detail(shown, "env-url"))
+    assert list(checks) == CONTRACT["checks"]
     assert not any("hunter22" in line for line in lines)
+    assert lines[0].startswith("FAIL  server URL: ") and "me@" not in lines[0] and "me:" not in lines[0]
 
 
 # -- 2. reachable --------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("error", [ConnectionRefusedError("connection refused"), TimeoutError("timed out")])
-def test_no_answer_fails_prints_the_start_commands_and_skips_the_key_check(tmp_path: Path, error: Exception) -> None:
+REFUSED, TIMEOUT = m.no_answer_reason("refused"), m.no_answer_reason("timeout")
+NO_ANSWERS = [
+    (ConnectionRefusedError(111, "Connection refused"), REFUSED),
+    (urllib.error.URLError(ConnectionRefusedError(10061, "No connection could be made")), REFUSED),
+    (TimeoutError("timed out"), TIMEOUT),
+    (urllib.error.URLError(TimeoutError("timed out")), TIMEOUT),
+    (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")),
+     m.no_answer_reason("not_found", "127.0.0.1")),
+    (urllib.error.URLError(OSError("something else")), m.no_answer_reason("other", "something else")),
+    (ValueError("unknown url type"), m.no_answer_reason("other", "unknown url type")),
+]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"), NO_ANSWERS, ids=[f"{type(e).__name__}-{i}" for i, (e, _) in enumerate(NO_ANSWERS)]
+)
+def test_no_answer_fails_prints_the_start_commands_and_skips_the_key_check(
+    tmp_path: Path, error: Exception, reason: str
+) -> None:
     checks, lines, code, server = run(tmp_path, server=FakeServer({"/health": error}))
     assert code == 1
-    assert checks[m.REACHABLE] == (m.FAIL, m.unreachable_detail(LOCAL, str(error)))
-    start = lines.index(m.doctor_line(m.FAIL, m.REACHABLE, m.unreachable_detail(LOCAL, str(error))))
+    assert checks[m.REACHABLE] == (m.FAIL, m.unreachable_detail(LOCAL, reason))
+    start = lines.index(m.doctor_line(m.FAIL, m.REACHABLE, m.unreachable_detail(LOCAL, reason)))
     assert lines[start + 1:start + 1 + len(m.start_commands())] == [m.doctor_more(line) for line in m.start_commands()]
     assert checks[m.KEY_ACCEPTED] == (m.WARN, m.key_skipped_unreachable_detail())
     assert len(server.requests) == 1, "the key isn't sent to a server that didn't answer"
@@ -191,15 +227,31 @@ def test_a_key_only_in_dotenv_warns_with_the_sdk_hint_and_is_still_checked(tmp_p
     [
         ({}, None),
         ({}, "REINCARN8_API_KEY=\n"),
-        ({"REINCARN8_API_KEY": " "}, None),
-        # An empty key in the environment wins over ./.env, as it does for pull.
-        ({"REINCARN8_API_KEY": ""}, f"REINCARN8_API_KEY={KEY}\n"),
     ],
 )
 def test_no_key_fails_and_skips_the_key_check(tmp_path: Path, env: dict[str, str], dotenv: str | None) -> None:
     checks, _, code, server = run(tmp_path, env, dotenv)
     assert code == 1
     assert checks[m.API_KEY] == (m.FAIL, m.key_missing_detail())
+    assert checks[m.KEY_ACCEPTED] == (m.WARN, m.key_skipped_missing_detail())
+    assert len(server.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "dotenv", "hides"),
+    [
+        ("", None, False),
+        (" ", "REINCARN8_API_KEY=\n", False),
+        # An empty key in the environment wins over ./.env, as it does for pull: say so.
+        ("", f"REINCARN8_API_KEY={KEY}\n", True),
+    ],
+)
+def test_an_empty_key_in_the_environment_says_so_and_whether_it_hides_dotenvs(
+    tmp_path: Path, value: str, dotenv: str | None, hides: bool
+) -> None:
+    checks, _, code, server = run(tmp_path, {"REINCARN8_API_KEY": value}, dotenv)
+    assert code == 1
+    assert checks[m.API_KEY] == (m.FAIL, m.key_empty_detail(hides))
     assert checks[m.KEY_ACCEPTED] == (m.WARN, m.key_skipped_missing_detail())
     assert len(server.requests) == 1
 
@@ -214,7 +266,8 @@ def test_no_key_fails_and_skips_the_key_check(tmp_path: Path, env: dict[str, str
          m.key_refused_detail(401, "Missing, malformed, unknown or revoked API key")),
         ((403, ""), m.key_refused_detail(403, None)),
         ((500, '{"error":{"message":"Internal error"}}'), m.key_check_status_detail(500, "Internal error")),
-        (TimeoutError("timed out"), m.key_check_unreachable_detail("timed out")),
+        (TimeoutError("timed out"), m.key_check_unreachable_detail(m.no_answer_reason("timeout"))),
+        (ConnectionRefusedError(), m.key_check_unreachable_detail(m.no_answer_reason("refused"))),
     ],
 )
 def test_a_refused_key_or_a_failed_check_fails_with_the_servers_message(
@@ -268,7 +321,7 @@ def test_plain_http_elsewhere_warns_and_withholds_the_key_unless_allowed(tmp_pat
         ("none", (m.OK, m.record_none_detail())),
         ("missing", (m.WARN, m.record_records_detail("missing"))),
         (" ALL ", (m.WARN, m.record_records_detail("all"))),
-        ("sometimes", (m.FAIL, m.record_invalid_detail("sometimes"))),
+        (" Bogus ", (m.FAIL, m.record_invalid_detail("Bogus"))),
     ],
 )
 def test_the_record_mode(tmp_path: Path, value: str | None, expected: tuple[str, str]) -> None:
@@ -296,10 +349,11 @@ def slices(text: str, size: int = 4) -> set[str]:
         (None, None, None),
         ({}, f"REINCARN8_API_KEY={KEY}\n", None),
         ({"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": "http://10.0.0.5:4000"}, None, None),
-        (None, None, FakeServer({"/health": ConnectionRefusedError(f"refused, key {KEY}")})),
+        (None, None, FakeServer({"/health": OSError(f"refused, key {KEY}")})),
+        (None, None, FakeServer({"/health": urllib.error.URLError(OSError(f"odd failure with {KEY}"))})),
         # A server that echoes the key in its message: the line still doesn't show it.
         (None, None, FakeServer({m.KEY_CHECK_PATH: (401, json.dumps({"error": {"message": f"bad key {KEY}"}}))})),
-        (None, None, FakeServer({m.KEY_CHECK_PATH: TimeoutError(f"timed out sending {KEY}")})),
+        (None, None, FakeServer({m.KEY_CHECK_PATH: OSError(f"failed sending {KEY}")})),
     ],
 )
 def test_no_part_of_the_key_is_ever_printed(tmp_path: Path, env: Any, dotenv: Any, server: Any) -> None:
@@ -310,7 +364,7 @@ def test_no_part_of_the_key_is_ever_printed(tmp_path: Path, env: Any, dotenv: An
 
 
 def test_the_output_is_ascii(tmp_path: Path) -> None:
-    _, lines, _, _ = run(tmp_path, server=FakeServer({"/health": ConnectionRefusedError("refusé – 无")}))
+    _, lines, _, _ = run(tmp_path, server=FakeServer({"/health": OSError("refus\u00e9 \u2013 \u65e0")}))
     assert all(line.isascii() for line in lines)
 
 
@@ -338,7 +392,7 @@ def test_main_runs_doctor_and_exits_with_its_code(tmp_path: Path, monkeypatch: p
 def test_doctor_with_another_argument_is_a_usage_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     code, out, err = call(["doctor", "--allow-insecure", "--verbose"], {}, FakeServer(), tmp_path, monkeypatch)
     assert (code, out) == (2, "")
-    assert err == "reincarn8: doctor takes no arguments but --allow-insecure, not '--verbose'\n"
+    assert err == 'reincarn8: doctor takes no arguments but --allow-insecure, not "--verbose"\n'
 
 
 def test_the_help_lists_doctor_and_doctor_help_prints_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

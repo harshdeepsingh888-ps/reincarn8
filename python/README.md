@@ -828,7 +828,7 @@ bash:
   ```text
   $ python -m reincarn8 doctor
   ok    server URL: http://127.0.0.1:4000 (from the default)
-  FAIL  reachable: no answer from http://127.0.0.1:4000/health: [WinError 10061] No connection could be made because the target machine actively refused it
+  FAIL  reachable: http://127.0.0.1:4000/health: connection refused
         Start it from the root of a clone of the repository, as the README's quickstart does:
           docker compose up -d --wait
           npm start
@@ -842,7 +842,9 @@ bash:
   1 check failed.
   ```
 
-  The reason after `/health:` is the operating system's (this is Windows), and the versions are yours.
+  A refused connection, a timeout and an unknown host read the same on every system; the versions are yours. A
+  `user:password@` in `REINCARN8_BASE_URL` fails the first check, since neither the CLI nor the SDKs can use one,
+  and an empty `REINCARN8_API_KEY` in the environment fails the key check, as it hides any key in `./.env`.
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
