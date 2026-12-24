@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test } from "vitest";
 
-import type { TraceOutline, TracePage } from "../api/types";
+import type { SpanOutlineNode, TraceOutline, TracePage } from "../api/types";
 import { resetLanguage } from "../components/LanguageTabs";
 import { docUrl } from "../lib/repo";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
@@ -267,6 +267,43 @@ describe("Replay from here", () => {
     expect(await within(dialog).findByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
   });
 
+  test("from the root or the first call nothing is served, and the dialog says so with no zeros", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([exampleOutline()]), storage: connectedStorage() });
+    const tree = await screen.findByRole("tree");
+
+    for (const [index, spanId] of ["a000000000000001", "a000000000000002"].entries()) {
+      await user.click(within(tree).getAllByRole("treeitem")[index] as HTMLElement);
+      await user.click(screen.getByRole("button", { name: "Replay from here" }));
+      expect(within(screen.getByRole("dialog")).getByText(/r8\.replay\(/).textContent).toContain(`fromSpanId: "${spanId}"`);
+      expect(screen.getByTestId("replay-served").textContent).toBe(
+        "Nothing before this span can be served, so the whole run is live.",
+      );
+      await user.keyboard("{Escape}");
+    }
+  });
+
+  test("a model call without a cost leaves the cost out; steps that spent nothing show no zeros", async () => {
+    const user = userEvent.setup();
+    const servedLine = async (first: Partial<SpanOutlineNode>) => {
+      const outline = exampleOutline();
+      Object.assign(outline.spans[0]?.children[0] ?? {}, first);
+      const { unmount } = renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+        fetchImpl: server([outline]),
+        storage: connectedStorage(),
+      });
+      await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+      const line = screen.getByTestId("replay-served").textContent;
+      unmount();
+      return line;
+    };
+
+    expect(await servedLine({ costUsd: null })).toBe("1 step (200 tokens) will be served from the recording.");
+    expect(await servedLine({ kind: "tool", costUsd: null, inputTokens: null, outputTokens: null })).toBe(
+      "1 step will be served from the recording.",
+    );
+  });
+
   test("a served cost the server estimated shows ≈, with the price date on hover", async () => {
     const outline = exampleOutline();
     const chat = outline.spans[0]?.children.find((span) => span.spanId === "a000000000000002");
@@ -303,8 +340,8 @@ describe("Replay from here", () => {
 
     await user.click(await screen.findByRole("button", { name: "Replay from here" }));
     expect(screen.getByTestId("replay-served")).toHaveTextContent(
-      // The two get_weather calls recorded no cost: the total is unknown.
-      "3 steps (200 tokens) will be served from the recording.",
+      // The two get_weather calls are tools, which add nothing to the cost.
+      "3 steps (200 tokens, $0.000039) will be served from the recording.",
     );
     await user.click(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -332,7 +369,7 @@ describe("Replay from here", () => {
     expect(note).not.toHaveTextContent("It is the first of");
     // The summary and the code stay: the user may run it all the same.
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
-      "3 steps (200 tokens) would be served from the recording.",
+      "3 steps (200 tokens, $0.000039) would be served from the recording.",
     );
     await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript replay code" }));
     expect(await navigator.clipboard.readText()).toContain('fromSpanId: "a000000000000005"');
@@ -343,7 +380,9 @@ describe("Replay from here", () => {
     expect(dialog).toHaveFocus();
     expect(router.state.location.search).toBe("?span=a000000000000004");
     expect(within(dialog).queryByRole("note")).toBeNull();
-    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent("2 steps (200 tokens) will be served from the recording.");
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
+      "2 steps (200 tokens, $0.000039) will be served from the recording.",
+    );
     expect(within(dialog).getByText(/r8\.replay\(/).textContent).toContain('fromSpanId: "a000000000000004"');
 
     // Its span is selected behind it, and closing gives focus to that span's button.

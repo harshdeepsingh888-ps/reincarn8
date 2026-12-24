@@ -35,8 +35,13 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
 export function TraceDetailPage() {
   const { traceId = "" } = useParams();
   const outline = useTraceOutline(traceId);
+  // Asked for together with the outline, not after it, so that the list of
+  // replays above the tree moves it as little as can be. A server's trace
+  // does not wait for the list. The demo's does: its runs are at hand, and
+  // its guide comes with the list, so the page shows whole.
+  const replays = useReplays(traceId);
 
-  if (outline.isPending) {
+  if (outline.isPending || (!HAS_SERVER && replays.isPending)) {
     return (
       <p role="status" className="py-12 text-center text-sm text-gray-500">
         Loading trace…

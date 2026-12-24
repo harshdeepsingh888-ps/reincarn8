@@ -176,6 +176,46 @@ describe("the trace detail page", () => {
     const panel = screen.getByRole("region", { name: "Selected span" });
     expect(within(panel).getByText("Error")).toBeInTheDocument();
     expect(within(panel).getByText("↻ recovered")).toHaveAttribute("title", "Failed, then the run continued");
+    // In words too: a phone has no hover.
+    expect(within(panel).getByText("Recovered: failed, then the run continued.")).toBeVisible();
+  });
+
+  test("a replay's served steps are marked in the tree and the panel; its live ones are not", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const modes: Record<string, string> = { a000000000000002: "cached", a000000000000003: "live", a000000000000004: "blocked" };
+    for (const span of outline.spans[0]?.children ?? []) {
+      span.replayMode = modes[span.spanId] ?? null;
+    }
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
+
+    const tree = await screen.findByRole("tree", { name: "Spans" });
+    expect(within(tree).getAllByText("served")).toHaveLength(1);
+    const served = treeRow(/^openai.chat.completions.create, llm, served from recording, /);
+    expect(within(served).getByText("served")).toHaveAttribute("title", "served from recording");
+
+    const panel = screen.getByRole("region", { name: "Selected span" });
+    const note = "Served from the recording: this step did not run.";
+    await user.click(served);
+    expect(within(panel).getByText("served")).toBeInTheDocument();
+    expect(within(panel).getByText(note)).toBeVisible();
+    await user.click(treeRow(/^get_weather, tool, failed/));
+    expect(within(panel).getByRole("heading", { name: /get_weather/ })).toBeInTheDocument();
+    expect(within(panel).queryByText("served")).toBeNull();
+    expect(within(panel).queryByText(note)).toBeNull();
+  });
+
+  test("a trace shows without waiting for its replays", async () => {
+    const inner = traceServer(exampleOutline());
+    const fetchImpl = Object.assign(
+      (input: string, init: RequestInit) =>
+        new URL(input).searchParams.has("replayOf") ? new Promise<Response>(() => {}) : inner(input, init),
+      { calls: inner.calls },
+    );
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl, storage: connectedStorage() });
+
+    expect(await screen.findByRole("tree", { name: "Spans" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Replays|▸ Replays/ })).toBeNull();
   });
 
   test("the first failed span is the earliest by start time, then sequence", async () => {
@@ -204,6 +244,7 @@ describe("the trace detail page", () => {
     const panel = screen.getByRole("region", { name: "Selected span" });
     expect(within(panel).getByText("Error")).toBeInTheDocument();
     expect(within(panel).queryByText("↻ recovered")).toBeNull();
+    expect(within(panel).queryByText(/^Recovered:/)).toBeNull();
   });
 
   test("a failed run from a server before the failure point keeps the red Jump to first error", async () => {

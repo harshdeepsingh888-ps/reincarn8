@@ -4,11 +4,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 
 import { unpricedReason } from "../lib/costNotes";
 import { formatDuration } from "../lib/format";
 import { indentPx } from "../lib/indent";
+import { isServed } from "../lib/replay";
 import type { SpanRow, TreeRow } from "../lib/tree";
 import { axisTicks, barLayout, isOutsideParent, labelsToShow, type TimeWindow } from "../lib/waterfall";
 import { DepthMarker } from "./DepthMarker";
 import { KindIcon, kindStyle } from "./KindIcon";
 import { RecoveredBadge } from "./RecoveredBadge";
+import { ServedBadge } from "./ServedBadge";
 
 export const ROW_HEIGHT = 28;
 
@@ -297,6 +299,7 @@ function SpanTreeRow({
   const bar = barLayout(span, timeline);
   const outside = isOutsideParent(span, row.parent);
   const unpriced = isUnpriced ? unpricedReason(span) : null;
+  const served = isServed(span);
 
   const background = selected
     ? "bg-indigo-100 dark:bg-indigo-950"
@@ -316,8 +319,8 @@ function SpanTreeRow({
       aria-setsize={row.siblings}
       aria-posinset={row.position}
       aria-label={`${span.name}, ${span.kind}${failed ? ", failed" : ""}${recovered ? ", failed, recovered" : ""}${
-        unpriced === null ? "" : `, unpriced: ${unpriced}`
-      }, ${formatDuration(span.durationMs)}`}
+        served ? ", served from recording" : ""
+      }${unpriced === null ? "" : `, unpriced: ${unpriced}`}, ${formatDuration(span.durationMs)}`}
       data-span-id={span.spanId}
       onClick={onClick}
       style={style}
@@ -360,8 +363,9 @@ function SpanTreeRow({
             ✕
           </span>
         )}
-        {/* The row's accessible name already says "recovered". */}
+        {/* The row's accessible name already says "recovered" and "served". */}
         {recovered && <RecoveredBadge hidden />}
+        {served && <ServedBadge hidden />}
         {outside && (
           <span
             aria-hidden="true"

@@ -118,6 +118,33 @@ describe("the guide on the run that was replayed", () => {
     await waitFor(() => expect(router.state.location.pathname + router.state.location.search).toBe(DIFF));
   });
 
+  test("comes with the page, however late the replays are, so the tree under it does not move", async () => {
+    const inner = demo();
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const fetchImpl = Object.assign(
+      async (input: string, init: RequestInit) => {
+        if (new URL(input).searchParams.has("replayOf")) {
+          await asked;
+        }
+        return inner(input, init);
+      },
+      { calls: inner.calls },
+    );
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl, storage: connectedStorage() });
+
+    await waitFor(() => expect(inner.calls.some(({ url }) => url.pathname === `/v1/traces/${TRACE_ID}`)).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole("tree", { name: "Spans" })).toBeNull();
+    answer();
+    await screen.findByRole("tree", { name: "Spans" });
+    // At once with the tree: not awaited.
+    expect(screen.getByRole("region", { name: "Guide" })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Replays of this trace" })).toBeInTheDocument();
+  });
+
   test("the second step works first, with nothing selected", async () => {
     const user = userEvent.setup();
     const { router } = open(`/traces/${TRACE_ID}`);
