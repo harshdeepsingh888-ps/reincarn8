@@ -27,6 +27,7 @@ from ._attributes import (
     DROPPED_ATTRIBUTES_ATTRIBUTE,
     MAX_SPAN_ATTRIBUTES,
     OUTPUT_SOURCE_ATTRIBUTE,
+    STREAM_INCOMPLETE_ATTRIBUTE,
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._dotenv import dotenv_has_api_key
@@ -349,6 +350,8 @@ class RecordingSpan:
         self.usage: dict[str, Any] = {}
         self.ended = False
         self.output_set_by_user = False
+        #: "iterator" or "async_iterable" for a function that returned a generator: its values are not recorded.
+        self.output_source: str | None = None
         self.context = SpanContext(trace, self)
         self.handle = SpanHandle(self)
 
@@ -482,7 +485,9 @@ class RecordingSpan:
                 truncated.append(key)
         if dropped > 0:
             attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped
-        if config.capture_content and self.output_set_by_user:
+        if self.output_source is not None:
+            attributes[OUTPUT_SOURCE_ATTRIBUTE] = self.output_source
+        elif config.capture_content and self.output_set_by_user:
             attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output"
         if truncated:
             attributes[TRUNCATED_FIELDS_ATTRIBUTE] = truncated
@@ -639,6 +644,15 @@ class Tracer:
         if inspect.iscoroutine(result):
             # A coroutine runs when awaited: run it inside the span, which ends when it does.
             return self._run_coroutine(span, result)
+        return self._finish(span, result)
+
+    def _finish(self, span: RecordingSpan, result: Any) -> Any:
+        """Ends the span with what the function returned. A generator or an async generator has not run yet: it
+        is returned wrapped, and the span ends when it does."""
+        if inspect.isgenerator(result):
+            return self._run_generator(span, result)
+        if inspect.isasyncgen(result):
+            return self._run_async_generator(span, result)
         span.end(True, result)
         return result
 
@@ -651,8 +665,80 @@ class Tracer:
             raise
         finally:
             self.deactivate(token)
-        span.end(True, result)
-        return result
+        return self._finish(span, result)
+
+    def _abandon(self, span: RecordingSpan) -> None:
+        span.set_sdk_attribute(STREAM_INCOMPLETE_ATTRIBUTE, True)
+        span.end(True, UNDEFINED)
+
+    def _run_generator(self, span: RecordingSpan, generator: Any) -> Any:
+        """A generator the function returned, run in the span step by step: spans its body opens nest in it, and
+        the span ends when it returns, raises, or is closed before its end (marked reincarn8.stream.incomplete).
+        Its values are not recorded; the span says so, and a replay cannot serve it. send() and throw() reach the
+        generator as they would unwrapped."""
+        span.output_source = "iterator"
+        throw: BaseException | None = None
+        sent: Any = None
+        while True:
+            token = self.activate(span)
+            try:
+                item = generator.throw(throw) if throw is not None else generator.send(sent)
+            except StopIteration as stop:
+                span.end(True, UNDEFINED)
+                return stop.value
+            except BaseException as error:
+                span.end(False, error=error)
+                raise
+            finally:
+                self.deactivate(token)
+            throw = None
+            try:
+                sent = yield item
+            except GeneratorExit:
+                # close(), or a break that let the generator go: the consumer stopped reading.
+                self._abandon(span)
+                token = self.activate(span)
+                try:
+                    generator.close()
+                finally:
+                    self.deactivate(token)
+                raise
+            except BaseException as thrown:
+                throw = thrown
+
+    async def _run_async_generator(self, span: RecordingSpan, generator: Any) -> Any:
+        """_run_generator for an async generator. A CancelledError at the yield (the event loop's finalizer
+        closing a generator left after a break, which asyncio.run cancels) is the consumer stopping too."""
+        import asyncio
+
+        span.output_source = "async_iterable"
+        throw: BaseException | None = None
+        sent: Any = None
+        while True:
+            token = self.activate(span)
+            try:
+                item = await (generator.athrow(throw) if throw is not None else generator.asend(sent))
+            except StopAsyncIteration:
+                span.end(True, UNDEFINED)
+                return
+            except BaseException as error:
+                span.end(False, error=error)
+                raise
+            finally:
+                self.deactivate(token)
+            throw = None
+            try:
+                sent = yield item
+            except (GeneratorExit, asyncio.CancelledError):
+                self._abandon(span)
+                token = self.activate(span)
+                try:
+                    await generator.aclose()
+                finally:
+                    self.deactivate(token)
+                raise
+            except BaseException as thrown:
+                throw = thrown
 
     async def run_async(
         self, request: StartSpanRequest, fn: Callable[..., Any], *args: Any, **kwargs: Any
@@ -671,8 +757,7 @@ class Tracer:
             raise
         finally:
             self.deactivate(token)
-        span.end(True, result)
-        return result
+        return self._finish(span, result)
 
 
     # -- replay and record --

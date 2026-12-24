@@ -45,6 +45,12 @@ from ._replay_messages import (
 from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
+#: A call that returned a generator (Python) or an iterable (TypeScript) whose values were not recorded, by
+#: reincarn8.output.source: a replay cannot give its caller what it read.
+_ITERATOR_REASONS = {
+    "iterator": "it returned a generator, whose values were not recorded",
+    "async_iterable": "it returned an async generator, whose values were not recorded",
+}
 #: What a Gemini call's caller received beside its output (llm/_genai.py): a cut one cannot be served.
 _RECEIVED_ATTRIBUTES = (GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE)
 MAX_LISTED_SPANS = 20
@@ -480,8 +486,11 @@ class ReplaySession:
     def _unservable_reason(self, node: SourceNode) -> str | None:
         span = node.span
         attributes = span.get("attributes") or {}
-        if attributes.get(OUTPUT_SOURCE_ATTRIBUTE) == "set_output":
+        source = attributes.get(OUTPUT_SOURCE_ATTRIBUTE)
+        if source == "set_output":
             return "its output was set with span.set_output(), so what the caller received was not recorded"
+        if source in _ITERATOR_REASONS:
+            return _ITERATOR_REASONS[source]
         cuts = attributes.get(TRUNCATED_FIELDS_ATTRIBUTE)
         if isinstance(cuts, list) and any(key in cuts for key in _RECEIVED_ATTRIBUTES):
             # What a Gemini call's caller received beside its output, a call that then failed included.
