@@ -537,6 +537,20 @@ your code.
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
     was not recorded (`reincarn8.output.source` is `set_output`);
+  - its return value is not something the caller had yet to read
+    (TypeScript). A generator, a stream or another iterable gives its values
+    only as the caller loops over it, after the call. When its JSON has no
+    value in it, only empty objects or lists, the span has no output, and
+    `reincarn8.output.source` is `async_iterable` or `iterator`. To replay
+    such a call, return the values as an array. An iterable that holds its
+    data, such as a client's page of results with its `data`, is recorded
+    and served as its JSON, and so are an array, a `Map` and a `Set`. So is
+    a stream object with data of its own, such as Node's `Readable` or
+    Anthropic's `MessageStream`: a replay serves that data, which cannot be
+    looped over;
+  - it is not a Vercel AI SDK tool whose streamed result was cut short, as
+    when the run was aborted (`reincarn8.stream.incomplete`): the run never
+    got that tool's result;
   - its output was not cut by `maxPayloadBytes`, nor, for a Gemini call,
     the response or chunks kept beside it;
   - content was captured (`captureContent` was not off).
@@ -616,7 +630,9 @@ return value, read back with `JSON.parse`.
   - a cycle as the string `"[Circular]"`;
   - NUL characters and unpaired surrogates as U+FFFD, since PostgreSQL
     cannot store them.
-- **Dropped:** `undefined` properties, functions and symbols.
+- **Dropped:** `undefined` properties, functions and symbols. That includes
+  an iterator: a served page of results has its `data`, but cannot be
+  looped over to get the next pages.
 
 So code after a served call should treat its result as data. A served
 function that returned a Date or a class instance gives the program a string

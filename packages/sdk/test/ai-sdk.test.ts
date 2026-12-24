@@ -13,9 +13,9 @@ import {
 import { generateText, jsonSchema, stepCountIs, streamText, tool, wrapLanguageModel, type ToolSet } from "ai";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 
-import { REPLAY_MODE_ATTRIBUTE } from "../src/attributes";
+import { OUTPUT_SOURCE_ATTRIBUTE, REPLAY_MODE_ATTRIBUTE } from "../src/attributes";
 import { AI_SDK_ERROR_RETRYABLE_ATTRIBUTE } from "../src/ai-sdk";
-import { reincarn8Middleware, traceTools } from "../src/index";
+import { reincarn8Middleware, ReplaySetupError, traceTools } from "../src/index";
 import type { Cassette, CassetteSpan } from "../src/replay/types";
 import type { Reincarn8, ExportedSpan } from "../src/types";
 import { toCassette } from "./helpers/cassette";
@@ -1051,6 +1051,17 @@ describe("a tool that streams its result: execute returns an async iterable", ()
     return { result, replayed, ran, spans: await replayer.sent() };
   }
 
+  /** The replay is refused before it runs anything, for the one span and with the reason. */
+  async function refused(replay: Promise<unknown>, spanId: string, reason: string) {
+    await assert.rejects(replay, (error) => {
+      assert.ok(error instanceof ReplaySetupError, String(error));
+      assert.equal(error.code, "not_replayable");
+      assert.deepEqual(error.spanIds, [spanId]);
+      assert.ok(error.message.endsWith(`: ${reason}`), error.message);
+      return true;
+    });
+  }
+
   for (const mode of MODES) {
     for (const steps of [1, 2]) {
       const which = `${mode}, ${steps === 1 ? "the tool's result ends the run" : "the model is called again"}`;
@@ -1187,11 +1198,24 @@ describe("a tool that streams its result: execute returns an async iterable", ()
         await finished;
         await pause();
       });
-      const weather = only(await recorder.sent(), "weather");
+      const spans = await recorder.sent();
+      const weather = only(spans, "weather");
       assert.equal(weather.status, "ok");
       // Aborted, the value after the abort is the last one the AI SDK read.
       assert.deepEqual(weather.output, { status: aborted ? "halfway" : "ok" });
       assert.equal(weather.attributes?.["reincarn8.stream.incomplete"], aborted ? true : undefined);
+
+      // The live run never had "halfway" as the tool's result, so a replay does not give it one.
+      const replay = createTestTrace().at.replay({ cassette: toCassette(spans) }, () => "ran");
+      if (aborted) {
+        await refused(
+          replay,
+          weather.spanId,
+          "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded",
+        );
+      } else {
+        assert.deepEqual((await replay).outcome, { ok: true, value: "ran" });
+      }
     });
   }
 
@@ -1234,6 +1258,21 @@ describe("a tool that streams its result: execute returns an async iterable", ()
     }
   });
 
+  test("a frozen generator cannot be followed: the AI SDK gets its result, the span none, and a replay is refused", async () => {
+    // With data of its own: what the AI SDK takes as the result is still the last value.
+    const execute: Execute = (input) => Object.freeze(Object.assign(loadThenAnswer(input), { city: input.city }));
+    const { live, weather, cassette } = await recordRun("generateText", execute);
+    assert.deepEqual(live.value.results, [{ type: "tool-result", output: { status: "ok", text: "Oslo: 12C" } }]);
+    assert.equal(weather.status, "ok");
+    assert.equal("output" in weather, false);
+    assert.equal(weather.attributes?.[OUTPUT_SOURCE_ATTRIBUTE], "async_iterable");
+    await refused(
+      createTestTrace().at.replay({ cassette }, () => "ran"),
+      weather.spanId,
+      "it returned an async iterable, whose values were not recorded",
+    );
+  });
+
   const notStreamed: Array<[what: string, execute: Execute]> = [
     [
       "a plain generator",
@@ -1250,6 +1289,7 @@ describe("a tool that streams its result: execute returns an async iterable", ()
       // What the model was told is what the span says.
       assert.match(JSON.stringify(live.prompts[1]), /"output":\{"type":"json","value":\{\}\}/);
       assert.deepEqual(weather.output, {});
+      assert.equal(weather.attributes?.[OUTPUT_SOURCE_ATTRIBUTE], undefined);
       const { result, ran } = await replayRun(cassette, "generateText", execute);
       assert.deepEqual(result.divergences, []);
       assert.equal(ran, 0);

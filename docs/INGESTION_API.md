@@ -269,7 +269,7 @@ send them with the meaning given here.
 
 | Key | On | Value |
 | --- | --- | --- |
-| `reincarn8.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
+| `reincarn8.output.source` | Any span | Set when the span's output is not the function's return value, so replay cannot serve the span. `"set_output"`: it was chosen with `span.setOutput()`. `"async_iterable"` or `"iterator"` (TypeScript SDK): the function returned something to iterate, such as a generator, whose values were not recorded, and the span has no output |
 | `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes`. Also `"reincarn8.genai.response"` and `"reincarn8.genai.chunks"`, the attributes of those names |
 | `reincarn8.dropped_attributes` | Any span | How many of the span's own attributes the SDK left out, past the first 224 it exports |
 | `reincarn8.stream.incomplete` | LLM spans, and the Vercel AI SDK's tool spans | `true` when the program stopped reading a streamed response, or a tool's streamed result, before its end |
