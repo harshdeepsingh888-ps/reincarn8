@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test, { describe, mock } from "node:test";
 
-import type { Chat, FunctionCall, GenerateContentConfig, GenerateContentResponse } from "@google/genai";
+import type {
+  Chat,
+  Content,
+  ContentListUnion,
+  FunctionCall,
+  GenerateContentConfig,
+  GenerateContentParameters,
+  GenerateContentResponse,
+} from "@google/genai";
 
 import { isReplayedError, ReplayBlockedError } from "../src/index";
 import { ServedGenerateContentResponse } from "../src/llm/genai";
@@ -279,6 +287,86 @@ describe("wrapGenAI with the real client", { skip: genAISkipReason() }, () => {
     assert.deepEqual([span.inputTokens, span.outputTokens], [20, 4]);
     assert.equal(span.attributes?.["reincarn8.genai.afc"], true);
     assert.equal(span.attributes?.["reincarn8.genai.usage_scope"], "last_round_trip");
+  });
+
+  for (const streamed of [false, true]) {
+    test(`one contents array for two calls, the first with a tool the client runs${streamed ? ", streamed" : ""}`, async () => {
+      const tool = automaticTool(declaration, { result: "Sunny" });
+      const replies = [callsTool, answers("It is sunny."), answers("You're welcome.")];
+      const { api, recorded, replayed } = await recordAndReplay(
+        streamed ? replies.map((chunk) => [chunk]) : replies,
+        async (client) => {
+          const contents: Content[] = [{ role: "user", parts: [{ text: "Weather?" }] }];
+          const ask = async (config: GenerateContentConfig) => {
+            const request = { model: MODEL, contents, config };
+            const responses = streamed
+              ? await collect(await client.models.generateContentStream(request))
+              : [await client.models.generateContent(request)];
+            contents.push(responses.at(-1)!.candidates![0]!.content!);
+          };
+          await ask({ tools: [tool] });
+          contents.push({ role: "user", parts: [{ text: "Thanks" }] });
+          await ask({});
+          return contents;
+        },
+      );
+      // The client leaves the array alone, so the tool's turns are not in it.
+      assert.deepEqual(api.requests[2]!.contents, [
+        { role: "user", parts: [{ text: "Weather?" }] },
+        { role: "model", parts: [{ text: "It is sunny." }] },
+        { role: "user", parts: [{ text: "Thanks" }] },
+      ]);
+      assert.deepEqual(replayed.value, recorded.live);
+      assert.equal(tool.runs, 1);
+    });
+  }
+
+  const forms: Array<[string, () => ContentListUnion]> = [
+    ["a string", () => "Weather?"],
+    ["parts", () => ["Weather", { text: "in Paris?" }]],
+    ["one part", () => ({ text: "Weather?" })],
+    ["one content", () => ({ role: "user", parts: [{ text: "Weather?" }] })],
+    ["a list of contents", () => [{ role: "user", parts: [{ text: "Weather?" }] }]],
+  ];
+  for (const [form, contentsOf] of forms) {
+    test(`one request object for two streamed calls, contents given as ${form}: the client adds the tools' turns to it`, async () => {
+      const tool = automaticTool(declaration, { result: "Sunny" });
+      const { api, recorded, replayed } = await recordAndReplay(
+        // Two rounds of tools, the first of them after some text in a chunk of its own.
+        [[reply([{ text: "Let me see." }]), callsTool], [callsTool], [answers("It is sunny.")], [answers("Still sunny.")]],
+        async (client) => {
+          const given = contentsOf();
+          const request: GenerateContentParameters = { model: MODEL, contents: given, config: { tools: [tool] } };
+          const seen: unknown[] = [];
+          for (let call = 0; call < 2; call += 1) {
+            for await (const chunk of await client.models.generateContentStream(request)) {
+              seen.push(readable(chunk), structuredClone(request.contents));
+            }
+          }
+          assert.deepEqual(given, contentsOf(), "what the caller passed is left as it was");
+          return seen;
+        },
+      );
+      assert.equal(tool.runs, 2);
+      // The question, then the text, the call and its result, then the second call and its result.
+      assert.equal((api.requests[3]!.contents as unknown[]).length, 6);
+      assert.deepEqual(replayed.value, recorded.live, "the request at each chunk, and the chunks");
+    });
+  }
+
+  test("a stream left at the tools' results adds nothing to the request", async () => {
+    const tool = automaticTool(declaration, { result: "Sunny" });
+    const { recorded, replayed } = await recordAndReplay([[callsTool]], async (client) => {
+      const request: GenerateContentParameters = { model: MODEL, contents: "Weather?", config: { tools: [tool] } };
+      for await (const chunk of await client.models.generateContentStream(request)) {
+        if (chunk.candidates![0]!.content!.role === "user") {
+          break;
+        }
+      }
+      return request.contents;
+    });
+    assert.equal(recorded.live, "Weather?");
+    assert.equal(replayed.value, recorded.live);
   });
 
   /** A tool the client runs itself, whose work is a traced function. */

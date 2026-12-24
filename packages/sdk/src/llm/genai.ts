@@ -137,6 +137,35 @@ function moveSchema(params: Fields | undefined): void {
   }
 }
 
+function isContent(value: unknown): boolean {
+  return isRecord(value) && Array.isArray(value.parts);
+}
+
+/** A request's contents as the list the client makes of them: a string or parts are one user message. */
+function contentList(contents: unknown): unknown[] {
+  const items: unknown[] = Array.isArray(contents) ? contents : [contents];
+  if (items.length > 0 && isContent(items[0])) {
+    return [...items];
+  }
+  return [{ role: "user", parts: items.map((item) => (typeof item === "string" ? { text: item } : item)) }];
+}
+
+/**
+ * Gives the caller's own request the turns a streamed call has made with
+ * the tools the client runs, as the client does: it sets `contents` to a
+ * new list, and leaves the caller's array as it was. Code that sends the
+ * same request object again sends the same turns in a replay.
+ */
+function addToolTurns(params: Fields | undefined, turns: readonly unknown[]): void {
+  try {
+    if (params !== undefined) {
+      params.contents = [...contentList(params.contents), ...turns];
+    }
+  } catch {
+    // A frozen request: nothing to add them to.
+  }
+}
+
 /**
  * The config as recorded: without what is not request data (the abort
  * signal, and the HTTP options, whose headers may hold a key), and with a
@@ -373,11 +402,16 @@ class MergedResponse {
   }
 }
 
-/** With automatic function calling, the chunk the client itself adds between two requests: the tools' results. */
-function isToolResultChunk(chunk: JsonObject): boolean {
-  const first = asArray(chunk.candidates)[0];
+/** The first candidate's content, which is what the client builds the next request from. */
+function firstContent(chunk: unknown): Fields | undefined {
+  const first = isRecord(chunk) ? asArray(chunk.candidates)[0] : undefined;
   const content = isRecord(first) ? first.content : undefined;
-  return isRecord(content) && content.role === "user";
+  return isRecord(content) ? content : undefined;
+}
+
+/** With automatic function calling, what the client itself puts in the stream between two requests: the tools' results. */
+function isToolResult(content: Fields | undefined): boolean {
+  return content?.role === "user";
 }
 
 function createAccumulator(): StreamAccumulator {
@@ -396,7 +430,7 @@ function createAccumulator(): StreamAccumulator {
         return;
       }
       chunks.push(copy as JsonObject);
-      if (isToolResultChunk(copy as JsonObject)) {
+      if (isToolResult(firstContent(copy))) {
         answered = true;
         return;
       }
@@ -566,7 +600,8 @@ function recordedChunks(attributes: JsonObject): Fields[] | undefined {
  * The stream a replayed generateContentStream returns: an async generator,
  * as the client's is. It throws `failure` after the chunks when the
  * recorded stream broke off, and the abort signal's reason once that is
- * aborted.
+ * aborted. The tools' turns go to the request when the client adds them:
+ * once their results' chunk has been read, and not if the caller stops there.
  */
 async function* servedStream(
   chunks: readonly unknown[],
@@ -575,11 +610,20 @@ async function* servedStream(
 ): AsyncGenerator<unknown, void, undefined> {
   const config = params === undefined ? undefined : safeGet(params, "config");
   const signal = isRecord(config) ? safeGet(config, "abortSignal") : undefined;
+  let turns: unknown[] = [];
   for (const chunk of chunks) {
     if (typeof AbortSignal !== "undefined" && signal instanceof AbortSignal && signal.aborted) {
       throw signal.reason;
     }
     yield chunk;
+    const content = firstContent(chunk);
+    if (content !== undefined) {
+      turns.push(content);
+    }
+    if (isToolResult(content)) {
+      addToolTurns(params, turns);
+      turns = [];
+    }
   }
   if (failure !== undefined) {
     throw failure.error;

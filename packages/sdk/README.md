@@ -468,9 +468,10 @@ does not depend on `@google/genai`.
 | `reincarn8.genai.chunks` | For a stream, its chunks, whole and in order. A replay serves exactly these |
 | `reincarn8.genai.afc`, `reincarn8.genai.usage_scope` | See automatic function calling, below |
 
-Both `reincarn8.genai.response` and `reincarn8.genai.chunks` count towards
-[`maxPayloadBytes`](#configuration) together, and a replay refuses to serve a call
-when one was cut. With `captureContent: false` the chunks are not recorded,
+`reincarn8.genai.response` and `reincarn8.genai.chunks` share one
+[`maxPayloadBytes`](#configuration) between them, apart from the output's, so a
+Gemini span can store up to twice that for what came back. A replay refuses
+to serve a call when one of them was cut. With `captureContent: false` the chunks are not recorded,
 and of the response only `usageMetadata`, `modelVersion`, `responseId`,
 `createTime` and each candidate's `index`, `finishReason` and
 `safetyRatings` are: grounding, citations and URL context quote the prompt
@@ -900,7 +901,7 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | `baseUrl` | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
 | `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs. The `disabled` message comes at its first traced call, and never inside `r8.record`, `r8.replay` or `cassetteTest`, where `enabled: false` is the setup to use |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
-| `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024 |
+| `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024. A [`wrapGenAI`](#wrapgenaiclient-options) span has a fourth part, the response and chunks it keeps for a replay, with the same limit |
 | `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
 | `maxQueueBytes` | | `67108864` (64 MiB) | UTF-8 bytes of span JSON waiting to be sent. Beyond this, the oldest queued spans are dropped and counted; the newest span is always kept. Each input, output and attributes may be up to `maxPayloadBytes`, so `maxQueueSize` alone does not bound the memory. At least 1024 |
 | `maxBatchSize` | | `200` | Spans per request, from 1 to 1000 (the server's limit) |

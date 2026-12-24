@@ -709,11 +709,13 @@ the span keeps beside its output:
   response, as one chunk. The other way round, the merged response is
   served.
 - A tool the client would run itself (automatic function calling) does not
-  run when the call is served. In a streamed call the client also adds the
-  tools' turns to the `contents` array you passed it; a replay does not.
-- A JSON Schema given as `config.responseSchema` is moved to
-  `responseJsonSchema` on your config object, as the client does, so code
-  that reuses the object sends the same request.
+  run when the call is served.
+- **Your request object changes as it does live,** so code that sends it
+  again sends the same request. A JSON Schema given as
+  `config.responseSchema` is moved to `responseJsonSchema`. In a streamed
+  call with automatic function calling, `contents` is set to a new list,
+  with the tools' turns added, as you read past their results; the array you
+  passed is left alone. The made-up stream above has no such turns to add.
 - An aborted `config.abortSignal` ends a served stream with its reason.
 - Served responses log none of the client's warnings when the process has
   not seen its own response class (see the
