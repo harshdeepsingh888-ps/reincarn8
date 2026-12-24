@@ -684,6 +684,17 @@ def _check(
     )
 
 
+
+def _default_name(cassette: str | os.PathLike[str]) -> str:
+    """A test's name when it gives none: its cassette's file name without `.cassette.json` or `.json`, as the
+    TypeScript SDK's cassetteTest names it (`weather.cassette.json` gives `weather`)."""
+    file = Path(cassette).name
+    for suffix in (".cassette.json", ".json"):
+        if file.endswith(suffix):
+            return file[: -len(suffix)]
+    return file
+
+
 def cassette_test(
     fn: Callable[[], Any],
     cassette: str | os.PathLike[str],
@@ -705,7 +716,7 @@ def cassette_test(
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
-    label = name or path.stem
+    label = name or _default_name(path)
     if _should_record(path, _effective_mode(record)):
         recorded = reincarn8._tracer.record(fn, "cassette_test")
         _write_cassette(path, recorded)
@@ -757,7 +768,7 @@ async def acassette_test(
     started = time.monotonic()
     reincarn8 = _resolve(reincarn8)
     path = Path(cassette)
-    label = name or path.stem
+    label = name or _default_name(path)
     if _should_record(path, _effective_mode(record)):
         recorded = await reincarn8._tracer.arecord(fn, "acassette_test")
         _write_cassette(path, recorded)

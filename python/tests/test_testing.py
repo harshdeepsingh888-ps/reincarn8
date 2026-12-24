@@ -874,6 +874,44 @@ def test_a_changed_input_says_where_and_what_and_folds_the_calls_never_reached(
     assert report["failure"] == f"input_mismatch: {cause}"
 
 
+@pytest.mark.parametrize(("file", "expected"), [
+    ("weather.cassette.json", "weather"),
+    ("weather.json", "weather"),
+    ("weather", "weather"),
+    ("weather.cassette", "weather.cassette"),
+])
+def test_without_a_name_a_test_is_named_after_its_cassette_as_in_typescript(
+    file: str, expected: str, tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # TypeScript's cassetteTest drops `.cassette.json` or `.json`; Path.stem kept `weather.cassette`.
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        return f"rain in {city}"
+
+    @r8.trace("agent")
+    def agent() -> str:
+        return get_weather("Oslo")
+
+    @r8.trace("agent")
+    async def async_agent() -> str:
+        return get_weather("Oslo")
+
+    for kind in ("sync", "async"):
+        reports = tmp_path / kind / "reports"
+        monkeypatch.setenv("REINCARN8_REPORT_DIR", str(reports))
+        path = tmp_path / kind / file
+        if kind == "sync":
+            cassette_test(agent, path, reincarn8=r8, record="all")
+            cassette_test(agent, path, reincarn8=r8, record="none")
+        else:
+            asyncio.run(acassette_test(async_agent, path, reincarn8=r8, record="all"))
+            asyncio.run(acassette_test(async_agent, path, reincarn8=r8, record="none"))
+        assert sorted(entry.name for entry in reports.iterdir()) == [f"{expected}.json"], kind
+        assert json.loads((reports / f"{expected}.json").read_text("utf-8"))["name"] == expected, kind
+
+
 def test_a_report_says_what_it_is_and_lists_at_most_50_divergences_with_their_count(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

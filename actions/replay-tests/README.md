@@ -87,7 +87,9 @@ jobs:
           command: python -m pytest -q
 ```
 
-The pytest plugin comes with the package, so the `reincarn8_cassette` fixture needs no setup.
+The pytest plugin comes with the package, so the `reincarn8_cassette` fixture needs no setup. Don't pass
+`--reincarn8-record` in `command`: under pytest it wins over the action's `REINCARN8_RECORD=none`, so the tests would
+record, and call your real models, in CI.
 
 ## What the job summary shows
 

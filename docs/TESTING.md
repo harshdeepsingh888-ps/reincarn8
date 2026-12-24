@@ -11,8 +11,13 @@ longer does what it did:
 ## The workflow
 
 ```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
 import { createReincarn8 } from "@reincarn8/sdk";
 import { cassetteTest } from "@reincarn8/sdk/testing";
+
+import { runAgent } from "../src/agent"; // your agent, traced with the r8 it is given
 
 test("the weather agent", async () => {
   const r8 = createReincarn8({ enabled: false }); // no key, nothing sent
@@ -28,7 +33,13 @@ test("the weather agent", async () => {
 In Python, with pytest:
 
 ```python
+from reincarn8 import Reincarn8
 from reincarn8.testing import cassette_test
+
+from weather import make_agent  # your agent, traced with the r8 it is given
+
+r8 = Reincarn8(enabled=False)  # no key, nothing sent
+agent = make_agent(r8)
 
 def test_weather_agent():
     run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
@@ -91,7 +102,8 @@ retry served in turn: see
 `cassetteTest` is a plain async function that throws. It works the same
 under `node:test`, vitest and jest. Its options are a `CassetteTestOptions`:
 `reincarn8`, `cassette` (the file's path), `run`, `name` (names the test in
-errors and reports; default: the cassette file's name), `record` (see
+errors and reports; default: the cassette file's name without `.cassette.json`
+or `.json`, so `weather.cassette.json` gives `weather`), `record` (see
 [Record modes](#record-modes)), `fromSpanId`, `liveTools`, `compareOutput`
 and `expect`. When the cassette passes, it resolves to a
 `CassetteTestResult`, `{ value, replay, recorded }`, or throws what `run`
@@ -107,7 +119,8 @@ and `acassette_test`, with the same parameters, for an async `fn`:
   `r8.replay`, which replays the whole run (there is no `from_span_id`).
 - `record`, `expect` and `compare_output` are as in TypeScript (`compare_output`
   is `compareOutput`: on unless `expect` is given), `name` names the test in
-  errors and reports (default: the cassette file's stem), and
+  errors and reports (default: as in TypeScript, `weather` for
+  `weather.cassette.json`), and
   `allow_divergences` is explained [below](#check-the-outcome-not-every-detail).
 - It returns a `CassetteRun`: `mode` (`"recorded"` or `"replayed"`),
   `cassette_path`, `record` (the `RecordResult`, when it recorded), `replay`
@@ -378,8 +391,19 @@ Python report also has `mode` (`recorded` or `replayed`), the failed
 `expectationFailures`, and the `replay` result (with its `divergences` cut to
 50 and `replay.divergenceCount` beside them) or the `record` outcome.
 
-The [replay-tests action](../actions/replay-tests) turns these files into a
-job summary.
+The [replay-tests action](../actions/replay-tests) runs your tests with
+`REINCARN8_RECORD=none`, turns these files into a job summary, and uploads
+them. After checkout and installing your dependencies and Reincarn8:
+
+```yaml
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@master
+  with:
+    command: npm test # or: python -m pytest -q
+```
+
+Its [README](../actions/replay-tests/README.md) has the whole workflow for
+Node.js and for Python, with how to install the packages before they are
+released.
 
 ## Other helpers
 
@@ -403,8 +427,11 @@ A cassette holds everything the trace recorded:
 
 Before you commit one, read it as you would read code:
 - Record with test accounts and data only.
-- Keep API keys out of tool inputs.
-- If there is something to hide, record with `captureContent: false`.
-  The cassette then has no payloads, and the output check is skipped.
+- Keep API keys out of tool inputs and out of what your tools return.
+- Headers are never recorded, so an API key sent as a header never reaches
+  the cassette.
 
-Headers are never recorded.
+Recording with `captureContent: false` (`capture_content=False`) is no way
+to hide something: the cassette then holds no inputs or outputs, so nothing
+can be served from it, and its replay stops with `not_replayable` (see
+[What can be replayed](REPLAY.md#what-can-be-replayed)).
