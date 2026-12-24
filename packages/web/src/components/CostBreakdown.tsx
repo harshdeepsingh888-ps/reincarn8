@@ -12,11 +12,18 @@ const COUNT = new Intl.NumberFormat("en-US");
 /** A price as the table gives it: $0.075, $4, never rounded. */
 const RATE = new Intl.NumberFormat("en-US", { maximumFractionDigits: 20 });
 
-/** Dollars to the eight decimals costs are kept to, at least two shown: $0.80, $0.036, $0.00004830 → $0.0000483. */
-export function formatLineUsd(usd: number): string {
-  const [whole = "0", decimals = ""] = usd.toFixed(8).split(".");
-  const kept = decimals.replace(/0+$/, "").padEnd(2, "0");
-  return `$${COUNT.format(Number(whole))}.${kept}`;
+/** The decimals an amount needs, of the eight costs are kept to: at least two (0.8 → 2, 0.036 → 3, 0.00004830 → 7). */
+function decimalsOf(usd: number): number {
+  return Math.max(2, usd.toFixed(8).replace(/0+$/, "").split(".")[1]?.length ?? 0);
+}
+
+/**
+ * Dollars with the decimals they need: $0.80, $0.036, $0.0000483. With
+ * `decimals`, at least that many, so a column of amounts lines up.
+ */
+export function formatLineUsd(usd: number, decimals = 2): string {
+  const [whole = "0", fraction = ""] = usd.toFixed(8).split(".");
+  return `$${COUNT.format(Number(whole))}.${fraction.slice(0, Math.max(decimals, decimalsOf(usd)))}`;
 }
 
 const PARTS: Record<string, string> = {
@@ -76,6 +83,7 @@ export function CostBreakdownDetails({ detail }: { detail: Pick<SpanDetail, "cos
     ) : null;
   }
   const cached = breakdown.lines.some((line) => line.part === "cache_read" || line.part === "cache_write");
+  const decimals = Math.max(...breakdown.lines.map((line) => decimalsOf(line.usd)));
   return (
     <details className="mt-1 text-xs" data-cost-breakdown="">
       <summary className="cursor-pointer text-gray-500 dark:text-gray-400">How this was estimated</summary>
@@ -88,7 +96,13 @@ export function CostBreakdownDetails({ detail }: { detail: Pick<SpanDetail, "cos
               </th>
               <td className="pr-3 text-right">{COUNT.format(line.tokens)}</td>
               <td className="pr-3">× ${RATE.format(line.usdPerMillion)}/M</td>
-              <td className="text-right">= {formatLineUsd(line.usd)}</td>
+              <td>
+                {/* The = signs line up at the left of the column, the amounts at their decimal point. */}
+                <span className="flex justify-between gap-1">
+                  <span>= </span>
+                  <span>{formatLineUsd(line.usd, decimals)}</span>
+                </span>
+              </td>
             </tr>
           ))}
           <tr>
