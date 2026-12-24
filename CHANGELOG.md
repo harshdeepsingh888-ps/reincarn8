@@ -461,7 +461,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- `examples/basic-agent`: `npm run claude-agent` sends to the server on the root `.env`'s `PORT`, where the links it prints point; it sent to port 4000. All three scripts make their client with one helper, `createExampleReincarn8`. (#PR)
+- `examples/basic-agent`: `npm run claude-agent` sends to the server on the root `.env`'s `PORT`, where the links it prints point; it sent to port 4000. All three scripts make their client with one helper, `createExampleReincarn8`. (#205)
 
 - `examples/python-openai-agents`: when no span reached the server, `main.py` says where it sent them instead of linking a trace the server never got, as the weather example does; `main.py` and `replay.py` send to the server on the root `.env`'s `PORT`, as the README says (they sent to port 4000). All three examples' hint says `npm start`, as the quickstart does, not `npm run dev`. The Python examples' READMEs say where a span ID comes from, and the agents README has the `py` launcher note. (#204)
 
