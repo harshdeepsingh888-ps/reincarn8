@@ -291,10 +291,10 @@ def test_inspect_prints_the_tree(run, tmp_path: Path) -> None:
     assert result.code == 0, result.stderr
     assert result.stdout.splitlines() == [
         f"Trace {TRACE_ID}  Weather Agent  ok  4 spans  1500 ms",
-        "`- agent  weather-agent  ok",
-        "   |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens",
-        "   |- tool  get_weather  error",
-        "   `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens",
+        "`- agent  weather-agent  ok  [a000000000000001]",
+        "   |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens  [a000000000000002]",
+        "   |- tool  get_weather  error  [a000000000000003]",
+        "   `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens  [a000000000000004]",
     ]
 
 
@@ -309,10 +309,10 @@ def test_inspect_nests_shows_orphans_at_the_top_and_fills_in_what_is_missing(run
     (tmp_path / "c.json").write_text(json.dumps(cassette), encoding="utf-8")
     assert run("inspect", "c.json").stdout.splitlines() == [
         f"Trace {TRACE_ID}  (no root)  ?  1 span",
-        "|- agent  root  ok",
-        "|  `- tool  child  ok  5 in / ? out tokens",
-        "|     `- llm  grandchild  ok  ? in / 7 out tokens",
-        "`- agent  orphan  null",
+        "|- agent  root  ok  [a000000000000001]",
+        "|  `- tool  child  ok  5 in / ? out tokens  [a000000000000002]",
+        "|     `- llm  grandchild  ok  ? in / 7 out tokens  [a000000000000003]",
+        "`- agent  orphan  null  [a000000000000005]",
     ]
 
 
@@ -399,7 +399,7 @@ def old_render_tree(cassette: dict[str, Any]) -> list[str]:
         shown_model = f" ({model})" if isinstance(model, str) and model != "" else ""
         lines.append(
             f"{prefix}{'`- ' if last else '|- '}{span['kind']}  {span['name']}{shown_model}  "
-            f"{_cli.js_text(span.get('status', _cli.UNDEFINED))}{_cli._tokens(span)}"
+            f"{_cli.js_text(span.get('status', _cli.UNDEFINED))}{_cli._tokens(span)}  [{span['spanId']}]"
         )
         kids = children.get(span["spanId"], [])
         for index, child in enumerate(kids):
@@ -434,7 +434,10 @@ def test_the_tree_ends_when_spans_share_an_id() -> None:
     # read_cassette rejects a shared id (see fixtures/cli-inspect-cases.json); render_tree is safe on its own: B has
     # A's id and A as its parent, so it is its own child, and each id's children are drawn once.
     spans = [cli_span(1, None, "a", "agent"), cli_span(1, ROOT, "b", "tool")]
-    assert _cli.render_tree({**CASSETTE, "spans": spans})[1:] == ["`- agent  a  ok", "   `- tool  b  ok"]
+    assert _cli.render_tree({**CASSETTE, "spans": spans})[1:] == [
+        "`- agent  a  ok  [a000000000000001]",
+        "   `- tool  b  ok  [a000000000000001]",
+    ]
 
 
 HELP_CASES = json.loads((Path(__file__).parents[2] / "fixtures" / "cli-help-cases.json").read_text("utf-8"))
@@ -482,8 +485,8 @@ def test_inspect_draws_a_deep_tree(run, tmp_path: Path, depth: int, kinds: tuple
     assert result.code == 0 and len(lines) == depth + 1
     last = depth - 1
     # Past MAX_DRAWN_DEPTH (32) levels, a line keeps 32 levels of drawing and says its depth.
-    assert lines[-1] == " " * 96 + f"`- [depth {last}] {kinds[last % len(kinds)]}  level{last}  ok"
-    assert max(len(line) for line in lines) < 140
+    assert lines[-1] == " " * 96 + f"`- [depth {last}] {kinds[last % len(kinds)]}  level{last}  ok  [{last:016x}]"
+    assert max(len(line) for line in lines) < 160  # 96 of drawing, then the span's text and its "  [<id>]"
 
 
 @pytest.mark.parametrize("seed", range(50))

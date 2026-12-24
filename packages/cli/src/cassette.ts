@@ -112,8 +112,9 @@ function tokens(span: CassetteSpan): string {
 }
 
 /**
- * The cassette as a tree, one span a line: kind, name, status, tokens.
- * ASCII only, so it reads the same in every console.
+ * The cassette as a tree, one span a line: kind, name, status, tokens, then
+ * the span id in brackets, whole, to paste as fromSpanId. ASCII only, so it
+ * reads the same in every console.
  */
 export function renderTree(cassette: Cassette): string[] {
   const { trace, spans } = cassette;
@@ -147,7 +148,7 @@ export function renderTree(cassette: Cassette): string[] {
     const { span, prefix, last, depth } = stack.pop() as (typeof stack)[number];
     const model = typeof span.model === "string" && span.model !== "" ? ` (${span.model})` : "";
     const shownDepth = depth > MAX_DRAWN_DEPTH ? `[depth ${depth}] ` : "";
-    lines.push(`${prefix}${last ? "`- " : "|- "}${shownDepth}${span.kind}  ${span.name}${model}  ${span.status}${tokens(span)}`);
+    lines.push(`${prefix}${last ? "`- " : "|- "}${shownDepth}${span.kind}  ${span.name}${model}  ${span.status}${tokens(span)}  [${span.spanId}]`);
     const kids = expanded.has(span.spanId) ? [] : (children.get(span.spanId) ?? []);
     expanded.add(span.spanId);
     const below = `${prefix}${last ? "   " : "|  "}`.slice(0, 3 * MAX_DRAWN_DEPTH);

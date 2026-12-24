@@ -309,17 +309,17 @@ test("pull: a malformed or unreadable .env does not stop the CLI", async () => {
   assert.match(noKey.stderr, /REINCARN8_API_KEY is not set/);
 });
 
-test("inspect prints the tree: kind, name, status, tokens", async () => {
+test("inspect prints the tree: kind, name, status, tokens, span id", async () => {
   const file = path.join(scratch, "inspect.cassette.json");
   writeFileSync(file, JSON.stringify(CASSETTE));
   const result = await run(["inspect", file]);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(result.stdout.trimEnd().split(/\r?\n/), [
     `Trace ${TRACE_ID}  Weather Agent  ok  4 spans  1500 ms`,
-    "`- agent  weather-agent  ok",
-    "   |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens",
-    "   |- tool  get_weather  error",
-    "   `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens",
+    "`- agent  weather-agent  ok  [a000000000000001]",
+    "   |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens  [a000000000000002]",
+    "   |- tool  get_weather  error  [a000000000000003]",
+    "   `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens  [a000000000000004]",
   ]);
 });
 
@@ -406,8 +406,9 @@ test("inspect draws a 10,000-deep chain and a flat 20,000-span trace without ove
   assert.equal(deepRun.code, 0, deepRun.stderr);
   const lines = deepRun.stdout.trimEnd().split(/\r?\n/);
   assert.equal(lines.length, 10_001);
-  assert.equal(lines.at(-1), `${" ".repeat(96)}\`- [depth 9999] function  s10000  ok`);
-  assert.ok(Math.max(...lines.map((line) => line.length)) < 140);
+  assert.equal(lines.at(-1), `${" ".repeat(96)}\`- [depth 9999] function  s10000  ok  [0000000000002710]`);
+  // 96 of drawing, then the span's text and its "  [<id>]".
+  assert.ok(Math.max(...lines.map((line) => line.length)) < 160);
 
   const flat = path.join(scratch, "flat.cassette.json");
   writeFileSync(flat, JSON.stringify({ ...CASSETTE, spans: [span(1, null), ...Array.from({ length: 19_999 }, (_, i) => span(i + 2, 1))] }));
