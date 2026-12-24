@@ -20,7 +20,7 @@ import { createTestTrace } from "./helpers/test-trace";
  * - findBreak's default candidates and top-level tool calls
  *   (find-break.ts), which walked every span's ancestors.
  * Then how they grow (helpers/scaling.ts): a replay that diverges at step
- * 3, at 2,500 and 10,000 steps (at most 10× slower at 4×), and a
+ * 3, at 2,500 and 10,000 steps (at most 8× slower at 4×), and a
  * recording's candidates at 3,000 and 24,000 deep (at most 40× at 8×).
  * With REINCARN8_PERF=1, on a quiet machine, also the absolute bounds: 1 s
  * at 10,000 steps and 200 ms at 3,000 deep.

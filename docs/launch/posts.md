@@ -40,7 +40,7 @@ Reincarn8 records an AI agent's LLM calls and tool calls as a trace, then replay
 
 The same recordings work as regression tests: commit a cassette file, and the test replays it offline, with no API key or network, and fails at the first call that changed.
 
-There are SDKs for TypeScript and Python. They record OpenAI and Anthropic calls and your own tools, directly or through frameworks such as LangGraph, the Vercel AI SDK and the OpenAI Agents SDK.
+There are SDKs for TypeScript and Python. They record OpenAI and Anthropic calls and your own tools, directly or through LangGraph (Python), CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md with what each supports.
 
 Three ways to try it:
 - in your browser, recorded runs, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/
@@ -85,7 +85,9 @@ Title: Replaying a LangGraph run from the step that broke, without re-running th
 
 Solo student project, looking for feedback.
 
-Reincarn8 records an agent's LLM and tool calls as a trace. In Python, LangChain and LangGraph runs are recorded when ChatOpenAI or ChatAnthropic is given a wrapped client and the tools are traced. In TypeScript, the same goes for LangChain.js and LangGraph.js.
+Reincarn8 records an agent's LLM and tool calls as a trace. In Python, LangChain and LangGraph runs are recorded when ChatOpenAI or ChatAnthropic is given a wrapped client and the tools are traced. In TypeScript, LangChain.js and LangGraph.js are partly covered: ChatAnthropic is recorded, ChatOpenAI isn't yet.
+
+Beyond LangChain, it records and replays CrewAI, Pydantic AI, LlamaIndex, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md.
 
 When a run fails at a late step, you fix it and replay from that step. The steps before it are served from the recording: no tokens, no network. The rest runs live, and a viewer shows where the two runs differ. A recording also becomes a test that replays offline in CI and fails at the first call that changed.
 

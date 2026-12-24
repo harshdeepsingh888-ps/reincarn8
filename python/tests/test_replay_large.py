@@ -11,11 +11,11 @@ from __future__ import annotations
 import json
 import random
 import re
-import time
 from typing import Any
 
 import pytest
 
+from _scaling import STRICT_PERF, scaling
 from reincarn8._cassette import validate_cassette
 from reincarn8._json import js_quote
 from reincarn8._replay_messages import missing_call_message
@@ -109,18 +109,28 @@ def test_finish_reports_the_same_divergences_in_the_same_order(seed: int) -> Non
     assert got == expected and expected
 
 
-def test_finish_is_linear_on_a_flat_ten_thousand_step_run_that_diverged_at_step_3() -> None:
-    steps = 10_000
+def _diverged_at_step_3(steps: int) -> ReplaySession:
+    """A flat run of ``steps`` lookups under one agent, where the root and the first two lookups ran."""
     replay = session([span(0, None, "agent", "agent")] + [span(n, 0, "tool", "lookup") for n in range(1, steps + 1)])
     replay.root_claimed = True
-    for node in replay.nodes[:3]:  # the root and the first two lookups ran; the third diverged
+    for node in replay.nodes[:3]:
         node.consumed = node.ran = True
-    started = time.perf_counter()
-    result = replay.finish(Outcome(ok=False, error=RuntimeError("diverged")), "0" * 32)
-    elapsed = time.perf_counter() - started
+    return replay
+
+
+def _finish(replay: ReplaySession) -> Any:
+    return replay.finish(Outcome(ok=False, error=RuntimeError("diverged")), "0" * 32)
+
+
+def test_finish_scales_linearly_on_a_flat_run_that_diverged_at_step_3_and_under_1_s_at_10000_with_perf() -> None:
+    steps = 10_000
+    result = _finish(_diverged_at_step_3(steps))
     assert len(result.divergences) == steps - 2
     assert result.divergences[-1].source_span_id == span_id(steps)
-    assert elapsed < 1.0, f"finish() took {elapsed:.2f} s"
+    measured = scaling(2_500, _finish, setup=_diverged_at_step_3)
+    assert measured.linear, measured.text
+    if STRICT_PERF:  # REINCARN8_PERF=1, on a quiet machine
+        assert measured.large < 1000, measured.text
 
 
 def old_js_quote(text: str) -> str:
