@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 interface DialogProps {
   title: string;
@@ -14,6 +15,10 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), texta
  * A modal dialog: focus moves into it when it opens, Tab stays inside it,
  * Escape or a click on the backdrop closes it, and focus goes back to what
  * had it before. Built by hand because jsdom has no HTMLDialogElement.showModal.
+ *
+ * It is rendered at the end of the page's body: inside what opened it, it
+ * could be under the app's header, as in the span panel, whose sticky
+ * heading is a layer below that header.
  */
 export function Dialog({ title, description, onClose, children }: DialogProps) {
   const titleId = useId();
@@ -57,7 +62,7 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
     }
   }
 
-  return (
+  return createPortal(
     <div
       role="presentation"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
@@ -97,6 +102,7 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
         )}
         <div className="mt-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

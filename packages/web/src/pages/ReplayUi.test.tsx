@@ -189,6 +189,8 @@ describe("Replay from here", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
     expect(dialog).toHaveFocus();
+    // Not inside the panel, whose sticky heading is a layer below the app's header.
+    expect(screen.getByRole("region", { name: "Selected span" })).not.toContainElement(dialog);
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
       "1 step (200 tokens, $0.000039) will be served from the recording.",
     );

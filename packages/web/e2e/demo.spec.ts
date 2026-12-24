@@ -354,7 +354,7 @@ test("at every width, the runs' pages, the guided replay dialog and the replay's
       ).toBeLessThanOrEqual(widths.viewport);
     }
 
-    // The guide's dialog: neither it nor the page behind it scrolls sideways.
+    // The guide's dialog: neither it nor the page behind it scrolls sideways, and nothing covers its Close.
     await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
     await guide.getByRole("button", { name: "Replay from get_weather" }).click();
     const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
@@ -366,6 +366,11 @@ test("at every width, the runs' pages, the guided replay dialog and the replay's
     const label = `the dialog at ${viewport.width}×${viewport.height}: ${JSON.stringify(over)}`;
     expect(over.dialog, label).toBeLessThanOrEqual(0);
     expect(over.page, label).toBeLessThanOrEqual(0);
+    const closeOnTop = await dialog.getByRole("button", { name: "Close" }).evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
+    expect(closeOnTop, label).toBe(true);
   }
 
   // Three models given each note's steps, each its own prompt: not a loop. Nor are three failed tries.
