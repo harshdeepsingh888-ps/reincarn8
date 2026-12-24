@@ -423,6 +423,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The README's three screenshots and its demo GIF show the current interface, in the Inter font. The GIF ends on the Compare page, which opens on the first divergence; the README's quickstart and the video script say so instead of asking for a click on "Jump to first divergence". (#184)
 - The launch drafts name the frameworks that record and replay (LangGraph in Python, CrewAI, Pydantic AI, LlamaIndex, the Vercel AI SDK, the OpenAI Agents SDK) and point to docs/INTEGRATIONS.md for the rest; the r/LangChain post says LangChain.js and LangGraph.js are partial (ChatAnthropic yes, ChatOpenAI not yet), as INTEGRATIONS.md does. (#174)
 - The weather example's fixture cassette moved to `tests/cassettes/test_weather_cassette/`, where the `reincarn8_cassette` fixture now looks for it. (#140)
 - The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
