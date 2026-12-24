@@ -150,6 +150,13 @@ export interface SpanOutline extends Omit<StoredSpan, "input" | "output" | "attr
    * outline keeps, so a replay's served steps can be told apart.
    */
   replayMode: string | null;
+  /**
+   * Why a replay could not serve this span's recorded result, so that the
+   * SDK would refuse one that needs it; null when it could (see
+   * unservable.ts). Set for spans of every kind, though a replay serves
+   * only llm, tool and retrieval spans unless told otherwise.
+   */
+  unservable: string | null;
 }
 
 /** A SpanOutline in a trace tree, ordered like SpanNode. */
