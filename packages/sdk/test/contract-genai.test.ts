@@ -123,6 +123,10 @@ describe("fixtures/contract/genai-calls.json", { skip }, () => {
       assert.deepEqual(served.output, span.output);
       assert.equal(served.inputTokens, undefined, "a served call spent nothing");
       assert.equal(served.attributes?.["reincarn8.genai.usage_scope"], undefined);
+      // So that the replay's own trace can be replayed.
+      for (const key of ["reincarn8.genai.response", "reincarn8.genai.chunks"]) {
+        assert.deepEqual(served.attributes?.[key], span.attributes?.[key], key);
+      }
     });
   }
 });

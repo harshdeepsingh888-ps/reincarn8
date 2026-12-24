@@ -187,6 +187,18 @@ describe("wrapGenAI with the real client", { skip: genAISkipReason() }, () => {
     });
   });
 
+  test("a replay of a streamed chat can itself be replayed", async () => {
+    const { recorded, replayed } = await recordAndReplay(
+      [[reply([{ text: "One" }]), reply([{ text: ", two" }], {}, done)], [reply([{ text: "Done" }], {}, done)]],
+      (client) => twoTurns(client.chats.create({ model: MODEL }), true),
+    );
+    const genai = await loadGenAI();
+    const again = await replayRun(replayed.cassette, (at) =>
+      twoTurns(wrappedClient(genai, new FakeGenAI(), { reincarn8: at }).chats.create({ model: MODEL }), true),
+    );
+    assert.deepEqual(again.value, recorded.live);
+  });
+
   test("a stream that ends on a chunk without content is served as it came, and the chat drops the turn as it did", async () => {
     const { recorded, replayed, api } = await recordAndReplay(
       [

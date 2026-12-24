@@ -541,8 +541,10 @@ your code.
     the response or chunks kept beside it;
   - content was captured (`captureContent` was not off).
 
-  A call that failed in the recording can always be served: it throws again
-  (see [recorded failures](#a-call-that-failed-in-the-recording)).
+  A call that failed in the recording can be served: it throws again
+  (see [recorded failures](#a-call-that-failed-in-the-recording)). The one
+  exception is a Gemini call that gave its caller something before it
+  failed, when that was cut by `maxPayloadBytes`.
   Otherwise `r8.replay` rejects with `not_replayable` and lists the spans.
 
 ## Limitations

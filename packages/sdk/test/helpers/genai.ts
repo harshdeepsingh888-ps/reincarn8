@@ -102,6 +102,8 @@ export interface ReplayedRun<T> {
   value: T;
   result: ReplayResult<T>;
   spans: ExportedSpan[];
+  /** The replay's own trace, as a recording. */
+  cassette: Cassette;
 }
 
 /** Replays `agent` against the cassette, everything served; fails on a divergence. */
@@ -116,8 +118,13 @@ export async function replayRun<T>(
   if (!result.outcome.ok) {
     throw result.outcome.error;
   }
-  const spans = (await replayer.sent()).filter((span) => span.kind === "llm" && span.traceId === result.traceId);
-  return { value: result.outcome.value as T, result: result as ReplayResult<T>, spans };
+  const sent = (await replayer.sent()).filter((span) => span.traceId === result.traceId);
+  return {
+    value: result.outcome.value as T,
+    result: result as ReplayResult<T>,
+    spans: sent.filter((span) => span.kind === "llm"),
+    cassette: toCassette(sent),
+  };
 }
 
 /** What a caller can read of a response as JSON, but for the HTTP headers, which a recording leaves out. */

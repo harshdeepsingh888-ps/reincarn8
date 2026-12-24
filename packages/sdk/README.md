@@ -427,8 +427,9 @@ Other methods, such as `embeddings.create`, are not traced.
 
 ### `wrapGenAI(client, options?)`
 
-For Google's Gemini models, through a `GoogleGenAI` client of `@google/genai`
-(checked with 3.12.0, on the Gemini API and on Vertex AI). It traces two
+For Google's Gemini models, on the Gemini API or Vertex AI, through a
+`GoogleGenAI` client of `@google/genai` (tested with the client of version
+3.12.0 and made-up replies, not against the live API). It traces two
 methods, and so a chat (`client.chats`), whose `sendMessage` and
 `sendMessageStream` call them:
 
@@ -514,6 +515,10 @@ import { ApiError, GenerateContentResponse, GoogleGenAI } from "@google/genai";
 
 wrapGenAI(new GoogleGenAI({}), { reincarn8: r8, responseClass: GenerateContentResponse, errorClass: ApiError });
 ```
+
+A served call's span records no tokens, since nothing was spent, and keeps
+the output, `reincarn8.genai.response` and `reincarn8.genai.chunks`, so a
+replay can be replayed too.
 
 The client's other methods (embeddings, images, video, Live, the
 Interactions API) are not traced.

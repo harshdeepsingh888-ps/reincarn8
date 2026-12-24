@@ -207,7 +207,7 @@ test("captureContent: false keeps a response's ids, counts and enums, and nothin
 
 test("a response or its chunks cut by maxPayloadBytes are marked, and a replay refuses to serve them", async () => {
   const long = "x".repeat(1500);
-  const cut = async (streamed: boolean, answer: unknown, field: string) => {
+  const cut = async (streamed: boolean, answer: unknown, field: string, status = "ok") => {
     const recorder = createTestTrace({ maxPayloadBytes: 2048 });
     const run = async (client: ReturnType<typeof fakeClient>) =>
       streamed
@@ -216,6 +216,7 @@ test("a response or its chunks cut by maxPayloadBytes are marked, and a replay r
     await recorder.at.trace("agent", () => run(fakeClient(answer, { reincarn8: recorder.at })));
     const spans = await recorder.sent();
     const span = spans.find(({ kind }) => kind === "llm")!;
+    assert.equal(span.status, status);
     assert.deepEqual(span.attributes?.["reincarn8.truncated_fields"], [field]);
     assert.equal((span.attributes?.[field] as Record<string, unknown>)["reincarn8.truncated"], true);
     assert.ok(JSON.stringify(span.attributes).length < 2 * 2048);
@@ -233,6 +234,9 @@ test("a response or its chunks cut by maxPayloadBytes are marked, and a replay r
   // The output fits; what surrounds it does not.
   await cut(true, [whole({ text: long }), { ...whole({ text: "." }), note: "y".repeat(600) }], "reincarn8.genai.chunks");
   await cut(false, { ...whole({ text: "Hi" }), automaticFunctionCallingHistory: [content({ text: long + long })] }, "reincarn8.genai.response");
+  // The span failed, but its caller did get a response.
+  const blocked = { promptFeedback: { blockReason: "OTHER", blockReasonMessage: long + long } };
+  await cut(false, blocked, "reincarn8.genai.response", "error");
 });
 
 test("a prompt with a file too large to record still matches, and one with another file does not", async () => {

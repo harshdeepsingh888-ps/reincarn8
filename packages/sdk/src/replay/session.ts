@@ -49,8 +49,9 @@ import type {
 
 /** Kinds whose recorded result is served before the replay point. */
 const CACHED_KINDS: ReadonlySet<SpanKind> = new Set<SpanKind>(["llm", "tool", "retrieval"]);
-/** What a served call's result is made of: cut by maxPayloadBytes, any of these leaves nothing to serve. */
-const RETURNED_FIELDS: readonly string[] = ["output", GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE];
+/** What the caller of a Gemini call received beside its output, a call that then failed included. */
+const RECEIVED_ATTRIBUTES: readonly string[] = [GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE];
+const OUTPUT_CUT = "its output was cut by maxPayloadBytes";
 /** Span ids listed in a not_replayable error, at most. */
 const MAX_LISTED_SPANS = 20;
 /** The hash of "no input": the call had none, and none was recorded. */
@@ -435,18 +436,16 @@ export class ReplaySession {
     if (span.attributes[OUTPUT_SOURCE_ATTRIBUTE] === "set_output") {
       return "its output was set with span.setOutput(), so what the caller received was not recorded";
     }
+    const recordedCuts = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
+    const truncated: readonly unknown[] = Array.isArray(recordedCuts) ? recordedCuts : [];
+    if (RECEIVED_ATTRIBUTES.some((key) => truncated.includes(key))) {
+      return OUTPUT_CUT;
+    }
     if (span.status === "error") {
       return undefined; // The recorded error is thrown again.
     }
-    const truncated = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
-    if (
-      isTruncationMarker(span.output) ||
-      (Array.isArray(truncated) && RETURNED_FIELDS.some((field) => truncated.includes(field)))
-    ) {
-      return "its output was cut by maxPayloadBytes";
-    }
     if (hasOwn(span, "output")) {
-      return undefined;
+      return isTruncationMarker(span.output) || truncated.includes("output") ? OUTPUT_CUT : undefined;
     }
     // No output: the function returned undefined, unless nothing was captured.
     return this.contentCaptured ? undefined : "it was recorded with captureContent: false";

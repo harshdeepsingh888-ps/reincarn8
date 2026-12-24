@@ -517,8 +517,8 @@ function isCut(value: unknown): boolean {
 
 /**
  * The response of a recorded call, whole. Without its attribute (a span of
- * another tool, or of a replay), as much of it as the span has; undefined
- * when its output is not a candidate's content either.
+ * another tool), as much of it as the span has; undefined when its output is
+ * not a candidate's content either.
  */
 function wholeResponse(call: RecordedLlmCall): Fields | undefined {
   const stored = call.attributes[GENAI_RESPONSE_ATTRIBUTE];
@@ -661,6 +661,14 @@ function createAdapter(provider: string, options: GenAIWrapperOptions | undefine
       Promise.resolve(streamed ? servedStream(replayEvents(call), params) : replayResponse(call));
 
     const source = replay.action === "serve" ? replay.source?.span : undefined;
+    // Kept on the served span too, as its output is, so that the replay's
+    // own trace can be replayed.
+    for (const key of [GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE]) {
+      const kept = source?.attributes[key];
+      if (kept !== undefined) {
+        span.setContentAttribute(key, kept);
+      }
+    }
     const blocked = source?.status === "error" ? servedBlockedPrompt(span, source) : undefined;
     if (blocked !== undefined) {
       return answer(blocked);
