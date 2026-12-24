@@ -453,7 +453,7 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 `ReplayResult` holds `trace_id` (the replay's own trace), `source_trace_id`, `from_span_id` (`None` for a full
 replay), `outcome`, `divergences`, `calls` (`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and
-`reached_replay_point`. `outcome` is an `Outcome(ok, value, error)`: what `fn` returned (`ok` is true, the value in
+`reached_replay_point` (whether the replay point ran; `None` for a full replay). `outcome` is an `Outcome(ok, value, error)`: what `fn` returned (`ok` is true, the value in
 `value`) or raised (the exception in `error`); `outcome.unwrap()` returns the value or raises the error.
 `r8.replay` itself raises only `ReplaySetupError`, before `fn` runs.
 

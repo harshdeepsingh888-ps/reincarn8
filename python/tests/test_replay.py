@@ -80,7 +80,8 @@ def test_full_replay_serves_every_call_and_reruns_agent_code() -> None:
     assert world.calls == []
     assert result.divergences == [] and result.inputs_verified
     assert result.calls == {"cached": 3, "live": 1, "blocked": 0}
-    assert result.from_span_id is None and result.reached_replay_point is False
+    assert result.from_span_id is None and result.reached_replay_point is None
+    assert result.to_json()["reachedReplayPoint"] is None and result.to_json()["fromSpanId"] is None
     assert [step.mode for step in result.steps] == ["live", "cached", "cached", "cached"]
 
 
@@ -91,7 +92,8 @@ def test_replay_from_a_span_runs_it_and_gates_tools_after_it() -> None:
     result = world.r8.replay(world.agent, cassette=rec.cassette, from_span_id=point)
     # think ran live with the same input, so send got the same input: served, not repeated.
     assert world.calls == ["think"]
-    assert result.outcome.ok and result.reached_replay_point
+    assert result.outcome.ok and result.reached_replay_point is True
+    assert result.to_json()["reachedReplayPoint"] is True
     assert result.divergences == []
 
 

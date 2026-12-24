@@ -124,7 +124,8 @@ class ReplayResult:
     #: None for a full replay.
     from_span_id: str | None
     outcome: Outcome
-    reached_replay_point: bool
+    #: Whether the replay point ran; None for a full replay, which has none (null in to_json, as in TypeScript).
+    reached_replay_point: bool | None
     #: False when some call was matched by kind and name alone, its input not compared.
     inputs_verified: bool
     divergences: list[Divergence]
@@ -812,7 +813,7 @@ class ReplaySession:
             source_trace_id=self.cassette["trace"]["traceId"],
             from_span_id=self.point.span["spanId"] if self.point is not None else None,
             outcome=outcome,
-            reached_replay_point=self.point_started,
+            reached_replay_point=None if self.point is None else self.point_started,
             inputs_verified=self.inputs_verified,
             divergences=list(self.divergences),
             calls=calls,
