@@ -44,12 +44,16 @@ cassette instead (`cassette`, below).
 
 The trace viewer gives you these snippets, with both IDs filled in, under
 **Replay from here** on any span. It also says how many steps, tokens and
-dollars will be served from the recording. The viewer does not run the
-replay itself: it can't run your agent. Paste a snippet into your code,
-put your agent's entry point where it says `runAgent()` (`run_agent` in
-Python), and run it; the
-replay then shows up in the viewer, linked to its source. (The example
-agent has a script for this: see below.)
+dollars will be served from the recording. When a call before that span
+[cannot be served](#what-can-be-replayed), so that the SDK would refuse the
+replay, it names the call and the reason, and offers to replay from that
+call instead.
+
+The viewer does not run the replay itself: it can't run your agent. Paste a
+snippet into your code, put your agent's entry point where it says
+`runAgent()` (`run_agent` in Python), and run it; the replay then shows up
+in the viewer, linked to its source. (The example agent has a script for
+this: see below.)
 
 ## Which replay do I want?
 

@@ -706,8 +706,26 @@ order, but every span node:
 | `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
 | `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
 | `replayMode` | string or null | The span's [`reincarn8.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
+| `unservable` | string or null | Why a replay could not serve this span's recorded result, as a clause: `it returned an iterator, whose values were not recorded`. `null` when it could. See below |
 
 Outline nodes carry `tokensIncludeChildren` and `costIncludesChildren` too.
+
+`unservable` is what the SDKs check before a replay: one that needs the
+recorded result of a span with a reason is refused with `not_replayable`
+([what can be replayed](REPLAY.md#what-can-be-replayed)). So a client can
+say so beforehand, as the viewer's **Replay from here** does.
+
+- Every kind of span can have a reason, but only the calls a replay has to
+  serve get it refused: the `llm`, `tool` and `retrieval` spans before the
+  replay point that are not inside another one it serves.
+- A reason that names an SDK option names it as both SDKs spell it:
+  `its output was cut by maxPayloadBytes / max_payload_bytes`. The other
+  words are the SDKs' own. The text may change; do not parse it.
+- The server does not read the outputs for it. A span whose output is a
+  truncation marker gets its reason from `reincarn8.truncated_fields`, which
+  both SDKs set. A client of your own that sends a marker must list
+  `"output"` there too, or `unservable` is `null` and the SDK still refuses
+  the replay.
 
 The 404 rules are the same as without the parameter.
 

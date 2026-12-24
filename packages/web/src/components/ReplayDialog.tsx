@@ -48,7 +48,7 @@ function RefusalNote({ refusal, onReplayFrom }: { refusal: ReplayRefusal } & Pic
         {reason}.{count > 1 && <> It is the first of {count.toLocaleString("en-US")} such steps.</>}
       </p>
       <p>
-        A replay from <code>{span.name}</code> runs it live, and needs no recorded result of it.
+        A replay from <code>{span.name}</code> runs it live, so its recorded result is not needed.
       </p>
       <button
         type="button"
