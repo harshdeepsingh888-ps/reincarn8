@@ -50,11 +50,11 @@ function outlineOf({ spans }: RegionCase, unservable: (spanId: string) => boolea
 
 /** What the viewer foresees: the refusal of the plan, or of the whole run without a replay point. */
 function refusalOf(regionCase: RegionCase, unservable: (spanId: string) => boolean) {
-  const { spans } = outlineOf(regionCase, unservable);
+  const outline = outlineOf(regionCase, unservable);
   if (regionCase.from === null) {
-    return fullReplayRefusal(spans);
+    return fullReplayRefusal(outline.spans);
   }
-  const plan = replayPlan(spans, regionCase.from);
+  const plan = replayPlan(outline, regionCase.from);
   if (!plan.available) {
     throw new Error(plan.reason);
   }
@@ -67,7 +67,7 @@ describe("fixtures/contract/replay-regions.json", () => {
     if (refused !== undefined) {
       test(`refused: ${name}`, () => {
         const outline = outlineOf(regionCase, () => false);
-        const offered = from === null ? testAvailability(outline) : replayPlan(outline.spans, from);
+        const offered = from === null ? testAvailability(outline) : replayPlan(outline, from);
         expect(offered.available).toBe(false);
       });
       continue;
@@ -75,7 +75,7 @@ describe("fixtures/contract/replay-regions.json", () => {
     test(name, () => {
       const served = spans.filter(({ fate }) => fate === "served").map(({ spanId }) => spanId);
       if (from !== null) {
-        expect(replayPlan(outlineOf(regionCase, () => false).spans, from)).toMatchObject({ steps: served.length });
+        expect(replayPlan(outlineOf(regionCase, () => false), from)).toMatchObject({ steps: served.length });
       }
       // Each span alone, so that the plan needs exactly the ones it serves.
       expect(spans.map(({ spanId }) => spanId).filter((id) => refusalOf(regionCase, (other) => other === id) !== null)).toEqual(served);

@@ -1,5 +1,5 @@
 import type { JsonObject, JsonValue, SpanOutlineNode, TraceOutline } from "../api/types";
-import { SERVED_KINDS } from "./replay";
+import { notReplayable, SERVED_KINDS } from "./replay";
 import { compareSpans } from "./tree";
 
 /**
@@ -47,36 +47,20 @@ export function sdkBaseUrl(viewerBaseUrl: string): string {
 export type TestAvailability = { available: true } | { available: false; reason: string };
 
 /**
- * Whether GET /v1/traces/:id/cassette can give this trace, by the server's
- * own rules (buildCassette): 409 trace_incomplete without a root span, 409
- * not_replayable when any span, an orphan too, has no sequence number.
+ * Whether a test can replay this trace. GET /v1/traces/:id/cassette answers
+ * 409 trace_incomplete without a root span; for the rest, see
+ * notReplayable, the same rule and words as "Replay from here".
  */
 export function testAvailability(outline: TraceOutline): TestAvailability {
-  const { trace, spans, orphans } = outline;
+  const { trace } = outline;
   if (trace.rootSpanId === null || trace.name === null) {
     return {
       available: false,
       reason: "This trace has no root span yet, so it cannot be pulled as a cassette. Refresh once it arrives.",
     };
   }
-  let unsequenced = 0;
-  const stack = [...spans, ...orphans];
-  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
-    if (span.sequence === null) {
-      unsequenced += 1;
-    }
-    stack.push(...span.children);
-  }
-  if (unsequenced > 0) {
-    return {
-      available: false,
-      reason:
-        `${unsequenced} of this trace's spans have no sequence number: they came over OTLP or from another ` +
-        "client, so a replay cannot follow them. Record the agent with the Reincarn8 SDK (TypeScript or Python) " +
-        "to make tests from its runs. See docs/TESTING.md.",
-    };
-  }
-  return { available: true };
+  const reason = notReplayable(outline);
+  return reason === null ? { available: true } : { available: false, reason };
 }
 
 /**

@@ -5,7 +5,7 @@ import type { SpanOutlineNode, TraceOutline } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
 // The helpers' source, to check the generated imports against its exports.
 import testingSource from "../../../sdk/src/testing.ts?raw";
-import { pythonReplaySnippet } from "./replay";
+import { notReplayable, pythonReplaySnippet } from "./replay";
 import { cliBaseUrl, failedStep, makeTest, outputCheck, sdkBaseUrl, slug, testAvailability, toolNames } from "./make-test";
 
 /**
@@ -41,7 +41,11 @@ describe("testAvailability: the server's cassette rules", () => {
     expect(testAvailability({ ...outline, trace: { ...outline.trace, rootSpanId: null } }).available).toBe(false);
     expect(testAvailability({ ...outline, trace: { ...outline.trace, name: null } }).available).toBe(false);
     const one = withSequence(outline, (span) => (span.spanId === "a000000000000004" ? null : span.sequence));
-    expect(testAvailability(one)).toMatchObject({ available: false, reason: expect.stringMatching(/^1 of this trace's spans/) });
+    expect(testAvailability(one)).toEqual({ available: false, reason: notReplayable(one) });
+    expect(notReplayable(one)).toMatch(/has no sequence number/);
+    const twice = withSequence(outline, (span) => (span.spanId === "a000000000000004" ? 1 : span.sequence));
+    expect(testAvailability(twice)).toEqual({ available: false, reason: notReplayable(twice) });
+    expect(notReplayable(twice)).toMatch(/sequence 1 appears twice/);
   });
 });
 

@@ -238,8 +238,8 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   );
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const plan = useMemo(
-    () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
-    [spans, selected],
+    () => (selected === null ? undefined : replayPlan({ spans, orphans }, selected.spanId)),
+    [spans, orphans, selected],
   );
   /** The span whose replay dialog is open. */
   const [replayingFrom, setReplayingFrom] = useState<string | null>(null);

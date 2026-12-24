@@ -31,6 +31,8 @@ interface RegionSpan {
 interface RegionCase {
   name: string;
   from: string | null;
+  code?: string;
+  cassette?: 409;
   refused?: string;
   webSkips?: string;
   spans: RegionSpan[];
@@ -109,10 +111,15 @@ function neededOf(regionCase: RegionCase): readonly string[] {
 
 describe("fixtures/contract/replay-regions.json", () => {
   for (const regionCase of cases) {
-    const { name, refused, spans } = regionCase;
+    const { name, code, cassette, refused, spans } = regionCase;
     if (refused !== undefined) {
       test(`refused: ${name}`, () => {
-        assert.throws(() => sessionOf(cassetteOf(regionCase), regionCase), ReplaySetupError);
+        // Where the server gives no cassette, this is the file's own check.
+        const expected = cassette === 409 ? "invalid_cassette" : code;
+        assert.throws(
+          () => sessionOf(cassetteOf(regionCase), regionCase),
+          (error) => error instanceof ReplaySetupError && error.code === expected,
+        );
       });
       continue;
     }

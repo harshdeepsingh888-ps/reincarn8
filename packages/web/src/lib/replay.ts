@@ -1,4 +1,4 @@
-import type { SpanOutlineNode } from "../api/types";
+import type { SpanOutlineNode, TraceOutline } from "../api/types";
 
 /**
  * What r8.replay would do from a span, as far as the outline tells: the
@@ -11,11 +11,11 @@ import type { SpanOutlineNode } from "../api/types";
  * - Everything else runs live.
  *
  * The SDK replays the tree under the trace's first root, so a span outside
- * it (an orphan, or under a second root) cannot be replayed from, and nor
- * can a span with no sequence: it was recorded by an SDK from before
- * replay, or sent by another client, and its place in the run is unknown.
- * A trace with no sequence at all (an OTLP trace, or one sent to
- * /v1/spans by an older SDK or another client) gets a reason of its own.
+ * it (an orphan, or under a second root) cannot be replayed from. Some
+ * traces cannot be replayed from any span: see notReplayable.
+ *
+ * fixtures/contract/replay-regions.json holds the cases that this and the
+ * TypeScript SDK's replay are both checked against.
  *
  * A replay that needs a recorded result it cannot serve is refused by the
  * SDK before it runs anything. The outline says which spans those are; one
@@ -35,6 +35,65 @@ export interface ReplayRefusal {
   reason: string;
   /** How many of the served spans cannot be. */
   count: number;
+}
+
+const quoted = ({ name, spanId }: SpanOutlineNode) => `"${name}" (${spanId})`;
+
+/**
+ * Why no replay of the trace can start, from any span or whole, or null.
+ * The sequence says in which order the spans started, and a replay follows
+ * it, so every span needs one of its own, those no replay reaches included
+ * (orphans, a second root's tree):
+ *
+ * - A span with none came from another client (OTLP) or from an SDK from
+ *   before replay. The server gives no cassette of such a trace (409).
+ * - Two spans with the same one: the SDK refuses the cassette.
+ */
+export function notReplayable({ spans, orphans }: Pick<TraceOutline, "spans" | "orphans">): string | null {
+  const unnumbered: SpanOutlineNode[] = [];
+  const bySequence = new Map<number, SpanOutlineNode>();
+  let repeated: { sequence: number; first: SpanOutlineNode; second: SpanOutlineNode } | null = null;
+  // In tree order, so the span named is the first one the user sees.
+  const stack = [...spans, ...orphans].reverse();
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    stack.push(...[...span.children].reverse());
+    const { sequence } = span;
+    if (sequence === null) {
+      unnumbered.push(span);
+      continue;
+    }
+    const first = bySequence.get(sequence);
+    if (first === undefined) {
+      bySequence.set(sequence, span);
+    } else if (repeated === null || sequence < repeated.sequence) {
+      repeated = { sequence, first, second: span };
+    }
+  }
+  const [unknown] = unnumbered;
+  if (unknown !== undefined && bySequence.size === 0) {
+    return (
+      "This trace can't be replayed: its spans don't record their place in the run, as with " +
+      "OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it."
+    );
+  }
+  if (unknown !== undefined) {
+    const which =
+      unnumbered.length === 1
+        ? `its span ${quoted(unknown)} has no sequence number, so its place in the run is unknown`
+        : `${unnumbered.length.toLocaleString("en-US")} of its spans have no sequence number, the first ${quoted(unknown)}, so their place in the run is unknown`;
+    return (
+      `This trace can't be replayed: ${which}, and the server refuses to give such a trace's cassette. ` +
+      "Spans recorded by a Reincarn8 SDK with replay support have one."
+    );
+  }
+  if (repeated !== null) {
+    const { sequence, first, second } = repeated;
+    return (
+      `This trace can't be replayed: sequence ${sequence} appears twice, on its spans ${quoted(first)} and ${quoted(second)}, ` +
+      "so which of them started first is unknown."
+    );
+  }
+  return null;
 }
 
 /**
@@ -95,13 +154,14 @@ export type ReplayPlan =
     }
   | { available: false; reason: string };
 
-export function replayPlan(
-  roots: readonly SpanOutlineNode[],
-  spanId: string,
-): ReplayPlan {
-  const root = roots[0];
+export function replayPlan(trace: Pick<TraceOutline, "spans" | "orphans">, spanId: string): ReplayPlan {
+  const root = trace.spans[0];
   if (root === undefined) {
     return { available: false, reason: "This trace has no root span to replay." };
+  }
+  const refused = notReplayable(trace);
+  if (refused !== null) {
+    return { available: false, reason: refused };
   }
   const path = pathTo(root, spanId);
   if (path === null) {
@@ -112,23 +172,10 @@ export function replayPlan(
     };
   }
   const point = path[path.length - 1] as SpanOutlineNode;
-  if (point.sequence === null) {
-    return {
-      available: false,
-      reason: hasAnySequence(roots)
-        ? "This span has no sequence number, so its place in the run is unknown. Spans recorded by a " +
-          "Reincarn8 SDK with replay support have one."
-        : "This trace can't be replayed: its spans don't record their place in the run, as with " +
-          "OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it.",
-    };
-  }
-
-  const from = point.sequence;
+  // Every span has a sequence: notReplayable.
+  const startedBefore = (span: SpanOutlineNode) => (span.sequence ?? 0) < (point.sequence ?? 0);
   const ancestors = new Set(path.slice(0, -1));
-  const served = servedSpans(
-    root,
-    (span) => span === point || ancestors.has(span) || span.sequence === null || span.sequence >= from,
-  );
+  const served = servedSpans(root, (span) => ancestors.has(span) || !startedBefore(span));
   const plan = {
     available: true as const,
     steps: served.length,
@@ -200,11 +247,6 @@ export function replaySnippet(sourceTraceId: string, fromSpanId: string): string
     ");",
     "console.log(result.traceId, result.divergences);",
   ].join("\n");
-}
-
-/** Whether any span of the tree has a sequence number. */
-function hasAnySequence(nodes: readonly SpanOutlineNode[]): boolean {
-  return nodes.some((node) => node.sequence !== null || hasAnySequence(node.children));
 }
 
 /**

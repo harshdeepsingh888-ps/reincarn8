@@ -533,6 +533,9 @@ your code.
 - **A trace recorded by the SDK**, once its root span has arrived. Spans
   sent without a `sequence` (by plain HTTP, or before sequences existed)
   make the cassette answer 409 and `r8.replay` fail with `not_replayable`.
+  Two spans with the same `sequence` make it fail with `invalid_cassette`.
+  One such span anywhere in the trace is enough, so the viewer then offers
+  no replay from any span, and says which span it is.
 - **From any span** under the trace's first root. A span whose parent never
   arrived cannot be reached.
 - **When every call to serve has a usable recording.** Checked before your

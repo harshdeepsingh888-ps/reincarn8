@@ -167,8 +167,9 @@ describe("Make this a test, on the trace detail page", () => {
 
     const button = await screen.findByRole("button", { name: "Make this a test" });
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button.getAttribute("title")).toMatch(/^5 of this trace's spans have no sequence number: they came over OTLP/);
-    expect(button.getAttribute("title")).toContain("Record the agent with the Reincarn8 SDK");
+    expect(button.getAttribute("title")).toBe(
+      "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it.",
+    );
     expect(button).toHaveAccessibleDescription(button.getAttribute("title") ?? "");
     // It can still take focus, so the reason can be read.
     button.focus();
@@ -182,7 +183,7 @@ describe("Make this a test, on the trace detail page", () => {
     const orphan = { ...(outline.spans[0]?.children[0] as SpanOutlineNode), spanId: "f000000000000001", sequence: null, children: [] };
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([{ ...outline, orphans: [orphan] }]), storage: connectedStorage() });
     const button = await screen.findByRole("button", { name: "Make this a test" });
-    expect(button.getAttribute("title")).toMatch(/^1 of this trace's spans have no sequence number/);
+    expect(button.getAttribute("title")).toMatch(/^This trace can't be replayed: its span "[^"]+" \(f000000000000001\) has no sequence number/);
   });
 
   test("a trace whose root has not arrived is disabled until it does", async () => {

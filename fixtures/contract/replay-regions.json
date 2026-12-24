@@ -1,5 +1,5 @@
 {
-  "description": "Which recorded spans a replay serves. Each case is a recorded trace (`spans`; `sequence` is the order they started in) and a replay point, `from` (null: a full replay). `fate` is what happens to the call that stands for the span, when the replay makes the recorded calls again: `served` (its recorded result is returned, its function does not run), `live` (its function runs), `inside_served` (it is never made: a span above it is served) or `not_replayed` (it is outside the first root's tree). Every output was recorded whole, every call can be served and gets the input it got then, and liveTools allows every tool. `replay` is the option the call is made with; it is not recorded. A case with `refused` cannot be replayed at all, and says why; its spans have no fate. A case with `webSkips` is not one the viewer can judge, and says why. packages/sdk/test/replay-regions.test.ts and packages/web/src/lib/replay-regions.test.ts check every case.",
+  "description": "Which recorded spans a replay serves. Each case is a recorded trace (`spans`; `sequence` is the order they started in) and a replay point, `from` (null: a full replay). `fate` is what happens to the call that stands for the span, when the replay makes the recorded calls again: `served` (its recorded result is returned, its function does not run), `live` (its function runs), `inside_served` (it is never made: a span above it is served) or `not_replayed` (it is outside the first root's tree). Every output was recorded whole, every call can be served and gets the input it got then, and liveTools allows every tool. `replay` is the option the call is made with; it is not recorded. A case with `refused` cannot be replayed at all, and says why; its spans have no fate, and `code` is the ReplaySetupError code of a replay from the server. With `cassette: 409`, GET /v1/traces/:traceId/cassette refuses the trace itself (a cassette file with such spans is invalid_cassette); it answers 200 for every other case. A case with `webSkips` is not one the viewer can judge, and says why. packages/sdk/test/replay-regions.test.ts and packages/web/src/lib/replay-regions.test.ts check the fates and refusals, and packages/server/test/tracing.api.test.ts the endpoint's answers.",
   "cases": [
     {
       "name": "a full replay with an agent root: every llm, tool and retrieval call is served, the last one too",
@@ -242,6 +242,7 @@
     {
       "name": "a point that is an orphan",
       "from": "c000000000000003",
+      "code": "not_replayable",
       "refused": "The point is not under the first root, so a replay never reaches it.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -252,6 +253,7 @@
     {
       "name": "a point under a second root",
       "from": "c000000000000004",
+      "code": "not_replayable",
       "refused": "The point is not under the first root, so a replay never reaches it.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "first", "kind": "agent", "sequence": 1},
@@ -263,6 +265,7 @@
     {
       "name": "a point that is not in the trace",
       "from": "c000000000000009",
+      "code": "span_not_found",
       "refused": "There is no such span.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -272,6 +275,8 @@
     {
       "name": "a point with no sequence",
       "from": "c000000000000003",
+      "code": "not_replayable",
+      "cassette": 409,
       "refused": "Its place in the run is unknown.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -282,6 +287,8 @@
     {
       "name": "another span with no sequence",
       "from": "c000000000000004",
+      "code": "not_replayable",
+      "cassette": 409,
       "refused": "One span whose place in the run is unknown is enough: the server gives no cassette of the trace.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -293,6 +300,8 @@
     {
       "name": "an orphan with no sequence",
       "from": "c000000000000004",
+      "code": "not_replayable",
+      "cassette": 409,
       "refused": "One span whose place in the run is unknown is enough, even one no replay reaches.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -304,6 +313,8 @@
     {
       "name": "a full replay of a trace with a span with no sequence",
       "from": null,
+      "code": "not_replayable",
+      "cassette": 409,
       "refused": "One span whose place in the run is unknown is enough: the server gives no cassette of the trace.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -314,6 +325,7 @@
     {
       "name": "two spans with the same sequence",
       "from": "c000000000000004",
+      "code": "invalid_cassette",
       "refused": "Which of them started first is unknown.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
@@ -325,6 +337,7 @@
     {
       "name": "a full replay of a trace with two spans with the same sequence",
       "from": null,
+      "code": "invalid_cassette",
       "refused": "Which of them started first is unknown.",
       "spans": [
         {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},

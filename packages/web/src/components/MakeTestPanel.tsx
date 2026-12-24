@@ -253,7 +253,7 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
  */
 function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: TraceOutline; onClose(): void } & LanguageProps) {
   const step = failedStep(outline);
-  const plan = step === null ? undefined : replayPlan(outline.spans, step.spanId);
+  const plan = step === null ? undefined : replayPlan(outline, step.spanId);
   return (
     <Dialog
       title="Make this a test"
