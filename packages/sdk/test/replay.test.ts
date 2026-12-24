@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import Anthropic from "@anthropic-ai/sdk";
+import OpenAI from "openai";
+
 import {
   OUTPUT_SOURCE_ATTRIBUTE,
   REPLAY_DIVERGENCE_ATTRIBUTE,
@@ -9,7 +12,7 @@ import {
   REPLAY_SOURCE_SPAN_ATTRIBUTE,
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
 } from "../src/attributes";
-import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "../src/index";
+import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError, traceToolExecute } from "../src/index";
 import { ordinal } from "../src/replay/messages";
 import type { CassetteFetch } from "../src/replay/cassette";
 import type { Cassette, CassetteSpan, ReplayOptions, ReplayResult } from "../src/replay/types";
@@ -811,6 +814,144 @@ test("recordings that cannot be served fail setup as not_replayable, naming the 
   assert.deepEqual(ok.outcome, { ok: true, value: "done" });
 });
 
+/** A model client's fetch, answering every request with `body`. */
+const answering = (body: string, contentType: string) => async () =>
+  new Response(body, { headers: { "content-type": contentType } });
+
+async function* rows() {
+  yield "a";
+  yield "b";
+}
+
+test("what a function returned to be iterated is recorded as unread, and a replay that needs it is refused", async () => {
+  const openai = new OpenAI({
+    apiKey: "x",
+    fetch: answering('data: {"choices":[]}\n\ndata: [DONE]\n\n', "text/event-stream"),
+  });
+  const wrapped = (fn: () => unknown) => (at: Reincarn8) => at.wrap(fn, { name: "read", kind: "tool" });
+  const cases: Array<[what: string, make: (at: Reincarn8) => () => unknown, source: "async_iterable" | "iterator", values: unknown[]]> = [
+    ["r8.wrap, an async generator", wrapped(rows), "async_iterable", ["a", "b"]],
+    ["r8.wrap, a promise of one", wrapped(async () => rows()), "async_iterable", ["a", "b"]],
+    ["r8.wrap, a frozen one", wrapped(() => Object.freeze(rows())), "async_iterable", ["a", "b"]],
+    ["r8.wrap, a ReadableStream", wrapped(() => ReadableStream.from(["a", "b"])), "async_iterable", ["a", "b"]],
+    [
+      "r8.wrap, OpenAI's Stream",
+      wrapped(() => openai.chat.completions.create({ model: "m", messages: [], stream: true })),
+      "async_iterable",
+      [{ choices: [] }],
+    ],
+    ["r8.wrap, a generator", wrapped(() => ["a", "b"].values()), "iterator", ["a", "b"]],
+    ["r8.wrap, URLSearchParams", wrapped(() => new URLSearchParams("a=b")), "iterator", [["a", "b"]]],
+    ["traceToolExecute, an async generator", (at) => traceToolExecute("read", rows, { reincarn8: at }), "async_iterable", ["a", "b"]],
+    [
+      "traceToolExecute, a generator",
+      (at) =>
+        traceToolExecute(
+          "read",
+          function* () {
+            yield "a";
+          },
+          { reincarn8: at },
+        ),
+      "iterator",
+      ["a"],
+    ],
+    ["r8.span", (at) => () => at.span("read", { kind: "tool" }, () => rows()), "async_iterable", ["a", "b"]],
+  ];
+  const reasons = {
+    async_iterable: "it returned an async iterable, whose values were not recorded",
+    iterator: "it returned an iterator, whose values were not recorded",
+  };
+  for (const [what, make, source, values] of cases) {
+    let ran = 0;
+    const agent = (at: Reincarn8) => () =>
+      at.trace("agent", async () => {
+        ran += 1;
+        const read: unknown[] = [];
+        for await (const value of (await make(at)()) as AsyncIterable<unknown> | Iterable<unknown>) {
+          read.push(value);
+        }
+        return read;
+      });
+    const recorder = createTestTrace();
+    assert.deepEqual(await agent(recorder.at)(), values, what);
+    const spans = await recorder.sent();
+    const span = only(spans, "read");
+    assert.equal(span.status, "ok", what);
+    assert.equal("output" in span, false, what);
+    assert.equal(attribute(span, OUTPUT_SOURCE_ATTRIBUTE), source, what);
+    assert.deepEqual(recorder.problems, [], what);
+
+    ran = 0;
+    const { at } = createTestTrace();
+    const cassette = toCassette(spans);
+    const error = await rejectsWithSetup(at.replay({ cassette }, agent(at)), "not_replayable");
+    assert.ok(error.message.endsWith(`: ${reasons[source]}`), `${what}: ${error.message}`);
+    assert.deepEqual(error.spanIds, [span.spanId], what);
+    assert.equal(ran, 0, what);
+
+    // From the call itself nothing needs its recording: it runs.
+    const live = await at.replay({ cassette, fromSpanId: span.spanId }, agent(at));
+    assert.deepEqual(live.outcome, { ok: true, value: values }, what);
+    assert.deepEqual(live.divergences, [], what);
+  }
+});
+
+test("an iterable that holds what it yields is recorded and served as its JSON", async () => {
+  /** A list of results, as a client's page is: `items`, and iterable. */
+  class Results {
+    constructor(readonly items: string[]) {}
+    *[Symbol.iterator]() {
+      yield* this.items;
+    }
+  }
+  const page = answering(
+    '{"object":"list","data":[{"id":"model-a"}],"has_more":false,"first_id":"model-a","last_id":"model-a"}',
+    "application/json",
+  );
+  const data = (value: unknown) => (value as { data: unknown }).data;
+  const whole = (value: unknown) => value;
+  const cases: Array<[what: string, fn: () => unknown, use: (value: unknown) => unknown, output: unknown]> = [
+    ["OpenAI's page", () => new OpenAI({ apiKey: "x", fetch: page }).models.list(), data, [{ id: "model-a" }]],
+    ["Anthropic's page", () => new Anthropic({ apiKey: "x", fetch: page }).models.list(), data, [{ id: "model-a" }]],
+    ["a list class", () => new Results(["a"]), whole, { items: ["a"] }],
+    ["an empty one", () => new Results([]), whole, { items: [] }],
+    ["an empty array", () => [], whole, []],
+    ["an empty text", () => "", whole, ""],
+    ["a Set", () => new Set(["a"]), whole, ["a"]],
+    ["an empty Set", () => new Set(), whole, []],
+    ["a Map", () => new Map([["a", 1]]), whole, { a: 1 }],
+    ["an empty Map", () => new Map(), whole, {}],
+    ["one with a toJSON", () => Object.assign(rows(), { toJSON: () => ({}) }), whole, {}],
+  ];
+  for (const [what, fn, use, output] of cases) {
+    let ran = 0;
+    const agent = (at: Reincarn8) => () =>
+      at.trace("agent", async () => {
+        const read = at.wrap(
+          () => {
+            ran += 1;
+            return fn();
+          },
+          { name: "read", kind: "tool" },
+        );
+        return use(await read());
+      });
+    const recorder = createTestTrace();
+    await agent(recorder.at)();
+    const spans = await recorder.sent();
+    const span = only(spans, "read");
+    assert.deepEqual(use(span.output), output, what);
+    assert.equal(attribute(span, OUTPUT_SOURCE_ATTRIBUTE), undefined, what);
+
+    const { at } = createTestTrace();
+    const result = await at.replay({ cassette: toCassette(spans) }, agent(at));
+    assert.deepEqual(result.outcome, { ok: true, value: output }, what);
+    assert.deepEqual(result.divergences, [], what);
+    assert.equal(ran, 1, what);
+  }
+});
+
 test("a recording made without captureContent cannot serve, but can replay from its first call", async () => {
   const source = await recordWeather({ captureContent: false });
   const { at } = createTestTrace();
@@ -946,7 +1087,7 @@ test("sourceTraceId downloads the cassette, and server answers map to setup erro
 // Recording mode
 // ---------------------------------------------------------------------
 
-test("setOutput marks the span's output source, only when content is captured", async () => {
+test("the span's output source is marked only when content is captured", async () => {
   const captured = createTestTrace();
   await captured.at.span("chosen", (span) => {
     span.setOutput({ pick: 1 });
@@ -959,7 +1100,10 @@ test("setOutput marks the span's output source, only when content is captured", 
 
   const blind = createTestTrace({ captureContent: false });
   await blind.at.span("chosen", (span) => span.setOutput("secret"));
-  assert.equal(only(await blind.sent(), "chosen").attributes, undefined);
+  await blind.at.span("unread", () => rows());
+  for (const name of ["chosen", "unread"]) {
+    assert.equal(only(await blind.sent(), name).attributes, undefined);
+  }
 });
 
 // ---------------------------------------------------------------------

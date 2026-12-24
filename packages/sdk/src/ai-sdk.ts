@@ -7,6 +7,7 @@ import {
   RESPONSE_ID_ATTRIBUTE,
   STREAM_INCOMPLETE_ATTRIBUTE,
   instrumentAsyncIterable,
+  isAsyncIterable,
   resolveTracer,
   serveLlmCall,
   type LlmWrapperOptions,
@@ -921,7 +922,16 @@ function tracedExecute(
     // Where the model call that asked for this tool call was made: a
     // streamed call's tools may run where that context is lost.
     parentOf: (tracer, args) => toolCallContext(tracer, read(args[1], "toolCallId")),
-    endsLater: (tracer, span, result) => instrumentAsyncIterable(result, new LastValue(), span, tracer),
+    endSpan: (tracer, span, result) => {
+      if (!isAsyncIterable(result)) {
+        // The AI SDK awaits it and takes what it gets as the result, without
+        // reading it: even a generator, which the model is sent as {}.
+        tracer.endWhenSettled(span, result);
+      } else if (!instrumentAsyncIterable(result, new LastValue(), span, tracer)) {
+        // The AI SDK will read it, and its values cannot be seen.
+        span.end({ ok: true, value: undefined, unread: "async_iterable" });
+      }
+    },
   });
 }
 

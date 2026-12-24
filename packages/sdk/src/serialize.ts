@@ -437,6 +437,47 @@ function truncationMarker(partial: JsonValue, sha256: string | undefined, maxByt
   return marker;
 }
 
+/** What a function returned for its caller to iterate: with `for await`, or with `for`. */
+export type UnrecordedIterable = "async_iterable" | "iterator";
+
+/**
+ * How the caller of a function that returned `value` would read it, if by
+ * iterating it. Undefined for a value that is not iterable, and for one whose
+ * JSON holds what it holds: a Map (an object of its entries), or a class with
+ * a toJSON. (An array or a Set needs no case: its JSON is an array, which is
+ * never blank.) Never throws: it runs before the caller gets its result.
+ */
+export function iterableKind(value: unknown): UnrecordedIterable | undefined {
+  if ((typeof value !== "object" && typeof value !== "function") || value === null) {
+    return undefined;
+  }
+  try {
+    if (value instanceof Map || typeof safeGet(value, "toJSON") === "function") {
+      return undefined;
+    }
+  } catch {
+    return undefined; // instanceof runs a Proxy's trap, and throws on a revoked one.
+  }
+  if (typeof safeGet(value, Symbol.asyncIterator) === "function") {
+    return "async_iterable";
+  }
+  return typeof safeGet(value, Symbol.iterator) === "function" ? "iterator" : undefined;
+}
+
+/**
+ * Whether a payload says nothing: an empty object, or an object of nothing
+ * but those. It tells the iterables whose JSON holds what they hold from
+ * those that only show it when read:
+ *
+ * - a generator is {}, and a provider's stream {"controller":{}}: blank;
+ * - a page of results, which clients make iterable to walk the next pages,
+ *   has its `data` and more: not blank, so it is recorded and served as any
+ *   object. An empty list counts too: {"items":[]} says there were none.
+ */
+export function isBlank(value: JsonValue): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(isBlank);
+}
+
 /**
  * Serializes one payload field (input, output or attributes). Returns
  * undefined when the value has no JSON form, so the field is omitted. A

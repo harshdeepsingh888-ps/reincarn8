@@ -362,6 +362,13 @@ test("wrap() returns exactly what fn returns: sync stays sync, a promise is the 
   assert.equal(only(spans, "async").output, "later");
 });
 
+test("wrap() returns a value that cannot even be looked at: a revoked Proxy", async () => {
+  const { at } = createTestTrace();
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  assert.equal(at.wrap(() => proxy, { name: "sync" })() === proxy, true);
+});
+
 test("wrap() keeps `this` and rethrows the same error synchronously", async () => {
   const { at, sent } = createTestTrace();
   const failure = new Error("nope");

@@ -24,6 +24,8 @@ import {
   clampText,
   clampTokenCount,
   describeError,
+  isBlank,
+  iterableKind,
   MAX_INT4,
   MAX_LABEL_LENGTH,
   MAX_NAME_LENGTH,
@@ -31,6 +33,7 @@ import {
   safeString,
   serializePayload,
   type Payload,
+  type UnrecordedIterable,
 } from "./serialize";
 import type {
   Reincarn8,
@@ -75,7 +78,14 @@ export interface SpanContext {
   readonly span: RecordingSpan;
 }
 
-type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown };
+/**
+ * How a call ended. `unread`: its caller got the value to iterate, so unless
+ * the value's JSON holds something (isBlank), what the caller read was not
+ * recorded, and the span says so instead of giving a blank output.
+ */
+type Outcome =
+  | { ok: true; value: unknown; unread?: UnrecordedIterable | undefined }
+  | { ok: false; error: unknown };
 
 export interface StartSpanRequest {
   name: unknown;
@@ -96,11 +106,11 @@ export interface StartSpanRequest {
   /** Whether the caller can serve a recorded result in a replay (run() and the LLM wrappers can). */
   canServe?: boolean;
   /**
-   * For run(): sees what the function returned, before the span ends with
-   * it. True when it will end the span itself, later: a result the caller
-   * has yet to read, such as an async generator.
+   * For run(): ends the span with what the function returned, now or once
+   * the caller has read it. For a caller known to read it in its own way, as
+   * the AI SDK does. Default: endWhenSettled.
    */
-  endsLater?: (span: RecordingSpan, result: unknown) => boolean;
+  endSpan?: (span: RecordingSpan, result: unknown) => void;
   /**
    * When the span started, on config.monotonicNow()'s clock; default now.
    * For spans built after the fact from a message stream (claude-agent.ts).
@@ -373,13 +383,16 @@ export class RecordingSpan {
     }
 
     const truncatedFields: string[] = [];
+    let outputSource = captureContent && this.outputSetByUser ? "set_output" : undefined;
     if (captureContent) {
-      const output =
-        this.output !== undefined
-          ? this.output.payload
-          : outcome.ok
-            ? serializePayload(outcome.value, maxPayloadBytes)
-            : undefined;
+      let output = this.output?.payload;
+      if (this.output === undefined && outcome.ok) {
+        output = serializePayload(outcome.value, maxPayloadBytes);
+        if (outcome.unread !== undefined && (output === undefined || isBlank(output.value))) {
+          output = undefined;
+          outputSource = outcome.unread;
+        }
+      }
       for (const [field, payload] of [
         ["input", this.inputPayload],
         ["output", output],
@@ -443,8 +456,8 @@ export class RecordingSpan {
     if (dropped > 0) {
       attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped;
     }
-    if (captureContent && this.outputSetByUser) {
-      attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output";
+    if (outputSource !== undefined) {
+      attributes[OUTPUT_SOURCE_ATTRIBUTE] = outputSource;
     }
     if (truncatedFields.length > 0) {
       attributes[TRUNCATED_FIELDS_ATTRIBUTE] = truncatedFields;
@@ -649,29 +662,33 @@ export class Tracer {
       throw error;
     }
 
-    if (!this.endsLater(request, span, result)) {
-      this.endWhenSettled(span, result);
+    if (request.endSpan === undefined) {
+      this.endWhenSettled(span, result, true);
+    } else {
+      try {
+        request.endSpan(span, result);
+      } catch (error) {
+        this.report("internal", "Could not follow a returned result; its span ends now", error);
+        this.endWhenSettled(span, result, true);
+      }
     }
     return result;
   }
 
-  private endsLater(request: StartSpanRequest, span: RecordingSpan, result: unknown): boolean {
-    try {
-      return request.endsLater?.(span, result) === true;
-    } catch (error) {
-      this.report("internal", "Could not follow a returned result; its span ends now", error);
-      return false;
-    }
-  }
-
-  /** Ends `span` now, or when `result` settles if it is a thenable. */
-  endWhenSettled(span: RecordingSpan, result: unknown): void {
+  /**
+   * Ends `span` now, or when `result` settles if it is a thenable.
+   * `callerReads`: the caller gets the result itself, so one it can iterate
+   * is read there, out of the span's sight, and recorded as unread.
+   */
+  endWhenSettled(span: RecordingSpan, result: unknown, callerReads = false): void {
+    const end = (value: unknown) =>
+      span.end({ ok: true, value, unread: callerReads ? iterableKind(value) : undefined });
     let then: unknown;
     if ((typeof result === "object" && result !== null) || typeof result === "function") {
       then = safeGet(result, "then");
     }
     if (typeof then !== "function") {
-      span.end({ ok: true, value: result });
+      end(result);
       return;
     }
 
@@ -679,7 +696,7 @@ export class Tracer {
       // Our handlers never throw, so the promise then() returns always
       // fulfills: observing adds no unhandled rejection.
       Reflect.apply(then, result, [
-        (value: unknown) => span.end({ ok: true, value }),
+        end,
         (error: unknown) => span.end({ ok: false, error }),
       ]);
     } catch (error) {

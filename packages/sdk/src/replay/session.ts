@@ -8,6 +8,7 @@ import {
   REPLAY_MODE_ATTRIBUTE,
   REPLAY_SOURCE_SPAN_ATTRIBUTE,
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
+  STREAM_INCOMPLETE_ATTRIBUTE,
   TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
@@ -52,6 +53,12 @@ const CACHED_KINDS: ReadonlySet<SpanKind> = new Set<SpanKind>(["llm", "tool", "r
 /** What the caller of a Gemini call received beside its output, a call that then failed included. */
 const RECEIVED_ATTRIBUTES: readonly string[] = [GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE];
 const OUTPUT_CUT = "its output was cut by maxPayloadBytes";
+/** Why a span whose output is not what its function returned cannot be served, by OUTPUT_SOURCE_ATTRIBUTE. */
+const NOT_RETURNED: ReadonlyMap<unknown, string> = new Map([
+  ["set_output", "its output was set with span.setOutput(), so what the caller received was not recorded"],
+  ["async_iterable", "it returned an async iterable, whose values were not recorded"],
+  ["iterator", "it returned an iterator, whose values were not recorded"],
+]);
 /** Span ids listed in a not_replayable error, at most. */
 const MAX_LISTED_SPANS = 20;
 /** The hash of "no input": the call had none, and none was recorded. */
@@ -433,8 +440,14 @@ export class ReplaySession {
   /** Why the recording cannot stand in for the call, or undefined if it can. */
   private unservableReason(node: SourceNode): string | undefined {
     const { span } = node;
-    if (span.attributes[OUTPUT_SOURCE_ATTRIBUTE] === "set_output") {
-      return "its output was set with span.setOutput(), so what the caller received was not recorded";
+    const notReturned = NOT_RETURNED.get(span.attributes[OUTPUT_SOURCE_ATTRIBUTE]);
+    if (notReturned !== undefined) {
+      return notReturned;
+    }
+    if (span.kind === "tool" && span.attributes[STREAM_INCOMPLETE_ATTRIBUTE] === true) {
+      // Its output is the last value read, which the caller never took as
+      // the result. A model's stream is served as far as it was read.
+      return "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded";
     }
     const recordedCuts = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
     const truncated: readonly unknown[] = Array.isArray(recordedCuts) ? recordedCuts : [];
