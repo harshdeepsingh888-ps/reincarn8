@@ -64,7 +64,8 @@ bash:
 ```
 
 It runs every test in `tests/`: the scripts' own tests (`test_scripts.py`, and `test_root_env.py` for how
-`config.py` reads the root `.env`) and three cassette tests. `test_the_weather_agent_still_does_what_its_cassette_recorded` replays
+`config.py` reads the root `.env`) and three cassette tests.
+`test_the_weather_agent_still_does_what_its_cassette_recorded` replays
 [`tests/cassettes/weather.cassette.json`](tests/cassettes/weather.cassette.json) with `cassette_test`:
 both model calls and the tool are served from the cassette, so no model is called. It fails if the
 agent makes another call, sends another input, ends another way, or returns another answer.
@@ -165,7 +166,9 @@ Compare it with the recording in the web UI:
   which is the `missing_call` after the replay point.
 
 Open the link to see the two runs side by side. Pass a span ID as a second argument to replay from
-another step.
+another step. The span IDs are in the viewer's span details, or at the end of each line of
+`.venv\Scripts\python.exe -m reincarn8 inspect <file>` after `.venv\Scripts\python.exe -m reincarn8 pull <trace_id>`
+(`.venv/bin/python` in bash).
 
 ## Tests in CI
 
