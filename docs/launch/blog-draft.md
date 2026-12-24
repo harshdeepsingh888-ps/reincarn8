@@ -14,7 +14,7 @@ You fix the code, and now you want to know whether the fix works. That leaves tw
 
 Reincarn8 takes a third path: **replay the recorded run from the step that broke.**
 
-It works with TypeScript and Python agents, on the OpenAI and Anthropic clients directly or through LangGraph (Python),
+It works with TypeScript and Python agents, on the OpenAI, Anthropic and Gemini clients directly or through LangGraph (Python),
 CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in [docs/INTEGRATIONS.md](../INTEGRATIONS.md).
 
 ## Try it
@@ -131,7 +131,7 @@ Reincarn8 is not:
 - **A framework.** LangGraph's checkpoints serve agents built on LangGraph.
 - **An eval platform.**
 
-It records and replays the OpenAI and Anthropic calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); other providers' models aren't recorded yet.
+It records and replays the OpenAI, Anthropic and Gemini calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); models reached through LiteLLM, and Gemini inside Google ADK or LangChain, aren't recorded yet.
 
 <!-- pre-release-note: npm pypi -->
 The current limits:

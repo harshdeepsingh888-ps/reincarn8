@@ -4,9 +4,10 @@ Does Reincarn8 work with your stack, and how? Each row below links to the
 guide with the setup and the full list of caveats.
 
 **Record & replay**:
-- **yes:** with OpenAI and Anthropic models, the framework's model calls
-  and tools are recorded, and a run replays from any step. Models from
-  other providers aren't recorded in any row;
+- **yes:** with OpenAI and Anthropic models (and Gemini, through Google's
+  Gen AI clients), the framework's model calls and tools are recorded, and
+  a run replays from any step. Models reached through LiteLLM, and Gemini
+  inside Google ADK or LangChain, aren't recorded (see the limits);
 - **partial:** the same, but one of OpenAI or Anthropic, or the
   framework's default model, isn't recorded (see the limits);
 - **inspect-only:** you can view the traces, but not replay them.

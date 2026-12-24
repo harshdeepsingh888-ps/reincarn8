@@ -34,7 +34,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 **In this repository:**
 
 - **Record:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), and the
-  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic, Gemini (TypeScript) and
+  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic, Gemini and
   Vercel AI SDK calls are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
   or OpenTelemetry ([docs/OTLP.md](docs/OTLP.md)). The trace viewer shows where a run failed, why, and what
   it cost.
@@ -469,8 +469,8 @@ The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
 ## Python
 
-The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI and Anthropic
-clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
+The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI, Anthropic and
+Gemini clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
 To start without a server or an API key, [Try it offline](python/README.md#try-it-offline) records a small agent and
