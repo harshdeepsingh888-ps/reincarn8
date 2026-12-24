@@ -1,8 +1,8 @@
 # reincarn8 (Python)
 
 The Python SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8), a **replay-first debugger for
-AI agents**. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded run
-from any step, without paying again for the steps before it.
+AI agents**. It records your agent's steps as spans, wraps OpenAI, Anthropic and Gemini clients, and replays a recorded
+run from any step, without paying again for the steps before it.
 
 - Python 3.10 or later, zero runtime dependencies.
 - The same wire format, reserved attributes and replay semantics as the TypeScript SDK
