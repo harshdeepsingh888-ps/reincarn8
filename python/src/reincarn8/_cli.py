@@ -326,8 +326,8 @@ def _tokens(span: dict[str, Any]) -> str:
 
 
 def render_tree(cassette: dict[str, Any]) -> list[str]:
-    """The cassette as a tree, one span a line: kind, name, status, tokens. ASCII only, so it reads the same in
-    every console."""
+    """The cassette as a tree, one span a line: kind, name, status, tokens, then the span id in brackets, whole, to
+    paste as from_span_id. ASCII only, so it reads the same in every console."""
     trace, spans = cassette["trace"], cassette["spans"]
     ids = {span["spanId"] for span in spans}
     children: dict[str | None, list[dict[str, Any]]] = {}
@@ -361,7 +361,7 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
         shown_depth = f"[depth {depth}] " if depth > MAX_DRAWN_DEPTH else ""
         lines.append(
             f"{prefix}{'`- ' if last else '|- '}{shown_depth}{span['kind']}  {span['name']}{shown_model}  "
-            f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
+            f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}  [{span['spanId']}]"
         )
         kids = [] if span["spanId"] in expanded else children.get(span["spanId"], [])
         expanded.add(span["spanId"])
