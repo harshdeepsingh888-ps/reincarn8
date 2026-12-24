@@ -34,8 +34,8 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 **In this repository:**
 
 - **Record:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), and the
-  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic and Vercel AI SDK calls
-  are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
+  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic, Gemini (TypeScript) and
+  Vercel AI SDK calls are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
   or OpenTelemetry ([docs/OTLP.md](docs/OTLP.md)). The trace viewer shows where a run failed, why, and what
   it cost.
 - **Replay:** re-run a recorded trace from any step, with the steps before it served from the recording,
@@ -664,7 +664,7 @@ audit; check each project's docs.
 | | Reincarn8 | Laminar | LangGraph time travel | Temporal |
 | --- | --- | --- | --- | --- |
 | What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
-| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `reincarn8Middleware`, `traceTools`, `r8.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `r8.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `wrapGenAI`, `reincarn8Middleware`, `traceTools`, `r8.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `r8.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
 | What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
 | Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
 | Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)); in Python, `cassette_test` and a pytest fixture ([python/README.md](python/README.md#record-and-cassette-tests)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |

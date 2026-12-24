@@ -22,7 +22,7 @@ const fromRequire = require(path.join(root, "dist", "index.js"));
 const fromImport = await import(new URL("../dist/index.mjs", import.meta.url).href);
 
 for (const exports of [fromRequire, fromImport]) {
-  for (const name of ["createReincarn8", "wrapOpenAI", "wrapAnthropic"]) {
+  for (const name of ["createReincarn8", "wrapOpenAI", "wrapAnthropic", "wrapGenAI"]) {
     assert.equal(typeof exports[name], "function", name);
   }
   assert.equal(typeof exports.SDK_VERSION, "string");

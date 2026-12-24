@@ -19,7 +19,7 @@ export const MAX_BATCH_SIZE = 1000;
 export const DEFAULT_MAX_BATCH_BYTES = 4 * 1024 * 1024;
 export const DEFAULT_FLUSH_INTERVAL_MS = 1000;
 /** Room for a truncation marker with a useful preview. */
-const MIN_PAYLOAD_BYTES = 1024;
+export const MIN_PAYLOAD_BYTES = 1024;
 
 export interface ResolvedConfig {
   enabled: boolean;

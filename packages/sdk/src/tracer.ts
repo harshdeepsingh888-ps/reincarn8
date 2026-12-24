@@ -8,7 +8,7 @@ import {
 } from "./attributes";
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
-import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
+import { MIN_PAYLOAD_BYTES, resolveConfig, type Environment, type ResolvedConfig } from "./options";
 import { fetchCassette, isTraceId, validateCassette, type CassetteFetch } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
 import { TraceRecorder } from "./record";
@@ -174,6 +174,8 @@ export class RecordingSpan {
   private output: { payload: Payload | undefined } | undefined;
   private readonly attributes: Record<string, unknown> = {};
   private readonly sdkAttributes: JsonObject = {};
+  /** Attributes that hold content, serialized when they were set. */
+  private readonly contentAttributes = new Map<string, Payload>();
   private model: unknown;
   private provider: unknown;
   private readonly usage: Record<keyof Usage, unknown> = {
@@ -291,6 +293,36 @@ export class RecordingSpan {
   }
 
   /**
+   * For an SDK attribute that holds content (what a prompt or a reply says,
+   * or quotes): recorded as given, its strings not cut, and only with
+   * captureContent. The span's content attributes share one maxPayloadBytes;
+   * one over what is left becomes a truncation marker, and is listed in
+   * reincarn8.truncated_fields by its key. Without captureContent,
+   * `metadata` is recorded in its place, if given.
+   */
+  setContentAttribute(key: string, value: unknown, metadata?: JsonValue): void {
+    const { captureContent, maxPayloadBytes } = this.tracer.config;
+    if (!captureContent) {
+      if (metadata !== undefined) {
+        this.setSdkAttribute(key, metadata);
+      }
+      return;
+    }
+    if (!this.exported && this.recorder === undefined) {
+      return;
+    }
+    this.contentAttributes.delete(key);
+    let used = 0;
+    for (const { value: other } of this.contentAttributes.values()) {
+      used += Buffer.byteLength(JSON.stringify(other), "utf8");
+    }
+    const payload = snapshotPayload(this.tracer, value, key, Math.max(MIN_PAYLOAD_BYTES, maxPayloadBytes - used));
+    if (payload !== undefined) {
+      this.contentAttributes.set(key, payload);
+    }
+  }
+
+  /**
    * Ends the span once; later calls do nothing. Never throws. endMonotonicMs:
    * when it ended, on config.monotonicNow()'s clock (default now).
    */
@@ -396,6 +428,12 @@ export class RecordingSpan {
       attributes = Object.fromEntries(entries.slice(0, MAX_SPAN_ATTRIBUTES));
     }
     Object.assign(attributes, this.sdkAttributes);
+    for (const [key, payload] of this.contentAttributes) {
+      attributes[key] = payload.value;
+      if (payload.truncated) {
+        truncatedFields.push(key);
+      }
+    }
     if (dropped > 0) {
       attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped;
     }
@@ -442,9 +480,14 @@ function cleanSdkValue(value: JsonValue): JsonValue {
  * input when it starts, a setOutput value when it is set. Never throws: a
  * value that cannot be read is reported and recorded as none.
  */
-function snapshotPayload(tracer: Tracer, value: unknown, field: "input" | "output"): Payload | undefined {
+function snapshotPayload(
+  tracer: Tracer,
+  value: unknown,
+  field: string,
+  maxBytes = tracer.config.maxPayloadBytes,
+): Payload | undefined {
   try {
-    return serializePayload(value, tracer.config.maxPayloadBytes);
+    return serializePayload(value, maxBytes);
   } catch (error) {
     tracer.report("internal", `Could not serialize a span ${field}; it is recorded without one`, error);
     return undefined;

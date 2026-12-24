@@ -192,8 +192,8 @@ The llm "chat gpt-4o-mini" call (step 1 of 1, recorded span 0019fca25eb2dcca) ha
   only one, as here. "Step 1 of 1" is its place among all the recording's `llm`, `tool` and `retrieval` calls, nested ones
   included, in the order they started (agent and function spans are not counted, and have no step).
 - **Where:** the first JSON path where the two inputs differ, walking object keys in canonical order (by UTF-16 code
-  units) and array indices. An LLM call traced by `wrapOpenAI` or `wrapAnthropic` (`wrap_openai`, `wrap_anthropic`)
-  has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
+  units) and array indices. An LLM call traced by `wrapOpenAI`, `wrapAnthropic` or `wrapGenAI` (`wrap_openai`,
+  `wrap_anthropic`) has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
   first message's content, the system prompt (the other difference is its `temperature`). A function wrapped with
   `r8.wrap` has its list of arguments as its input, so the path starts at the argument's index (`[0]` is the first
   argument). `at the top level` means the whole input differs, and `(absent)`
@@ -537,11 +537,14 @@ your code.
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
     was not recorded (`reincarn8.output.source` is `set_output`);
-  - its output was not cut by `maxPayloadBytes`;
+  - its output was not cut by `maxPayloadBytes`, nor, for a Gemini call,
+    the response or chunks kept beside it;
   - content was captured (`captureContent` was not off).
 
-  A call that failed in the recording can always be served: it throws again
-  (see [recorded failures](#a-call-that-failed-in-the-recording)).
+  A call that failed in the recording can be served: it throws again
+  (see [recorded failures](#a-call-that-failed-in-the-recording)). The one
+  exception is a Gemini call that gave its caller something before it
+  failed, when that was cut by `maxPayloadBytes`.
   Otherwise `r8.replay` rejects with `not_replayable` and lists the spans.
 
 ## Limitations
@@ -633,6 +636,11 @@ else from its `statusCode` (the AI SDK's `APICallError`).
   client's `APIError.generate` picks for it. It has the recorded message
   and stack, and no body or headers, which were not recorded. With no such
   class and no status, it is the default `Error` above.
+- **A Gemini call traced with `wrapGenAI`** throws the client's `ApiError`,
+  with the recorded status and message, when the process has seen a live one
+  or was given the class (`errorClass`); else the default `Error` above,
+  named `ApiError`. A stream that broke off yields the chunks it had sent,
+  then throws.
 - **A model call traced with `reincarn8Middleware`** whose recording failed
   with an `APICallError` throws one the AI SDK takes for its own, so the
   AI SDK retries it as it did live, and each retry is served from the next
@@ -687,6 +695,31 @@ responses rebuilt from the recording:
   text: its `withResponse()` response has a body that cannot be read, its
   `asResponse()` rejects, and it has no `tee()` or `toReadableStream()`.
   Read it with `for await`.
+
+Gemini calls traced with `wrapGenAI` are served whole, from the response
+the span keeps beside its output:
+
+- `generateContent`: the recorded response, every field of it but the HTTP
+  headers, with `sdkHttpResponse: { headers: {} }`. A thought signature is
+  the recorded one, so a next turn that sends it back matches.
+- `generateContentStream`: the recorded chunks, as they came. A chat keeps
+  each chunk as an entry of its history, so its next turn matches too.
+- **The only made-up stream** is that of a call recorded with
+  `generateContent` and replayed with `generateContentStream`: the whole
+  response, as one chunk. The other way round, the merged response is
+  served.
+- A tool the client would run itself (automatic function calling) does not
+  run when the call is served.
+- **Your request object changes as it does live,** so code that sends it
+  again sends the same request. A JSON Schema given as
+  `config.responseSchema` is moved to `responseJsonSchema`. In a streamed
+  call with automatic function calling, `contents` is set to a new list,
+  with the tools' turns added, as you read past their results; the array you
+  passed is left alone. The made-up stream above has no such turns to add.
+- An aborted `config.abortSignal` ends a served stream with its reason.
+- Served responses log none of the client's warnings when the process has
+  not seen its own response class (see the
+  [SDK README](../packages/sdk/README.md#wrapgenaiclient-options)).
 
 Fields the recording did not keep (headers, `system_fingerprint`, request
 IDs, rate-limit information) are absent.

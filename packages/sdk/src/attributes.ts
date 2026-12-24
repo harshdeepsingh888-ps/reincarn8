@@ -14,6 +14,20 @@ export const MAX_SPAN_ATTRIBUTES = 224;
  */
 export const OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source";
 
+/**
+ * wrapGenAI: a Gemini response as the client returned it, without its
+ * candidates' content, which is the span's output. A replay puts the two
+ * back together. With captureContent: false, only its ids, counts and
+ * enums (see llm/genai.ts).
+ */
+export const GENAI_RESPONSE_ATTRIBUTE = "reincarn8.genai.response";
+/**
+ * wrapGenAI: every chunk of a streamed Gemini response, whole and in
+ * order: a replay serves these, since a chat keeps each chunk as an entry
+ * of its history.
+ */
+export const GENAI_CHUNKS_ATTRIBUTE = "reincarn8.genai.chunks";
+
 /** Attributes the SDK puts on the spans of a replay. */
 export const REPLAY_MODE_ATTRIBUTE = "reincarn8.replay.mode";
 export const REPLAY_SOURCE_SPAN_ATTRIBUTE = "reincarn8.replay.source_span_id";
