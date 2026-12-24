@@ -12,8 +12,8 @@ So a run that broke at step 7 can be re-run from step 7, with a fix, as
 often as needed, without paying for steps 1 to 6 again and without them
 behaving differently this time.
 
-It awaits, so put it inside an async function (or a `.mts` file, where
-top-level `await` works):
+It awaits, so run it as a `.mts` file, or put the part after the import
+inside an async function:
 
 ```ts
 // Your agent's entry point, and the r8 it is traced with.

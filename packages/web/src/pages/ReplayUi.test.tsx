@@ -227,7 +227,9 @@ describe("Replay from here", () => {
     let dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
     expect(within(dialog).getByRole("tab", { name: "TypeScript" })).toHaveAttribute("aria-selected", "true");
     expect(dialog).toHaveTextContent("unless you list it in liveTools.");
-    expect(dialog).toHaveTextContent("It awaits, so put it inside an async function");
+    expect(dialog).toHaveTextContent(
+      "It awaits, so run it as a .mts file, or put the part after the import inside an async function.",
+    );
     await user.click(within(dialog).getByRole("tab", { name: "Python" }));
     const code = within(within(dialog).getByRole("tabpanel", { name: "Python" })).getByText(/r8\.replay\(/);
     expect(code.textContent).toBe(

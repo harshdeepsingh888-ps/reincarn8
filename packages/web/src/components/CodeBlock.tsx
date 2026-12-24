@@ -30,8 +30,7 @@ export function ReplayCode({ traceId, spanId, language }: { traceId: string; spa
       <CodeBlock label={`${LANGUAGE_NAMES[language]} replay code`} text={snippet(traceId, spanId)} />
       {language === "typescript" && (
         <p className="text-xs text-gray-600 dark:text-gray-400">
-          It awaits, so put it inside an async function (or a <code>.mts</code> file, where top-level <code>await</code>{" "}
-          works).
+          It awaits, so run it as a <code>.mts</code> file, or put the part after the import inside an async function.
         </p>
       )}
     </>

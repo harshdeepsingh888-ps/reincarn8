@@ -369,8 +369,8 @@ In your own code, wrap the agent's entry point in `r8.replay`. Every span in
 the viewer has **Replay from here**, which gives you this snippet with the
 IDs filled in (the viewer doesn't run it: paste it into your code, with your
 entry point in place of `runAgent()`), or copy a span's ID from
-`npx reincarn8 inspect <file>`. It awaits, so put it inside an async
-function (or a `.mts` file, where top-level `await` works):
+`npx reincarn8 inspect <file>`. It awaits, so run it as a `.mts` file, or
+put the part after the import inside an async function:
 
 ```ts
 // Your agent's entry point, and the r8 it is traced with.
