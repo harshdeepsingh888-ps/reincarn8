@@ -10,7 +10,7 @@ exporter can be viewed.
 > Reproduce any agent failure from the exact step it broke, without paying again
 > for the steps before it.
 
-![A 13-second demo: the trace list shows three runs of the example agent and a replay. One run is opened and its failed get_weather call selected, showing WeatherTimeoutError. Its replay is compared with it, and Jump to first divergence selects get_weather, changed from error to ok.](docs/screenshots/demo.gif)
+![An 11-second demo: the trace list shows three runs of the example agent and a replay. One run is opened and its failed get_weather call selected, showing WeatherTimeoutError. Its replay is compared with it, and the Compare page opens on the first divergence: get_weather, changed from error to ok.](docs/screenshots/demo.gif)
 
 - **Record:** an SDK captures every agent step, LLM call and tool call as
   spans.
@@ -161,9 +161,10 @@ cd reincarn8
    [Replay a run from any step](#replay-a-run-from-any-step).
 
 8. **Compare the two runs.** Open the link the replay prints. The diff page shows the two runs side by
-   side, and **Jump to first divergence** selects `get_weather`: the first span that differs between the
-   two runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
-   the replay printed "No divergences", because every call before the replay point matched.
+   side and opens on the first divergence, `get_weather`: the first span that differs between the two
+   runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
+   the replay printed "No divergences", because every call before the replay point matched. From
+   another span, **Jump to first divergence** goes back to it.
 
 9. **Make it a test.** The example's cassette test replays a recorded run offline, with no server and
    no model:
