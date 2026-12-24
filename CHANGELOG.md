@@ -184,7 +184,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- In a cost estimate's breakdown, the amounts line up at the decimal point and the = signs in a column. The diff page's span-pair panel gives its Change column's room to Base and Head whenever the panel itself is narrow, not only on a phone, so an error type such as `WeatherTimeoutError` stays on one line beside the tree; each change shows under Head. (#185)
+- In a cost estimate's breakdown, the amounts line up at the decimal point, with the = signs in a column. (#185)
 - The diff reads on a phone: the tree shows every span's name with its badges clear of the durations, the totals stack their labels above the values, and the selected pair gives Base and Head the width, with each change under Head and span ids on one line. (#171)
 - Signal chips of one kind name their first span, e.g. "Repeated LLM call ×3 · plan", so they can be told apart. The diff page's totals fit a phone without sideways scroll. The demo's cost run no longer shows false loop signals. (#169)
 - The trace list shows each name in full at every width: below 768 px (phones, also on their side) only Status, Name, Duration and Errors, with the cost under the name, which wraps instead of being cut to two letters; Tokens and Cost come in from 768 px, Started and Spans from 1024 px. A name cut short on a wide screen shows in full on hover. The demo's banner link and Run your own stay on one line. (#167)

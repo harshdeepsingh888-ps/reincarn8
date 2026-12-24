@@ -74,25 +74,25 @@ function Fact({
   base: ReactNode;
   head: ReactNode;
   delta?: ReactNode;
-  /** Whether `delta` is a real change, so it also shows under Head in a narrow panel (not "—" or "no change"). */
+  /** Whether `delta` is a real change, so it also shows under Head below sm (not "—" or "no change"). */
   changed?: boolean;
 }) {
   return (
     <tr className="align-top">
-      <th scope="row" className="py-1 pr-2 text-left font-normal text-gray-500 @lg:pr-3 dark:text-gray-400">
+      <th scope="row" className="py-1 pr-2 text-left font-normal text-gray-500 sm:pr-3 dark:text-gray-400">
         {label}
       </th>
-      <td className="min-w-0 break-words py-1 pr-2 @lg:pr-3">{wrapped(base)}</td>
-      <td className="min-w-0 break-words py-1 pr-2 @lg:pr-3">
+      <td className="min-w-0 break-words py-1 pr-2 sm:pr-3">{wrapped(base)}</td>
+      <td className="min-w-0 break-words py-1 pr-2 sm:pr-3">
         {wrapped(head)}
-        {/* In a narrow panel the Change column gives its room to Base and Head: the change shows under Head. */}
+        {/* Below sm the Change column gives its room to Base and Head: the change shows under Head. */}
         {changed && delta !== undefined && (
-          <div data-change-under-head="" className="tabular-nums text-xs text-gray-600 @lg:hidden dark:text-gray-400">
+          <div data-change-under-head="" className="tabular-nums text-xs text-gray-600 sm:hidden dark:text-gray-400">
             {delta}
           </div>
         )}
       </td>
-      <td className="hidden py-1 text-right tabular-nums text-gray-600 @lg:table-cell dark:text-gray-400">{delta ?? ""}</td>
+      <td className="hidden py-1 text-right tabular-nums text-gray-600 sm:table-cell dark:text-gray-400">{delta ?? ""}</td>
     </tr>
   );
 }
@@ -125,8 +125,7 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
   const both = row.base !== null && row.head !== null;
 
   return (
-    // Its columns follow the panel's width, not the window's: beside the tree the panel is narrower than on a tablet.
-    <div className="@container px-4 pb-6">
+    <div className="px-4 pb-6">
       <div className="sticky top-0 z-10 -mx-4 bg-white px-4 pb-2 pt-3 dark:bg-gray-950">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           {span !== null && <KindIcon kind={span.kind} />}
@@ -146,10 +145,10 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
       {row.changes.includes("input") && <PayloadDiff field="input" row={row} base={base} head={head} first />}
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="w-20 @lg:w-24" />
+          <col className="w-20 sm:w-24" />
           <col />
           <col />
-          <col className="w-0 @lg:w-24" />
+          <col className="w-0 sm:w-24" />
         </colgroup>
         <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
           <tr>
@@ -160,7 +159,7 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
             <th scope="col" className="pb-1 font-medium">
               Head
             </th>
-            <th scope="col" className="hidden pb-1 text-right font-medium @lg:table-cell">
+            <th scope="col" className="hidden pb-1 text-right font-medium sm:table-cell">
               Change
             </th>
           </tr>
