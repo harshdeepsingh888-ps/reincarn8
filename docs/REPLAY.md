@@ -193,7 +193,7 @@ The llm "chat gpt-4o-mini" call (step 1 of 1, recorded span 0019fca25eb2dcca) ha
   included, in the order they started (agent and function spans are not counted, and have no step).
 - **Where:** the first JSON path where the two inputs differ, walking object keys in canonical order (by UTF-16 code
   units) and array indices. An LLM call traced by `wrapOpenAI`, `wrapAnthropic` or `wrapGenAI` (`wrap_openai`,
-  `wrap_anthropic`) has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
+  `wrap_anthropic`, `wrap_genai`) has the request as its input, so the path starts at a request field: above, `messages[0].content` is the request's
   first message's content, the system prompt (the other difference is its `temperature`). A function wrapped with
   `r8.wrap` has its list of arguments as its input, so the path starts at the argument's index (`[0]` is the first
   argument). `at the top level` means the whole input differs, and `(absent)`
@@ -658,7 +658,10 @@ else from its `statusCode` (the AI SDK's `APICallError`).
   with the recorded status and message, when the process has seen a live one
   or was given the class (`errorClass`); else the default `Error` above,
   named `ApiError`. A stream that broke off yields the chunks it had sent,
-  then throws.
+  then throws. In Python, a call traced with `wrap_genai` raises
+  google-genai's `ClientError` or `ServerError`, by the recorded status,
+  with the recorded `code`, message and RPC `status` (a TypeScript
+  `ApiError` too); a stream that broke off yields its chunks, then raises.
 - **A model call traced with `reincarn8Middleware`** whose recording failed
   with an `APICallError` throws one the AI SDK takes for its own, so the
   AI SDK retries it as it did live, and each retry is served from the next
@@ -738,6 +741,19 @@ the span keeps beside its output:
 - Served responses log none of the client's warnings when the process has
   not seen its own response class (see the
   [SDK README](../packages/sdk/README.md#wrapgenaiclient-options)).
+
+In Python, calls traced with `wrap_genai` are served the same way, as
+google-genai's own `GenerateContentResponse` objects, `parsed` included
+(see the [Python README](../python/README.md#gemini-google-genai)). A
+cassette recorded in either SDK replays in the other, with one difference
+for a streamed call with automatic function calling: the Python client
+yields no chunk for the tools' results, where `@google/genai` does. A
+Python recording of such a call replays in TypeScript without them (and
+so without the tools' turns added to `contents`); a TypeScript one replays
+in Python with them left out, as the Python client would. A failed call
+recorded in Python (`ClientError`, `ServerError`) is thrown by a TypeScript
+replay as the default error of that name, with the recorded status and
+message.
 
 Fields the recording did not keep (headers, `system_fingerprint`, request
 IDs, rate-limit information) are absent.
