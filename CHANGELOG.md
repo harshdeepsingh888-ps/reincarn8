@@ -159,6 +159,7 @@ If you ran it before the rename:
 
 #### Added
 
+- The demo guides a first visit: its first page says what Reincarn8 does and which run to open first, that run has a guide of three steps, and the replay dialog links to the replay the demo has recorded and to the comparison. It has no Live or Refresh, since nothing new comes in. (#207)
 - The demo has two more runs: one that fails (`demo-failed-booking`: a tool times out three times and the agent gives up) and one that loops (`demo-looping-agent`: the same search five times, flagged as a repeated tool call). `demo-research-agent` can now be replayed and made a test. The runs it had keep their links. (#203)
 - "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" says so too, for the replay of a failed run (#191) and for the test of one that succeeded (#194).
 - A read-only demo of the viewer that needs no server (`npm run build:demo`): the example agent's run, its replay and their diff, and a run with many LLM calls, recorded from a real server in CI (`npm run record:demo`) and served under `/reincarn8/` for GitHub Pages (`.github/workflows/pages.yml`). Replay, Make this a test and Connect say they need your own server. The normal build is unchanged. (#163)
@@ -178,6 +179,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- `docs/REPLAY.md` and `docs/TESTING.md` in the "Replay from here" and "Make this a test" dialogs, and beside a "Make this a test" that is off, are links to those pages. (#207)
 - The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed; its first and last are named as the SDKs name calls (`the 3rd llm "chat" call`). A full replay that stopped says so on the diff page ("stopped early: N recorded spans were not run"), and the trace page's full-replay banner now reads "its calls are served from the recording". The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
 - A replay whose source trace is gone says that it may have been deleted. (#31)
