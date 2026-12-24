@@ -1,5 +1,7 @@
 /** What a recovered failed span is called, in the tree and the span panel. */
 export const RECOVERED_TITLE = "Failed, then the run continued";
+/** The same as a sentence of the span panel: a phone has no hover for the title. */
+export const RECOVERED_NOTE = "Recovered: failed, then the run continued.";
 
 /**
  * The marker of a failed span the run recovered from (a later call under

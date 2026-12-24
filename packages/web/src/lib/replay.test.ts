@@ -51,7 +51,7 @@ describe("replayPlan", () => {
 
     // From "tool" inside "act": chat (in a function that reruns), and search
     // with the embed under it, are served. "act" is an ancestor and runs.
-    // Only search recorded a cost, so the total is unknown.
+    // The two model calls recorded no cost, so the total is unknown.
     expect(planOf(spans, "b000000000000007")).toEqual({
       available: true,
       steps: 2,
@@ -100,7 +100,49 @@ describe("replayPlan", () => {
     });
   });
 
-  test("the cost is the sum only when every served span recorded one", () => {
+  test("a served step that spends no tokens adds nothing to the cost; one that does, without a cost, makes it unknown", () => {
+    const spans = [
+      outlineSpan({ spanId: "c000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "c000000000000002", name: "lookup", kind: "tool", sequence: 2 }, [
+          outlineSpan({ spanId: "c000000000000003", name: "parse", kind: "function", sequence: 3 }),
+        ]),
+        outlineSpan({ spanId: "c000000000000004", name: "chat", kind: "llm", sequence: 4, inputTokens: 80, costUsd: 0.25 }),
+        outlineSpan({ spanId: "c000000000000005", name: "search", kind: "retrieval", sequence: 5 }),
+        // A total over the priced call below it: that call's cost is the cost.
+        outlineSpan(
+          { spanId: "c000000000000006", name: "invoke", kind: "llm", sequence: 6, inputTokens: 20, tokensIncludeChildren: true },
+          [outlineSpan({ spanId: "c000000000000007", name: "chat", kind: "llm", sequence: 7, inputTokens: 20, costUsd: 0.5 })],
+        ),
+        outlineSpan({ spanId: "c000000000000008", name: "embed", kind: "tool", sequence: 8, inputTokens: 5 }),
+        outlineSpan({ spanId: "c000000000000009", name: "last", kind: "tool", sequence: 9 }),
+      ]),
+    ];
+
+    expect(planOf(spans, "c000000000000004")).toMatchObject({ steps: 1, inputTokens: 0, costUsd: 0 });
+    expect(planOf(spans, "c000000000000006")).toMatchObject({ steps: 3, inputTokens: 80, costUsd: 0.25 });
+    expect(planOf(spans, "c000000000000008")).toMatchObject({ steps: 4, inputTokens: 100, costUsd: 0.75 });
+    // "embed" is a tool, but it reports tokens, and nobody knows their cost.
+    expect(planOf(spans, "c000000000000009")).toMatchObject({ steps: 5, inputTokens: 105, costUsd: null });
+  });
+
+  test("a model span with no usage of its own is covered by the priced call below it, as in the trace's unpriced count", () => {
+    const invoke = (below: Partial<SpanOutlineNode>) => [
+      outlineSpan({ spanId: "f000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "f000000000000002", name: "invoke", kind: "llm", sequence: 2 }, [
+          outlineSpan({ spanId: "f000000000000003", name: "attempt", kind: "function", sequence: 3 }, [
+            outlineSpan({ name: "chat", kind: "llm", spanId: "f000000000000004", sequence: 4, inputTokens: 20, ...below }),
+          ]),
+        ]),
+        outlineSpan({ spanId: "f000000000000005", name: "last", kind: "tool", sequence: 5 }),
+      ]),
+    ];
+
+    expect(planOf(invoke({ costUsd: 0.5 }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: 0.5 });
+    // The call below is the one without a cost.
+    expect(planOf(invoke({ costUsd: null }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: null });
+  });
+
+  test("the cost is the sum only when every served model call recorded one", () => {
     const spans = [
       outlineSpan({ spanId: "d000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
         outlineSpan({ spanId: "d000000000000002", name: "chat", kind: "llm", sequence: 2, costUsd: 0.25 }),

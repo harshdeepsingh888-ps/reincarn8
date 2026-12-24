@@ -258,10 +258,14 @@ function hasUsage(span: SpanOutlineNode): boolean {
  * model the price table does not know, say). Worked out in one pass over
  * the tree, children before their parent, with no recursion, so a deep
  * tree cannot overflow the stack.
+ *
+ * `isUnpriced` is another rule for one span, for a sum over other spans
+ * than the trace's (replay.ts); what is below a span counts the same.
  */
 export function unpricedCallIds(
   roots: readonly SpanOutlineNode[],
   orphans: readonly SpanOutlineNode[],
+  isUnpriced: (span: SpanOutlineNode) => boolean = isUnpricedCall,
 ): Set<string> {
   const unpriced = new Set<string>();
   // Spans with usage at or below them, filled in children first.
@@ -283,7 +287,7 @@ export function unpricedCallIds(
     if (below || hasUsage(span)) {
       usageAtOrBelow.add(span);
     }
-    if (!below && isUnpricedCall(span)) {
+    if (!below && isUnpriced(span)) {
       unpriced.add(span.spanId);
     }
   }

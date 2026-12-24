@@ -74,7 +74,11 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   await page.keyboard.press("Escape");
 
   // The replay, opened by a deep link: compare it with its source, then jump to the first divergence.
+  // Its one served step is marked.
   await page.goto(`${DEMO_BASE}traces/${REPLAY}`);
+  const servedRows = page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /, served from recording, / });
+  await expect(servedRows).toHaveCount(1);
+  await expect(servedRows).toContainText("served");
   await page.getByRole("note", { name: "Replay" }).getByRole("link", { name: "Compare with source" }).click();
   await expect(page).toHaveURL(REPLAY_DIFF);
   const aligned = page.getByRole("tree", { name: "Aligned spans" });
@@ -321,6 +325,30 @@ test("on a phone, the banner's link stays on one line, the only Run your own", a
   };
   await expect.poll(() => page.getByRole("note", { name: "Demo" }).getByRole("link").evaluate(oneLine)).toBe(true);
   await expect(page.getByRole("link", { name: /Run your own/ })).toHaveCount(1);
+});
+
+test("on a phone, the guided run's tree stays where it first shows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Every top the tree has had, from its first frame on.
+  await page.addInitScript(() => {
+    const tops: number[] = [];
+    Object.assign(window, { treeTops: tops });
+    const look = () => {
+      const tree = document.querySelector("section[aria-label='Span tree and timeline']");
+      if (tree !== null) {
+        const top = Math.round(tree.getBoundingClientRect().top + window.scrollY);
+        if (tops[tops.length - 1] !== top) tops.push(top);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+  await expect(page.getByRole("region", { name: "Guide" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Replays of this trace" })).toBeVisible();
+  await page.waitForTimeout(500);
+  const tops = await page.evaluate(() => (window as unknown as { treeTops: number[] }).treeTops);
+  expect(tops, `the tree's tops: ${tops.join(", ")}`).toHaveLength(1);
 });
 
 test("at every width, the runs' pages, the guided replay dialog and the replay's diff fit without sideways scroll; only the looping run shows a loop", async ({

@@ -19,13 +19,18 @@ interface ReplayDialogProps {
 
 /**
  * "3 steps (412 tokens, $0.000085)", or "3 steps (412 tokens)" when a
- * served step recorded no cost: an unknown cost is left out, never "$0".
- * "≈$0.000085", with the price date on hover, when the server estimated
- * some of it.
+ * served model call recorded no cost: an unknown cost is left out, never
+ * "$0". Just "3 steps" when they recorded no tokens and their cost is 0 or
+ * unknown, as with tools only. "≈$0.000085", with the price date on hover,
+ * when the server estimated some of it.
  */
 export function ServedSummary({ plan }: { plan: Extract<ReplayPlan, { available: true }> }) {
   const steps = `${plan.steps.toLocaleString("en-US")} ${plan.steps === 1 ? "step" : "steps"}`;
-  const tokens = `${formatTokens(plan.inputTokens + plan.outputTokens)} tokens`;
+  const tokenCount = plan.inputTokens + plan.outputTokens;
+  if (tokenCount === 0 && (plan.costUsd === null || plan.costUsd === 0)) {
+    return <>{steps}</>;
+  }
+  const tokens = `${formatTokens(tokenCount)} tokens`;
   if (plan.costUsd === null) {
     return <>{`${steps} (${tokens})`}</>;
   }
@@ -87,7 +92,13 @@ export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: Rep
       <RecordedReplay traceId={traceId} span={span} />
       {plan.refusal !== null && <RefusalNote refusal={plan.refusal} onReplayFrom={onReplayFrom} />}
       <p className="text-sm font-medium" data-testid="replay-served">
-        <ServedSummary plan={plan} /> {plan.refusal === null ? "will" : "would"} be served from the recording.
+        {plan.steps === 0 ? (
+          "Nothing before this span can be served, so the whole run is live."
+        ) : (
+          <>
+            <ServedSummary plan={plan} /> {plan.refusal === null ? "will" : "would"} be served from the recording.
+          </>
+        )}
       </p>
       <div className="mt-2">
         <LanguageTabs language={language} onLanguage={onLanguage}>
