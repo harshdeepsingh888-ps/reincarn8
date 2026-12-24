@@ -50,7 +50,7 @@ JavaScript with gifenc. The script:
   one from its failed `get_weather` call;
 - writes `docs/screenshots/trace-list.png` (1440 wide at 2×, cut just below
   the list), `trace-detail.png` and `diff.png` (1440×900 at 2×) and
-  `demo.gif` (1200×750, about 13 seconds, looping), under the names the
+  `demo.gif` (1200×750, about 11 seconds, looping), under the names the
   README links to;
 - stops the server and removes the container, even when a step fails.
 
