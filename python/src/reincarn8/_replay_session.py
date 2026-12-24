@@ -23,6 +23,7 @@ from ._attributes import (
     REPLAY_MODE_ATTRIBUTE,
     REPLAY_SOURCE_SPAN_ATTRIBUTE,
     REPLAY_SOURCE_TRACE_ATTRIBUTE,
+    STREAM_INCOMPLETE_ATTRIBUTE,
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
@@ -45,12 +46,16 @@ from ._replay_messages import (
 from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
-#: A call that returned a generator (Python) or an iterable (TypeScript) whose values were not recorded, by
-#: reincarn8.output.source: a replay cannot give its caller what it read.
+#: A call that returned a generator (Python) or an iterable with no values in its JSON (TypeScript), by
+#: reincarn8.output.source: its values were not recorded, so a replay cannot give its caller what it read. The
+#: TypeScript SDK's wording, word for word.
 _ITERATOR_REASONS = {
-    "iterator": "it returned a generator, whose values were not recorded",
-    "async_iterable": "it returned an async generator, whose values were not recorded",
+    "iterator": "it returned an iterator, whose values were not recorded",
+    "async_iterable": "it returned an async iterable, whose values were not recorded",
 }
+_CUT_SHORT_REASON = (
+    "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded"
+)
 #: What a Gemini call's caller received beside its output (llm/_genai.py): a cut one cannot be served.
 _RECEIVED_ATTRIBUTES = (GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE)
 MAX_LISTED_SPANS = 20
@@ -491,6 +496,9 @@ class ReplaySession:
             return "its output was set with span.set_output(), so what the caller received was not recorded"
         if source in _ITERATOR_REASONS:
             return _ITERATOR_REASONS[source]
+        if span["kind"] == "tool" and attributes.get(STREAM_INCOMPLETE_ATTRIBUTE) is True:
+            # A tool whose result the run stopped reading; a model's stream left early is served as recorded.
+            return _CUT_SHORT_REASON
         cuts = attributes.get(TRUNCATED_FIELDS_ATTRIBUTE)
         if isinstance(cuts, list) and any(key in cuts for key in _RECEIVED_ATTRIBUTES):
             # What a Gemini call's caller received beside its output, a call that then failed included.

@@ -107,7 +107,7 @@ def test_an_error_in_the_generator_is_the_span_s_and_its_replay_is_refused(how: 
     with pytest.raises(ReplaySetupError) as raised:
         r8.replay(agent, cassette=rec.cassette)
     assert raised.value.code == "not_replayable"
-    assert f"it returned {'an async generator' if is_async else 'a generator'}, whose values were not recorded" in str(
+    assert f"it returned {'an async iterable' if is_async else 'an iterator'}, whose values were not recorded" in str(
         raised.value)
 
 
@@ -178,31 +178,61 @@ def test_send_throw_and_the_return_value_reach_the_generator() -> None:
     assert _spans(rec.cassette)["echo"]["status"] == "ok"
 
 
-@pytest.mark.parametrize("source,reason", [
-    ("iterator", "it returned a generator, whose values were not recorded"),
-    ("async_iterable", "it returned an async generator, whose values were not recorded"),
-])
-def test_a_typescript_span_with_an_iterable_output_source_is_refused(source: str, reason: str) -> None:
+def _typescript_cassette(kind: str, attributes: dict[str, Any], **child: Any) -> dict[str, Any]:
+    """A hand-made cassette shaped as the TypeScript SDK exports one: an agent span and one child, "step"."""
     span_base = {"startTime": "2026-12-24T09:00:00.000Z", "endTime": "2026-12-24T09:00:01.000Z", "status": "ok",
                  "model": None, "provider": None, "usage": {"inputTokens": None, "outputTokens": None,
                                                             "costUsd": None}}
     root = {"spanId": "a" * 16, "parentSpanId": None, "name": "agent", "kind": "agent", "sequence": 0,
             "attributes": {}, **span_base}
-    tool = {"spanId": "b" * 16, "parentSpanId": "a" * 16, "name": "search", "kind": "tool", "sequence": 1,
-            "input": [], "attributes": {SOURCE: source}, **span_base}
-    cassette = {"format": "reincarn8.cassette", "version": 1, "exportedAt": span_base["endTime"],
-                "trace": {"traceId": "1" * 32, "name": "agent", "status": "ok", "startedAt": span_base["startTime"],
-                          "endedAt": span_base["endTime"], "durationMs": 1000, "spanCount": 2},
-                "spans": [root, tool]}
+    step = {**span_base, "spanId": "b" * 16, "parentSpanId": "a" * 16, "name": "step", "kind": kind, "sequence": 1,
+            "input": [], "attributes": attributes, **child}
+    return {"format": "reincarn8.cassette", "version": 1, "exportedAt": span_base["endTime"],
+            "trace": {"traceId": "1" * 32, "name": "agent", "status": "ok", "startedAt": span_base["startTime"],
+                      "endedAt": span_base["endTime"], "durationMs": 1000, "spanCount": 2},
+            "spans": [root, step]}
+
+
+def _replay_typescript(cassette: dict[str, Any], kind: str) -> Any:
     r8, _ = make_trace()
 
-    def agent() -> None:
+    def agent() -> Any:
         with r8.trace("agent"):
-            r8.span(kind="tool", name="search")(lambda: None)()
+            return r8.span(kind=kind, name="step")(lambda: "live")()
 
+    return r8.replay(agent, cassette=cassette)
+
+
+@pytest.mark.parametrize("attributes,reason", [
+    ({SOURCE: "iterator"}, "it returned an iterator, whose values were not recorded"),
+    ({SOURCE: "async_iterable"}, "it returned an async iterable, whose values were not recorded"),
+    ({INCOMPLETE: True}, "its streamed result was cut short (the run stopped reading it), so what the caller got "
+                         "was not recorded"),
+], ids=["iterator", "async_iterable", "tool stream cut short"])
+def test_a_typescript_tool_span_whose_values_were_not_recorded_is_refused(
+    attributes: dict[str, Any], reason: str
+) -> None:
     with pytest.raises(ReplaySetupError) as raised:
-        r8.replay(agent, cassette=cassette)
+        _replay_typescript(_typescript_cassette("tool", attributes), "tool")
     assert raised.value.code == "not_replayable" and reason in str(raised.value)
+
+
+def test_a_typescript_model_stream_left_early_is_still_served() -> None:
+    cassette = _typescript_cassette("llm", {INCOMPLETE: True}, output="recorded")
+    result = _replay_typescript(cassette, "llm")
+    assert result.outcome.ok and result.outcome.value == "recorded", result.outcome.error
+
+
+def test_without_captured_content_a_generator_span_has_no_output_source() -> None:
+    r8, _ = make_trace(capture_content=False)
+
+    @r8.span(kind="tool", name="tool")
+    def numbers() -> Iterator[int]:
+        yield 1
+
+    rec = r8.record(r8.trace("agent")(lambda: list(numbers())))
+    assert rec.outcome.value == [1]
+    assert SOURCE not in _spans(rec.cassette)["tool"].get("attributes", {})
 
 
 def test_an_agno_generator_tool_that_raised_is_recorded_failed_and_its_replay_refused() -> None:
@@ -226,5 +256,93 @@ def test_an_agno_generator_tool_that_raised_is_recorded_failed_and_its_replay_re
     assert span["status"] == "error" and span["error"]["type"] == "ConnectionError"
     assert span["attributes"][SOURCE] == "iterator" and "output" not in span
     # Before this, the replay served the generator's repr as the tool's value: a silent success.
-    with pytest.raises(ReplaySetupError, match="it returned a generator, whose values were not recorded"):
+    with pytest.raises(ReplaySetupError, match="it returned an iterator, whose values were not recorded"):
         r8.replay(traced, cassette=rec.cassette)
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["generator", "async generator"])
+def test_a_span_the_body_holds_across_a_yield_stays_the_active_one(is_async: bool) -> None:
+    r8, _ = make_trace()
+    seen: list[str] = []
+
+    @r8.span(kind="tool", name="tool")
+    def numbers() -> Iterator[int]:
+        with r8.span("outer"):
+            yield 1
+            with r8.span("child"):
+                pass
+            yield 2
+
+    @r8.span(kind="tool", name="tool")
+    async def async_numbers() -> AsyncIterator[int]:
+        with r8.span("outer"):
+            yield 1
+            with r8.span("child"):
+                pass
+            yield 2
+
+    def agent() -> list[int]:
+        if not is_async:
+            values = []
+            for value in numbers():
+                seen.append(r8.current_span().span_id)  # the caller's span between steps, not the body's
+                values.append(value)
+            return values
+
+        async def go() -> list[int]:
+            values = []
+            async for value in async_numbers():
+                seen.append(r8.current_span().span_id)
+                values.append(value)
+            return values
+
+        return asyncio.run(go())
+
+    rec = r8.record(r8.trace("agent")(agent))
+    assert rec.outcome.value == [1, 2]
+    spans = _spans(rec.cassette)
+    assert spans["outer"]["parentSpanId"] == spans["tool"]["spanId"]
+    assert spans["child"]["parentSpanId"] == spans["outer"]["spanId"]
+    assert seen == [spans["agent"]["spanId"]] * 2
+
+
+def test_a_generator_never_read_ends_its_span_when_it_is_let_go() -> None:
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool", name="tool")
+    def numbers() -> Iterator[int]:
+        yield 1
+
+    def agent() -> str:
+        return type(numbers()).__name__  # made and dropped, as a framework that only formats a result would
+
+    rec = r8.record(r8.trace("agent")(agent))
+    assert rec.outcome.value == "generator"
+    span = _spans(rec.cassette)["tool"]
+    assert span["status"] == "ok" and span["attributes"][INCOMPLETE] is True
+    assert span["attributes"][SOURCE] == "iterator"
+
+
+def test_a_generator_tool_after_the_replay_point_is_blocked_unless_it_may_run_live() -> None:
+    from reincarn8 import ReplayBlockedError
+
+    r8, _ = make_trace()
+    ran: list[str] = []
+
+    @r8.span(kind="tool")
+    def plan() -> str:
+        return "search"
+
+    @r8.span(kind="tool")
+    def search(query: str) -> Iterator[str]:
+        ran.append(query)
+        yield f"result for {query}"
+
+    agent = r8.trace("agent")(lambda: [plan(), *search("umbrella")])
+    rec = r8.record(agent)
+    point = _spans(rec.cassette)["plan"]["spanId"]
+    ran.clear()
+    blocked = r8.replay(agent, cassette=rec.cassette, from_span_id=point)
+    assert isinstance(blocked.outcome.error, ReplayBlockedError) and ran == []
+    allowed = r8.replay(agent, cassette=rec.cassette, from_span_id=point, live_tools=["search"])
+    assert allowed.outcome.value == ["search", "result for umbrella"] and ran == ["umbrella"]
