@@ -127,3 +127,35 @@ def test_a_cassette_test_of_a_bare_model_call_makes_no_request(tmp_path: Any) ->
                              record="none")
     assert replayed.mode == "replayed" and offline.requests == []
     assert replayed.value.choices[0].message.content == "Yes, take one."
+
+
+def test_an_agent_root_marked_replay_cache_is_served_in_a_full_replay() -> None:
+    r8, _ = make_trace()
+    agent_runs: list[int] = []
+
+    @r8.trace("agent", replay="cache")
+    def agent() -> str:
+        agent_runs.append(1)
+        return "Oslo: 14°C"
+
+    rec = r8.record(agent)
+    agent_runs.clear()
+    result = r8.replay(agent, cassette=rec.cassette)
+    assert result.outcome.value == "Oslo: 14°C" and agent_runs == []
+    assert result.divergences == [] and result.calls == {"cached": 1, "live": 0, "blocked": 0}
+
+
+def test_a_tool_root_marked_replay_rerun_runs_live_in_a_full_replay() -> None:
+    r8, _ = make_trace()
+    runs: list[str] = []
+
+    @r8.wrap(kind="tool", replay="rerun")
+    def lookup(city: str) -> str:
+        runs.append(city)
+        return f"{city}: 14°C"
+
+    rec = r8.record(lambda: lookup("Oslo"))
+    runs.clear()
+    result = r8.replay(lambda: lookup("Oslo"), cassette=rec.cassette)
+    assert result.outcome.value == "Oslo: 14°C" and runs == ["Oslo"]
+    assert result.divergences == [] and result.calls == {"cached": 0, "live": 1, "blocked": 0}
