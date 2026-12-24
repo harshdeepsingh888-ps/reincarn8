@@ -455,7 +455,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- `python/README.md`: the Replay section says where the ids come from (the viewer's **Replay from here**); `r8.replay` and `r8.find_break` are no longer said to raise only `ReplaySetupError`, since both raise `TypeError` for a function that returns a generator; the LLM wrappers block runs on its own; Gemini is named beside OpenAI and Anthropic in Try it offline; Development's PowerShell venv no longer pins 3.12; and two paragraphs are wrapped at 120 again. (#PR)
+- `python/README.md`: the Replay section says where the ids come from (the viewer's **Replay from here**); `r8.replay` and `r8.find_break` are no longer said to raise only `ReplaySetupError`, since both raise `TypeError` for a function that returns a generator; the LLM wrappers block runs on its own; Gemini is named beside OpenAI and Anthropic in Try it offline; Development's PowerShell venv no longer pins 3.12; and two paragraphs are wrapped at 120 again. (#200)
 
 - The README, the Python README, docs/INTEGRATIONS.md and the launch post and blog draft list Gemini beside OpenAI and Anthropic, for both SDKs; the README said Gemini was TypeScript only. Instead of "other providers' models aren't recorded", they name what still isn't: models reached through LiteLLM, and Gemini inside Google ADK or LangChain. (#190)
 
