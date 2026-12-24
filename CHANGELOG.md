@@ -342,7 +342,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- The Python SDK's replay is checked against the shared `fixtures/contract/replay-regions.json`, as the TypeScript SDK and the viewer are: in all 31 cases each span is served, runs live or is never reached as the fixture says, the replay-option cases included, and the refused cases are refused with their code. Nothing changed in the replay. (#PR)
+- The Python SDK's replay is checked against the shared `fixtures/contract/replay-regions.json`, as the TypeScript SDK and the viewer are: in all 31 cases each span is served, runs live or is never reached as the fixture says, the replay-option cases included, and the refused cases are refused with their code. Nothing changed in the replay. (#199)
 
 - The Python SDK's rule for which recorded calls a replay cannot serve is checked against the shared `fixtures/contract/unservable.json`, as the TypeScript SDK and the server are: all 27 cases give the same reason, in the Python wording where the SDKs name their own options. Nothing changed in the rule. (#193)
 
