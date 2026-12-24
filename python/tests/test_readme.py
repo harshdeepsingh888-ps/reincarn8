@@ -227,8 +227,8 @@ def check_spans(code: str, env: Env) -> None:
 
 
 def check_llm_wrappers(code: str, env: Env) -> None:
-    r8 = env.reincarn8()
-    namespace = run_block(code, {"r8": r8})
+    namespace = run_block(code, {})  # the block makes its own r8, the fixture's Reincarn8
+    r8 = namespace["r8"]
     with r8.trace("calls"):
         chat = namespace["openai_client"].chat.completions.create(
             model="gpt-4o-mini", messages=[{"role": "user", "content": "Umbrella?"}]
