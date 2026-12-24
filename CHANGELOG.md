@@ -361,7 +361,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- A full replay's `ReplayResult.reached_replay_point` is `None` (`null` in `to_json()` and so in a cassette test's report), as in the TypeScript SDK and as docs/REPLAY.md says: a full replay has no replay point. It was `False`, which read as a point that was not reached. A replay from a point still gives `True` or `False`. (#PR)
+- A full replay's `ReplayResult.reached_replay_point` is `None` (`null` in `to_json()` and so in a cassette test's report), as in the TypeScript SDK and as docs/REPLAY.md says: a full replay has no replay point. It was `False`, which read as a point that was not reached. A replay from a point still gives `True` or `False`. (#197)
 
 - A full replay (no `from_span_id`) serves the root too when it is an `llm`, `tool` or `retrieval` call, as the TypeScript SDK does. Before, the root always ran live: a replay, or a cassette test, of a bare wrapped model call sent the request to the API again, and a bare `@r8.wrap(kind="tool")` call ran the tool. A root whose output was set with `span.set_output()` is now refused up front with `not_replayable`. An agent or function root runs as before, and a replay from the root itself still runs it live. (#195)
 
