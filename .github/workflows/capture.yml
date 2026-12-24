@@ -51,6 +51,26 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
         working-directory: packages/web
+      # The UI is drawn in the system's own font. The runner's looks like
+      # Arial and has no semibold; Inter, from Ubuntu's archive, has one.
+      - name: use Inter as the system font
+        run: |
+          sudo apt-get install -y fonts-inter
+          mkdir -p ~/.config/fontconfig
+          cat > ~/.config/fontconfig/fonts.conf <<'XML'
+          <?xml version="1.0"?>
+          <!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+          <fontconfig>
+            <alias><family>system-ui</family><prefer><family>Inter</family></prefer></alias>
+            <alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias>
+            <alias><family>Segoe UI</family><prefer><family>Inter</family></prefer></alias>
+          </fontconfig>
+          XML
+          fc-cache -f
+          for family in system-ui sans-serif "Segoe UI"; do
+            echo "$family: $(fc-match "$family")"
+            fc-match "$family" family | grep -q Inter
+          done
       - run: npm run demo:capture -- --database-url postgres://postgres:postgres@localhost:5432/reincarn8_demo
       - uses: actions/upload-artifact@v7
         with:
