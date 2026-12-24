@@ -119,17 +119,19 @@ for (const colorScheme of ["light", "dark"] as const) {
       // between two letters of one word.
       const errorCell = panel.getByRole("row", { name: /^Error/ }).getByRole("cell").first();
       const size = page.viewportSize();
+      const errorType = "WeatherTimeoutError:";
       const midWord: string[] = [];
+      const splitType: string[] = [];
       for (let width = 1024; width <= 1440; width += 16) {
         await page.setViewportSize({ width, height: size?.height ?? 800 });
         for (const [before, after] of await lineBreaks(errorCell)) {
           if (breaksAWord(before, after)) midWord.push(`${width} px: "${before}|${after}"`);
+          // From 1120 px the column has room for the whole error type.
+          if (width >= 1120 && before.length < errorType.length) splitType.push(`${width} px: "${before}|${after}"`);
         }
       }
       expect(midWord).toEqual([]);
-      // Where it fits, as at 1440 px, the error type is not split at all.
-      const errorType = "WeatherTimeoutError:";
-      expect((await lineBreaks(errorCell)).filter(([before]) => before.length < errorType.length)).toEqual([]);
+      expect(splitType).toEqual([]);
       if (size !== null) await page.setViewportSize(size);
       // Both payloads fetched and compared: the same input, an output only the replay has.
       await expect(panel.getByText("Identical in both runs.")).toBeVisible();

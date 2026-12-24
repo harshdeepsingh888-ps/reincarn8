@@ -756,19 +756,22 @@ describe("the diff on a phone", () => {
     expect(within(cost).getAllByRole("cell").at(-1)).toHaveClass("whitespace-nowrap");
   });
 
-  test("below sm the span pair's Change column goes, each change shows under Head, and span ids are one line", async () => {
+  test("in a narrow panel the span pair's Change column goes, each change shows under Head, and span ids are one line", async () => {
     const user = userEvent.setup();
     renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
 
     await user.click(await screen.findByRole("treeitem", { name: /^get_weather, tool, changed/ }));
     const panel = await screen.findByRole("region", { name: "Selected span pair" });
-    expect(within(panel).getByRole("columnheader", { name: "Change" })).toHaveClass("hidden", "sm:table-cell");
+    const header = within(panel).getByRole("columnheader", { name: "Change" });
+    expect(header).toHaveClass("hidden", "@lg:table-cell");
+    // The panel's own width decides, not the window's.
+    expect(header.closest(".\\@container")?.parentElement).toBe(panel);
     const duration = within(panel).getByRole("row", { name: /Duration/ });
     const cells = within(duration).getAllByRole("cell");
     const change = cells.at(-1) as HTMLElement;
-    expect(change).toHaveClass("hidden", "sm:table-cell");
+    expect(change).toHaveClass("hidden", "@lg:table-cell");
     const underHead = (cells[1] as HTMLElement).querySelector("[data-change-under-head]");
-    expect(underHead).toHaveClass("sm:hidden");
+    expect(underHead).toHaveClass("@lg:hidden");
     expect(underHead?.textContent).toBe(change.textContent);
     expect(change.textContent).not.toBe("");
 
