@@ -76,6 +76,36 @@ export interface LlmAdapter {
    * send.
    */
   replayBody?(call: RecordedLlmCall, params: Record<string, unknown> | undefined): unknown;
+  /**
+   * The call's span name, its model and the input to record. Default:
+   * "chat <model>", and the parameters without an AbortSignal.
+   */
+  describeCall?(params: Record<string, unknown>): { name: string; model: string | undefined; input: unknown };
+  /** Records on the span, as it starts, what the request says about the call. */
+  onStart?(span: RecordingSpan, params: Record<string, unknown> | undefined): void;
+  /** Sees every error the client throws, before the span ends with it. */
+  onError?(error: unknown): void;
+  /**
+   * In a replay: ends the span of a call that is not made, and returns what
+   * the client's method would. Default: settleFromRecording's stand-in for
+   * the APIPromise that openai's and @anthropic-ai/sdk's methods return.
+   */
+  settle?(
+    span: RecordingSpan,
+    replay: SpanReplay,
+    params: Record<string, unknown> | undefined,
+    streamed: boolean,
+  ): Promise<unknown>;
+}
+
+/** How a method answers, when its parameters do not say. */
+export interface MethodOptions {
+  /**
+   * Whether the method streams: then it returns a promise of an async
+   * generator. Default: it streams when params.stream is true, and returns
+   * the client's Stream object.
+   */
+  streamed?: boolean;
 }
 
 type Method = (...args: unknown[]) => unknown;
@@ -220,7 +250,8 @@ function instrumentIterator(
   accumulator: StreamAccumulator,
   span: RecordingSpan,
   tracer: Tracer,
-): AsyncIterableIterator<unknown> {
+  onError: (error: unknown) => void = () => {},
+): Required<AsyncIterator<unknown>> & AsyncIterable<unknown> {
   let finished = false;
   const finish = (outcome: Outcome, incomplete: boolean) => {
     if (finished) {
@@ -254,6 +285,7 @@ function instrumentIterator(
         }
         return result;
       } catch (error) {
+        onError(error);
         finish({ ok: false, error }, false);
         throw error;
       }
@@ -366,6 +398,42 @@ function instrumentStream(
   );
 }
 
+/**
+ * Makes reading an async generator feed the span. A generator is its own
+ * iterator and callers may call next() on it directly, so its methods are
+ * replaced on the object itself, which the caller still gets. The generator
+ * runs in the span's context, as the call did: what it does between two
+ * chunks, such as running a tool, belongs to the call and not to whoever
+ * reads it. False if it is not one, or cannot be changed.
+ */
+function instrumentGenerator(
+  generator: object,
+  accumulator: StreamAccumulator,
+  span: RecordingSpan,
+  tracer: Tracer,
+  onError: (error: unknown) => void,
+): boolean {
+  if (!isAsyncIterator(generator) || !Object.isExtensible(generator)) {
+    return false;
+  }
+  const { next, return: finish, throw: fail } = generator;
+  const run = (method: typeof next | NonNullable<typeof finish>, args: unknown[]) =>
+    tracer.storage.run(
+      span.context,
+      () => Reflect.apply(method, generator, args) as Promise<IteratorResult<unknown>>,
+    );
+  const source: AsyncIterator<unknown> = {
+    next: (...args) => run(next, args),
+    ...(typeof finish === "function" ? { return: (value) => run(finish, [value]) } : {}),
+    ...(typeof fail === "function" ? { throw: (error) => run(fail, [error]) } : {}),
+  };
+  const traced = instrumentIterator(source, accumulator, span, tracer, onError);
+  for (const key of ["next", "return", "throw"] as const) {
+    Object.defineProperty(generator, key, { configurable: true, writable: true, enumerable: false, value: traced[key] });
+  }
+  return true;
+}
+
 /** Records a settled response; a stream's span stays open until it is consumed. */
 function onResponse(
   adapter: LlmAdapter,
@@ -373,10 +441,17 @@ function onResponse(
   span: RecordingSpan,
   streamed: boolean,
   value: unknown,
+  method: MethodOptions,
 ): void {
   let failure: ReportedFailure = undefined;
   try {
     if (streamed && typeof value === "object" && value !== null) {
+      if (
+        method.streamed === true &&
+        instrumentGenerator(value, adapter.createStreamAccumulator(), span, tracer, (error) => seeError(adapter, error))
+      ) {
+        return;
+      }
       if (instrumentStream(value, adapter.createStreamAccumulator(), span, tracer)) {
         return;
       }
@@ -386,6 +461,21 @@ function onResponse(
     tracer.report("internal", "Could not read an LLM response", error);
   }
   span.end(endOutcome({ ok: true, value: undefined }, failure));
+}
+
+/** Shows a client's error to the adapter; recording must not replace the error. */
+function seeError(adapter: LlmAdapter, error: unknown): void {
+  try {
+    adapter.onError?.(error);
+  } catch {
+    // The caller gets the client's error either way.
+  }
+}
+
+/** The default describeCall: see LlmAdapter. */
+function describeChat(params: Record<string, unknown>): { name: string; model: string | undefined; input: unknown } {
+  const model = readString(params, "model");
+  return { name: model === undefined || model === "" ? "chat" : `chat ${model}`, model, input: requestInput(params) };
 }
 
 /**
@@ -400,6 +490,7 @@ export function traceLlmCall(
   thisArg: unknown,
   args: unknown[],
   options: LlmWrapperOptions | undefined,
+  method: MethodOptions = {},
 ): unknown {
   const tracer = resolveTracer(options);
   if (tracer === undefined || !tracer.active) {
@@ -407,19 +498,20 @@ export function traceLlmCall(
   }
 
   const params = isRecord(args[0]) ? args[0] : undefined;
-  const requestModel = params === undefined ? undefined : readString(params, "model");
-  const streamed = params !== undefined && safeGet(params, "stream") === true;
+  const streamed = method.streamed ?? (params !== undefined && safeGet(params, "stream") === true);
 
   let span: RecordingSpan | undefined;
   try {
+    const described =
+      adapter.describeCall === undefined ? describeChat(params ?? {}) : adapter.describeCall(params ?? {});
     span = tracer.startSpan({
-      name: requestModel === undefined || requestModel === "" ? "chat" : `chat ${requestModel}`,
+      name: described.name,
       kind: "llm",
-      ...(params === undefined ? {} : { input: { value: requestInput(params) } }),
+      ...(params === undefined ? {} : { input: { value: described.input } }),
       newTrace: false,
       canServe: true,
     });
-    span?.setModel(requestModel, adapter.provider);
+    span?.setModel(described.model, adapter.provider);
   } catch (error) {
     tracer.report("internal", "Could not start an LLM span; the call runs untraced", error);
     span = undefined;
@@ -427,32 +519,44 @@ export function traceLlmCall(
   if (span === undefined) {
     return Reflect.apply(original, thisArg, args);
   }
+  try {
+    adapter.onStart?.(span, params);
+  } catch (error) {
+    tracer.report("internal", "Could not read an LLM request", error);
+  }
   const replay = span.replay;
   if (replay !== undefined && replay.action !== "run") {
+    if (adapter.settle !== undefined) {
+      return adapter.settle(span, replay, params, streamed);
+    }
     return settleFromRecording(adapter, span, replay, params, streamed, args[1], thisArg);
   }
 
   const active = span;
+  const fail = (error: unknown) => {
+    seeError(adapter, error);
+    active.end({ ok: false, error });
+  };
   let result: unknown;
   try {
     result = tracer.storage.run(active.context, () => Reflect.apply(original, thisArg, args));
   } catch (error) {
-    active.end({ ok: false, error });
+    fail(error);
     throw error;
   }
 
   const then = isObjectLike(result) ? safeGet(result, "then") : undefined;
   if (typeof then !== "function") {
-    onResponse(adapter, tracer, active, streamed, result);
+    onResponse(adapter, tracer, active, streamed, result, method);
     return result;
   }
-  const onValue = (value: unknown) => onResponse(adapter, tracer, active, streamed, value);
+  const onValue = (value: unknown) => onResponse(adapter, tracer, active, streamed, value, method);
   try {
     if (!observeApiPromise(result as object, active, onValue)) {
       // A plain promise: observing it reads nothing the caller would not.
       // Registered before the caller can await, so a stream is instrumented
       // before the caller first iterates it.
-      whenSettled(result, onValue, (error) => active.end({ ok: false, error }));
+      whenSettled(result, onValue, fail);
     }
   } catch (error) {
     tracer.report("internal", "Could not observe an LLM call's promise", error);
@@ -714,11 +818,6 @@ export function resourceAt(root: unknown, path: readonly string[]): object | und
 }
 
 /**
- * Replaces `resource[method]` on the instance with a traced version.
- * Wrapping twice does nothing; a missing method is left alone, and so is
- * one that cannot be replaced (a frozen resource). Never throws.
- */
-/**
  * Makes client.withOptions() return a wrapped copy too, by `wrap`: a copy
  * builds its resources afresh, without this instance's traced methods, so a
  * caller that sends a request through one would otherwise go unrecorded.
@@ -750,11 +849,17 @@ export function patchCopies(client: object, wrap: (copy: object) => unknown): vo
   }
 }
 
+/**
+ * Replaces `resource[method]` on the instance with a traced version.
+ * Wrapping twice does nothing; a missing method is left alone, and so is
+ * one that cannot be replaced (a frozen resource). Never throws.
+ */
 export function patchMethod(
   resource: object | undefined,
   method: string,
   adapter: LlmAdapter,
   options: LlmWrapperOptions | undefined,
+  methodOptions?: MethodOptions,
 ): void {
   if (resource === undefined) {
     return;
@@ -765,7 +870,7 @@ export function patchMethod(
   }
 
   const traced = function (this: unknown, ...args: unknown[]): unknown {
-    return traceLlmCall(adapter, original as Method, this, args, options);
+    return traceLlmCall(adapter, original as Method, this, args, options, methodOptions);
   };
   try {
     Object.defineProperty(traced, WRAPPED_MARK, { value: true });

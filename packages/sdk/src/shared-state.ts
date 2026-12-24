@@ -27,8 +27,19 @@ export interface SharedState {
    * Bounded by its user, ai-sdk.ts.
    */
   readonly toolCallContexts: Map<string, { tracer: Tracer; context: SpanContext }>;
+  readonly genAIClasses: GenAIClasses;
   /** Versions already warned about, so each mismatch is reported once. */
   readonly warned: Set<string>;
+}
+
+/**
+ * @google/genai's own classes, seen on a live response or error that went
+ * through wrapGenAI: nothing on a client leads to them, and a replay later
+ * in the process returns instances of them, so instanceof holds.
+ */
+export interface GenAIClasses {
+  response?: new () => object;
+  error?: new (options: { message: string; status: number }) => Error;
 }
 
 const KEY = Symbol.for("reincarn8.sdk.state");
@@ -48,6 +59,7 @@ export function sharedState(warn: (message: string) => void = (message) => conso
       tracers: new WeakMap(),
       defaultTracer: undefined,
       toolCallContexts: new Map(),
+      genAIClasses: {},
       warned: new Set(),
     };
     Object.defineProperty(holder, KEY, { value: state, enumerable: false, configurable: true, writable: false });
@@ -56,6 +68,9 @@ export function sharedState(warn: (message: string) => void = (message) => conso
   // Made by a build from before the field was added.
   if (!(state.toolCallContexts instanceof Map)) {
     Object.defineProperty(state, "toolCallContexts", { value: new Map(), enumerable: true, configurable: true });
+  }
+  if (state.genAIClasses === undefined) {
+    Object.defineProperty(state, "genAIClasses", { value: {}, enumerable: true, configurable: true });
   }
   if (state.version !== SDK_VERSION && !state.warned.has(SDK_VERSION)) {
     state.warned.add(SDK_VERSION);

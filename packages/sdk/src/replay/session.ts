@@ -1,4 +1,6 @@
 import {
+  GENAI_CHUNKS_ATTRIBUTE,
+  GENAI_RESPONSE_ATTRIBUTE,
   OUTPUT_SOURCE_ATTRIBUTE,
   REPLAY_BLOCKED_REASON_ATTRIBUTE,
   REPLAY_DIVERGENCE_ATTRIBUTE,
@@ -47,6 +49,8 @@ import type {
 
 /** Kinds whose recorded result is served before the replay point. */
 const CACHED_KINDS: ReadonlySet<SpanKind> = new Set<SpanKind>(["llm", "tool", "retrieval"]);
+/** What a served call's result is made of: cut by maxPayloadBytes, any of these leaves nothing to serve. */
+const RETURNED_FIELDS: readonly string[] = ["output", GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE];
 /** Span ids listed in a not_replayable error, at most. */
 const MAX_LISTED_SPANS = 20;
 /** The hash of "no input": the call had none, and none was recorded. */
@@ -434,11 +438,14 @@ export class ReplaySession {
     if (span.status === "error") {
       return undefined; // The recorded error is thrown again.
     }
+    const truncated = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
+    if (
+      isTruncationMarker(span.output) ||
+      (Array.isArray(truncated) && RETURNED_FIELDS.some((field) => truncated.includes(field)))
+    ) {
+      return "its output was cut by maxPayloadBytes";
+    }
     if (hasOwn(span, "output")) {
-      const truncated = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
-      if (isTruncationMarker(span.output) || (Array.isArray(truncated) && truncated.includes("output"))) {
-        return "its output was cut by maxPayloadBytes";
-      }
       return undefined;
     }
     // No output: the function returned undefined, unless nothing was captured.

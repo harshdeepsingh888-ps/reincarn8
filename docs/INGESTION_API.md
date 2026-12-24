@@ -270,7 +270,7 @@ send them with the meaning given here.
 | Key | On | Value |
 | --- | --- | --- |
 | `reincarn8.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
-| `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
+| `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes`. Also `"reincarn8.genai.response"` and `"reincarn8.genai.chunks"`, the attributes of those names |
 | `reincarn8.dropped_attributes` | Any span | How many of the span's own attributes the SDK left out, past the first 224 it exports |
 | `reincarn8.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
 | `reincarn8.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
@@ -281,6 +281,10 @@ send them with the meaning given here.
 | `reincarn8.replay.blocked_reason` | Blocked spans of a replay | `"after_divergence"` when the call did not run because the replay had already diverged (the call itself may not differ). Absent on a tool kept from running live with a new input |
 | `reincarn8.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
 | `reincarn8.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
+| `reincarn8.genai.response` | Gemini LLM spans | The response without its candidates' content, which is the span's output, and without HTTP headers. A replay builds its response from the two |
+| `reincarn8.genai.chunks` | Gemini LLM spans of a streamed call | The chunks of the stream, whole and in order. A replay serves these |
+| `reincarn8.genai.afc` | Gemini LLM spans | `true` when the client could run tools itself during the call (automatic function calling) |
+| `reincarn8.genai.usage_scope` | Gemini LLM spans | `"last_round_trip"`: with automatic function calling, the token counts are the last request's only, so the call's cost is at least the estimate |
 | `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 5-minute cache entry, a non-negative integer |
@@ -331,6 +335,10 @@ than the standard one. Each is present only when the response reports it
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported | Not recorded |
 | `reincarn8.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
 | `reincarn8.llm.speed` | Not reported | `usage.speed` | Not recorded |
+
+For Gemini, `wrapGenAI` records `reincarn8.llm.service_tier` from
+`usageMetadata.serviceTier`, or on Vertex AI from the tier that
+`usageMetadata.trafficType` names; the others are not reported.
 
 For an Anthropic stream these come from `message_start` and are updated
 by `message_delta`; a field a later event leaves out, or sends as `null`,
