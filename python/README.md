@@ -255,7 +255,9 @@ Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs o
 `max_queue_size` (default 10,000 spans), `max_queue_bytes` (default 64 MiB), `max_batch_size`, `max_batch_bytes`,
 `flush_interval` (seconds), `logger` (a callable given a
 `Problem(type, message, error)` for each problem inside the SDK; by default each type is logged once, as a warning,
-to the `reincarn8` logger), `transport`.
+to the `reincarn8` logger), `transport` (a callable given `(url, headers, body)`, the body as gzipped or plain
+bytes, which sends the request and returns a `reincarn8.Response(status, headers, body)` with the answer's status,
+headers and text, or raises on a network failure; the default uses `urllib`).
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
 were when it was called. A `set_output` value is serialized when it is set, a return value when the span ends;
 attributes are read when the span ends.
@@ -351,8 +353,10 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 - **Divergences:** each one carries `region` = `"before"`, `"point"` or `"after"`. Before the point, a divergence
   raises `ReplayDivergenceError` at the call; pass `on_divergence="live"` to let it run live instead.
 
-`ReplayResult` holds `outcome` (what `fn` returned or raised), `divergences`, `calls`
-(`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and `reached_replay_point`.
+`ReplayResult` holds `trace_id` (the replay's own trace), `source_trace_id`, `from_span_id` (`None` for a full
+replay), `outcome`, `divergences`, `calls` (`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and
+`reached_replay_point`. `outcome` is an `Outcome(ok, value, error)`: what `fn` returned (`ok` is true, the value in
+`value`) or raised (the exception in `error`); `outcome.unwrap()` returns the value or raises the error.
 `r8.replay` itself raises only `ReplaySetupError`, before `fn` runs.
 
 - **`steps`:** a `ReplayStep(span_id, parent_span_id, source_span_id, name, kind, mode, status, duration_ms)` per span
@@ -411,7 +415,8 @@ How it picks the candidates and the failure point: [docs/REPLAY.md](https://gith
 ## Record and cassette tests
 
 `r8.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
-`RecordResult(cassette, trace_id, outcome)`.
+`RecordResult(cassette, trace_id, outcome)`, `outcome` an `Outcome` as in a replay. `await r8.arecord(fn)` does
+the same for an async function.
 
 ```python
 from reincarn8.testing import cassette_test
@@ -420,7 +425,9 @@ def test_weather_agent():
     run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
     assert "umbrella" in run.value.lower()
 
-def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
+# The fixture's cassette is cassettes/<test file stem>/[<Class>.]<test name>.json beside the test file: here, in
+# tests/test_weather.py, tests/cassettes/test_weather/test_with_fixture.json.
+def test_with_fixture(reincarn8_cassette):
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 
@@ -713,17 +720,19 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
   your own SDK tools, with the tool's input and, as its output, the result the model was shown; the SDK's own
   result for the tool (often richer) is in the `claude_agent.tool_use_result` attribute. A failed tool call (`is_error`) is an error span. A subagent's
   messages nest under the `Agent` tool span that started it; by default the SDK streams only a subagent's tool calls
-  and results, so its `llm` spans hold just those blocks, unless you set `forward_subagent_text=True`. The agent span's output is the result message's `result`,
+  and results, so its `llm` spans hold just those blocks, unless you pass `ClaudeAgentOptions(forward_subagent_text=True)` to the SDK. The agent span's output is the result message's `result`,
   and its status the result's `is_error`.
 - **Cost:** each `llm` span is priced by the server, as any Claude call is, so the trace's cost is an estimate per call.
   The SDK's own figures are on the agent span as attributes: `claude_agent.total_cost_usd`, `claude_agent.num_turns`,
-  `claude_agent.duration_ms`, `claude_agent.session_id` and the per-model `claude_agent.model_usage`. They are not
+  `claude_agent.duration_ms`, `claude_agent.duration_api_ms`, `claude_agent.session_id`,
+  `claude_agent.result_subtype`, `claude_agent.stop_reason` and the per-model `claude_agent.model_usage`. They are not
   added to the trace's cost, which would count the run twice.
 - **Timing is approximate.** The agent loop runs inside the Claude Code CLI, a subprocess, so the times are when each
   message reached your code. An `llm` span starts when the previous message arrived and ends when its last block
   arrived. A `tool` span runs from the tool call to its result.
 - **Close it when you stop early.** `break` leaves an async generator suspended until it is garbage collected; with
-  `aclosing` it closes at once. Spans still open then end with a `ClaudeAgentStreamError`. An exception from the stream
+  `aclosing` it closes at once. Spans still open then end with a `ClaudeAgentStreamError`
+  (`from reincarn8.claude_agent import ClaudeAgentStreamError`). An exception from the stream
   is recorded on them and raised as usual.
 - **Messages are read by their shape.** Reincarn8 does not import or require `claude-agent-sdk`. Messages are recognised
   by class name (`AssistantMessage`, `UserMessage`, `ResultMessage`); others (system, stream events, task progress) pass
@@ -755,7 +764,7 @@ Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](http
 
 `python -m reincarn8` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
 is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
-flags, output and exit codes.
+flags, output and exit codes, plus `doctor`, which is Python-only for now.
 
 PowerShell, with the environment from [Install](#install):
 
@@ -778,7 +787,7 @@ bash:
 ```
 
 - **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
-  `--help` or `-h` after `pull` or `inspect` (before a `--`, after which it is an argument); with no command at all,
+  `--help` or `-h` after any command, `doctor` included (before a `--`, after which it is an argument); with no command at all,
   the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
   since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
@@ -789,7 +798,8 @@ bash:
   and its other lines are skipped). It
   writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
-  names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
+  names. The root span's name is made a slug: lowercased, each run of characters other than a-z and 0-9 becomes
+  `-`, and it is cut at 60 characters, so "Weather Agent" gives `weather-agent-<8 characters>.cassette.json`. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
   and to replay with `cassette_test`. It is written whole or not at all: to `.<name>.<pid>.tmp` beside the file,
   then renamed over it, so a failed or interrupted pull (Ctrl-C included) leaves the file that was there. A process
   killed with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old file is intact, and the `.tmp`
@@ -866,7 +876,7 @@ PowerShell:
 py -3.12 -m venv python/.venv
 python/.venv/Scripts/python.exe -m pip install -e "python[dev]"
 python/.venv/Scripts/python.exe -m pytest python/tests
-python/.venv/Scripts/python.exe -m ruff check python
+cd python; .venv/Scripts/python.exe -m ruff check . ../examples/python-weather-agent ../examples/python-openai-agents; cd ..
 ```
 
 Linux and macOS:
@@ -874,6 +884,7 @@ Linux and macOS:
 ```sh
 python3 -m venv python/.venv && python/.venv/bin/python -m pip install -e "python[dev]"
 python/.venv/bin/python -m pytest python/tests
+(cd python && .venv/bin/python -m ruff check . ../examples/python-weather-agent ../examples/python-openai-agents)
 ```
 
 - **The contract with TypeScript:**
