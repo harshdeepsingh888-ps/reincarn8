@@ -179,6 +179,29 @@ describe("Make this a test, on the trace detail page", () => {
     expect(within(dialog).queryByRole("button", { name: /pull command|test file/ })).not.toBeInTheDocument();
   });
 
+  test("a failed run whose replay the SDK would refuse says which call and why, and where to replay from", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const failed = {
+      ...outline,
+      trace: { ...outline.trace, status: "error" as const },
+      spans: mapSpans(outline.spans, (span) => ({
+        ...span,
+        ...(span.kind === "agent" ? { status: "error" as const } : {}),
+        ...(span.spanId === "a000000000000002" ? { unservable: "it returned an iterator, whose values were not recorded" } : {}),
+      })),
+    };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([failed]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(dialog).toHaveTextContent(
+      "Replay from the first failed step, get_weather, where your agent runs. But the SDK will refuse that replay: it needs the recorded result of openai.chat.completions.create, and it returned an iterator, whose values were not recorded. Select openai.chat.completions.create in the trace and use Replay from here there.",
+    );
+    expect(dialog).not.toHaveTextContent("The calls before it are served");
+    expect(codeBlock(dialog, "TypeScript replay code")).toContain('fromSpanId: "a000000000000003",');
+  });
+
   test("the replay code comes in Python too, and the choice carries to the next panel", async () => {
     const user = userEvent.setup();
     const outline = exampleOutline();

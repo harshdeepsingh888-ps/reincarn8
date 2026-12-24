@@ -248,6 +248,9 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     if (panelRef.current !== null) {
       panelRef.current.scrollTop = 0;
     }
+    // A dialog left by selecting another span, as with the browser's Back,
+    // does not open again when its span is selected later.
+    setReplayingFrom((current) => (current === selectedId ? current : null));
   }, [selectedId]);
 
   function select(spanId: string) {

@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
@@ -293,6 +293,22 @@ describe("Replay from here", () => {
     // Closed for good: selecting the first span again opens nothing.
     await user.click(within(screen.getByRole("tree")).getAllByText("openai.chat.completions.create")[1] as HTMLElement);
     expect(router.state.location.search).toBe("?span=a000000000000005");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a dialog left by going to another span does not open again with its span", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+      fetchImpl: server([exampleOutline()]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    expect(screen.getByRole("dialog", { name: "Replay from get_weather" })).toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000005`));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
+    expect(screen.getByRole("button", { name: "Replay from here" })).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

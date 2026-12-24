@@ -2,8 +2,8 @@
  * Why a replay cannot serve a recorded call, said before the replay is run.
  * The same rule as the SDKs', which refuse such a replay with
  * not_replayable (the TypeScript SDK's replay/unservable.ts, the Python
- * SDK's replay session): all three check
- * fixtures/contract/unservable.json.
+ * SDK's replay session): fixtures/contract/unservable.json holds the cases,
+ * with each one's wording.
  *
  * The outline does not know which SDK recorded a trace, so where a reason
  * names an option of the SDK, it names it as both spell it.
