@@ -1,4 +1,5 @@
 import type { SpanOutlineNode, TraceOutline } from "../api/types";
+import { unpricedCallIds } from "./costNotes";
 
 /**
  * What r8.replay would do from a span, as far as the outline tells: the
@@ -186,15 +187,16 @@ export function replayPlan(trace: Pick<TraceOutline, "spans" | "orphans">, spanI
     steps: served.length,
     inputTokens: 0,
     outputTokens: 0,
-    costUsd: 0 as number | null,
+    costUsd: 0,
     costEstimated: false,
     refusal: refusalOf(served),
   };
   for (const span of served) {
     addUsage(plan, span);
   }
-  plan.costUsd = plan.costUsd === null ? null : Math.round(plan.costUsd * 1e8) / 1e8;
-  return plan;
+  // One of them without its cost makes the total unknown.
+  const unpriced = unpricedCallIds(served, [], spendsWithoutCost).size > 0;
+  return { ...plan, costUsd: unpriced ? null : Math.round(plan.costUsd * 1e8) / 1e8 };
 }
 
 /** The spans from `root` down to the span with `spanId`, or null if it is not under `root`. */
@@ -212,19 +214,13 @@ function pathTo(root: SpanOutlineNode, spanId: string): SpanOutlineNode[] | null
   return null;
 }
 
-/**
- * Whether a span without a cost leaves one out: a model call, or any span
- * that reports tokens, unless those are a total over the spans below it.
- */
-function spendsTokens(span: SpanOutlineNode): boolean {
-  return (
-    span.tokensIncludeChildren !== true &&
-    (span.kind === "llm" || span.inputTokens !== null || span.outputTokens !== null)
-  );
+/** A model call, or any span that reports tokens, that has no cost. */
+function spendsWithoutCost(span: SpanOutlineNode): boolean {
+  return span.costUsd === null && (span.kind === "llm" || span.inputTokens !== null || span.outputTokens !== null);
 }
 
 function addUsage(
-  plan: { inputTokens: number; outputTokens: number; costUsd: number | null; costEstimated: boolean },
+  plan: { inputTokens: number; outputTokens: number; costUsd: number; costEstimated: boolean },
   top: SpanOutlineNode,
 ): void {
   const stack = [top];
@@ -237,12 +233,7 @@ function addUsage(
       plan.outputTokens += span.outputTokens ?? 0;
     }
     if (span.costIncludesChildren !== true) {
-      if (span.costUsd !== null) {
-        plan.costUsd = plan.costUsd === null ? null : plan.costUsd + span.costUsd;
-      } else if (spendsTokens(span)) {
-        // One such span without a cost makes the total unknown.
-        plan.costUsd = null;
-      }
+      plan.costUsd += span.costUsd ?? 0;
       plan.costEstimated ||= span.costSource === "estimated";
     }
     stack.push(...span.children);

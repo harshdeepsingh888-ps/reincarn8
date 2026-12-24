@@ -287,7 +287,8 @@ step 4. The server URL defaults to the page's own address.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red. A failed call the run recovered from (retried, or followed by more
-  work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
+  work) is amber and labelled **↻ recovered**. On a replay, a step that came
+  from the recording is labelled **served**. In a failed run, **Jump to
   failure** goes to where it failed, past the calls it recovered from; in a
   run that finished, **Jump to first failed span** goes to the earliest failed
   span. A **Signals**

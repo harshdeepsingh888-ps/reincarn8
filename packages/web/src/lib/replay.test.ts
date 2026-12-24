@@ -125,6 +125,23 @@ describe("replayPlan", () => {
     expect(planOf(spans, "c000000000000009")).toMatchObject({ steps: 5, inputTokens: 105, costUsd: null });
   });
 
+  test("a model span with no usage of its own is covered by the priced call below it, as in the trace's unpriced count", () => {
+    const invoke = (below: Partial<SpanOutlineNode>) => [
+      outlineSpan({ spanId: "f000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "f000000000000002", name: "invoke", kind: "llm", sequence: 2 }, [
+          outlineSpan({ spanId: "f000000000000003", name: "attempt", kind: "function", sequence: 3 }, [
+            outlineSpan({ name: "chat", kind: "llm", spanId: "f000000000000004", sequence: 4, inputTokens: 20, ...below }),
+          ]),
+        ]),
+        outlineSpan({ spanId: "f000000000000005", name: "last", kind: "tool", sequence: 5 }),
+      ]),
+    ];
+
+    expect(planOf(invoke({ costUsd: 0.5 }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: 0.5 });
+    // The call below is the one without a cost.
+    expect(planOf(invoke({ costUsd: null }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: null });
+  });
+
   test("the cost is the sum only when every served model call recorded one", () => {
     const spans = [
       outlineSpan({ spanId: "d000000000000001", name: "agent", kind: "agent", sequence: 1 }, [

@@ -20,8 +20,9 @@ interface ReplayDialogProps {
 /**
  * "3 steps (412 tokens, $0.000085)", or "3 steps (412 tokens)" when a
  * served model call recorded no cost: an unknown cost is left out, never
- * "$0". Just "3 steps" when they spent nothing, as tools do. "≈$0.000085",
- * with the price date on hover, when the server estimated some of it.
+ * "$0". Just "3 steps" when they recorded no tokens and their cost is 0 or
+ * unknown, as with tools only. "≈$0.000085", with the price date on hover,
+ * when the server estimated some of it.
  */
 export function ServedSummary({ plan }: { plan: Extract<ReplayPlan, { available: true }> }) {
   const steps = `${plan.steps.toLocaleString("en-US")} ${plan.steps === 1 ? "step" : "steps"}`;
