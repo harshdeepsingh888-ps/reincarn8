@@ -159,6 +159,7 @@ If you ran it before the rename:
 
 #### Added
 
+- The demo has two more runs: one that fails (`demo-failed-booking`: a tool times out three times and the agent gives up) and one that loops (`demo-looping-agent`: the same search five times, flagged as a repeated tool call). `demo-research-agent` can now be replayed and made a test. The runs it had keep their links. (#203)
 - "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" says so too, for the replay of a failed run (#191) and for the test of one that succeeded (#194).
 - A read-only demo of the viewer that needs no server (`npm run build:demo`): the example agent's run, its replay and their diff, and a run with many LLM calls, recorded from a real server in CI (`npm run record:demo`) and served under `/reincarn8/` for GitHub Pages (`.github/workflows/pages.yml`). Replay, Make this a test and Connect say they need your own server. The normal build is unchanged. (#163)
 - The trace viewer (`packages/web`): a Connect page that checks the API key and explains a 401, an unreachable server or a URL that is not Reincarn8, and a trace list with status and name filters in the URL, Load more, and a Live toggle that polls every 3 s. (#4)
