@@ -246,7 +246,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- `reincarn8 inspect` ends each line with the span's id, whole, in brackets (`  [ff04e73373a72785]`), to paste as `fromSpanId`; the Python CLI prints the same, and `fixtures/cli-inspect-cases.json` holds the new text. (#PR)
+- `reincarn8 inspect` ends each line with the span's id, whole, in brackets (`  [ff04e73373a72785]`), to paste as `fromSpanId`; the Python CLI prints the same, and `fixtures/cli-inspect-cases.json` holds the new text. (#202)
 
 - Development only: tsup, which builds the SDK and the CLI, uses esbuild 0.28.2 or later, through an npm override in the root `package.json`. `npm audit` no longer reports GHSA-g7r4-m6w7-qqqr, a flaw in esbuild's development server on Windows. No published file changes. (#178)
 - CI tests the published packages on Node 20.0, the lowest version they declare, and runs their tests on the latest Node 20. (#151)
@@ -345,7 +345,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- `python -m reincarn8 inspect` ends each line with the span's id, whole, in brackets, to paste as `from_span_id`, as the TypeScript CLI does. (#PR)
+- `python -m reincarn8 inspect` ends each line with the span's id, whole, in brackets, to paste as `from_span_id`, as the TypeScript CLI does. (#202)
 
 - The Python SDK's replay is checked against the shared `fixtures/contract/replay-regions.json`, as the TypeScript SDK and the viewer are: in all 31 cases each span is served, runs live or is never reached as the fixture says, the replay-option cases included, and the refused cases are refused with their code. Nothing changed in the replay. (#199)
 
