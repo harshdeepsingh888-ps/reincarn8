@@ -37,7 +37,7 @@ def run_summary(trace_id: str, exported_spans: int, dropped_spans: int) -> list[
         return [
             f"Trace ID: {trace_id} (0 spans sent, {dropped_spans} dropped)",
             "",
-            f"Nothing reached the server at {base_url()}. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?",
+            f"Nothing reached the server at {base_url()}. Is it running (npm start)? Is REINCARN8_BASE_URL right?",
         ]
     return [
         f"Trace ID: {trace_id} ({exported_spans} spans sent, {dropped_spans} dropped)",

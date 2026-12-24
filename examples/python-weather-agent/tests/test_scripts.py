@@ -90,7 +90,7 @@ def test_nothing_sent_says_where_it_should_have_gone_and_links_nothing(monkeypat
     assert main.run_summary(trace, 0, 5) == [
         f"Trace ID: {trace} (0 spans sent, 5 dropped)",
         "",
-        "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm run dev)? "
+        "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm start)? "
         "Is REINCARN8_BASE_URL right?",
     ]
 
