@@ -293,24 +293,25 @@ def record_and_replay(replies: list[Any], call: Any, **options: Any) -> tuple[An
     return rec, result, transport, fake
 
 
+#: config, replies, the history a live call returns (a length for a whole one), whether the span is marked afc.
 HISTORY_CASES = {
-    "no tools": (None, [text_reply("Hi")], []),
+    "no tools": (None, [text_reply("Hi")], [], False),
     "disable=True": ({"tools": [get_weather], "automatic_function_calling": {"disable": True}},
-                     [function_call_reply()], None),
+                     [function_call_reply()], None, False),
     "a function_declarations tool": ({"tools": [{"function_declarations": [{"name": "get_weather"}]}]},
-                                     [function_call_reply()], None),
+                                     [function_call_reply()], None, False),
     "maximum_remote_calls=1": ({"tools": [get_weather], "automatic_function_calling": {"maximum_remote_calls": 1}},
-                               [function_call_reply()], []),
-    "callables": ({"tools": [get_weather]}, [function_call_reply(), text_reply("It is sunny.")], 3),
+                               [function_call_reply()], [], True),
+    "callables": ({"tools": [get_weather]}, [function_call_reply(), text_reply("It is sunny.")], 3, True),
     "ignore_call_history": ({"tools": [get_weather], "automatic_function_calling": {"ignore_call_history": True}},
-                            [function_call_reply(), text_reply("It is sunny.")], None),
+                            [function_call_reply(), text_reply("It is sunny.")], None, True),
 }
 
 
 @pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
 @pytest.mark.parametrize("name", list(HISTORY_CASES))
 def test_a_replay_gives_the_automatic_function_calling_history_a_live_call_gives(name: str, is_async: bool) -> None:
-    config, replies, expected = HISTORY_CASES[name]
+    config, replies, expected, afc = HISTORY_CASES[name]
 
     def call(client: Any) -> Any:
         if is_async:
@@ -323,6 +324,9 @@ def test_a_replay_gives_the_automatic_function_calling_history_a_live_call_gives
     assert result.outcome.value == rec.outcome.value
     live = rec.outcome.value
     assert (len(live) if isinstance(expected, int) else live) == expected
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert ("reincarn8.genai.afc" in llm["attributes"]) is afc
+    assert ("reincarn8.genai.usage_scope" in llm["attributes"]) is afc
 
 
 def test_wrapping_twice_records_each_call_once_and_returns_the_same_client() -> None:
@@ -604,3 +608,106 @@ def test_a_recording_whose_chunks_were_cut_is_refused() -> None:
     offline = wrap_genai(FakeGemini().client(), reincarn8=r8)
     with pytest.raises(ReplaySetupError, match="its output was cut by max_payload_bytes"):
         r8.replay(r8.trace("agent")(lambda: call(offline)), cassette=rec.cassette)
+
+
+def test_snake_case_dicts_are_recorded_with_the_api_s_names_and_replay_across_forms() -> None:
+    snake_config = {"response_mime_type": "text/plain", "thinking_config": {"thinking_budget": 0},
+                    "safety_settings": [{"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"}],
+                    "labels": {"team_name": "x"}}
+    camel_config = {"responseMimeType": "text/plain", "thinkingConfig": {"thinkingBudget": 0},
+                    "safetySettings": [{"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"}],
+                    "labels": {"team_name": "x"}}
+    object_config = types.GenerateContentConfig(**snake_config)
+    snake_contents = [{"role": "user", "parts": [{"text": "Hi"}, {"inline_data": {"mime_type": "text/plain",
+                                                                                    "data": b"abc"}}]}]
+    camel_contents = [{"role": "user", "parts": [{"text": "Hi"}, {"inlineData": {"mimeType": "text/plain",
+                                                                                   "data": "YWJj"}}]}]
+    object_contents = [types.Content(role="user", parts=[types.Part(text="Hi"),
+                                                         types.Part.from_bytes(data=b"abc", mime_type="text/plain")])]
+    forms = [(snake_config, snake_contents), (camel_config, camel_contents), (object_config, object_contents)]
+    r8, _ = make_trace()
+    cassettes = []
+    for config, contents in forms:
+        client = wrap_genai(FakeGemini([text_reply("Hi")]).client(), reincarn8=r8)
+        rec = r8.record(r8.trace("agent")(
+            lambda c=client, k=config, m=contents: c.models.generate_content(model=MODEL, contents=m, config=k).text))
+        assert rec.outcome.ok, rec.outcome.error
+        cassettes.append(rec.cassette)
+    inputs = [next(s for s in c["spans"] if s["kind"] == "llm")["input"] for c in cassettes]
+    assert inputs[0] == inputs[1] == inputs[2]
+    assert inputs[0]["config"]["thinkingConfig"] == {"thinkingBudget": 0}
+    assert inputs[0]["config"]["labels"] == {"team_name": "x"}  # a free-form field keeps its keys
+    assert inputs[0]["contents"][0]["parts"][1] == {"inlineData": {"mimeType": "text/plain", "data": "YWJj"}}
+    for cassette in cassettes:
+        for config, contents in forms:
+            client = wrap_genai(FakeGemini().client(), reincarn8=r8)
+            result = r8.replay(r8.trace("agent")(
+                lambda c=client, k=config, m=contents: c.models.generate_content(model=MODEL, contents=m,
+                                                                                 config=k).text), cassette=cassette)
+            assert result.outcome.value == "Hi" and result.divergences == [], result.divergences
+
+
+def continuation_hop(text: str, reason: str, response_id: str, prompt: int, token: str | None = None) -> Any:
+    candidate: dict[str, Any] = {"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": reason}
+    if token is not None:
+        candidate["continuationToken"] = token
+    return {"candidates": [candidate], "modelVersion": MODEL, "responseId": response_id,
+            "usageMetadata": {"promptTokenCount": prompt, "candidatesTokenCount": 2, "totalTokenCount": prompt + 2}}
+
+
+@pytest.mark.parametrize("streamed", [False, True], ids=["generate_content", "stream"])
+def test_an_automatic_continuation_is_one_answer(streamed: bool) -> None:
+    first = continuation_hop("Hel", "CONTINUATION", "resp-1", 10, "dG9rZW4=")
+    second = continuation_hop("lo", "STOP", "resp-2", 12)
+
+    def call(client: Any) -> Any:
+        if streamed:
+            return [item.text for item in client.models.generate_content_stream(model=MODEL, contents="Hi")]
+        response = client.models.generate_content(model=MODEL, contents="Hi")
+        return response.text, response.usage_metadata.prompt_token_count, response.initial_prompt_token_count
+
+    rec, result, _, fake = record_and_replay([[first], [second]] if streamed else [first, second], call)
+    assert len(fake.requests) == 2
+    assert result.outcome.value == rec.outcome.value == (["Hel", "lo"] if streamed else ("Hello", 22, 10))
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert "".join(part["text"] for part in llm["output"]["parts"]) == "Hello"
+    assert llm["usage"]["inputTokens"] == 22
+    assert llm["attributes"][RESPONSE]["initialPromptTokenCount"] == 10
+
+
+def test_an_automatic_function_calling_stream_ignoring_its_history_ends_round_trips_at_a_new_response_id() -> None:
+    config = {"tools": [get_weather], "automatic_function_calling": {"ignore_call_history": True}}
+    call_chunk = function_call_reply("resp-1")
+    del call_chunk["candidates"][0]["finishReason"], call_chunk["candidates"][0]["index"]
+    answer = [{**chunk("It is "), "responseId": "resp-2"}, {**chunk("sunny."), "responseId": "resp-2"}]
+
+    def call(client: Any) -> int:
+        return len(list(client.models.generate_content_stream(model=MODEL, contents="Weather?", config=config)))
+
+    rec, result, _, _ = record_and_replay([[call_chunk], answer], call)
+    assert rec.outcome.value == result.outcome.value == 3
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert llm["output"] == {"role": "model", "parts": [{"text": "It is sunny."}]}
+
+
+def test_an_async_stream_left_after_a_break_ends_its_span_when_the_event_loop_closes_it() -> None:
+    r8, transport = make_trace()
+    client = wrap_genai(FakeGemini([THREE_CHUNKS]).client(), reincarn8=r8)
+
+    async def agent() -> None:
+        stream = await client.aio.models.generate_content_stream(model=MODEL, contents="Count")
+        async for _ in stream:
+            break
+
+    r8.trace("agent")(lambda: asyncio.run(agent()))()  # asyncio.run finalizes the generator before it returns
+    assert r8.flush(5)
+    [span] = _llm_spans(transport.spans)
+    assert span["status"] == "ok" and span["attributes"]["reincarn8.stream.incomplete"] is True
+    assert span["output"] == {"role": "model", "parts": [{"text": "One "}]}
+
+
+def test_an_mcp_session_is_recorded_as_a_tool_the_client_runs() -> None:
+    from reincarn8.llm._genai import _recorded_config
+
+    session = type("ClientSession", (), {"__module__": "mcp.client.session"})()
+    assert _recorded_config({"tools": [session, get_weather]}, None) == {"tools": [{"callableTool": True}] * 2}

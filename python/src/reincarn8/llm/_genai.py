@@ -251,6 +251,25 @@ def _recorded_config(config: Any, api_client: Any) -> Any:
     return recorded
 
 
+def _recorded_contents(contents: Any) -> Any:
+    """The request's contents, as the API's JSON: a dict given for a Content (it has parts or a role) or a Part
+    gets the API's names, as a config dict does; a string stays a string."""
+    try:
+        from google.genai import types
+
+        content_model: Any = types.Content
+        part_model: Any = types.Part
+    except Exception:
+        return to_json(contents)
+
+    def one(item: Any) -> Any:
+        if isinstance(item, dict):
+            return _camel(item, content_model if "parts" in item or "role" in item else part_model)
+        return to_json(item)
+
+    return [one(item) for item in contents] if isinstance(contents, (list, tuple)) else one(contents)
+
+
 def _plain_model(model: Any) -> str | None:
     if not isinstance(model, str):
         return None
@@ -500,14 +519,18 @@ class MergedResponse:
 
 
 class StreamRecorder:
-    """A stream's chunks, copied as they are yielded, and the response of its last round trip. A round trip
-    ends where the chunks' automatic_function_calling_history grows (the client extends it, one round trip at a
-    time, after each), or failing that where the response id changes."""
+    """A stream's chunks, copied as they are yielded, and the response of its last round trip. With automatic
+    function calling, a round trip ends where the chunks' automatic_function_calling_history grows (the client
+    extends it, one round trip at a time, after each), or, while no chunk has carried one (ignore_call_history),
+    where the response id changes. Without, the stream is one round trip: an automatic continuation's next
+    request has a response id of its own, and its chunks go on the same answer."""
 
-    def __init__(self) -> None:
+    def __init__(self, afc: bool = False) -> None:
+        self.afc = afc
         self.chunks: list[dict[str, Any]] = []
         self.merged = MergedResponse()
         self.history: int | None = None
+        self.seen_history = False
         self.response_id: str | None = None
 
     def add(self, chunk: Any) -> None:
@@ -519,13 +542,12 @@ class StreamRecorder:
             return
         self.chunks.append(record)
         response_id = _string(record, "responseId")
-        if self.history is not None and (
-            length != self.history
-            or (response_id is not None and self.response_id is not None and response_id != self.response_id)
-        ):
+        new_id = response_id is not None and self.response_id is not None and response_id != self.response_id
+        if self.history is not None and (length != self.history or (self.afc and not self.seen_history and new_id)):
             # The next request's reply: the span describes the last one, as generate_content returns it.
             self.merged = MergedResponse()
         self.history = length
+        self.seen_history = self.seen_history or length > 0
         if response_id is not None:
             self.response_id = response_id
         self.merged.add(record)
@@ -539,10 +561,10 @@ class StreamRecorder:
 class _StreamSpan:
     """Ends a stream's span once: when it ends, fails, or is closed before the end."""
 
-    def __init__(self, span: RecordingSpan, tracer: Tracer) -> None:
+    def __init__(self, span: RecordingSpan, tracer: Tracer, afc: bool) -> None:
         self.span = span
         self.tracer = tracer
-        self.recorder = StreamRecorder()
+        self.recorder = StreamRecorder(afc)
         self.finished = False
 
     def add(self, chunk: Any) -> None:
@@ -722,12 +744,17 @@ class _Models:
                 if key == "config":
                     if value is not None:
                         recorded["config"] = _recorded_config(value, self.api_client)
+                elif key == "contents":
+                    recorded["contents"] = _recorded_contents(value)
                 else:
                     recorded[key] = to_json(value)
             except Exception as error:
                 tracer.report("internal", f"Could not read a Gemini call's {key}; it is recorded as given", error)
                 recorded[key] = value
         return recorded
+
+    def afc(self, kwargs: dict[str, Any]) -> bool:
+        return uses_automatic_function_calling(kwargs.get("config"), self.is_async, self.vertexai)
 
     def start(self, tracer: Tracer, kwargs: dict[str, Any]) -> RecordingSpan | None:
         model = _plain_model(kwargs.get("model"))
@@ -744,7 +771,7 @@ class _Models:
                 return None
             span.set_model(model, self.provider)
             span.set_sdk_attribute(OPERATION_NAME_ATTRIBUTE, OPERATION)
-            if uses_automatic_function_calling(kwargs.get("config"), self.is_async, self.vertexai):
+            if self.afc(kwargs):
                 span.set_sdk_attribute(AFC_ATTRIBUTE, True)
                 # A served call has no usage for this to describe.
                 if span.replay is None or span.replay.action == "run":
@@ -915,7 +942,7 @@ class _Models:
             if failure is not None:
                 raise failure
             return
-        observed = _StreamSpan(span, tracer)
+        observed = _StreamSpan(span, tracer, self.afc(kwargs))
         token = tracer.activate(span)
         try:
             inner = original(*args, **kwargs)
@@ -939,15 +966,14 @@ class _Models:
             observed.add(chunk)
             try:
                 yield chunk
-            except GeneratorExit:
-                # Closed before the end (a break out of the loop, close()): the span ends, marked incomplete.
+            except BaseException:
+                # Closed before the end (close(), or a break that let it go), or given an exception by the
+                # consumer while it held a chunk: the stream did not fail, it was left. The span ends with what was
+                # read, marked incomplete.
                 observed.finish(None, True)
                 close = safe_getattr(inner, "close")
                 if callable(close):
                     close()
-                raise
-            except BaseException as error:
-                observed.finish(error, False)
                 raise
 
     async def stream_async(self, inner: Any, tracer: Tracer, kwargs: dict[str, Any]) -> AsyncIterator[Any]:
@@ -965,7 +991,7 @@ class _Models:
             if failure is not None:
                 raise failure
             return
-        observed = _StreamSpan(span, tracer)
+        observed = _StreamSpan(span, tracer, self.afc(kwargs))
         while True:
             token = tracer.activate(span)
             try:
@@ -981,14 +1007,13 @@ class _Models:
             observed.add(chunk)
             try:
                 yield chunk
-            except GeneratorExit:
+            except BaseException:
+                # As above. An async stream left after a break is closed by the event loop's finalizer, as a task
+                # that asyncio.run cancels: a CancelledError, not a GeneratorExit, then arrives here.
                 observed.finish(None, True)
                 aclose = safe_getattr(inner, "aclose")
                 if callable(aclose):
                     await aclose()
-                raise
-            except BaseException as error:
-                observed.finish(error, False)
                 raise
 
 
