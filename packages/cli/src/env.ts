@@ -15,7 +15,7 @@ const LEADING = new RegExp(`^[${SPACE}]+`);
 const TRAILING = new RegExp(`[${SPACE}]+$`);
 const EXPORT = new RegExp(`^export[${SPACE}]+`);
 
-function strip(text: string): string {
+export function strip(text: string): string {
   return text.replace(LEADING, "").replace(TRAILING, "");
 }
 
