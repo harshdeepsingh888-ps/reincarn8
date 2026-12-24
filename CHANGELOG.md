@@ -465,7 +465,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- `packages/sdk/README.md` and `python/README.md` (the npm and PyPI pages): the quick starts say the server runs from a clone of the repository today, with Docker or from source, and end with where to go next (Replay from here, `r8.replay`, Make this a test); the SDK page names Gemini in Try it offline and the Node.js versions the server needs; the Python page links the TypeScript SDK. (#PR)
+- `packages/sdk/README.md` and `python/README.md` (the npm and PyPI pages): the quick starts say the server runs from a clone of the repository today, with Docker or from source, and end with where to go next (Replay from here, `r8.replay`, Make this a test); the SDK page names Gemini in Try it offline and the Node.js versions the server needs; the Python page links the TypeScript SDK. (#212)
 
 - Root `README.md`: Try it and the Quickstart point to the 60-second Docker path; the opening names Gemini; the cassette-test and replay snippets are self-contained; the generated Python test's `compare_output=True` is mentioned beside TypeScript's; and `REINCARN8_API_KEY` is said to be read by the SDKs, the CLI and the examples' scripts. (#209)
 
