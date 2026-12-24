@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 
@@ -1396,6 +1398,51 @@ function cassetteSpans(): Array<Record<string, unknown>> {
     }),
   ];
 }
+
+test("the cassette endpoint refuses the traces fixtures/contract/replay-regions.json says it does, and gives the others whole", async (t) => {
+  const { cases } = JSON.parse(
+    readFileSync(join(__dirname, "..", "..", "..", "fixtures", "contract", "replay-regions.json"), "utf8"),
+  ) as {
+    cases: Array<{
+      name: string;
+      code?: string;
+      cassette?: 409;
+      spans: Array<{ spanId: string; parentSpanId: string | null; name: string; kind: string; sequence: number | null }>;
+    }>;
+  };
+  assert.ok(cases.some(({ cassette }) => cassette === 409));
+  const api = await startApi(t);
+  for (const [index, { name, code, cassette, spans }] of cases.entries()) {
+    const traceId = (index + 1).toString(16).padStart(32, "0");
+    const recorded = spans.map(({ spanId, parentSpanId, name: spanName, kind, sequence }) => ({ spanId, parentSpanId, name: spanName, kind, sequence }));
+    const times = { startTime: "2026-01-01T00:00:00Z", endTime: "2026-01-01T00:00:01Z" };
+    const posted = await api.postSpans({
+      spans: recorded.map(({ parentSpanId, sequence, ...span }) => ({
+        traceId,
+        ...span,
+        status: "ok",
+        ...times,
+        ...(parentSpanId === null ? {} : { parentSpanId }),
+        ...(sequence === null ? {} : { sequence }),
+      })),
+    });
+    assert.equal(posted.status, 200, name);
+
+    const response = await api.send(`/v1/traces/${traceId}/cassette`);
+    assert.equal(response.status, cassette ?? 200, name);
+    if (cassette === 409) {
+      const { error } = response.body as { error: { code: string; details: unknown } };
+      assert.equal(error.code, code, name);
+      assert.deepEqual(error.details, recorded.filter(({ sequence }) => sequence === null).map(({ spanId }) => ({ spanId })), name);
+      continue;
+    }
+    // Two spans with one sequence included: the SDK refuses that cassette.
+    const given = (response.body as { spans: typeof recorded }).spans
+      .map(({ spanId, parentSpanId, name: spanName, kind, sequence }) => ({ spanId, parentSpanId, name: spanName, kind, sequence }))
+      .sort((a, b) => a.spanId.localeCompare(b.spanId));
+    assert.deepEqual(given, recorded, name);
+  }
+});
 
 test("GET /v1/traces/:traceId/cassette needs a key", async (t) => {
   const api = await startApi(t);

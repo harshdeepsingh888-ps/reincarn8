@@ -326,7 +326,7 @@ describe("Replay from here", () => {
     );
   });
 
-  test("is disabled, with the reason, for a span with no sequence", async () => {
+  test("is disabled, with the reason, on every span of a trace with a span with no sequence", async () => {
     const outline = exampleOutline();
     const legacy = outlineSpan({ spanId: "a0000000000000ff", name: "legacy step", sequence: null });
     const root = outline.spans[0];
@@ -334,10 +334,19 @@ describe("Replay from here", () => {
       throw new Error("fixture has a root");
     }
     root.children.push({ ...legacy, parentSpanId: root.spanId });
-    renderApp(`/traces/${TRACE_ID}?span=a0000000000000ff`, { fetchImpl: server([outline]), storage: connectedStorage() });
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a0000000000000ff`, {
+      fetchImpl: server([outline]),
+      storage: connectedStorage(),
+    });
 
+    const reason = /^This trace can't be replayed: its span "legacy step" \(a0000000000000ff\) has no sequence number/;
     const button = await screen.findByRole("button", { name: "Replay from here" });
     expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(/no sequence number/);
+    expect(button).toHaveAccessibleDescription(reason);
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
+    expect(screen.getByRole("button", { name: "Replay from here" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAccessibleDescription(reason);
+    // "Make this a test" says the same.
+    expect(screen.getByRole("button", { name: "Make this a test" })).toHaveAccessibleDescription(reason);
   });
 });
