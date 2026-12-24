@@ -21,8 +21,8 @@ def _expected(reason: Any) -> str | None:
     return reason["python"] if isinstance(reason, dict) else reason
 
 
-def test_the_fixture_has_its_27_cases_with_a_python_wording_wherever_the_sdks_differ() -> None:
-    assert len(CASES) == 27
+def test_the_fixture_has_its_cases_with_a_python_wording_wherever_the_sdks_differ() -> None:
+    assert len(CASES) >= 27  # a case added later runs in the test below rather than failing a count
     assert all("python" in case["reason"] for case in CASES if isinstance(case["reason"], dict))
 
 
