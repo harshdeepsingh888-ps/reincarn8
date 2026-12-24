@@ -83,6 +83,42 @@ def test_without_a_base_url_the_server_is_the_repositorys_on_its_port(
     assert config.base_url() == "http://127.0.0.1:4000"
 
 
+def test_nothing_sent_says_where_it_should_have_gone_and_links_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("REINCARN8_BASE_URL", raising=False)
+    monkeypatch.setenv("PORT", "4100")
+    trace = "e1d55672316a44ac0881f7b9636d65bb"
+    assert main.run_summary(trace, 0, 5) == [
+        f"Trace ID: {trace} (0 spans sent, 5 dropped)",
+        "",
+        "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm start)? "
+        "Is REINCARN8_BASE_URL right?",
+    ]
+
+
+class Sent(Exception):
+    """Stops a script once it has made its Reincarn8, so a test sees where it would send."""
+
+
+@pytest.mark.parametrize("script", ["main", "replay"])
+def test_both_scripts_send_to_the_server_on_the_root_envs_port(script: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Reincarn8() alone would send to 4000: the SDK reads REINCARN8_BASE_URL, not PORT.
+    monkeypatch.delenv("REINCARN8_BASE_URL", raising=False)
+    monkeypatch.setenv("PORT", "4100")
+    monkeypatch.setenv("REINCARN8_API_KEY", "at_test")
+    module = main if script == "main" else replay
+    monkeypatch.setattr(module, "load_root_env", lambda: None)
+    seen: list[str | None] = []
+
+    def made(**options: object) -> None:
+        seen.append(options.get("base_url"))
+        raise Sent
+
+    monkeypatch.setattr(module, "Reincarn8", made)
+    with pytest.raises(Sent):
+        main.main() if script == "main" else replay.main(["e1d55672316a44ac0881f7b9636d65bb"])
+    assert seen == ["http://127.0.0.1:4100"]
+
+
 def test_the_viewer_link_comes_first_then_the_replay_command(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REINCARN8_BASE_URL", raising=False)
     monkeypatch.delenv("PORT", raising=False)

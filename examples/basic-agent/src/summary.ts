@@ -20,7 +20,7 @@ export function runSummary(
     return [
       `Trace ID: ${traceId} (0 spans sent, ${stats.droppedSpans} dropped)`,
       "",
-      `Nothing reached the server at ${serverUrl(env)}. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?`,
+      `Nothing reached the server at ${serverUrl(env)}. Is it running (npm start)? Is REINCARN8_BASE_URL right?`,
     ];
   }
   return [

@@ -21,7 +21,7 @@ test("nothing sent: where it should have gone, and no link to a trace the server
   assert.deepEqual(runSummary(TRACE, { exportedSpans: 0, droppedSpans: 5 }, { PORT: "4100" }, "linux"), [
     `Trace ID: ${TRACE} (0 spans sent, 5 dropped)`,
     "",
-    "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?",
+    "Nothing reached the server at http://127.0.0.1:4100. Is it running (npm start)? Is REINCARN8_BASE_URL right?",
   ]);
 });
 

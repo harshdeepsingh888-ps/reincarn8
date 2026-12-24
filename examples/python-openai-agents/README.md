@@ -27,7 +27,8 @@ Reincarn8 sees each step:
 The model is a scripted fake: a real `openai.AsyncOpenAI` client whose Responses API requests are answered by
 [`agents_weather.py`](agents_weather.py). The example needs no network and no OpenAI API key, and costs nothing.
 
-The Agents SDK's own tracing, which sends traces to OpenAI's platform, is turned off in `agents_weather.py`. Reincarn8 doesn't use it.
+The Agents SDK's own tracing, which sends traces to OpenAI's platform, is turned off in `agents_weather.py`.
+Reincarn8 doesn't use it.
 
 | File | What it does |
 | --- | --- |
@@ -50,6 +51,8 @@ cd examples/python-openai-agents
 py -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
+
+No `py` launcher (Microsoft Store Python)? Use `python -m venv .venv`.
 
 bash (Linux, macOS, Git Bash):
 
@@ -183,13 +186,18 @@ Compare it with the recording in the web UI:
   - the retry and the answer after it are gone, so those are the two `missing_call`s.
 
 Open the link to see the two runs side by side. To replay from another step, pass its span ID as a second argument.
+The span IDs are in the viewer's span details, or at the end of each line of
+`.venv\Scripts\python.exe -m reincarn8 inspect <file>` after `.venv\Scripts\python.exe -m reincarn8 pull <trace_id>`
+(`.venv/bin/python` in bash).
 
 ## Tests in CI
 
 - **Cassette test:** the Python workflow installs this folder's `requirements.txt`, the pinned `openai-agents` and
   `openai`, and runs this folder's tests. The cassette holds what the pinned `openai-agents` sends the model; the newest
   release is covered by `python/tests/test_openai_agents.py`.
-- **End to end:** [`python/tests/test_agents_example_e2e.py`](../../python/tests/test_agents_example_e2e.py) runs `main.py`, then `replay.py`, against a real server when `TEST_DATABASE_URL` is set. It checks the replay hint, the served step's printed time and the diff through the API:
+- **End to end:** [`python/tests/test_agents_example_e2e.py`](../../python/tests/test_agents_example_e2e.py) runs
+  `main.py`, then `replay.py`, against a real server when `TEST_DATABASE_URL` is set. It checks the replay hint, the
+  served step's printed time and the diff through the API:
   - the first model call was served;
   - `get_weather` went from error to ok and is the first divergence;
   - the retry is gone.
