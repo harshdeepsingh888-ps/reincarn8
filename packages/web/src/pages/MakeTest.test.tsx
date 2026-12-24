@@ -142,7 +142,7 @@ describe("Make this a test, on the trace detail page", () => {
     }
   });
 
-  test("a root that is itself a call is refused in the TypeScript test only: the Python SDK runs it", async () => {
+  test("a root that is itself a call is one the test needs too, in both languages", async () => {
     const user = userEvent.setup();
     const outline = exampleOutline();
     const [root] = outline.spans as [SpanOutlineNode];
@@ -151,11 +151,12 @@ describe("Make this a test, on the trace detail page", () => {
 
     await user.click(await screen.findByRole("button", { name: "Make this a test" }));
     const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
-    expect(await within(dialog).findByRole("note", { name: "Replay refused" })).toHaveTextContent(
-      "It needs the recorded result of weather-agent, but it returned an iterator, whose values were not recorded. Record the run again",
-    );
-    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
-    expect(within(dialog).queryByRole("note", { name: "Replay refused" })).not.toBeInTheDocument();
+    for (const language of ["TypeScript", "Python"]) {
+      await user.click(await within(dialog).findByRole("tab", { name: language }));
+      expect(within(dialog).getByRole("note", { name: "Replay refused" })).toHaveTextContent(
+        "It needs the recorded result of weather-agent, but it returned an iterator, whose values were not recorded. Record the run again",
+      );
+    }
   });
 
   test("an OTLP trace (no sequence numbers) has the button marked disabled, with the reason as its tooltip", async () => {

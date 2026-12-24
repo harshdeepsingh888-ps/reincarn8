@@ -195,11 +195,10 @@ describe("replayPlan", () => {
     const CUT = "its output was cut by maxPayloadBytes / max_payload_bytes";
     const ITERATOR = "it returned an iterator, whose values were not recorded";
     const id = (n: number) => `e10000000000000${n}`;
-    const both = (spans: SpanOutlineNode[]) =>
-      [false, true].map((rootRuns) => {
-        const refusal = fullReplayRefusal(spans, { rootRuns });
-        return refusal === null ? null : [refusal.span.name, refusal.reason, refusal.count];
-      });
+    const refusal = (spans: SpanOutlineNode[]) => {
+      const found = fullReplayRefusal(spans);
+      return found === null ? null : [found.span.name, found.reason, found.count];
+    };
 
     test("every call is served, the last one too: the first that cannot be, and how many", () => {
       const spans = [
@@ -212,10 +211,7 @@ describe("replayPlan", () => {
         // Another root's tree is not replayed.
         outlineSpan({ spanId: id(5), name: "second root", kind: "tool", sequence: 5, unservable: CUT }),
       ];
-      expect(both(spans)).toEqual([
-        ["rows", ITERATOR, 2],
-        ["rows", ITERATOR, 2],
-      ]);
+      expect(refusal(spans)).toEqual(["rows", ITERATOR, 2]);
     });
 
     test("none for calls inside a served one, a run that can be served, an older server or an empty trace", () => {
@@ -226,21 +222,19 @@ describe("replayPlan", () => {
           ]),
         ]),
       ];
-      expect(both(inside)).toEqual([null, null]);
-      expect(both(exampleOutline().spans)).toEqual([null, null]);
-      expect(both([])).toEqual([null, null]);
+      expect(refusal(inside)).toBeNull();
+      expect(refusal(exampleOutline().spans)).toBeNull();
+      expect(refusal([])).toBeNull();
     });
 
-    test("a root that is itself a call is served by the TypeScript SDK and run by the Python SDK", () => {
-      const root = (children: SpanOutlineNode[]) => [
-        outlineSpan({ spanId: id(1), name: "lookup", kind: "tool", sequence: 1, unservable: CUT }, children),
+    test("a root that is itself a call is served whole, with the calls inside it", () => {
+      const root = (unservable: string | null) => [
+        outlineSpan({ spanId: id(1), name: "lookup", kind: "tool", sequence: 1, unservable }, [
+          outlineSpan({ spanId: id(2), name: "fetch", kind: "tool", sequence: 2, unservable: ITERATOR }),
+        ]),
       ];
-      expect(both(root([]))).toEqual([["lookup", CUT, 1], null]);
-      const fetched = outlineSpan({ spanId: id(2), name: "fetch", kind: "tool", sequence: 2, unservable: ITERATOR });
-      expect(both(root([fetched]))).toEqual([
-        ["lookup", CUT, 1],
-        ["fetch", ITERATOR, 1],
-      ]);
+      expect(refusal(root(CUT))).toEqual(["lookup", CUT, 1]);
+      expect(refusal(root(null))).toBeNull();
     });
   });
 

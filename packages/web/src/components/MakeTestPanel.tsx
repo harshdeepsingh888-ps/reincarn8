@@ -171,8 +171,7 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
 
   const baseUrl = cliBaseUrl(connection?.baseUrl);
   const file = made[language];
-  // The test runs in the language it is written in: that SDK's rule applies.
-  const refusal = fullReplayRefusal(outline.spans, { rootRuns: language === "python" });
+  const refusal = fullReplayRefusal(outline.spans);
   return (
     <LanguageTabs language={language} onLanguage={onLanguage}>
       {refusal !== null && (

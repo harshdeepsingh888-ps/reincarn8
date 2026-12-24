@@ -67,16 +67,11 @@ function refusalOf(served: readonly SpanOutlineNode[]): ReplayRefusal | null {
 /**
  * Why the SDK would refuse to replay the whole run, as a cassette test
  * does, or null when it would not. With no replay point, every llm, tool
- * and retrieval call is served. The SDKs differ on a root span that is
- * itself such a call: the TypeScript SDK serves it, and the Python SDK runs
- * it and serves the calls inside (`rootRuns`).
+ * and retrieval call is served, a root span that is itself one included.
  */
-export function fullReplayRefusal(
-  roots: readonly SpanOutlineNode[],
-  { rootRuns }: { rootRuns: boolean },
-): ReplayRefusal | null {
+export function fullReplayRefusal(roots: readonly SpanOutlineNode[]): ReplayRefusal | null {
   const root = roots[0];
-  return root === undefined ? null : refusalOf(servedSpans(root, (span) => rootRuns && span === root));
+  return root === undefined ? null : refusalOf(servedSpans(root, () => false));
 }
 
 export type ReplayPlan =
