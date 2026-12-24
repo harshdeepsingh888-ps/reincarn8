@@ -86,6 +86,18 @@ export function indexSpans(
   return index;
 }
 
+/** The span with this id, at any depth under `roots`, or null. */
+export function findSpan(roots: readonly SpanOutlineNode[], spanId: string): SpanOutlineNode | null {
+  const stack = [...roots];
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    if (span.spanId === spanId) {
+      return span;
+    }
+    stack.push(...span.children);
+  }
+  return null;
+}
+
 /** Ids of the span's ancestors, nearest first: what must be expanded to show it. */
 export function ancestorIds(index: ReadonlyMap<string, SpanIndexEntry>, spanId: string): string[] {
   const ids: string[] = [];

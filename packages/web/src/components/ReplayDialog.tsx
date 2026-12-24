@@ -4,6 +4,8 @@ import { replaySnippet, type ReplayPlan, type ReplayRefusal } from "../lib/repla
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
 import { Dialog } from "./Dialog";
+import { DocLink } from "./DocLink";
+import { RecordedReplay } from "./Extras";
 
 interface ReplayDialogProps {
   traceId: string;
@@ -81,6 +83,7 @@ export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: Rep
         </p>
       }
     >
+      <RecordedReplay traceId={traceId} span={span} />
       {plan.refusal !== null && <RefusalNote refusal={plan.refusal} onReplayFrom={onReplayFrom} />}
       <p className="text-sm font-medium" data-testid="replay-served">
         <ServedSummary plan={plan} /> {plan.refusal === null ? "will" : "would"} be served from the recording.
@@ -98,7 +101,7 @@ export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: Rep
       </div>
       <p className="mt-3 text-xs text-gray-600 dark:text-gray-400">
         Side-effecting functions should be wrapped as tools: a tool that would run live with new input is blocked
-        unless you list it in <code>liveTools</code>. See docs/REPLAY.md.
+        unless you list it in <code>liveTools</code>. See <DocLink file="REPLAY.md" />.
       </p>
     </Dialog>
   );

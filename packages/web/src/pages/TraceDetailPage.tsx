@@ -3,12 +3,13 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { isApiError } from "../api/client";
 import { useReplays, useTraceOutline } from "../api/queries";
-import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
+import type { ReplayOf, TraceOutline } from "../api/types";
 import { BackToTree } from "../components/BackToTree";
 import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
+import { HAS_SERVER, replaysStartOpen, TraceGuide } from "../components/Extras";
 import { MakeTestButton, MakeTestUnavailable } from "../components/MakeTestPanel";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
@@ -18,7 +19,8 @@ import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
 import { unpricedCallIds } from "../lib/costNotes";
-import { ancestorIds, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
+import { diffPath } from "../lib/traces";
+import { ancestorIds, findSpan, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
 
 function Stat({ label, children }: { label: string; children: ReactNode }) {
@@ -70,22 +72,6 @@ interface TraceViewProps {
   outline: TraceOutline;
   refreshing: boolean;
   onRefresh(): void;
-}
-
-/** `/diff?base=…&head=…`. */
-export function diffPath(base: string, head: string): string {
-  return `/diff?${new URLSearchParams({ base, head }).toString()}`;
-}
-
-function findSpan(roots: readonly SpanOutlineNode[], spanId: string): SpanOutlineNode | null {
-  const stack = [...roots];
-  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
-    if (span.spanId === spanId) {
-      return span;
-    }
-    stack.push(...span.children);
-  }
-  return null;
 }
 
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
@@ -157,7 +143,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
 /** On any trace: the replays recorded from it, newest first, each with a Compare link. */
 function ReplayList({ traceId }: { traceId: string }) {
   const replays = useReplays(traceId);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(replaysStartOpen);
   const listId = useId();
   if (!replays.isSuccess || replays.data.traces.length === 0) {
     return null;
@@ -300,7 +286,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     bringIntoView(treeRef.current, "nearest");
   }
 
-  /** Moves the replay dialog to another span, selecting it behind the dialog. */
+  /** Opens the replay dialog for a span, or moves it there, selecting the span behind the dialog. */
   function replayFrom(spanId: string) {
     reveal(spanId, false);
     setReplayingFrom(spanId);
@@ -348,17 +334,20 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 {jump.label}
               </button>
             )}
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
-            >
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </button>
+            {HAS_SERVER && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+              >
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            )}
           </div>
         </div>
         <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />
+        <TraceGuide outline={outline} onOpenSpan={jumpTo} onReplayFrom={replayFrom} />
         <dl aria-label="Trace summary" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <Stat label="Started">
             <time dateTime={trace.startTime}>{formatTimestamp(trace.startTime)}</time>
