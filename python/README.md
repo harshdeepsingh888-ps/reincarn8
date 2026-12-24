@@ -442,6 +442,7 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 
 `r8.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`.
 The ids come from the viewer: **Replay from here** on a span gives this call with its trace and span ids filled in.
+For a cassette, copy a span's id from `python -m reincarn8 inspect <file>` (see [Command line](#command-line)).
 
 
 - **Before the point:** `llm`, `tool` and `retrieval` calls return (or raise) what they did in the recording without
@@ -915,16 +916,18 @@ bash:
   then renamed over it, so a failed or interrupted pull (Ctrl-C included) leaves the file that was there. A process
   killed with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old file is intact, and the `.tmp`
   can be deleted.
-- **`inspect`** prints the tree:
+- **`inspect`** prints the tree, here in `examples/python-weather-agent`:
 
   ```text
   $ python -m reincarn8 inspect tests/cassettes/weather.cassette.json
-  Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
-  `- agent  weather-agent  ok
-     |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
-     |- tool  get_weather  error
-     `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
+  Trace 8a5c4e782a1eb16ca0673277f96f10f6  weather-agent  ok  4 spans  346 ms
+  `- agent  weather-agent  ok  [82e66c011cc8f37d]
+     |- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  62 in / 18 out tokens  [ed75b1d13ecd34a2]
+     |- tool  get_weather  ok  [16e28fffe0033f2d]
+     `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens  [7b403d5ec3b71903]
   ```
+
+  Each line ends with the span's id, whole, in brackets: paste it as `from_span_id` to replay from that span.
 
   The drawing stops at 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind. A
   cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a

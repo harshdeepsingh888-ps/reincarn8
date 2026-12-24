@@ -81,11 +81,13 @@ file is intact, and the `.tmp` can be deleted.
 ```text
 $ npx reincarn8 inspect examples/basic-agent/test/cassettes/weather.cassette.json
 Trace 1e3c341848819168e79f56a80a1be697  weather-agent  ok  4 spans  103 ms
-`- agent  weather-agent  ok
-   |- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  62 in / 18 out tokens
-   |- tool  get_weather  ok
-   `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens
+`- agent  weather-agent  ok  [ea1b4969e04d82b6]
+   |- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  62 in / 18 out tokens  [ff04e73373a72785]
+   |- tool  get_weather  ok  [9fa7c7d07587c5ec]
+   `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens  [cfefae53013ff05e]
 ```
+
+Each line ends with the span's id, whole, in brackets: paste it as `fromSpanId` to replay from that span.
 
 ### doctor
 
