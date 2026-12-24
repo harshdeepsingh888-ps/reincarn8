@@ -1,0 +1,59 @@
+name: Capture the README's visuals
+
+# Regenerates docs/screenshots (three PNGs and the demo GIF) with
+# npm run demo:capture on a throwaway database, and uploads them as the
+# artifact "screenshots". It commits nothing: download the artifact, look at
+# the files, and put them in a pull request (docs/launch/demo-script.md,
+# "Regenerating the visuals").
+#
+# Run it by hand, on any branch. It also runs on a pull request that changes
+# the capture itself, which nothing else in CI tries.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/capture.yml
+      - scripts/capture-demo.mjs
+      - scripts/capture-demo/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: capture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: capture the screenshots and the GIF
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: reincarn8_demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The example agent it records runs the built SDK.
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+        working-directory: packages/web
+      - run: npm run demo:capture -- --database-url postgres://postgres:postgres@localhost:5432/reincarn8_demo
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: docs/screenshots
+          if-no-files-found: error

@@ -54,6 +54,17 @@ JavaScript with gifenc. The script:
   README links to;
 - stops the server and removes the container, even when a step fails.
 
+Without Docker, let GitHub do it: the "Capture the README's visuals" workflow
+(`.github/workflows/capture.yml`) runs the same script on a throwaway database
+and uploads the four files as an artifact. It commits nothing. With the
+[GitHub CLI](https://cli.github.com), from the repository root:
+
+```bash
+gh workflow run capture.yml
+gh run list --workflow capture.yml --limit 1     # its ID, once it is done
+gh run download <run-id> --name screenshots --dir docs/screenshots
+```
+
 Two captures give the same pixels. `scripts/capture-demo/freeze.mjs` fixes
 each run's start time, its trace and span IDs, and its span durations (the
 example's own sleeps: 30 ms per model call, 20 ms per tool call). The browser
