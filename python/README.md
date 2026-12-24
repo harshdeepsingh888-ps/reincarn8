@@ -232,7 +232,14 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
   - a decorated function's input is its positional arguments, then its keyword arguments as one object;
   - its output is the return value, unless `span.set_output()` chose another (recorded as
     `reincarn8.output.source = "set_output"`);
-  - inside a decorated function, `r8.current_span()` gives the span handle.
+  - inside a decorated function, `r8.current_span()` gives the span handle;
+  - a function that returns a generator or an async generator (a generator function, or one that returns such an
+    object) is traced while you read it: the span ends when the generator returns, raises (the span's error) or is
+    closed early, by `close()`, `aclose()` or a `break` that lets it go (the span is then marked
+    `reincarn8.stream.incomplete`), and spans its body opens are inside it. Its values are not recorded: the span
+    has no output and `reincarn8.output.source` is `"iterator"` (or `"async_iterable"`), so a replay refuses it with
+    `not_replayable` rather than give your code something it did not read. Return a list to have the call recorded
+    and served.
 - **The span handle** (`as span`, or `r8.current_span()`) is a `SpanHandle`: `trace_id` and `span_id` (properties; all
   zeros when nothing is recorded), `set_output(output)`, `set_usage(...)`, `set_model(model, provider=None)` and
   `set_attributes(attributes)`. No method raises, and calls after the span ended are ignored.
@@ -847,6 +854,10 @@ Each has a doc of its own, with an example:
   [docs/PYDANTIC_AI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/PYDANTIC_AI.md).
 - **Agno:** `Agent(..., tool_hooks=[agno_tool_hook(reincarn8=r8)])`, and `raise_agno_error(agent.run(...))`, which
   raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGNO.md).
+
+The tool helpers (`trace_langchain_tools`, `trace_crewai_tools`, `agno_tool_hook`, `trace_pydantic_ai_tools`,
+`trace_llama_index_tools`, `trace_adk_tools`, `trace_agent_framework_tools`) trace a tool that returns a generator as
+`r8.wrap` does (see [Spans](#spans)): its error is recorded, and a replay refuses the call.
 
 Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/INTEGRATIONS.md).
 

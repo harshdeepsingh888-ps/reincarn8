@@ -537,6 +537,9 @@ your code.
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
     was not recorded (`reincarn8.output.source` is `set_output`);
+  - in Python, it did not return a generator or an async generator, whose
+    values were not recorded (`reincarn8.output.source` is `iterator` or
+    `async_iterable`);
   - its output was not cut by `maxPayloadBytes`, nor, for a Gemini call,
     the response or chunks kept beside it;
   - content was captured (`captureContent` was not off).
