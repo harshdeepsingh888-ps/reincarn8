@@ -3,6 +3,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { readCassette, renderTree, slug } from "./cassette";
+import { doctor, DoctorUsageError, nodeFetch, readDotEnv } from "./doctor";
 import { WriteInterrupted, writeFileAtomic } from "./atomic-write";
 import { serverUrl, withDotEnv } from "./env";
 import { jsonPieces } from "./json-writer";
@@ -30,6 +31,13 @@ unless -o names another file. It reads, from the shell or else from the
   REINCARN8_BASE_URL   the server (default http://127.0.0.1:4000, or the
                        port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
+
+doctor checks this setup, one line per check: the server URL and where it
+came from, whether the server answers, the API key (never printed) and
+whether the server accepts it, the transport, REINCARN8_RECORD and the
+versions. It exits 1 if a check fails. It sends the key over plain http
+only to this machine, unless given --allow-insecure.
+  reincarn8 doctor [--allow-insecure]
 
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 `;
@@ -185,10 +193,15 @@ function asksForHelp(args: string[]): boolean {
   return false;
 }
 
-export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+/**
+ * Runs the CLI. `env` is the shell's environment: pull adds REINCARN8_BASE_URL,
+ * PORT and REINCARN8_API_KEY from `cwd`'s .env where the shell does not set
+ * them, and doctor reads the two apart, to say where each setting came from.
+ */
+export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string = process.cwd()): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    const commandHelp = (command === "pull" || command === "inspect") && asksForHelp(rest);
+    const commandHelp = (command === "pull" || command === "inspect" || command === "doctor") && asksForHelp(rest);
     if (command === undefined || command === "--help" || command === "-h" || command === "help" || commandHelp) {
       process.stdout.write(HELP);
       return command === undefined ? USAGE : OK;
@@ -198,12 +211,25 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
       return OK;
     }
     if (command === "pull") {
-      console.log(await pull(rest, env));
+      console.log(await pull(rest, withDotEnv(env, cwd)));
       return OK;
     }
     if (command === "inspect") {
       console.log(await inspect(rest));
       return OK;
+    }
+    if (command === "doctor") {
+      let result;
+      try {
+        result = await doctor(rest, { env, dotenv: readDotEnv(cwd), fetch: nodeFetch(), version: VERSION });
+      } catch (error) {
+        if (error instanceof DoctorUsageError) {
+          throw new CliError(error.message, USAGE);
+        }
+        throw error;
+      }
+      console.log(result.lines.join("\n"));
+      return result.exitCode;
     }
     throw new CliError(`Unknown command ${JSON.stringify(command)}. Run reincarn8 --help.`, USAGE);
   } catch (error) {
@@ -221,6 +247,6 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv): Promise<numb
   }
 }
 
-void main(process.argv.slice(2), withDotEnv(process.env, process.cwd())).then((code) => {
+void main(process.argv.slice(2), process.env, process.cwd()).then((code) => {
   process.exitCode = code;
 });

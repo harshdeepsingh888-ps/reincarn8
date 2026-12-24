@@ -833,7 +833,7 @@ bash:
   - the SDK's and Python's versions.
 
   It never prints any part of the key. It exits `0` when no check fails (warnings allowed), `1` when one does. Its
-  text is in `fixtures/contract/doctor.json`, for the TypeScript CLI to match. With the server not started:
+  text is in `fixtures/contract/doctor.json`, which the TypeScript CLI's `doctor` prints too. With the server not started:
 
   ```text
   $ python -m reincarn8 doctor
