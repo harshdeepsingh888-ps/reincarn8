@@ -13,7 +13,7 @@ import {
   toolNames,
   type TestFile,
 } from "../lib/make-test";
-import { pythonReplaySnippet, replayPlan, replaySnippet } from "../lib/replay";
+import { fullReplayRefusal, pythonReplaySnippet, replayPlan, replaySnippet } from "../lib/replay";
 import { CopyButton } from "./CopyButton";
 import { Dialog } from "./Dialog";
 
@@ -171,8 +171,22 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
 
   const baseUrl = cliBaseUrl(connection?.baseUrl);
   const file = made[language];
+  // The test runs in the language it is written in: that SDK's rule applies.
+  const refusal = fullReplayRefusal(outline.spans, { rootRuns: language === "python" });
   return (
     <LanguageTabs language={language} onLanguage={onLanguage}>
+      {refusal !== null && (
+        <p
+          role="note"
+          aria-label="Replay refused"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
+        >
+          <strong>This test would fail: the SDK will refuse its replay.</strong> It needs the recorded result of{" "}
+          <code>{refusal.span.name}</code>, but {refusal.reason}.
+          {refusal.count > 1 && <> It is the first of {refusal.count.toLocaleString("en-US")} such calls.</>} Record the
+          run again so that every call can be served: see &quot;What can be replayed&quot; in docs/REPLAY.md.
+        </p>
+      )}
       <p className="text-sm">
         1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code>
         {baseUrl !== null ? (

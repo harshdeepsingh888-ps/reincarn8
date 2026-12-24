@@ -37,6 +37,48 @@ export interface ReplayRefusal {
   count: number;
 }
 
+/**
+ * The spans a replay serves in the tree under `root`: calls that do not run,
+ * nor does anything inside them, so what is under one is not listed.
+ */
+function servedSpans(root: SpanOutlineNode, runs: (span: SpanOutlineNode) => boolean): SpanOutlineNode[] {
+  const served: SpanOutlineNode[] = [];
+  const stack: SpanOutlineNode[] = [root];
+  while (stack.length > 0) {
+    const span = stack.pop() as SpanOutlineNode;
+    if (SERVED_KINDS.has(span.kind) && !runs(span)) {
+      served.push(span);
+    } else {
+      stack.push(...span.children);
+    }
+  }
+  return served;
+}
+
+/** Whether the SDK refuses a replay that serves these spans. */
+function refusalOf(served: readonly SpanOutlineNode[]): ReplayRefusal | null {
+  const refused = served
+    .flatMap((span) => (typeof span.unservable === "string" ? [{ span, reason: span.unservable }] : []))
+    .sort((a, b) => (a.span.sequence ?? 0) - (b.span.sequence ?? 0));
+  const first = refused[0];
+  return first === undefined ? null : { ...first, count: refused.length };
+}
+
+/**
+ * Why the SDK would refuse to replay the whole run, as a cassette test
+ * does, or null when it would not. With no replay point, every llm, tool
+ * and retrieval call is served. The SDKs differ on a root span that is
+ * itself such a call: the TypeScript SDK serves it, and the Python SDK runs
+ * it and serves the calls inside (`rootRuns`).
+ */
+export function fullReplayRefusal(
+  roots: readonly SpanOutlineNode[],
+  { rootRuns }: { rootRuns: boolean },
+): ReplayRefusal | null {
+  const root = roots[0];
+  return root === undefined ? null : refusalOf(servedSpans(root, (span) => rootRuns && span === root));
+}
+
 export type ReplayPlan =
   | {
       available: true;
@@ -86,38 +128,23 @@ export function replayPlan(
     };
   }
 
+  const from = point.sequence;
   const ancestors = new Set(path.slice(0, -1));
+  const served = servedSpans(
+    root,
+    (span) => span === point || ancestors.has(span) || span.sequence === null || span.sequence >= from,
+  );
   const plan = {
     available: true as const,
-    steps: 0,
+    steps: served.length,
     inputTokens: 0,
     outputTokens: 0,
     costUsd: 0 as number | null,
     costEstimated: false,
-    refusal: null as ReplayRefusal | null,
+    refusal: refusalOf(served),
   };
-  const stack: SpanOutlineNode[] = [root];
-  while (stack.length > 0) {
-    const span = stack.pop() as SpanOutlineNode;
-    const served =
-      span !== point &&
-      !ancestors.has(span) &&
-      span.sequence !== null &&
-      span.sequence < point.sequence &&
-      SERVED_KINDS.has(span.kind);
-    if (served) {
-      plan.steps += 1;
-      addUsage(plan, span);
-      const reason = span.unservable ?? null;
-      if (reason !== null) {
-        const count = (plan.refusal?.count ?? 0) + 1;
-        // The walk is not in the order the spans started.
-        const first = plan.refusal === null || (span.sequence ?? 0) < (plan.refusal.span.sequence ?? 0);
-        plan.refusal = first ? { span, reason, count } : { ...(plan.refusal as ReplayRefusal), count };
-      }
-      continue;
-    }
-    stack.push(...span.children);
+  for (const span of served) {
+    addUsage(plan, span);
   }
   plan.costUsd = plan.costUsd === null ? null : Math.round(plan.costUsd * 1e8) / 1e8;
   return plan;

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 
 import type { SpanOutlineNode } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
-import { replayPlan, replaySnippet } from "./replay";
+import { fullReplayRefusal, replayPlan, replaySnippet } from "./replay";
 
 describe("replayPlan", () => {
   test("from the failed get_weather: the first chat is served, with its usage", () => {
@@ -188,6 +188,59 @@ describe("replayPlan", () => {
       ]);
       expect(older[0]?.children[0]).not.toHaveProperty("unservable");
       expect(refusalFrom(older, id(3))).toBeNull();
+    });
+  });
+
+  describe("fullReplayRefusal: a replay of the whole run, as in a cassette test", () => {
+    const CUT = "its output was cut by maxPayloadBytes / max_payload_bytes";
+    const ITERATOR = "it returned an iterator, whose values were not recorded";
+    const id = (n: number) => `e10000000000000${n}`;
+    const both = (spans: SpanOutlineNode[]) =>
+      [false, true].map((rootRuns) => {
+        const refusal = fullReplayRefusal(spans, { rootRuns });
+        return refusal === null ? null : [refusal.span.name, refusal.reason, refusal.count];
+      });
+
+    test("every call is served, the last one too: the first that cannot be, and how many", () => {
+      const spans = [
+        outlineSpan({ spanId: id(1), name: "agent", kind: "agent", sequence: 1, unservable: CUT }, [
+          outlineSpan({ spanId: id(4), name: "last", kind: "tool", sequence: 4, unservable: CUT }),
+          outlineSpan({ spanId: id(2), name: "step", kind: "function", sequence: 2, unservable: CUT }, [
+            outlineSpan({ spanId: id(3), name: "rows", kind: "tool", sequence: 3, unservable: ITERATOR }),
+          ]),
+        ]),
+        // Another root's tree is not replayed.
+        outlineSpan({ spanId: id(5), name: "second root", kind: "tool", sequence: 5, unservable: CUT }),
+      ];
+      expect(both(spans)).toEqual([
+        ["rows", ITERATOR, 2],
+        ["rows", ITERATOR, 2],
+      ]);
+    });
+
+    test("none for calls inside a served one, a run that can be served, an older server or an empty trace", () => {
+      const inside = [
+        outlineSpan({ spanId: id(1), name: "agent", kind: "agent", sequence: 1, unservable: null }, [
+          outlineSpan({ spanId: id(2), name: "search", kind: "tool", sequence: 2, unservable: null }, [
+            outlineSpan({ spanId: id(3), name: "embed", kind: "llm", sequence: 3, unservable: CUT }),
+          ]),
+        ]),
+      ];
+      expect(both(inside)).toEqual([null, null]);
+      expect(both(exampleOutline().spans)).toEqual([null, null]);
+      expect(both([])).toEqual([null, null]);
+    });
+
+    test("a root that is itself a call is served by the TypeScript SDK and run by the Python SDK", () => {
+      const root = (children: SpanOutlineNode[]) => [
+        outlineSpan({ spanId: id(1), name: "lookup", kind: "tool", sequence: 1, unservable: CUT }, children),
+      ];
+      expect(both(root([]))).toEqual([["lookup", CUT, 1], null]);
+      const fetched = outlineSpan({ spanId: id(2), name: "fetch", kind: "tool", sequence: 2, unservable: ITERATOR });
+      expect(both(root([fetched]))).toEqual([
+        ["lookup", CUT, 1],
+        ["fetch", ITERATOR, 1],
+      ]);
     });
   });
 

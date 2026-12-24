@@ -234,6 +234,11 @@ and Python:
 - the command that pulls a trace into your repository as a cassette;
 - a test file that replays it with outcome checks.
 
+It warns you when the test would fail with `not_replayable`, because the
+SDK cannot serve one of the recorded calls, and says which call and why.
+Fix the cause and record the run again: see
+[What can be replayed](REPLAY.md#what-can-be-replayed).
+
 <!-- pre-release-note: npm pypi -->
 The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
 <traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.

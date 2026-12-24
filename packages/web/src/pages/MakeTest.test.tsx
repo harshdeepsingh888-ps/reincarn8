@@ -117,6 +117,45 @@ describe("Make this a test, on the trace detail page", () => {
 
     // The API key is in no copyable text.
     expect(dialog.textContent).not.toContain(TEST_KEY);
+    // Every call of the example can be served: no warning.
+    expect(within(dialog).queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  test("a run the SDK would refuse to replay says that the test would fail, and why; the test is still there", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const cut = "its output was cut by maxPayloadBytes / max_payload_bytes";
+    const refused = {
+      ...outline,
+      spans: mapSpans(outline.spans, (span) => (span.name === "get_weather" ? { ...span, unservable: cut } : span)),
+    };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([refused]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    for (const language of ["TypeScript", "Python"]) {
+      await user.click(await within(dialog).findByRole("tab", { name: language }));
+      expect(within(dialog).getByRole("note", { name: "Replay refused" })).toHaveTextContent(
+        `This test would fail: the SDK will refuse its replay. It needs the recorded result of get_weather, but ${cut}. It is the first of 2 such calls. Record the run again so that every call can be served: see "What can be replayed" in docs/REPLAY.md.`,
+      );
+      expect(codeBlock(dialog, `${language} test file`)).toContain("get_weather");
+    }
+  });
+
+  test("a root that is itself a call is refused in the TypeScript test only: the Python SDK runs it", async () => {
+    const user = userEvent.setup();
+    const outline = exampleOutline();
+    const [root] = outline.spans as [SpanOutlineNode];
+    const lookup = { ...root, kind: "tool" as const, children: [], unservable: "it returned an iterator, whose values were not recorded" };
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([{ ...outline, spans: [lookup] }]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Make this a test" }));
+    const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(await within(dialog).findByRole("note", { name: "Replay refused" })).toHaveTextContent(
+      "It needs the recorded result of weather-agent, but it returned an iterator, whose values were not recorded. Record the run again",
+    );
+    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
+    expect(within(dialog).queryByRole("note", { name: "Replay refused" })).not.toBeInTheDocument();
   });
 
   test("an OTLP trace (no sequence numbers) has the button marked disabled, with the reason as its tooltip", async () => {
