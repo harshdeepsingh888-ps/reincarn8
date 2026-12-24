@@ -741,10 +741,24 @@ COVERAGE: dict[str, Callable[..., None]] = {
 UNDOCUMENTED: frozenset[str] = frozenset()
 
 
+#: Exports that share a name with a provider's type the README also names in code (OpenAI's `Response`): for these,
+#: `Response` alone could be the other one, so only a call `Response(` or `reincarn8.Response` counts.
+SHARED_NAMES: frozenset[str] = frozenset({"Response"})
+
+
+def documented(name: str, text: str) -> bool:
+    """Whether the README names an export as code: `Name` or `Name(...)` in backticks, a call Name( anywhere (a code
+    block included), or reincarn8.Name. A plain word doesn't count, as the phrase "Outcome checks" didn't."""
+    escaped = re.escape(name)
+    qualified = rf"(?<![\w.]){escaped}\(|reincarn8\.{escaped}(?!\w)"
+    if name in SHARED_NAMES:
+        return re.search(qualified, text) is not None
+    return re.search(rf"`{escaped}[`(]|{qualified}", text) is not None
+
+
 def test_every_exported_name_is_in_the_readme() -> None:
     text = README.read_text(encoding="utf-8")
-    missing = [name for name in reincarn8.__all__
-               if name not in UNDOCUMENTED and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    missing = [name for name in reincarn8.__all__ if name not in UNDOCUMENTED and not documented(name, text)]
     assert missing == [], f"exported, but not in python/README.md (document it, or list it in UNDOCUMENTED): {missing}"
 
 
