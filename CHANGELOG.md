@@ -159,7 +159,7 @@ If you ran it before the rename:
 
 #### Added
 
-- "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" on a failed run says so too. (#191)
+- "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" says so too, for the replay of a failed run (#191) and for the test of one that succeeded (#194).
 - A read-only demo of the viewer that needs no server (`npm run build:demo`): the example agent's run, its replay and their diff, and a run with many LLM calls, recorded from a real server in CI (`npm run record:demo`) and served under `/reincarn8/` for GitHub Pages (`.github/workflows/pages.yml`). Replay, Make this a test and Connect say they need your own server. The normal build is unchanged. (#163)
 - The trace viewer (`packages/web`): a Connect page that checks the API key and explains a 401, an unreachable server or a URL that is not Reincarn8, and a trace list with status and name filters in the URL, Load more, and a Live toggle that polls every 3 s. (#4)
 - Trace detail: "Jump to first error", a virtualized span tree and waterfall (an ARIA tree with keyboard navigation and an orphans section), and a span panel with the error and stack, attributes, input and output. (#4)
