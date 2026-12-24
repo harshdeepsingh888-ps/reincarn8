@@ -74,6 +74,11 @@ the most recently created one.
 - Its input is the tool's input, the first argument of `execute`.
 - A tool without `execute` is left as it is.
 - A tool runs where the model call that asked for it was made, even when the stream is read outside the trace that started it.
+- **A tool that streams its result** (its `execute` is an async generator, or returns another async iterable) is recorded as the AI SDK reads it:
+  - the output is the last value it yielded, which is what the AI SDK takes as the result. The preliminary values before it are not recorded;
+  - the span ends when the generator does, and spans opened in the generator are inside it;
+  - if the generator throws, the span has that error and no output;
+  - if the AI SDK stops reading it early, as it can when the run is aborted, the output is the last value read, and the span is marked `reincarn8.stream.incomplete`.
 - **A failed call:** the error's type, message, stack and HTTP status (an `APICallError`'s `statusCode`). For an `APICallError`, also its `isRetryable`, as `reincarn8.ai_sdk.error.retryable`: it is not always derived from the status (a failed fetch has no status and is retryable). The URL, request and response bodies, headers and `data` are not recorded.
 
 ## Replay
@@ -102,6 +107,7 @@ In a replay, a model call before the replay point is served from the recording a
 
 Tools follow the usual [replay rules](REPLAY.md):
 - **Before the replay point:** a tool is served from the recording. Parallel calls of one tool are matched by their input, whatever order they start in.
+  - A tool that streamed its result gives only its last value, or throws its recorded error. `streamText` then has no `preliminary` tool results for it. The model is sent the same result as in the live run.
 - **After the replay point:** a tool runs live only if it is in `liveTools`, or if its input matches a recorded call, which is then served. Otherwise it is blocked with a `ReplayBlockedError`. The AI SDK returns that error to the model as the tool's result.
 
 ## Versions and limits
@@ -115,4 +121,4 @@ Tools follow the usual [replay rules](REPLAY.md):
 - **Bytes are recorded only as their hash.** A served call that returned a file returns the hash in place of the bytes.
 - **Gateway errors are thrown again as plain errors.** The AI Gateway's `GatewayError` subclasses are not rebuilt, so the AI SDK does not retry a served one.
 - **An error inside a stream that has started** (an `error` part after output) is recorded on the span, but the AI SDK's stream retries (`StreamProviderError`) are not rebuilt in a replay.
-- **Streamed tool results are not supported.** If `execute` is an async generator, it is recorded without its output and cannot be served.
+- **A streamed tool's preliminary results are not recorded**, so a replay cannot show them again. Only its last value is.
