@@ -1,14 +1,17 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import type { TraceOutline, TracePage } from "../api/types";
+import { resetLanguage } from "../components/LanguageTabs";
 import { docUrl } from "../lib/repo";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 import { at, exampleOutline, outlineSpan, TRACE_ID } from "../test/spans";
 
 const REPLAY_ID = "b".repeat(32);
 const OTHER_REPLAY_ID = "c".repeat(32);
+
+afterEach(() => resetLanguage());
 
 /** The example trace as a replay of TRACE_ID from its failed get_weather. */
 function replayOutline(): TraceOutline {
@@ -193,7 +196,7 @@ describe("Replay from here", () => {
     expect(code.textContent).toContain(`  {\n    sourceTraceId: "${TRACE_ID}",\n    fromSpanId: "a000000000000003",\n  },`);
     expect(code.textContent).toContain("console.log(result.traceId, result.divergences);");
 
-    await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript replay code" }));
     expect(await navigator.clipboard.readText()).toBe(code.textContent);
 
     const docs = within(dialog).getByRole("link", { name: "docs/REPLAY.md" });
@@ -209,6 +212,51 @@ describe("Replay from here", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open).toHaveFocus();
+  });
+
+  test("has the code in Python too, and the choice holds for other spans and for Make this a test", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+      fetchImpl: server([exampleOutline()]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    let dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(within(dialog).getByRole("tab", { name: "TypeScript" })).toHaveAttribute("aria-selected", "true");
+    expect(dialog).toHaveTextContent("unless you list it in liveTools.");
+    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
+    const code = within(within(dialog).getByRole("tabpanel", { name: "Python" })).getByText(/r8\.replay\(/);
+    expect(code.textContent).toBe(
+      [
+        "# TODO: your agent's entry point, called as the recorded run was.",
+        "result = r8.replay(",
+        "    run_agent,",
+        `    source_trace_id="${TRACE_ID}",`,
+        '    from_span_id="a000000000000003",',
+        ")",
+        "print(result.trace_id, result.divergences)",
+      ].join("\n"),
+    );
+    // The option by its Python name; what is served does not depend on the language.
+    expect(dialog).toHaveTextContent("unless you list it in live_tools.");
+    expect(dialog).not.toHaveTextContent("liveTools");
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent("1 step (200 tokens, $0.000039)");
+    expect(within(dialog).queryByRole("button", { name: "Copy the TypeScript replay code" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Copy the Python replay code" }));
+    expect(await navigator.clipboard.readText()).toBe(code.textContent);
+    await user.keyboard("{Escape}");
+
+    await user.click(within(screen.getByRole("tree")).getAllByText("get_weather")[1] as HTMLElement);
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(within(dialog).getByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getByText(/r8\.replay\(/).textContent).toContain('from_span_id="a000000000000004"');
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Make this a test" }));
+    dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(await within(dialog).findByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
   });
 
   test("a served cost the server estimated shows ≈, with the price date on hover", async () => {
@@ -278,7 +326,7 @@ describe("Replay from here", () => {
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
       "3 steps (200 tokens) would be served from the recording.",
     );
-    await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript replay code" }));
     expect(await navigator.clipboard.readText()).toContain('fromSpanId: "a000000000000005"');
 
     // The other get_weather, which failed first, is not the one: the dialog goes to the span itself.

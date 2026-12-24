@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test } from "vitest";
 
 import type { SpanDetail, SpanOutlineNode, TraceDiff, TraceOutline } from "../api/types";
-import { resetMakeTestLanguage } from "../components/MakeTestPanel";
+import { resetLanguage } from "../components/LanguageTabs";
 import { docUrl } from "../lib/repo";
 import { connectedStorage, jsonResponse, renderApp, TEST_KEY, traceSummary } from "../test/helpers";
 import { exampleOutline, TRACE_ID } from "../test/spans";
 
 const HEAD = "b".repeat(32);
 
-afterEach(() => resetMakeTestLanguage());
+afterEach(() => resetLanguage());
 const ANSWER = "Yes, take an umbrella in Oslo: 7°C and rain.\nThe forecast says so all day.";
 
 function mapSpans(spans: SpanOutlineNode[], change: (span: SpanOutlineNode) => SpanOutlineNode): SpanOutlineNode[] {
