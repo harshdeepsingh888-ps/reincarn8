@@ -123,4 +123,5 @@ Tools follow the usual [replay rules](REPLAY.md):
 - **Bytes are recorded only as their hash.** A served call that returned a file returns the hash in place of the bytes.
 - **Gateway errors are thrown again as plain errors.** The AI Gateway's `GatewayError` subclasses are not rebuilt, so the AI SDK does not retry a served one.
 - **An error inside a stream that has started** (an `error` part after output) is recorded on the span, but the AI SDK's stream retries (`StreamProviderError`) are not rebuilt in a replay.
+- **A streamed result nobody reads is not recorded at all.** The tool's span is sent when the reading ends. The AI SDK always reads the result; code that calls a traced `execute` itself and drops what it returned has no span for that call.
 - **A streamed tool's preliminary results are not recorded**, so a replay cannot show them again. Only its last value is.

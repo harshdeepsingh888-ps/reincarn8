@@ -992,7 +992,7 @@ Any value can be an input, output or attribute. The SDK converts it to JSON
 | BigInt | A string |
 | `Map` | An object |
 | `Set` | An array |
-| Generator, stream or other iterable, as an output | The JSON of its own properties. When that has nothing in it: no output, and `reincarn8.output.source` is `"async_iterable"` or `"iterator"` |
+| Generator, stream or other iterable, as an output | The JSON of its own properties. When that has no value in it, only empty objects or lists: no output, and `reincarn8.output.source` is `"async_iterable"` or `"iterator"` |
 | `Date` | An ISO string |
 | `Error` | `{ name, message }` |
 | Binary data | `"[Binary N bytes sha256:<hex>]"`: its length and the SHA-256 of its bytes |
