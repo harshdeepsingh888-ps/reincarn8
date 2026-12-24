@@ -395,7 +395,8 @@ describe("doctor's fetch", () => {
       response.writeHead(302, { location: `${elsewhere}/v1/pricing` });
       response.end();
     });
-    const fetch = nodeFetch();
+    // A long timeout: on a loaded machine a 3 s one could fire first, and this test is about redirects.
+    const fetch = nodeFetch(30_000);
     const health = await fetch(`${redirecting}/health`, { Accept: "application/json" });
     const key = await fetch(`${redirecting}/v1/pricing`, { Authorization: `Bearer ${KEY}` });
     assert.deepEqual([health.status, key.status], [302, 302]);
