@@ -3,25 +3,26 @@
 [Google ADK](https://google.github.io/adk-docs/) (Agent Development Kit)
 agents (Python) work with Reincarn8 in two ways:
 
-1. **Record and replay:** give the agent an `OpenAILlm` or `AnthropicLlm`
-   whose client is wrapped with `wrap_openai` or `wrap_anthropic`, and wrap
-   its function tools with `trace_adk_tools`. Runs are recorded like any
+1. **Record and replay:** give the agent a `Gemini`, `OpenAILlm` or
+   `AnthropicLlm` whose client is wrapped with `wrap_genai`, `wrap_openai`
+   or `wrap_anthropic`, and wrap its function tools with `trace_adk_tools`. Runs are recorded like any
    other, and replay from any step.
 2. **Over OTLP:** ADK's own tracing can export to the server's OTLP
    endpoint. You can inspect these traces, but not replay them.
 
-Checked end to end against google-adk 2.17.1, openai 3.76.1 and anthropic
-2.25.0, with a mock API and `InMemoryRunner`:
+Checked end to end against google-adk 2.17.1, google-genai 3.12.0, openai
+3.76.1 and anthropic 2.25.0, with a mock API and `InMemoryRunner`:
 
-- an `LlmAgent` with a tool, on `OpenAILlm` and on `AnthropicLlm`;
-- record, full replay, and replay from a step with a live tool;
+- an `LlmAgent` with a tool, on `Gemini` (streamed with `StreamingMode.SSE`
+  and not), on `OpenAILlm` and on `AnthropicLlm`;
+- record, full replay, and replay from a step with a live tool or a live
+  model call;
 - a divergence;
 - OTLP export.
 
-Gemini models (ADK's default) and models that go through LiteLLM
-(`"openai/..."`, `LiteLlm`) are not recorded: Reincarn8 does not wrap the
-Google GenAI SDK, and LiteLLM takes no client. Their runs can still be
-exported over OTLP. CI does not install ADK.
+Models that go through LiteLLM (`"openai/..."`, `LiteLlm`) are not
+recorded: LiteLLM takes no client. Their runs can still be exported over
+OTLP. CI does not install ADK.
 
 ## 1. Record and replay
 
@@ -64,19 +65,26 @@ async def ask(question: str) -> str:
 
 **Models.** Pass a model **object** whose client you wrapped:
 
+- `Gemini(model=..., client=wrap_genai(genai.Client()))`, from
+  `google.adk.models.google_llm`, for Gemini on the Gemini API or Vertex AI
+  (ADK's default models). The model keeps the client it is given for its
+  lifetime, so use one agent per event loop: building the agent inside the
+  function that `asyncio.run` runs is enough for most apps;
 - `OpenAILlm(model=..., client=wrap_openai(AsyncOpenAI()))`, from
   `google.adk.integrations.openai` (install `google-adk[openai]`);
 - `AnthropicLlm(model=..., client=wrap_anthropic(AsyncAnthropic()))`, from
   `google.adk.models.anthropic_llm` (it is not exported from
   `google.adk.models`).
 
-Each model call is an `llm` span, streamed or not. The client must be the
-async one (`AsyncOpenAI`, `AsyncAnthropic`): ADK's field takes only those
-types (a sync client was not tried).
+Each model call is an `llm` span, streamed or not. For OpenAI and Anthropic
+the client must be the async one (`AsyncOpenAI`, `AsyncAnthropic`): ADK's
+field takes only those types (a sync client was not tried). ADK calls
+Gemini through `client.aio`, which `wrap_genai` wraps too.
 
-A model given as a **string** is not recorded: `model="gpt-4.1"` makes an
-`OpenAILlm` with a client of its own, and `model="claude-..."` makes ADK's
-Vertex AI `Claude` class, which takes only a Vertex AI client.
+A model given as a **string** is not recorded: `model="gemini-2.5-flash"`
+(ADK's default) makes a `Gemini`, and `model="gpt-4.1"` an `OpenAILlm`,
+each with a client of its own, and `model="claude-..."` makes ADK's Vertex
+AI `Claude` class, which takes only a Vertex AI client.
 
 **`trace_adk_tools(tools)`** records each call of a function tool as a
 `tool` span named after the function, with the model's arguments as its

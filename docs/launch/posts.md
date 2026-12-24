@@ -47,7 +47,7 @@ Three ways to try it:
 - offline in two minutes, no server and no key: "Try it offline" in the Python or TypeScript README
 - the full stack with Docker Compose, about 10 minutes, from the README
 
-Not done yet: the packages aren't on npm or PyPI until the first release, so for now you install from a clone. It's self-hosted only. Models reached through LiteLLM, and Gemini inside Google ADK or LangChain, aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
+Not done yet: the packages aren't on npm or PyPI until the first release, so for now you install from a clone. It's self-hosted only. Models reached through LiteLLM, and Gemini inside LangChain, aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
 
 MIT licensed: https://github.com/harshdeepsingh888-ps/reincarn8
 
