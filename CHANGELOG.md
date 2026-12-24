@@ -159,6 +159,7 @@ If you ran it before the rename:
 
 #### Added
 
+- "Replay from here" gives its code in Python too, in the same tabs as "Make this a test", and the language picked in one opens in the other. (#210)
 - The demo guides a first visit: its first page says what Reincarn8 does and which run to open first, that run has a guide of three steps, and the replay dialog links to the replay the demo has recorded and to the comparison. It has no Live or Refresh, since nothing new comes in. (#207)
 - The demo has two more runs: one that fails (`demo-failed-booking`: a tool times out three times and the agent gives up) and one that loops (`demo-looping-agent`: the same search five times, flagged as a repeated tool call). `demo-research-agent` can now be replayed and made a test. The runs it had keep their links. (#203)
 - "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" says so too, for the replay of a failed run (#191) and for the test of one that succeeded (#194).
@@ -189,6 +190,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- On a phone, the app's header no longer covers the title and the close button of a "Replay from here" dialog. (#210)
 - On a phone or any window narrower than 64rem, selecting a span or a diff row scrolls to its details, which are below the tree there; "Back to the tree" returns to the row. Before, nothing on the screen changed. "Jump to first divergence" now brings its row on screen at every width, though it is selected on arrival, and "Replay from here" and "Make this a test" say why they are off in text next to the button, which can be focused. (#201)
 - **Make this a test** points to docs/TESTING.md after the reason when it is off, and the guide says when that is. (#198)
 - **Replay from here** is off, with the reason, on every span of a trace that can't be replayed at all: one where some span has no sequence number, or where two have the same one. Before, it was offered from any other span, and the SDK then refused the replay. **Make this a test** follows the same rule and shows the same reason; it did not notice a repeated number. (#196)
