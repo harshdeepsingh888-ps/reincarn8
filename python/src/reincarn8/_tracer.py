@@ -856,7 +856,8 @@ class Tracer:
         self.storage.reset(tokens[1])
 
     def replay(
-        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None,
+        method: str = "r8.replay",
     ) -> Any:
         from ._replay_session import Outcome
 
@@ -869,10 +870,12 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.replay_scope, tokens, "active_replays")
+        _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
 
     async def areplay(
-        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None,
+        method: str = "r8.areplay",
     ) -> Any:
         from ._replay_session import Outcome
 
@@ -886,6 +889,7 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.replay_scope, tokens, "active_replays")
+        _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
 
     def _record_result(self, scope: dict[str, Any], outcome: Any) -> Any:
@@ -898,7 +902,7 @@ class Tracer:
         cassette = cassette_from_spans(spans, _iso(self.wall_ms()))
         return RecordResult(cassette, cassette["trace"]["traceId"], outcome)
 
-    def record(self, fn: Callable[[], Any]) -> Any:
+    def record(self, fn: Callable[[], Any], method: str = "r8.record") -> Any:
         from ._replay_session import Outcome
 
         scope = {"claimed": False, "spans": []}
@@ -909,9 +913,10 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.capture_scope, tokens, "active_captures")
+        _refuse_generator(method, outcome)
         return self._record_result(scope, outcome)
 
-    async def arecord(self, fn: Callable[[], Any]) -> Any:
+    async def arecord(self, fn: Callable[[], Any], method: str = "r8.arecord") -> Any:
         from ._replay_session import Outcome
 
         scope = {"claimed": False, "spans": []}
@@ -923,6 +928,7 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.capture_scope, tokens, "active_captures")
+        _refuse_generator(method, outcome)
         return self._record_result(scope, outcome)
 
 
@@ -1034,6 +1040,24 @@ class SpanScope:
         if self._options.get("kind") == "tool":
             setattr(wrapper, TRACED_MARK, True)
         return wrapper
+
+
+def _refuse_generator(method: str, outcome: Any) -> None:
+    """Raises TypeError when the function given to record or replay returned a generator: its trace would end
+    before anything read it. A sync generator is closed first; an unstarted async one is left to its finalizer."""
+    value = outcome.value if outcome.ok else None
+    if inspect.isgenerator(value):
+        value.close()
+        raise TypeError(
+            f"{method} ran a function that returned a generator, which it would end before reading; read it "
+            f"inside the function, e.g. {method}(lambda: list(agent()))"
+        )
+    if inspect.isasyncgen(value):
+        raise TypeError(
+            f"{method} ran a function that returned an async generator, which it would end before reading; read "
+            f"it inside the function, e.g. async def run(): return [item async for item in agent()], then "
+            f"await {method}(run)"
+        )
 
 
 def _abandon_if_open(span: RecordingSpan) -> None:

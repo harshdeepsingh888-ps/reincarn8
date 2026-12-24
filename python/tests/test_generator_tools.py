@@ -346,3 +346,66 @@ def test_a_generator_tool_after_the_replay_point_is_blocked_unless_it_may_run_li
     assert isinstance(blocked.outcome.error, ReplayBlockedError) and ran == []
     allowed = r8.replay(agent, cassette=rec.cassette, from_span_id=point, live_tools=["search"])
     assert allowed.outcome.value == ["search", "result for umbrella"] and ran == ["umbrella"]
+
+
+def _streaming(r8: Any, is_async: bool) -> Any:
+    """An agent whose traced function returns a generator unread: record and replay would end it unread."""
+
+    @r8.trace("agent")
+    def numbers() -> Iterator[int]:
+        yield 1
+
+    @r8.trace("agent")
+    async def async_numbers() -> AsyncIterator[int]:
+        yield 1
+
+    return async_numbers if is_async else numbers
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["generator", "async generator"])
+@pytest.mark.parametrize("method", ["record", "arecord", "replay", "areplay"])
+def test_record_and_replay_refuse_a_function_that_returns_a_generator(method: str, is_async: bool) -> None:
+    r8, _ = make_trace()
+    good = r8.record(r8.trace("agent")(lambda: [1]))
+    agent = _streaming(r8, is_async)
+    kwargs = {"cassette": good.cassette} if "replay" in method else {}
+    call = getattr(r8, method)
+    with pytest.raises(TypeError) as raised:
+        if method.startswith("a"):
+            asyncio.run(call(agent, **kwargs))
+        else:
+            call(agent, **kwargs)
+    message = str(raised.value)
+    kind = "an async generator" if is_async else "a generator"
+    assert message.startswith(f"r8.{method} ran a function that returned {kind}, which it would end before reading")
+    if is_async:
+        assert f"then await r8.{method}(run)" in message
+    else:
+        assert f"e.g. r8.{method}(lambda: list(agent()))" in message
+
+
+def test_a_generator_record_refuses_closes_the_generator_first() -> None:
+    r8, _ = make_trace()
+    closed: list[bool] = []
+
+    def numbers() -> Iterator[int]:
+        try:
+            yield 1
+        finally:
+            closed.append(True)
+
+    stream = numbers()
+    next(stream)  # started, so closing it runs its finally
+    with pytest.raises(TypeError, match=r"r8\.record ran a function that returned a generator"):
+        r8.record(lambda: stream)
+    assert closed == [True]
+
+
+def test_cassette_test_s_record_path_refuses_a_generator_too(tmp_path: Any) -> None:
+    from reincarn8.testing import cassette_test
+
+    r8, _ = make_trace()
+    path = tmp_path / "agent.json"
+    with pytest.raises(TypeError, match=r"cassette_test ran a function that returned a generator"):
+        cassette_test(_streaming(r8, False), path, reincarn8=r8, record="all")
+    assert not path.exists()

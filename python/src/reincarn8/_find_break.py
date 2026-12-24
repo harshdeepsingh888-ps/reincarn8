@@ -427,7 +427,7 @@ def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options
         span = next(steps)
         while True:
             started, captured = time.monotonic(), []
-            result = tracer.replay(run, replay_options(target, span), cassette_fetch, captured)
+            result = tracer.replay(run, replay_options(target, span), cassette_fetch, captured, "r8.find_break")
             _flush_attempt(tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
@@ -447,7 +447,9 @@ async def afind_break(
         span = next(steps)
         while True:
             started, captured = time.monotonic(), []
-            result = await tracer.areplay(run, replay_options(target, span), cassette_fetch, captured)
+            result = await tracer.areplay(
+                run, replay_options(target, span), cassette_fetch, captured, "r8.afind_break"
+            )
             await asyncio.to_thread(_flush_attempt, tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:

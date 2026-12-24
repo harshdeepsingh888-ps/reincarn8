@@ -514,7 +514,9 @@ How it picks the candidates and the failure point: [docs/REPLAY.md](https://gith
 
 `r8.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
 `RecordResult(cassette, trace_id, outcome)`, `outcome` an `Outcome` as in a replay. `await r8.arecord(fn)` does
-the same for an async function.
+the same for an async function. If `fn()` returns a generator, `r8.record`, `arecord`, `replay`, `areplay` and
+`cassette_test` raise `TypeError`: the trace would end before anything read it, so read it inside `fn`, as in
+`r8.record(lambda: list(agent()))`.
 
 ```python
 from reincarn8.testing import cassette_test
