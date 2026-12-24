@@ -78,7 +78,8 @@ the most recently created one.
   - the output is the last value it yielded, which is what the AI SDK takes as the result. The preliminary values before it are not recorded;
   - the span ends when the generator does, and spans opened in the generator are inside it;
   - if the generator throws, the span has that error and no output;
-  - if the AI SDK stops reading it early, as it can when the run is aborted, the output is the last value read, and the span is marked `reincarn8.stream.incomplete`.
+  - if the AI SDK stops reading it early, as it can when the run is aborted, the output is the last value read, and the span is marked `reincarn8.stream.incomplete`;
+  - if the iterable cannot be followed, because it is frozen, the span has no output, and `reincarn8.output.source` is `async_iterable`.
 - **A failed call:** the error's type, message, stack and HTTP status (an `APICallError`'s `statusCode`). For an `APICallError`, also its `isRetryable`, as `reincarn8.ai_sdk.error.retryable`: it is not always derived from the status (a failed fetch has no status and is retryable). The URL, request and response bodies, headers and `data` are not recorded.
 
 ## Replay
@@ -108,6 +109,7 @@ In a replay, a model call before the replay point is served from the recording a
 Tools follow the usual [replay rules](REPLAY.md):
 - **Before the replay point:** a tool is served from the recording. Parallel calls of one tool are matched by their input, whatever order they start in.
   - A tool that streamed its result gives only its last value, or throws its recorded error. `streamText` then has no `preliminary` tool results for it. The model is sent the same result as in the live run.
+  - A replay that needs the result of a tool cut short, or of one that could not be followed, is refused before it starts, with `not_replayable`. A replay from that tool runs it again. A replay from an earlier step runs it only if it is in `liveTools`.
 - **After the replay point:** a tool runs live only if it is in `liveTools`, or if its input matches a recorded call, which is then served. Otherwise it is blocked with a `ReplayBlockedError`. The AI SDK returns that error to the model as the tool's result.
 
 ## Versions and limits
