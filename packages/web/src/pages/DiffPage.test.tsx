@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import type { DiffRow, DiffState, JsonValue, SpanBrief, SpanDetail, TraceDiff } from "../api/types";
 import { diffRowDomId } from "../components/DiffTree";
-import { connectedStorage, fakeFetch, fakeTreeScrolling, jsonResponse, renderApp, traceSummary } from "../test/helpers";
+import { connectedStorage, fakeFetch, fakeScreen, fakeTreeScrolling, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 
 const BASE = "a".repeat(32);
 const HEAD = "b".repeat(32);
@@ -314,6 +314,41 @@ describe("the diff page", () => {
     expect(within(badge as HTMLElement).getByText("⚑")).toHaveClass("@min-[30rem]:hidden");
     expect(within(badge as HTMLElement).getByText("first divergence")).toHaveClass("hidden", "@min-[30rem]:inline");
     expect(badge?.closest(".\\@container")).toBe((items[2] as HTMLElement).firstElementChild);
+  });
+
+  test.each([
+    ["one column", true],
+    ["two columns", false],
+  ])("on %s, Jump to first divergence brings its row on screen, though it is selected on arrival", async (_layout, oneColumn) => {
+    const shown = fakeScreen({ oneColumn });
+    try {
+      const user = userEvent.setup();
+      renderApp(PATH, { fetchImpl: diffServer(diffFixture()), storage: connectedStorage() });
+      const jump = await screen.findByRole("button", { name: "Jump to first divergence" });
+      const divergence = within(tree()).getByRole("treeitem", { name: /, first divergence$/ });
+      await waitFor(() => expect(divergence).toHaveAttribute("aria-selected", "true"));
+      // The page opens at its top, whatever is selected.
+      expect(shown.scrolls).toEqual([]);
+
+      await user.click(jump);
+      const toTree = { to: "Aligned span tree", behavior: "smooth", block: "nearest" };
+      expect(shown.scrolls).toEqual([toTree]);
+      expect(tree()).toHaveFocus();
+      expect(tree()).toHaveAttribute("aria-activedescendant", divergence.id);
+
+      // Another row's details scroll into view only where they are below the tree.
+      await user.keyboard("{ArrowDown}{ArrowUp}{ArrowUp}");
+      expect(shown.scrolls).toEqual([toTree]);
+      await user.keyboard("{Enter}");
+      const toDetails = { to: "Selected span pair", behavior: "smooth", block: "start" };
+      await waitFor(() => expect(shown.scrolls).toEqual(oneColumn ? [toTree, toDetails] : [toTree]));
+
+      await user.click(jump);
+      expect(shown.scrolls.at(-1)).toEqual(toTree);
+      expect(divergence).toHaveAttribute("aria-selected", "true");
+    } finally {
+      shown.restore();
+    }
   });
 
   test("Jump to first divergence opens its branch, selects it and hands focus to the tree", async () => {

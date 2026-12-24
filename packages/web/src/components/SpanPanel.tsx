@@ -268,10 +268,11 @@ function ReplayFromHere({ traceId, span, replay }: { traceId: string; span: Span
       <button
         ref={buttonRef}
         type="button"
-        disabled={!plan.available}
+        // Not `disabled`: that would take no focus, so nobody could be told why.
+        aria-disabled={plan.available ? undefined : true}
         aria-describedby={plan.available ? undefined : reasonId}
-        onClick={() => onOpenChange(true)}
-        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+        onClick={() => plan.available && onOpenChange(true)}
+        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800"
       >
         Replay from here
       </button>

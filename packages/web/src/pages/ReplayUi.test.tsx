@@ -341,10 +341,15 @@ describe("Replay from here", () => {
 
     const reason = /^This trace can't be replayed: its span "legacy step" \(a0000000000000ff\) has no sequence number/;
     const button = await screen.findByRole("button", { name: "Replay from here" });
-    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button).toHaveAccessibleDescription(reason);
+    // It can still take focus, so the reason can be read; it opens nothing.
+    button.focus();
+    expect(button).toHaveFocus();
+    await userEvent.setup().click(button);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
-    expect(screen.getByRole("button", { name: "Replay from here" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAccessibleDescription(reason);
     // "Make this a test" says the same, then where to read about tests.
     expect(screen.getByRole("button", { name: "Make this a test" })).toHaveAccessibleDescription(reason);

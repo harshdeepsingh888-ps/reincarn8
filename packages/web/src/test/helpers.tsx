@@ -9,6 +9,7 @@ import {
   SERVER_URL_STORAGE_KEY,
   type KeyValueStorage,
 } from "../connection/storage";
+import { DETAILS_BESIDE_TREE, REDUCED_MOTION } from "../lib/details-in-view";
 import { routes } from "../routes";
 // The routes load these pages lazily. Loaded here, the import resolves from
 // the module cache, so a test's first findBy does not wait on a cold
@@ -98,6 +99,30 @@ export function traceSummary(overrides: Partial<TraceSummary> = {}): TraceSummar
     updatedAt: "2026-01-15T09:30:08.000Z",
     replayOf: null,
     ...overrides,
+  };
+}
+
+export interface FakeScreen {
+  /** Every element the page was scrolled to, by its accessible name. */
+  scrolls: Array<{ to: string | null } & ScrollIntoViewOptions>;
+  restore(): void;
+}
+
+/** A screen of one column or two, with or without reduced motion, that records what is scrolled into view. */
+export function fakeScreen({ oneColumn, reducedMotion = false }: { oneColumn: boolean; reducedMotion?: boolean }): FakeScreen {
+  const saved = { matchMedia: window.matchMedia, scrollIntoView: Element.prototype.scrollIntoView };
+  const scrolls: FakeScreen["scrolls"] = [];
+  const matching = [...(oneColumn ? [] : [DETAILS_BESIDE_TREE]), ...(reducedMotion ? [REDUCED_MOTION] : [])];
+  window.matchMedia = (media) => Object.assign(saved.matchMedia(media), { matches: matching.includes(media) });
+  Element.prototype.scrollIntoView = function scrollIntoView(this: Element, options?: boolean | ScrollIntoViewOptions) {
+    scrolls.push({ to: this.getAttribute("aria-label"), ...(typeof options === "object" ? options : {}) });
+  };
+  return {
+    scrolls,
+    restore: () => {
+      window.matchMedia = saved.matchMedia;
+      Element.prototype.scrollIntoView = saved.scrollIntoView;
+    },
   };
 }
 

@@ -159,7 +159,7 @@ describe("Make this a test, on the trace detail page", () => {
     }
   });
 
-  test("an OTLP trace (no sequence numbers) has the button marked disabled, with the reason as its tooltip", async () => {
+  test("an OTLP trace (no sequence numbers) has the button marked disabled, with the reason beside it", async () => {
     const user = userEvent.setup();
     const outline = exampleOutline();
     const otlp = { ...outline, spans: mapSpans(outline.spans, (span) => ({ ...span, sequence: null })) };
@@ -167,10 +167,12 @@ describe("Make this a test, on the trace detail page", () => {
 
     const button = await screen.findByRole("button", { name: "Make this a test" });
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button.getAttribute("title")).toBe(
-      "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it. See docs/TESTING.md.",
-    );
-    expect(button).toHaveAccessibleDescription(button.getAttribute("title") ?? "");
+    const reason =
+      "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it. See docs/TESTING.md.";
+    // Text on the page, for those with no mouse to hover with.
+    expect(screen.getByText(reason)).toBeVisible();
+    expect(button).toHaveAccessibleDescription(reason);
+    expect(button).not.toHaveAttribute("title");
     // It can still take focus, so the reason can be read.
     button.focus();
     expect(button).toHaveFocus();
@@ -183,7 +185,7 @@ describe("Make this a test, on the trace detail page", () => {
     const orphan = { ...(outline.spans[0]?.children[0] as SpanOutlineNode), spanId: "f000000000000001", sequence: null, children: [] };
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([{ ...outline, orphans: [orphan] }]), storage: connectedStorage() });
     const button = await screen.findByRole("button", { name: "Make this a test" });
-    expect(button.getAttribute("title")).toMatch(/^This trace can't be replayed: its span "[^"]+" \(f000000000000001\) has no sequence number/);
+    expect(button).toHaveAccessibleDescription(/^This trace can't be replayed: its span "[^"]+" \(f000000000000001\) has no sequence number/);
   });
 
   test("a trace whose root has not arrived is disabled until it does", async () => {
@@ -192,7 +194,7 @@ describe("Make this a test, on the trace detail page", () => {
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([incomplete]), storage: connectedStorage() });
     const button = await screen.findByRole("button", { name: "Make this a test" });
     expect(button).toHaveAttribute("aria-disabled", "true");
-    expect(button.getAttribute("title")).toMatch(/no root span yet/);
+    expect(button).toHaveAccessibleDescription(/no root span yet/);
   });
 
   test("a failed run explains the loop: fix, replay from the failed step, make the test from that replay", async () => {
