@@ -6,6 +6,7 @@ import { diffTraces } from "./diff";
 import { failureOutline } from "./failure-point";
 import { signalFacts, traceSignals, type SignalFacts, type SignalSpan } from "./signals";
 import { buildSpanTree } from "./trace-tree";
+import { unservableReason } from "./unservable";
 import { withUsageTotalFlags } from "./usage-totals";
 import { createTracingRepository, type TracingRepository } from "./tracing.repo";
 import type {
@@ -119,8 +120,15 @@ export async function getTraceOutline(
   }
 
   const signals = traceSignals(stored.spans.map((span) => ({ ...signalSpan(span), ...span.signalFacts })));
+  const contentCaptured = stored.spans.some((span) => span.hasInput || span.hasOutput);
   const { roots, orphans } = buildSpanTree(
-    withUsageTotalFlags(stored.spans.map(({ signalFacts: _facts, ...span }) => span)),
+    withUsageTotalFlags(
+      stored.spans.map(({ signalFacts: _facts, replayAttributes: attributes, ...span }) => {
+        const { kind, status, hasOutput } = span;
+        const call = { kind, status, attributes, ...(hasOutput ? { output: null } : {}) };
+        return { ...span, unservable: unservableReason(call, contentCaptured) };
+      }),
+    ),
   );
   return { trace: stored.trace, spans: roots, orphans, signals, ...failureOutline(stored.spans) };
 }

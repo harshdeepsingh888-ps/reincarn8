@@ -1047,8 +1047,10 @@ test("payloads=false returns the same tree without input, output and attributes"
     }
     // Every other field is unchanged.
     const { input, output, attributes, children, ...rest } = original;
-    const { hasInput, hasOutput, payloadBytes, replayMode, children: outlineChildren, ...outlineRest } = node;
+    const { hasInput, hasOutput, payloadBytes, replayMode, unservable, children: outlineChildren, ...outlineRest } = node;
     assert.deepEqual(outlineRest, rest);
+    // unservable.test.ts has the cases.
+    assert.equal(unservable, null);
     // The one attribute an outline keeps.
     assert.equal(replayMode, (attributes as Record<string, unknown>)["reincarn8.replay.mode"] ?? null);
     assert.equal(hasInput, "input" in original);
@@ -1819,6 +1821,7 @@ test("GET /v1/traces/:traceId carries the trace's failure signals, the same with
   );
   // The facts read for the signals stay on the server.
   assert.equal(JSON.stringify(outline.body).includes("signalFacts"), false);
+  assert.equal(JSON.stringify(outline.body).includes("replayAttributes"), false);
 
   await api.postSpans({ spans: [span({ traceId: "f".repeat(32) })] });
   const quiet = await api.send(`/v1/traces/${"f".repeat(32)}?payloads=false`);

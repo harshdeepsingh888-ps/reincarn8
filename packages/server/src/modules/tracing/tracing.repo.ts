@@ -23,14 +23,22 @@ import type {
   TraceListQuery,
   TraceSummary,
 } from "./types";
+import { REPLAY_ATTRIBUTES } from "./unservable";
 
 export interface StoredTrace {
   trace: TraceSummary;
   spans: StoredSpan[];
 }
 
-/** An outline span with what the failure signals need of its payloads. */
-export type StoredSpanOutline = SpanOutline & { signalFacts: SignalFacts };
+/**
+ * An outline span with what the failure signals need of its payloads, and
+ * the attributes `unservable` is worked out from (REPLAY_ATTRIBUTES): that
+ * depends on the whole trace, so the service adds it.
+ */
+export type StoredSpanOutline = Omit<SpanOutline, "unservable"> & {
+  signalFacts: SignalFacts;
+  replayAttributes: JsonObject;
+};
 
 export interface StoredTraceOutline {
   trace: TraceSummary;
@@ -496,12 +504,15 @@ const GET_SPANS_SQL = `
  * estimator and the unpriced count take any value but "live" as a replay
  * step.
  *
- * The last four columns are what the failure signals need of the payloads
+ * The four columns after it are what the failure signals need of the payloads
  * (see signals.ts), without reading them all: the MD5 of an llm or tool
  * span's input (none for a truncated input without the whole one's
  * sha256), a tool span's input when it is text, an llm span's output
  * only when it holds a text `arguments` (a tool call's), and the
  * claude_agent.result_subtype attribute.
+ *
+ * replay_attributes holds the REPLAY_ATTRIBUTES the span has (see
+ * unservable.ts).
  *
  * What it needs of the payloads comes from the columns migration 011 works
  * out when a span is written (payload_bytes, input_md5, ...), so no
@@ -528,7 +539,9 @@ export const GET_SPAN_OUTLINES_SQL = `
          END AS input_hash,
          CASE WHEN kind = 'tool' AND input_is_text THEN input #>> '{}' END AS tool_input_text,
          CASE WHEN llm_output_text_arguments THEN output END AS llm_output_with_arguments,
-         attributes->'claude_agent.result_subtype' AS result_subtype
+         attributes->'claude_agent.result_subtype' AS result_subtype,
+         jsonb_strip_nulls(jsonb_build_object(${REPLAY_ATTRIBUTES.map((key) => `'${key}', attributes->'${key}'`).join(", ")}))
+           AS replay_attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -639,6 +652,7 @@ type SpanOutlineRow = Omit<SpanRow, "input" | "output" | "attributes"> & {
   tool_input_text: string | null;
   llm_output_with_arguments: JsonValue | null;
   result_subtype: JsonValue | null;
+  replay_attributes: JsonObject;
 };
 
 /**
@@ -793,6 +807,7 @@ function toSpanOutline(row: SpanOutlineRow): StoredSpanOutline {
       malformedArguments: hasMalformedArguments(row.kind, row.tool_input_text, row.llm_output_with_arguments ?? undefined),
       turnLimitReported: isTurnLimitSubtype(row.result_subtype ?? undefined),
     },
+    replayAttributes: row.replay_attributes,
   };
 }
 

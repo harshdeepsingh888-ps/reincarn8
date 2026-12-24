@@ -237,15 +237,20 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     [spans, orphans, unpricedIds],
   );
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
-  const replay = useMemo(
+  const plan = useMemo(
     () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
     [spans, selected],
   );
+  /** The span whose replay dialog is open. */
+  const [replayingFrom, setReplayingFrom] = useState<string | null>(null);
 
   useEffect(() => {
     if (panelRef.current !== null) {
       panelRef.current.scrollTop = 0;
     }
+    // A dialog left by selecting another span, as with the browser's Back,
+    // does not open again when its span is selected later.
+    setReplayingFrom((current) => (current === selectedId ? current : null));
   }, [selectedId]);
 
   function select(spanId: string) {
@@ -261,9 +266,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
 
   /**
    * Selects a span anywhere in the tree: opens its ancestors, scrolls to it
-   * and moves keyboard focus to the tree with the span as its active row.
+   * and, unless `focus` is false, moves keyboard focus to the tree with the
+   * span as its active row.
    */
-  function reveal(spanId: string) {
+  function reveal(spanId: string, focus = true) {
     const ancestors = ancestorIds(index, spanId);
     if (ancestors.some((id) => collapsed.has(id))) {
       setCollapsed((current) => {
@@ -276,7 +282,13 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     }
     select(spanId);
     setActiveId(spanId);
-    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus: true }));
+    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus }));
+  }
+
+  /** Moves the replay dialog to another span, selecting it behind the dialog. */
+  function replayFrom(spanId: string) {
+    reveal(spanId, false);
+    setReplayingFrom(spanId);
   }
 
   function toggle(spanId: string, expanded: boolean) {
@@ -398,7 +410,14 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               key={selected.spanId}
               traceId={trace.traceId}
               span={selected}
-              replay={replay}
+              replay={
+                plan && {
+                  plan,
+                  open: replayingFrom === selected.spanId,
+                  onOpenChange: (open) => setReplayingFrom(open ? selected.spanId : null),
+                  onReplayFrom: replayFrom,
+                }
+              }
               recovered={recoveredIds.has(selected.spanId)}
             />
           ) : (

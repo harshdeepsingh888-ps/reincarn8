@@ -1,6 +1,6 @@
 import type { SpanOutlineNode } from "../api/types";
 import { formatTokens } from "../lib/format";
-import { replaySnippet, type ReplayPlan } from "../lib/replay";
+import { replaySnippet, type ReplayPlan, type ReplayRefusal } from "../lib/replay";
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
 import { Dialog } from "./Dialog";
@@ -10,6 +10,8 @@ interface ReplayDialogProps {
   span: SpanOutlineNode;
   plan: Extract<ReplayPlan, { available: true }>;
   onClose(): void;
+  /** Replaces the replay point: the dialog is then that span's. */
+  onReplayFrom(spanId: string): void;
 }
 
 /**
@@ -32,12 +34,40 @@ export function ServedSummary({ plan }: { plan: Extract<ReplayPlan, { available:
   );
 }
 
+/** The SDK would refuse this replay: why, and the replay point that avoids it. */
+function RefusalNote({ refusal, onReplayFrom }: { refusal: ReplayRefusal } & Pick<ReplayDialogProps, "onReplayFrom">) {
+  const { span, reason, count } = refusal;
+  return (
+    <div
+      role="note"
+      aria-label="Replay refused"
+      className="mb-3 space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
+    >
+      <p>
+        <strong>The SDK will refuse this replay.</strong> It needs the recorded result of <code>{span.name}</code>, but{" "}
+        {reason}.{count > 1 && <> It is the first of {count.toLocaleString("en-US")} such steps.</>}
+      </p>
+      <p>
+        A replay from <code>{span.name}</code> runs it live, so its recorded result is not needed.
+      </p>
+      <button
+        type="button"
+        onClick={() => onReplayFrom(span.spanId)}
+        className="max-w-full break-words rounded-md border border-amber-400 bg-white px-2.5 py-1 text-left font-medium hover:bg-amber-100 dark:border-amber-700 dark:bg-transparent dark:hover:bg-amber-900/50"
+      >
+        Replay from {span.name} instead
+      </button>
+    </div>
+  );
+}
+
 /**
  * How to replay this trace from the chosen span with the SDK: the code to
  * run, and what the replay will serve from the recording instead of
- * running.
+ * running. The code stays, with a note, when the SDK would refuse the
+ * replay: this is a forecast, and the SDK decides.
  */
-export function ReplayDialog({ traceId, span, plan, onClose }: ReplayDialogProps) {
+export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: ReplayDialogProps) {
   const snippet = replaySnippet(traceId, span.spanId);
   return (
     <Dialog
@@ -51,8 +81,9 @@ export function ReplayDialog({ traceId, span, plan, onClose }: ReplayDialogProps
         </p>
       }
     >
+      {plan.refusal !== null && <RefusalNote refusal={plan.refusal} onReplayFrom={onReplayFrom} />}
       <p className="text-sm font-medium" data-testid="replay-served">
-        <ServedSummary plan={plan} /> will be served from the recording.
+        <ServedSummary plan={plan} /> {plan.refusal === null ? "will" : "would"} be served from the recording.
       </p>
       <div className="mt-3 rounded-md border border-gray-200 dark:border-gray-800">
         <div className="flex items-center border-b border-gray-200 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">

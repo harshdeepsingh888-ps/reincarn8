@@ -21,7 +21,9 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = document.activeElement;
+    // The body has the focus when nothing does: nothing to give it back to.
+    const opener = active instanceof HTMLElement && active !== document.body ? active : null;
     dialogRef.current?.focus();
     return () => {
       opener?.focus();

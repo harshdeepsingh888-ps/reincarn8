@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
@@ -246,6 +246,84 @@ describe("Replay from here", () => {
     );
     await user.click(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a replay the SDK would refuse says so and why, keeps the code, and moves to the call that cannot be served", async () => {
+    const outline = exampleOutline();
+    const retried = outline.spans[0]?.children.find((span) => span.spanId === "a000000000000004");
+    if (retried === undefined) {
+      throw new Error("fixture has the retried get_weather");
+    }
+    retried.unservable = "it returned an iterator, whose values were not recorded";
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a000000000000005`, {
+      fetchImpl: server([outline]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    let dialog = screen.getByRole("dialog", { name: "Replay from openai.chat.completions.create" });
+    const note = within(dialog).getByRole("note", { name: "Replay refused" });
+    expect(note).toHaveTextContent(
+      "The SDK will refuse this replay. It needs the recorded result of get_weather, but it returned an iterator, whose values were not recorded.",
+    );
+    expect(note).not.toHaveTextContent("It is the first of");
+    // The summary and the code stay: the user may run it all the same.
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
+      "3 steps (200 tokens) would be served from the recording.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
+    expect(await navigator.clipboard.readText()).toContain('fromSpanId: "a000000000000005"');
+
+    // The other get_weather, which failed first, is not the one: the dialog goes to the span itself.
+    await user.click(within(note).getByRole("button", { name: "Replay from get_weather instead" }));
+    dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(dialog).toHaveFocus();
+    expect(router.state.location.search).toBe("?span=a000000000000004");
+    expect(within(dialog).queryByRole("note")).toBeNull();
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent("2 steps (200 tokens) will be served from the recording.");
+    expect(within(dialog).getByText(/r8\.replay\(/).textContent).toContain('fromSpanId: "a000000000000004"');
+
+    // Its span is selected behind it, and closing gives focus to that span's button.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveFocus();
+    expect(within(screen.getByRole("tree")).getByRole("treeitem", { selected: true })).toHaveAttribute("id", "span-row-a000000000000004");
+
+    // Closed for good: selecting the first span again opens nothing.
+    await user.click(within(screen.getByRole("tree")).getAllByText("openai.chat.completions.create")[1] as HTMLElement);
+    expect(router.state.location.search).toBe("?span=a000000000000005");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a dialog left by going to another span does not open again with its span", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+      fetchImpl: server([exampleOutline()]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    expect(screen.getByRole("dialog", { name: "Replay from get_weather" })).toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000005`));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
+    expect(screen.getByRole("button", { name: "Replay from here" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("with several calls that cannot be served, the note names the first and counts them", async () => {
+    const outline = exampleOutline();
+    for (const span of outline.spans[0]?.children ?? []) {
+      span.unservable = "it was recorded with captureContent: false / capture_content=False";
+    }
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}?span=a000000000000005`, { fetchImpl: server([outline]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    expect(screen.getByRole("note", { name: "Replay refused" })).toHaveTextContent(
+      "the recorded result of openai.chat.completions.create, but it was recorded with captureContent: false / capture_content=False. It is the first of 3 such steps.",
+    );
   });
 
   test("is disabled, with the reason, for a span with no sequence", async () => {

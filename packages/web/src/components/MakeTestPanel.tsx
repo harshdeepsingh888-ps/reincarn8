@@ -253,9 +253,17 @@ function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: 
           {step !== null && plan?.available === true ? (
             <>
               Replay from the first failed step, <code>{step.name}</code>, where your agent runs.{" "}
-              {plan.steps > 0
-                ? "The calls before it are served from this recording; from it on, the run is live and uses your fix."
-                : "Nothing before it can be served, so the whole run is live and uses your fix."}
+              {plan.refusal !== null ? (
+                <>
+                  But the SDK will refuse that replay: it needs the recorded result of{" "}
+                  <code>{plan.refusal.span.name}</code>, and {plan.refusal.reason}. Select{" "}
+                  <code>{plan.refusal.span.name}</code> in the trace and use <strong>Replay from here</strong> there.
+                </>
+              ) : plan.steps > 0 ? (
+                "The calls before it are served from this recording; from it on, the run is live and uses your fix."
+              ) : (
+                "Nothing before it can be served, so the whole run is live and uses your fix."
+              )}
               <div className="mt-2">
                 <LanguageTabs language={language} onLanguage={onLanguage}>
                   {language === "typescript" ? (

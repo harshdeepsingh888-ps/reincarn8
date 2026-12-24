@@ -41,6 +41,7 @@ import {
   type TraceId,
   type TracePage,
 } from "../src/modules/tracing/types";
+import { traceOfCase, UNSERVABLE_CASES, unservableOf } from "./helpers/unservable-cases";
 
 /**
  * Runs against a real PostgreSQL only when TEST_DATABASE_URL is set, and
@@ -976,6 +977,16 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
     assert.equal(llmNode.costUsd, 0.0123);
     assert.equal(toolNode.durationMs, 4500);
     assert.equal(await getTraceOutline(await newProject(), traceId, { repository: tracing }), null);
+  });
+
+  test("the outline says why a replay cannot serve a span: every case of fixtures/contract/unservable.json", async () => {
+    const projectId = await newProject();
+    for (const unservable of UNSERVABLE_CASES) {
+      const traceId = newTraceId();
+      await ingestSpans(projectId, validated(traceOfCase(unservable, traceId)), { repository: tracing });
+      const [, reason] = unservableOf(await getTraceOutline(projectId, traceId, { repository: tracing }));
+      assert.equal(reason, unservable.inOutline, unservable.name);
+    }
   });
 
   test("failure signals: the outline's SQL facts give the same signals as the full spans", async () => {

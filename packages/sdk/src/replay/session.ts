@@ -1,21 +1,15 @@
 import {
-  GENAI_CHUNKS_ATTRIBUTE,
-  GENAI_RESPONSE_ATTRIBUTE,
-  OUTPUT_SOURCE_ATTRIBUTE,
   REPLAY_BLOCKED_REASON_ATTRIBUTE,
   REPLAY_DIVERGENCE_ATTRIBUTE,
   REPLAY_FROM_SPAN_ATTRIBUTE,
   REPLAY_MODE_ATTRIBUTE,
   REPLAY_SOURCE_SPAN_ATTRIBUTE,
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
-  STREAM_INCOMPLETE_ATTRIBUTE,
-  TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
 import {
   legacyBinaryValue,
   safeGet,
-  TRUNCATED_KEY,
   TRUNCATED_SHA256_KEY,
   type Payload,
 } from "../serialize";
@@ -36,6 +30,7 @@ import {
   unexpectedTraceMessage,
   unservableLine,
 } from "./messages";
+import { hasContent, isTruncationMarker, unservableReason } from "./unservable";
 
 import type {
   Cassette,
@@ -50,15 +45,6 @@ import type {
 
 /** Kinds whose recorded result is served before the replay point. */
 const CACHED_KINDS: ReadonlySet<SpanKind> = new Set<SpanKind>(["llm", "tool", "retrieval"]);
-/** What the caller of a Gemini call received beside its output, a call that then failed included. */
-const RECEIVED_ATTRIBUTES: readonly string[] = [GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE];
-const OUTPUT_CUT = "its output was cut by maxPayloadBytes";
-/** Why a span whose output is not what its function returned cannot be served, by OUTPUT_SOURCE_ATTRIBUTE. */
-const NOT_RETURNED: ReadonlyMap<unknown, string> = new Map([
-  ["set_output", "its output was set with span.setOutput(), so what the caller received was not recorded"],
-  ["async_iterable", "it returned an async iterable, whose values were not recorded"],
-  ["iterator", "it returned an iterator, whose values were not recorded"],
-]);
 /** Span ids listed in a not_replayable error, at most. */
 const MAX_LISTED_SPANS = 20;
 /** The hash of "no input": the call had none, and none was recorded. */
@@ -185,10 +171,6 @@ function groupKey(kind: SpanKind, name: string): string {
 
 function hasOwn(target: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(target, key);
-}
-
-function isTruncationMarker(value: JsonValue | undefined): value is { [key: string]: JsonValue } {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && value[TRUNCATED_KEY] === true;
 }
 
 function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNode | undefined {
@@ -318,7 +300,7 @@ export class ReplaySession {
   ) {
     this.cassette = cassette;
     this.inputsVerified = settings.captureContent;
-    this.contentCaptured = cassette.spans.some((span) => hasOwn(span, "input") || hasOwn(span, "output"));
+    this.contentCaptured = hasContent(cassette.spans);
 
     const ordered = [...cassette.spans].sort((a, b) => a.sequence - b.sequence);
     const byId = new Map<string, CassetteSpan>(ordered.map((span) => [span.spanId, span]));
@@ -409,7 +391,7 @@ export class ReplaySession {
       if (this.hasServedAncestor(node)) {
         continue;
       }
-      const reason = this.unservableReason(node);
+      const reason = unservableReason(node.span, this.contentCaptured);
       if (reason !== undefined) {
         unusable.push({ node, reason });
       }
@@ -435,33 +417,6 @@ export class ReplaySession {
       }
     }
     return false;
-  }
-
-  /** Why the recording cannot stand in for the call, or undefined if it can. */
-  private unservableReason(node: SourceNode): string | undefined {
-    const { span } = node;
-    const notReturned = NOT_RETURNED.get(span.attributes[OUTPUT_SOURCE_ATTRIBUTE]);
-    if (notReturned !== undefined) {
-      return notReturned;
-    }
-    if (span.kind === "tool" && span.attributes[STREAM_INCOMPLETE_ATTRIBUTE] === true) {
-      // Its output is the last value read, which the caller never took as
-      // the result. A model's stream is served as far as it was read.
-      return "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded";
-    }
-    const recordedCuts = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
-    const truncated: readonly unknown[] = Array.isArray(recordedCuts) ? recordedCuts : [];
-    if (RECEIVED_ATTRIBUTES.some((key) => truncated.includes(key))) {
-      return OUTPUT_CUT;
-    }
-    if (span.status === "error") {
-      return undefined; // The recorded error is thrown again.
-    }
-    if (hasOwn(span, "output")) {
-      return isTruncationMarker(span.output) || truncated.includes("output") ? OUTPUT_CUT : undefined;
-    }
-    // No output: the function returned undefined, unless nothing was captured.
-    return this.contentCaptured ? undefined : "it was recorded with captureContent: false";
   }
 
   private region(node: SourceNode): Region {
@@ -545,7 +500,7 @@ export class ReplaySession {
 
   /** Whether a recorded result can be served in place of the call. */
   private servable(node: SourceNode): boolean {
-    return this.unservableReason(node) === undefined;
+    return unservableReason(node.span, this.contentCaptured) === undefined;
   }
 
   /** The value or error a served call settles with. */

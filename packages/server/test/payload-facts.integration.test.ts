@@ -35,7 +35,12 @@ const OLD_OUTLINE_SQL = `
          END AS input_hash,
          CASE WHEN kind = 'tool' AND json_typeof(input) = 'string' THEN input #>> '{}' END AS tool_input_text,
          CASE WHEN kind = 'llm' AND output::jsonb::text LIKE '%"arguments": "%' THEN output END AS llm_output_with_arguments,
-         attributes->'claude_agent.result_subtype' AS result_subtype
+         attributes->'claude_agent.result_subtype' AS result_subtype,
+         jsonb_strip_nulls(jsonb_build_object(
+           'reincarn8.output.source', attributes->'reincarn8.output.source',
+           'reincarn8.stream.incomplete', attributes->'reincarn8.stream.incomplete',
+           'reincarn8.truncated_fields', attributes->'reincarn8.truncated_fields'
+         )) AS replay_attributes
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;

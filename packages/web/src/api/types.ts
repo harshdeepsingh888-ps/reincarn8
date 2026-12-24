@@ -125,6 +125,12 @@ export interface SpanOutlineNode extends SpanBase {
    * one. Absent from a server before it.
    */
   replayMode?: string | null;
+  /**
+   * Why a replay could not serve this span's recorded result, so that the
+   * SDK refuses one that needs it; null when it could. Set for spans of
+   * every kind. Absent from a server before it.
+   */
+  unservable?: string | null;
   children: SpanOutlineNode[];
 }
 
