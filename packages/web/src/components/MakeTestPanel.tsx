@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { useSpanDetail, useTraceOutline } from "../api/queries";
 import type { TraceOutline } from "../api/types";
@@ -13,25 +13,11 @@ import {
   toolNames,
   type TestFile,
 } from "../lib/make-test";
-import { fullReplayRefusal, pythonReplaySnippet, replayPlan, replaySnippet } from "../lib/replay";
-import { CopyButton } from "./CopyButton";
+import { fullReplayRefusal, replayPlan } from "../lib/replay";
+import { CodeBlock, ReplayCode } from "./CodeBlock";
 import { Dialog } from "./Dialog";
 import { DocLink } from "./DocLink";
-
-type Language = "typescript" | "python";
-
-const LANGUAGES = [
-  { key: "typescript", label: "TypeScript" },
-  { key: "python", label: "Python" },
-] as const;
-
-/** The language last picked, so the failed run's panel and its replay's open on the same tab. */
-let lastLanguage: Language = "typescript";
-
-/** For tests: start the next panel on TypeScript again. */
-export function resetMakeTestLanguage(): void {
-  lastLanguage = "typescript";
-}
+import { LANGUAGE_NAMES, LanguageTabs, useLanguage, type Language, type LanguageProps } from "./LanguageTabs";
 
 const buttonClass =
   "rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800";
@@ -94,15 +80,9 @@ export function MakeTestButtonFor({ traceId }: { traceId: string }) {
 }
 
 function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose(): void }) {
-  const { trace } = outline;
-  // One choice for every code block, kept for the next panel this session.
-  const [language, setLanguageState] = useState<Language>(() => lastLanguage);
-  function setLanguage(next: Language) {
-    lastLanguage = next;
-    setLanguageState(next);
-  }
-  if (trace.status === "error") {
-    return <FailedRunDialog outline={outline} onClose={onClose} language={language} onLanguage={setLanguage} />;
+  const { language, onLanguage } = useLanguage();
+  if (outline.trace.status === "error") {
+    return <FailedRunDialog outline={outline} onClose={onClose} language={language} onLanguage={onLanguage} />;
   }
   return (
     <Dialog
@@ -117,45 +97,8 @@ function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose()
         </p>
       }
     >
-      <TestFiles outline={outline} language={language} onLanguage={setLanguage} />
+      <TestFiles outline={outline} language={language} onLanguage={onLanguage} />
     </Dialog>
-  );
-}
-
-interface LanguageProps {
-  language: Language;
-  onLanguage(language: Language): void;
-}
-
-/** TypeScript and Python tabs over `children`, the panel for the chosen language. */
-function LanguageTabs({ language, onLanguage, children }: LanguageProps & { children: ReactNode }) {
-  const tabsId = useId();
-  return (
-    <div>
-      <div role="tablist" aria-label="Language" className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
-        {LANGUAGES.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            id={`${tabsId}-${tab.key}`}
-            aria-selected={language === tab.key}
-            aria-controls={`${tabsId}-panel`}
-            onClick={() => onLanguage(tab.key)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-              language === tab.key
-                ? "border-indigo-600 font-medium text-indigo-700 dark:text-indigo-300"
-                : "border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${language}`} className="space-y-3 pt-3">
-        {children}
-      </div>
-    </div>
   );
 }
 
@@ -228,11 +171,11 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
           </>
         )}
       </p>
-      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} pull command`} text={file.command} />
+      <CodeBlock label={`${LANGUAGE_NAMES[language]} pull command`} text={file.command} />
       <p className="text-sm">
         2. Save this as <code>{file.fileName}</code>, and point it at your agent:
       </p>
-      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} test file`} text={file.code} />
+      <CodeBlock label={`${LANGUAGE_NAMES[language]} test file`} text={file.code} />
       <RunIt file={file} language={language} />
     </LanguageTabs>
   );
@@ -245,22 +188,6 @@ function RunIt({ file, language }: { file: TestFile; language: Language }) {
       {language === "typescript" ? " (node:test, vitest or jest)" : " (pytest)"}; in GitHub Actions, the replay-tests
       action adds a summary of each replay. See <DocLink file="TESTING.md" />.
     </p>
-  );
-}
-
-function CodeBlock({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="rounded-md border border-gray-200 dark:border-gray-800">
-      <div className="flex items-center border-b border-gray-200 px-3 py-1 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        {label}
-        <span className="ml-auto">
-          <CopyButton text={text} label={`Copy the ${label}`} />
-        </span>
-      </div>
-      <pre className="overflow-x-auto p-3 text-xs">
-        <code>{text}</code>
-      </pre>
-    </div>
   );
 }
 
@@ -296,11 +223,7 @@ function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: 
               )}
               <div className="mt-2">
                 <LanguageTabs language={language} onLanguage={onLanguage}>
-                  {language === "typescript" ? (
-                    <CodeBlock label="TypeScript replay code" text={replaySnippet(outline.trace.traceId, step.spanId)} />
-                  ) : (
-                    <CodeBlock label="Python replay code" text={pythonReplaySnippet(outline.trace.traceId, step.spanId)} />
-                  )}
+                  <ReplayCode traceId={outline.trace.traceId} spanId={step.spanId} language={language} />
                 </LanguageTabs>
               </div>
             </>

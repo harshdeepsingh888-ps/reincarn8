@@ -1,6 +1,8 @@
-# TODO: your agent's entry point, called as the recorded run was.
+# Your agent's entry point, and the r8 it is traced with.
+from agent import r8, run_agent
+
 result = r8.replay(
-    run_agent,
+    run_agent,  # called as the recorded run was
     source_trace_id="0123456789abcdef0123456789abcdef",
     from_span_id="0123456789abcdef",
 )

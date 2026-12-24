@@ -1,11 +1,12 @@
 import type { SpanOutlineNode } from "../api/types";
 import { formatTokens } from "../lib/format";
-import { replaySnippet, type ReplayPlan, type ReplayRefusal } from "../lib/replay";
-import { CopyButton } from "./CopyButton";
+import type { ReplayPlan, ReplayRefusal } from "../lib/replay";
+import { ReplayCode } from "./CodeBlock";
 import { Cost } from "./Cost";
 import { Dialog } from "./Dialog";
 import { DocLink } from "./DocLink";
 import { RecordedReplay } from "./Extras";
+import { LanguageTabs, useLanguage } from "./LanguageTabs";
 
 interface ReplayDialogProps {
   traceId: string;
@@ -70,7 +71,7 @@ function RefusalNote({ refusal, onReplayFrom }: { refusal: ReplayRefusal } & Pic
  * replay: this is a forecast, and the SDK decides.
  */
 export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: ReplayDialogProps) {
-  const snippet = replaySnippet(traceId, span.spanId);
+  const { language, onLanguage } = useLanguage();
   return (
     <Dialog
       title={`Replay from ${span.name}`}
@@ -88,21 +89,16 @@ export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: Rep
       <p className="text-sm font-medium" data-testid="replay-served">
         <ServedSummary plan={plan} /> {plan.refusal === null ? "will" : "would"} be served from the recording.
       </p>
-      <div className="mt-3 rounded-md border border-gray-200 dark:border-gray-800">
-        <div className="flex items-center border-b border-gray-200 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-          TypeScript
-          <span className="ml-auto">
-            <CopyButton text={snippet} label="Copy replay code" />
-          </span>
-        </div>
-        <pre className="overflow-x-auto p-3 text-xs">
-          <code>{snippet}</code>
-        </pre>
+      <div className="mt-2">
+        <LanguageTabs language={language} onLanguage={onLanguage}>
+          <ReplayCode traceId={traceId} spanId={span.spanId} language={language} />
+          <p className="text-xs text-gray-600 dark:text-gray-400">
+            Side-effecting functions should be wrapped as tools: a tool that would run live with new input is blocked
+            unless you list it in <code>{language === "typescript" ? "liveTools" : "live_tools"}</code>. See{" "}
+            <DocLink file="REPLAY.md" />.
+          </p>
+        </LanguageTabs>
       </div>
-      <p className="mt-3 text-xs text-gray-600 dark:text-gray-400">
-        Side-effecting functions should be wrapped as tools: a tool that would run live with new input is blocked
-        unless you list it in <code>liveTools</code>. See <DocLink file="REPLAY.md" />.
-      </p>
     </Dialog>
   );
 }
