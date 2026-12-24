@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 
+import type { SpanOutlineNode } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
 import { replayPlan, replaySnippet } from "./replay";
 
@@ -14,6 +15,8 @@ describe("replayPlan", () => {
       outputTokens: 20,
       costUsd: 0.000039,
       costEstimated: false,
+
+      refusal: null,
     });
   });
 
@@ -50,6 +53,8 @@ describe("replayPlan", () => {
       outputTokens: 0,
       costUsd: null,
       costEstimated: false,
+
+      refusal: null,
     });
   });
 
@@ -84,6 +89,8 @@ describe("replayPlan", () => {
       outputTokens: 20,
       costUsd: 0.0004,
       costEstimated: false,
+
+      refusal: null,
     });
   });
 
@@ -115,6 +122,73 @@ describe("replayPlan", () => {
 
     expect(replayPlan(spans, "e000000000000003")).toMatchObject({ costUsd: 0.25, costEstimated: false });
     expect(replayPlan(spans, "e000000000000004")).toMatchObject({ costUsd: 0.250048, costEstimated: true });
+  });
+
+  describe("a served span whose recorded result cannot be served", () => {
+    const CUT = "its output was cut by maxPayloadBytes / max_payload_bytes";
+    const SET = "its output was set with span.setOutput() / span.set_output(), so what the caller received was not recorded";
+    const id = (n: number) => `f00000000000000${n}`;
+    const agent = (children: SpanOutlineNode[]) => [
+      outlineSpan({ spanId: id(1), name: "agent", kind: "agent", sequence: 1, unservable: SET }, children),
+    ];
+    const refusalFrom = (spans: SpanOutlineNode[], spanId: string) => {
+      const plan = replayPlan(spans, spanId);
+      return plan.available ? plan.refusal : undefined;
+    };
+
+    const spans = agent([
+      outlineSpan({ spanId: id(2), name: "chat", kind: "llm", sequence: 2, inputTokens: 10, unservable: null }),
+      outlineSpan({ spanId: id(5), name: "late", kind: "tool", sequence: 5, unservable: CUT }),
+      // Listed after "late", started before it.
+      outlineSpan({ spanId: id(3), name: "early", kind: "tool", sequence: 3, unservable: SET }),
+      outlineSpan({ spanId: id(6), name: "step", kind: "function", sequence: 6, unservable: SET }),
+      outlineSpan({ spanId: id(7), name: "last", kind: "llm", sequence: 7, unservable: CUT }),
+    ]);
+
+    test("the replay is refused: the first one in the order they started, its reason, and how many", () => {
+      expect(refusalFrom(spans, id(7))).toMatchObject({ span: { spanId: id(3), name: "early" }, reason: SET, count: 2 });
+      // What would be served stays the same.
+      expect(replayPlan(spans, id(7))).toMatchObject({ available: true, steps: 3, inputTokens: 10 });
+    });
+
+    test("a replay from that span is not refused: it runs live, and what comes after it", () => {
+      expect(refusalFrom(spans, id(3))).toBeNull();
+    });
+
+    test("spans the replay does not serve do not count: the point, its ancestors, functions, and those under a served span", () => {
+      const inside = agent([
+        outlineSpan({ spanId: id(2), name: "search", kind: "tool", sequence: 2, unservable: null }, [
+          outlineSpan({ spanId: id(3), name: "embed", kind: "llm", sequence: 3, unservable: CUT }),
+        ]),
+        outlineSpan({ spanId: id(4), name: "act", kind: "function", sequence: 4, unservable: SET }, [
+          outlineSpan({ spanId: id(5), name: "chat", kind: "llm", sequence: 5, unservable: CUT }),
+        ]),
+      ]);
+      expect(refusalFrom(inside, id(5))).toBeNull();
+    });
+
+    test("from that span another call may be served, and be refused in turn; then it is an earlier one", () => {
+      // "outer" was still running when "fill" started beside it, so it runs
+      // live for a point inside it, and is served for "fill".
+      const parallel = agent([
+        outlineSpan({ spanId: id(2), name: "outer", kind: "tool", sequence: 2, unservable: SET }, [
+          outlineSpan({ spanId: id(4), name: "inner", kind: "llm", sequence: 4 }),
+        ]),
+        outlineSpan({ spanId: id(3), name: "fill", kind: "tool", sequence: 3, unservable: CUT }),
+      ]);
+      expect(refusalFrom(parallel, id(4))).toMatchObject({ span: { name: "fill" }, reason: CUT, count: 1 });
+      expect(refusalFrom(parallel, id(3))).toMatchObject({ span: { name: "outer" }, reason: SET, count: 1 });
+      expect(refusalFrom(parallel, id(2))).toBeNull();
+    });
+
+    test("a server that does not send unservable: no refusal is foreseen", () => {
+      const older = agent([
+        outlineSpan({ spanId: id(2), name: "chat", kind: "llm", sequence: 2 }),
+        outlineSpan({ spanId: id(3), name: "last", kind: "llm", sequence: 3 }),
+      ]);
+      expect(older[0]?.children[0]).not.toHaveProperty("unservable");
+      expect(refusalFrom(older, id(3))).toBeNull();
+    });
   });
 
   test("is unavailable for a span with no sequence, or one outside the first root", () => {

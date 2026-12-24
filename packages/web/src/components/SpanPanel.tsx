@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
@@ -232,25 +232,45 @@ function TruncationNotice({ attributes }: { attributes: SpanDetail["attributes"]
   );
 }
 
+interface SpanReplay {
+  /** What a replay from this span would do. */
+  plan: ReplayPlan;
+  /** Whether the dialog is open: the page's to keep, since the dialog can move to another span's panel. */
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  /** Selects another span and opens its dialog instead. */
+  onReplayFrom(spanId: string): void;
+}
+
 interface SpanPanelProps {
   traceId: string;
   span: SpanOutlineNode;
-  /** What a replay from this span would do; omitted where replay is not offered. */
-  replay?: ReplayPlan;
+  /** "Replay from here"; omitted where replay is not offered. */
+  replay?: SpanReplay;
   /** A failed span the run recovered from: its Error pill is marked so. */
   recovered?: boolean;
 }
 
-function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOutlineNode; plan: ReplayPlan }) {
-  const [open, setOpen] = useState(false);
+function ReplayFromHere({ traceId, span, replay }: { traceId: string; span: SpanOutlineNode; replay: SpanReplay }) {
+  const { plan, open, onOpenChange, onReplayFrom } = replay;
   const reasonId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    onOpenChange(false);
+    // The dialog gives focus back to what opened it, which is gone when it
+    // was opened from another span's.
+    buttonRef.current?.focus();
+  }
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <button
+        ref={buttonRef}
         type="button"
         disabled={!plan.available}
         aria-describedby={plan.available ? undefined : reasonId}
-        onClick={() => setOpen(true)}
+        onClick={() => onOpenChange(true)}
         className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
       >
         Replay from here
@@ -261,7 +281,7 @@ function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOu
         </p>
       )}
       {open && plan.available && (
-        <ReplayDialog traceId={traceId} span={span} plan={plan} onClose={() => setOpen(false)} />
+        <ReplayDialog traceId={traceId} span={span} plan={plan} onClose={close} onReplayFrom={onReplayFrom} />
       )}
     </div>
   );
@@ -286,7 +306,7 @@ export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPane
             {recovered && span.status === "error" && <RecoveredBadge />}
           </span>
         </h2>
-        {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} plan={replay} />}
+        {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} replay={replay} />}
       </div>
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">

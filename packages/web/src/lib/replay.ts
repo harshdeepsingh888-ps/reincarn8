@@ -16,9 +16,26 @@ import type { SpanOutlineNode } from "../api/types";
  * replay, or sent by another client, and its place in the run is unknown.
  * A trace with no sequence at all (an OTLP trace, or one sent to
  * /v1/spans by an older SDK or another client) gets a reason of its own.
+ *
+ * A replay that needs a recorded result it cannot serve is refused by the
+ * SDK before it runs anything. The outline says which spans those are; one
+ * from an older server does not, and the plan then foresees no refusal.
  */
 
 export const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
+
+/** Why the SDK would refuse the replay, with not_replayable. */
+export interface ReplayRefusal {
+  /**
+   * The first of the served spans, in the order they started, whose
+   * recorded result cannot be served. A replay from it runs it live.
+   */
+  span: SpanOutlineNode;
+  /** Why not, as a clause: "its output was cut by …". */
+  reason: string;
+  /** How many of the served spans cannot be. */
+  count: number;
+}
 
 export type ReplayPlan =
   | {
@@ -36,6 +53,8 @@ export type ReplayPlan =
       costUsd: number | null;
       /** Some of that cost is the server's estimate, not a reported one. */
       costEstimated: boolean;
+      /** Null when the replay would start, as far as the outline tells. */
+      refusal: ReplayRefusal | null;
     }
   | { available: false; reason: string };
 
@@ -75,6 +94,7 @@ export function replayPlan(
     outputTokens: 0,
     costUsd: 0 as number | null,
     costEstimated: false,
+    refusal: null as ReplayRefusal | null,
   };
   const stack: SpanOutlineNode[] = [root];
   while (stack.length > 0) {
@@ -88,6 +108,13 @@ export function replayPlan(
     if (served) {
       plan.steps += 1;
       addUsage(plan, span);
+      const reason = span.unservable ?? null;
+      if (reason !== null) {
+        const count = (plan.refusal?.count ?? 0) + 1;
+        // The walk is not in the order the spans started.
+        const first = plan.refusal === null || (span.sequence ?? 0) < (plan.refusal.span.sequence ?? 0);
+        plan.refusal = first ? { span, reason, count } : { ...(plan.refusal as ReplayRefusal), count };
+      }
       continue;
     }
     stack.push(...span.children);
