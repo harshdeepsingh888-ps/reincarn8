@@ -443,20 +443,25 @@ export type UnrecordedIterable = "async_iterable" | "iterator";
 /**
  * How the caller of a function that returned `value` would read it, if by
  * iterating it. Undefined for a value that is not iterable, and for one whose
- * JSON holds what it holds: a Map (an object of its entries), or a class with
- * a toJSON. (An array or a Set needs no case: its JSON is an array, which is
- * never blank.) Never throws: it runs before the caller gets its result.
+ * JSON says what it holds, even when that is nothing: an array, a Set (an
+ * array), a Map (an object of its entries), or a class with a toJSON. Never
+ * throws: it runs before the caller gets its result.
  */
 export function iterableKind(value: unknown): UnrecordedIterable | undefined {
   if ((typeof value !== "object" && typeof value !== "function") || value === null) {
     return undefined;
   }
   try {
-    if (value instanceof Map || typeof safeGet(value, "toJSON") === "function") {
+    if (
+      Array.isArray(value) ||
+      value instanceof Set ||
+      value instanceof Map ||
+      typeof safeGet(value, "toJSON") === "function"
+    ) {
       return undefined;
     }
   } catch {
-    return undefined; // instanceof runs a Proxy's trap, and throws on a revoked one.
+    return undefined; // isArray and instanceof throw on a revoked Proxy.
   }
   if (typeof safeGet(value, Symbol.asyncIterator) === "function") {
     return "async_iterable";
@@ -465,17 +470,20 @@ export function iterableKind(value: unknown): UnrecordedIterable | undefined {
 }
 
 /**
- * Whether a payload says nothing: an empty object, or an object of nothing
- * but those. It tells the iterables whose JSON holds what they hold from
- * those that only show it when read:
+ * Whether a payload has no value at all: no string, number, boolean or null
+ * anywhere, only empty objects and arrays at any depth. Of the iterables, it
+ * tells those whose JSON holds their data from those that only show it when
+ * read:
  *
- * - a generator is {}, and a provider's stream {"controller":{}}: blank;
+ * - a generator is {}: blank;
+ * - a provider's stream is {"controller":{}}, or for OpenAI's stream helper
+ *   {"controller":{},"_chatCompletions":[],"messages":[]}: blank;
  * - a page of results, which clients make iterable to walk the next pages,
- *   has its `data` and more: not blank, so it is recorded and served as any
- *   object. An empty list counts too: {"items":[]} says there were none.
+ *   has its `data` and more, such as `has_more`, even with no results: not
+ *   blank, so it is recorded and served as any object.
  */
 export function isBlank(value: JsonValue): boolean {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && Object.values(value).every(isBlank);
+  return typeof value === "object" && value !== null && Object.values(value).every(isBlank);
 }
 
 /**

@@ -823,10 +823,25 @@ async function* rows() {
   yield "b";
 }
 
+/** A list of results, as a client's page is: `items`, and iterable. */
+class Results {
+  constructor(readonly items: string[]) {}
+  *[Symbol.iterator]() {
+    yield* this.items;
+  }
+}
+
 test("what a function returned to be iterated is recorded as unread, and a replay that needs it is refused", async () => {
+  const chunk = {
+    id: "chatcmpl-1",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: "m",
+    choices: [{ index: 0, delta: { role: "assistant", content: "Hi" }, finish_reason: "stop" }],
+  };
   const openai = new OpenAI({
     apiKey: "x",
-    fetch: answering('data: {"choices":[]}\n\ndata: [DONE]\n\n', "text/event-stream"),
+    fetch: answering(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, "text/event-stream"),
   });
   const wrapped = (fn: () => unknown) => (at: Reincarn8) => at.wrap(fn, { name: "read", kind: "tool" });
   const cases: Array<[what: string, make: (at: Reincarn8) => () => unknown, source: "async_iterable" | "iterator", values: unknown[]]> = [
@@ -838,10 +853,19 @@ test("what a function returned to be iterated is recorded as unread, and a repla
       "r8.wrap, OpenAI's Stream",
       wrapped(() => openai.chat.completions.create({ model: "m", messages: [], stream: true })),
       "async_iterable",
-      [{ choices: [] }],
+      [chunk],
+    ],
+    [
+      "r8.wrap, OpenAI's stream helper",
+      wrapped(() => openai.chat.completions.stream({ model: "m", messages: [] })),
+      "async_iterable",
+      [chunk],
     ],
     ["r8.wrap, a generator", wrapped(() => ["a", "b"].values()), "iterator", ["a", "b"]],
     ["r8.wrap, URLSearchParams", wrapped(() => new URLSearchParams("a=b")), "iterator", [["a", "b"]]],
+    ["r8.wrap, Headers", wrapped(() => new Headers({ a: "b" })), "iterator", [["a", "b"]]],
+    // Its JSON, {"items":[]}, has no value in it: not told from a stream's.
+    ["r8.wrap, an empty list class", wrapped(() => new Results([])), "iterator", []],
     ["traceToolExecute, an async generator", (at) => traceToolExecute("read", rows, { reincarn8: at }), "async_iterable", ["a", "b"]],
     [
       "traceToolExecute, a generator",
@@ -898,24 +922,24 @@ test("what a function returned to be iterated is recorded as unread, and a repla
 });
 
 test("an iterable that holds what it yields is recorded and served as its JSON", async () => {
-  /** A list of results, as a client's page is: `items`, and iterable. */
-  class Results {
-    constructor(readonly items: string[]) {}
-    *[Symbol.iterator]() {
-      yield* this.items;
-    }
-  }
   const page = answering(
     '{"object":"list","data":[{"id":"model-a"}],"has_more":false,"first_id":"model-a","last_id":"model-a"}',
     "application/json",
   );
+  const noResults = answering('{"object":"list","data":[],"has_more":false}', "application/json");
   const data = (value: unknown) => (value as { data: unknown }).data;
   const whole = (value: unknown) => value;
   const cases: Array<[what: string, fn: () => unknown, use: (value: unknown) => unknown, output: unknown]> = [
     ["OpenAI's page", () => new OpenAI({ apiKey: "x", fetch: page }).models.list(), data, [{ id: "model-a" }]],
     ["Anthropic's page", () => new Anthropic({ apiKey: "x", fetch: page }).models.list(), data, [{ id: "model-a" }]],
+    ["OpenAI's page with no results", () => new OpenAI({ apiKey: "x", fetch: noResults }).models.list(), data, []],
     ["a list class", () => new Results(["a"]), whole, { items: ["a"] }],
-    ["an empty one", () => new Results([]), whole, { items: [] }],
+    [
+      "a typed array",
+      () => new Uint8Array([1, 2]),
+      whole,
+      "[Binary 2 bytes sha256:a12871fee210fb8619291eaea194581cbd2531e4b23759d225f6806923f63222]",
+    ],
     ["an empty array", () => [], whole, []],
     ["an empty text", () => "", whole, ""],
     ["a Set", () => new Set(["a"]), whole, ["a"]],
