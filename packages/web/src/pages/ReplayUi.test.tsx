@@ -346,7 +346,7 @@ describe("Replay from here", () => {
     await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
     expect(screen.getByRole("button", { name: "Replay from here" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAccessibleDescription(reason);
-    // "Make this a test" says the same.
+    // "Make this a test" says the same, then where to read about tests.
     expect(screen.getByRole("button", { name: "Make this a test" })).toHaveAccessibleDescription(reason);
   });
 });

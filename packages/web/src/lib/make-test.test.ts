@@ -41,10 +41,10 @@ describe("testAvailability: the server's cassette rules", () => {
     expect(testAvailability({ ...outline, trace: { ...outline.trace, rootSpanId: null } }).available).toBe(false);
     expect(testAvailability({ ...outline, trace: { ...outline.trace, name: null } }).available).toBe(false);
     const one = withSequence(outline, (span) => (span.spanId === "a000000000000004" ? null : span.sequence));
-    expect(testAvailability(one)).toEqual({ available: false, reason: notReplayable(one) });
+    expect(testAvailability(one)).toEqual({ available: false, reason: `${notReplayable(one)} See docs/TESTING.md.` });
     expect(notReplayable(one)).toMatch(/has no sequence number/);
     const twice = withSequence(outline, (span) => (span.spanId === "a000000000000004" ? 1 : span.sequence));
-    expect(testAvailability(twice)).toEqual({ available: false, reason: notReplayable(twice) });
+    expect(testAvailability(twice)).toEqual({ available: false, reason: `${notReplayable(twice)} See docs/TESTING.md.` });
     expect(notReplayable(twice)).toMatch(/sequence 1 appears twice/);
   });
 });

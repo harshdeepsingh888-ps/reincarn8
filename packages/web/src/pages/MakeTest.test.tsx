@@ -168,7 +168,7 @@ describe("Make this a test, on the trace detail page", () => {
     const button = await screen.findByRole("button", { name: "Make this a test" });
     expect(button).toHaveAttribute("aria-disabled", "true");
     expect(button.getAttribute("title")).toBe(
-      "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it.",
+      "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it. See docs/TESTING.md.",
     );
     expect(button).toHaveAccessibleDescription(button.getAttribute("title") ?? "");
     // It can still take focus, so the reason can be read.
