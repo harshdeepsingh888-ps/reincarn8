@@ -764,7 +764,7 @@ Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](http
 
 `python -m reincarn8` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
 is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
-flags, output and exit codes, plus `doctor`, which is Python-only for now.
+flags, output and exit codes.
 
 PowerShell, with the environment from [Install](#install):
 
@@ -787,7 +787,7 @@ bash:
 ```
 
 - **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
-  `--help` or `-h` after any command, `doctor` included (before a `--`, after which it is an argument); with no command at all,
+  `--help` or `-h` after any command: `pull`, `inspect` or `doctor` (before a `--`, after which it is an argument); with no command at all,
   the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
   since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
