@@ -794,7 +794,9 @@ exiting) before opening the replay in the viewer.
 ### Full replay
 
 Without `fromSpanId`, the whole run is replayed:
-- every matched `llm`, `tool` and `retrieval` call is served from the recording;
+- every matched `llm`, `tool` and `retrieval` call is served from the recording,
+  the root too: a replay of a bare model or tool call makes no request and
+  does not run the tool;
 - `agent` and `function` spans run again;
 - the result's `fromSpanId` and `reachedReplayPoint` are `null`.
 
