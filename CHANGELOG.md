@@ -347,7 +347,7 @@ If you ran it before the rename:
 
 #### Changed
 
-- A `cassette_test` or `acassette_test` with no `name` is named as TypeScript's `cassetteTest` names it: the cassette file's name without `.cassette.json` or `.json`, so `weather.cassette.json` gives `weather` (it gave `weather.cassette`). The name is the report's file name in `REINCARN8_REPORT_DIR`. The `reincarn8_cassette` fixture still names its test by its node id. (#PR)
+- A `cassette_test` or `acassette_test` with no `name` is named as TypeScript's `cassetteTest` names it: the cassette file's name without `.cassette.json` or `.json`, so `weather.cassette.json` gives `weather` (it gave `weather.cassette`). The name is the report's file name in `REINCARN8_REPORT_DIR`. The `reincarn8_cassette` fixture still names its test by its node id. (#206)
 
 - `python -m reincarn8 inspect` ends each line with the span's id, whole, in brackets, to paste as `from_span_id`, as the TypeScript CLI does. (#202)
 
@@ -463,7 +463,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- `docs/TESTING.md`: recording with `captureContent: false` is no longer offered as a way to hide secrets, since nothing can be served from such a cassette (`not_replayable`); the default test name reads the same for both SDKs; the first snippets are self-contained; Reports for CI shows the replay-tests action's step. The action's README says not to pass `--reincarn8-record` in `command`. (#PR)
+- `docs/TESTING.md`: recording with `captureContent: false` is no longer offered as a way to hide secrets, since nothing can be served from such a cassette (`not_replayable`); the default test name reads the same for both SDKs; the first snippets are self-contained; Reports for CI shows the replay-tests action's step. The action's README says not to pass `--reincarn8-record` in `command`. (#206)
 
 - `examples/basic-agent`: `npm run claude-agent` sends to the server on the root `.env`'s `PORT`, where the links it prints point; it sent to port 4000. All three scripts make their client with one helper, `createExampleReincarn8`. (#205)
 
