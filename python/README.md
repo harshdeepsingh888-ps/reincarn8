@@ -136,8 +136,8 @@ def test_umbrella_agent(reincarn8_cassette):
 
    The span id is your run's. If the change is intended, record again with `pytest --reincarn8-record=all`.
 
-The same works with a real model: wrap your client with `wrap_openai` or `wrap_anthropic` (see
-[LLM wrappers](#llm-wrappers)), record once with your key, and the test replays without it.
+The same works with a real model: wrap your client with `wrap_openai`, `wrap_anthropic` or `wrap_genai` (see
+[LLM wrappers](#llm-wrappers) and [Gemini](#gemini-google-genai)), record once with your key, and the test replays without it.
 [Record and cassette tests](#record-and-cassette-tests) has the rest: outcome checks, async, reports. To send traces
 to the viewer as well, carry on with the quick start.
 
@@ -332,6 +332,89 @@ For an Anthropic stream these are read from `message_start` and updated by `mess
 leaves out or sends as `None` keeps its earlier value, as does each key inside `cache_creation`. A call served in a
 replay hands back these counts and details where the response had them, but its own span records no tokens and none of
 these attributes: nothing was spent.
+
+## Gemini (google-genai)
+
+For Google's Gemini models, on the Gemini API or Vertex AI, through a `google.genai.Client` of google-genai (tested
+with google-genai 3.12.0 and made-up replies, not against the live API). `wrap_genai(client, reincarn8=None)` traces
+four methods, and so chats (`client.chats`), which call them:
+
+| Method | Span |
+| --- | --- |
+| `client.models.generate_content`, `client.aio.models.generate_content` | One `llm` span per call |
+| `client.models.generate_content_stream`, `client.aio.models.generate_content_stream` | One `llm` span per call, traced as you read the stream |
+
+```python
+from google import genai
+
+from reincarn8 import wrap_genai
+
+client = wrap_genai(genai.Client(), reincarn8=r8)  # key: GEMINI_API_KEY or GOOGLE_API_KEY; vertexai=True for Vertex AI
+response = client.models.generate_content(model="gemini-2.5-flash", contents="Capital of France?")
+```
+
+The client is patched in place and returned (wrapping it twice records each call once), and you get google-genai's
+own objects back. google-genai is not a dependency of `reincarn8`, and importing `reincarn8` does not import it.
+The spans are those `wrapGenAI` records in TypeScript (both SDKs pass `fixtures/contract/genai-calls.json` and
+`genai-cost.json`), so a cassette recorded in one SDK replays in the other:
+
+| Field | Value |
+| --- | --- |
+| name | `generate_content <model>`, with the model from the request |
+| provider | `gcp.gemini`, or `gcp.vertex_ai` for a client made with `vertexai=True` |
+| model | The response's `modelVersion`, else from the request, without `models/` |
+| input | The request as the API's camelCase JSON, minus `config.http_options`. A config object is dumped with the API's names; a config dict keeps its values as given, with the API's names. A Python function in `tools` is recorded as `{"callableTool": true}`. A pydantic class (or other type) as `response_schema` is recorded as the schema the client sends for it |
+| output | The candidate's content, `{role, parts}`, or the list of them when there are several. For a stream, the merged content: text joined to the text before it, thoughts to thoughts |
+| tokens | From `usage_metadata`. `inputTokens` is `prompt_token_count`, which includes the cached ones, plus `tool_use_prompt_token_count`. `outputTokens` is `candidates_token_count` plus `thoughts_token_count` |
+
+| Attribute | Value |
+| --- | --- |
+| `gen_ai.response.id`, `gen_ai.response.finish_reasons` | `response_id`, and each candidate's `finish_reason` |
+| `gen_ai.usage.cache_read.input_tokens` | `cached_content_token_count` |
+| `reincarn8.llm.service_tier` | `service_tier`, or for Vertex AI the tier its `traffic_type` names (`priority`, `flex`, `offpeak`, `provisioned_throughput`). Left out for `unspecified` and `ON_DEMAND`, the standard tier |
+| `reincarn8.genai.response` | The rest of the response, so that a replay can return all of it: everything but the candidates' content, the HTTP headers and `parsed` |
+| `reincarn8.genai.chunks` | For a stream, its chunks, whole and in order. A replay serves exactly these |
+| `reincarn8.genai.afc`, `reincarn8.genai.usage_scope` | See automatic function calling, below |
+
+`reincarn8.genai.response` and `reincarn8.genai.chunks` share one `max_payload_bytes` between them, apart from the
+output's. A replay refuses to serve a call when one of them was cut ("its output was cut by max_payload_bytes"). With
+`capture_content=False` the chunks are not recorded, and of the response only `usage_metadata`, `model_version`,
+`response_id`, `create_time` and each candidate's `index`, `finish_reason` and `safety_ratings` are.
+
+- **A blocked prompt:** the API answers with `prompt_feedback.block_reason` and no candidates, and the client
+  returns that response. The span ends with the error `PromptBlocked`, "The prompt was blocked: <reason>"; a replay
+  ends it the same way and returns the response.
+- **Errors:** a failed call raises google-genai's `ClientError` or `ServerError`, and so does its replay, by the
+  recorded HTTP status: `code`, `str(error)` and the RPC `status` as recorded, with no response object.
+- **Streams:** the request goes out when you first read the stream (the first `next()`, or the first `__anext__`
+  after the `await`), and the span starts then. A stream you stop early (`break`, `close()`, `aclose()`) ends its
+  span with what it had read, marked `reincarn8.stream.incomplete`. A stream that broke off is replayed with the
+  chunks it had sent, then its error.
+- **Served responses** are google-genai's own `GenerateContentResponse` objects, built as the client builds them: so
+  `parsed` comes back from your `response_schema`, as live.
+
+**Automatic function calling.** Given Python functions as `tools` (or MCP sessions, on `client.aio`), the client runs
+them itself and asks the model again, up to `maximum_remote_calls` times, inside your one call. That call is one span,
+with `reincarn8.genai.afc: true`:
+
+- **Its usage covers the last round trip only.** The client returns no other, and the span says so:
+  `reincarn8.genai.usage_scope: "last_round_trip"`.
+- **The tools are not traced by themselves.** Decorate them with `@r8.span(kind="tool")`: their spans are then
+  children of the call. A served call runs no tool.
+- **In a stream,** the span describes the last round trip too: a round trip ends where the chunks'
+  `automatic_function_calling_history` grows, or failing that where the response id changes. Every chunk after the
+  first round trip carries that whole history, so a long one can exceed `max_payload_bytes`, and the call then cannot
+  be replayed.
+- **`automatic_function_calling_history`:** the client sets it to `[]` on every call where automatic function calling
+  is not off, even when no tool ran. The recording leaves that empty list out, as the API's JSON (and a TypeScript
+  recording) has none; a replay puts it back by the client's own rule, so you get what a live call gives.
+- **Chats run the tools themselves:** `chat.send_message` calls `generate_content` once per round trip, with automatic
+  function calling off, so a chat gives a span per round trip, each with its own usage. Between them the chat runs
+  your functions live, in a replay too, unless they are decorated with `@r8.span(kind="tool")`, whose calls a
+  replay serves.
+- **Across SDKs:** the Python client yields no chunk for the tools' results in a stream, where `@google/genai` does.
+  A Python recording of a streamed call with automatic function calling replays in TypeScript without them; a
+  TypeScript one replays in Python with them left out, as the Python client would.
 
 ## Replay
 
