@@ -1,8 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createReincarn8 } from "@reincarn8/sdk";
-
+import { createExampleReincarn8 } from "./base-url";
 import { loadRecordedRun, runCiDoctor } from "./claude-agent";
 import { NO_KEY_MESSAGE, runSummary } from "./summary";
 
@@ -13,8 +12,8 @@ if (existsSync(rootEnv) && typeof process.loadEnvFile === "function") {
 }
 
 async function main(): Promise<void> {
-  // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
-  const r8 = createReincarn8();
+  // Reads REINCARN8_API_KEY; the server is REINCARN8_BASE_URL, or this repository's own (PORT in .env).
+  const r8 = createExampleReincarn8();
   console.log("Streaming a recorded Claude Agent SDK run (about 7 seconds)...");
   const { traceId, answer } = await runCiDoctor(r8, loadRecordedRun());
   await r8.shutdown();

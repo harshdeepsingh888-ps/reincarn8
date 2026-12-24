@@ -461,6 +461,8 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `examples/basic-agent`: `npm run claude-agent` sends to the server on the root `.env`'s `PORT`, where the links it prints point; it sent to port 4000. All three scripts make their client with one helper, `createExampleReincarn8`. (#PR)
+
 - `examples/python-openai-agents`: when no span reached the server, `main.py` says where it sent them instead of linking a trace the server never got, as the weather example does; `main.py` and `replay.py` send to the server on the root `.env`'s `PORT`, as the README says (they sent to port 4000). All three examples' hint says `npm start`, as the quickstart does, not `npm run dev`. The Python examples' READMEs say where a span ID comes from, and the agents README has the `py` launcher note. (#204)
 
 - `python/README.md`: the Replay section says where the ids come from (the viewer's **Replay from here**); `r8.replay` and `r8.find_break` are no longer said to raise only `ReplaySetupError`, since both raise `TypeError` for a function that returns a generator; the LLM wrappers block runs on its own; Gemini is named beside OpenAI and Anthropic in Try it offline; Development's PowerShell venv no longer pins 3.12; and two paragraphs are wrapped at 120 again. (#200)

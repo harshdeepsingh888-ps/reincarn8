@@ -1,10 +1,10 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { createReincarn8, ReplaySetupError, type ReplayResult, type ReplayStep } from "@reincarn8/sdk";
+import { ReplaySetupError, type ReplayResult, type ReplayStep } from "@reincarn8/sdk";
 
 import { createFixedWeatherApi, runAgent, type AgentResult } from "./agent";
-import { serverUrl, viewerUrl } from "./base-url";
+import { createExampleReincarn8, serverUrl, viewerUrl } from "./base-url";
 import { createFakeOpenAI } from "./fake-openai";
 
 /**
@@ -142,7 +142,7 @@ async function main(): Promise<number> {
   const baseUrl = serverUrl();
 
   // Reads REINCARN8_API_KEY and REINCARN8_BASE_URL.
-  const r8 = createReincarn8({ baseUrl: serverUrl() });
+  const r8 = createExampleReincarn8();
   try {
     const fromSpanId = spanArg ?? (await defaultSpanId(baseUrl, apiKey, traceId));
     console.log(`Replaying trace ${traceId} from span ${fromSpanId}, with the weather API fixed.\n`);
