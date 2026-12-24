@@ -33,7 +33,7 @@ from ._report import Problem
 from ._tracer import Reincarn8, SpanHandle
 from ._version import SDK_VERSION
 from .claude_agent import ClaudeAgentReplayError, trace_claude_agent
-from .llm import wrap_anthropic, wrap_openai
+from .llm import wrap_anthropic, wrap_genai, wrap_openai
 
 __version__ = SDK_VERSION
 
@@ -74,5 +74,6 @@ __all__ = [
     "trace_pydantic_ai_tools",
     "wrap_anthropic",
     "wrap_crewai_llm",
+    "wrap_genai",
     "wrap_openai",
 ]
