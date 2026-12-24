@@ -237,7 +237,8 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
     object) is traced while you read it: the span ends when the generator returns, raises (the span's error) or is
     closed early, by `close()`, `aclose()` or a `break` that lets it go (the span is then marked
     `reincarn8.stream.incomplete`), and spans its body opens are inside it. Its values are not recorded: the span
-    has no output and `reincarn8.output.source` is `"iterator"` (or `"async_iterable"`), so a replay refuses it with
+    has no output and, with content captured, `reincarn8.output.source` is `"iterator"` (or `"async_iterable"`, the
+    TypeScript SDK's names), so a replay refuses it with
     `not_replayable` rather than give your code something it did not read. Return a list to have the call recorded
     and served.
 - **The span handle** (`as span`, or `r8.current_span()`) is a `SpanHandle`: `trace_id` and `span_id` (properties; all
