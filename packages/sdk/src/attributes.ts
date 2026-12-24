@@ -8,11 +8,20 @@ export const DROPPED_ATTRIBUTES_ATTRIBUTE = "reincarn8.dropped_attributes";
  */
 export const MAX_SPAN_ATTRIBUTES = 224;
 /**
- * "set_output" when user code chose the span's output with
- * span.setOutput() rather than the function's return value. Replay cannot
- * serve such a span: the value the caller received was not recorded.
+ * Set when the span's output is not what its function returned. Replay
+ * cannot serve such a span: the value the caller received was not recorded.
+ *
+ * - "set_output": user code chose the output with span.setOutput();
+ * - "async_iterable", "iterator": the function returned something to
+ *   iterate, such as a generator, whose values were not recorded. The span
+ *   has no output (see UnrecordedIterable in serialize.ts).
  */
 export const OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source";
+/**
+ * Set on the span of a stream whose reader stopped before its end: a
+ * model's, or that of a tool that streams its result (traceTools).
+ */
+export const STREAM_INCOMPLETE_ATTRIBUTE = "reincarn8.stream.incomplete";
 
 /**
  * wrapGenAI: a Gemini response as the client returned it, without its

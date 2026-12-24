@@ -437,6 +437,55 @@ function truncationMarker(partial: JsonValue, sha256: string | undefined, maxByt
   return marker;
 }
 
+/** What a function returned for its caller to iterate: with `for await`, or with `for`. */
+export type UnrecordedIterable = "async_iterable" | "iterator";
+
+/**
+ * How the caller of a function that returned `value` would read it, if by
+ * iterating it. Undefined for a value that is not iterable, and for one whose
+ * JSON says what it holds, even when that is nothing: an array, a Set (an
+ * array), a Map (an object of its entries), or a class with a toJSON. Never
+ * throws: it runs before the caller gets its result.
+ */
+export function iterableKind(value: unknown): UnrecordedIterable | undefined {
+  if ((typeof value !== "object" && typeof value !== "function") || value === null) {
+    return undefined;
+  }
+  try {
+    if (
+      Array.isArray(value) ||
+      value instanceof Set ||
+      value instanceof Map ||
+      typeof safeGet(value, "toJSON") === "function"
+    ) {
+      return undefined;
+    }
+  } catch {
+    return undefined; // isArray and instanceof throw on a revoked Proxy.
+  }
+  if (typeof safeGet(value, Symbol.asyncIterator) === "function") {
+    return "async_iterable";
+  }
+  return typeof safeGet(value, Symbol.iterator) === "function" ? "iterator" : undefined;
+}
+
+/**
+ * Whether a payload has no value at all: no string, number, boolean or null
+ * anywhere, only empty objects and arrays at any depth. Of the iterables, it
+ * tells those whose JSON holds their data from those that only show it when
+ * read:
+ *
+ * - a generator is {}: blank;
+ * - a provider's stream is {"controller":{}}, or for OpenAI's stream helper
+ *   {"controller":{},"_chatCompletions":[],"messages":[]}: blank;
+ * - a page of results, which clients make iterable to walk the next pages,
+ *   has its `data` and more, such as `has_more`, even with no results: not
+ *   blank, so it is recorded and served as any object.
+ */
+export function isBlank(value: JsonValue): boolean {
+  return typeof value === "object" && value !== null && Object.values(value).every(isBlank);
+}
+
 /**
  * Serializes one payload field (input, output or attributes). Returns
  * undefined when the value has no JSON form, so the field is omitted. A

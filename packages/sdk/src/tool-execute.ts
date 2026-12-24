@@ -11,11 +11,11 @@ export type TraceToolExecuteOptions = LlmWrapperOptions;
  */
 export type ToolCallParent = (tracer: Tracer, args: readonly unknown[]) => SpanContext | undefined;
 
-/** What a framework does with its tools beyond calling execute and awaiting the result. */
+/** For a framework that does more with its tools than call execute and await the result. */
 export interface ToolExecuteHooks {
   parentOf?: ToolCallParent;
-  /** Sees what execute returned: true when it will end the span itself (StartSpanRequest.endsLater). */
-  endsLater?: (tracer: Tracer, span: RecordingSpan, result: unknown) => boolean;
+  /** Ends the span with what execute returned (StartSpanRequest.endSpan). */
+  endSpan?: (tracer: Tracer, span: RecordingSpan, result: unknown) => void;
 }
 
 /**
@@ -26,7 +26,7 @@ export function tracedToolExecute<F extends Function>(
   name: string,
   execute: F,
   options: TraceToolExecuteOptions | undefined,
-  { parentOf, endsLater }: ToolExecuteHooks = {},
+  { parentOf, endSpan }: ToolExecuteHooks = {},
 ): F {
   const traced = function (this: unknown, ...args: unknown[]): unknown {
     const tracer = resolveTracer(options);
@@ -40,7 +40,7 @@ export function tracedToolExecute<F extends Function>(
       newTrace: false,
       returnsPromise: true,
       canServe: true,
-      ...(endsLater === undefined ? {} : { endsLater: (span, result) => endsLater(tracer, span, result) }),
+      ...(endSpan === undefined ? {} : { endSpan: (span, result) => endSpan(tracer, span, result) }),
     };
     const run = () => tracer.run(request, () => Reflect.apply(execute, this, args));
     const parent = parentOf?.(tracer, args);

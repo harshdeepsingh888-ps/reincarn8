@@ -1,3 +1,4 @@
+import { STREAM_INCOMPLETE_ATTRIBUTE } from "../attributes";
 import type { SpanReplay } from "../replay/session";
 import type { CassetteSpan } from "../replay/types";
 import { safeGet } from "../serialize";
@@ -6,8 +7,7 @@ import type { Reincarn8 } from "../types";
 import { recordedNumber, recordedString, replayStream, servedApiPromise, type RecordedLlmCall } from "./replay";
 import { servedProviderError } from "./served-errors";
 
-/** Set on an abandoned stream's span: the consumer stopped before the end. */
-export const STREAM_INCOMPLETE_ATTRIBUTE = "reincarn8.stream.incomplete";
+export { STREAM_INCOMPLETE_ATTRIBUTE };
 export const RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id";
 export const FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons";
 /** Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens. */
@@ -449,22 +449,26 @@ function instrumentGenerator(
   return true;
 }
 
+export function isAsyncIterable(value: unknown): value is AsyncIterable<unknown> {
+  return isObjectLike(value) && typeof safeGet(value, Symbol.asyncIterator) === "function";
+}
+
 /**
  * Makes reading an async iterable a call returned feed the call's span: the
  * span ends when the iteration does, and what the iterable does between two
  * values runs in the span's context. The caller keeps the object it got:
  * an async generator, read by `for await` or by calling next() on it, or
  * any other object `for await` reads (its first iterator feeds the span).
- * False if `value` is not async iterable, or cannot be changed: the span is
- * then still the caller's to end.
+ * False if `value` cannot be changed (a frozen one): the span is then still
+ * the caller's to end.
  */
 export function instrumentAsyncIterable(
-  value: unknown,
+  value: object,
   accumulator: StreamAccumulator,
   span: RecordingSpan,
   tracer: Tracer,
 ): boolean {
-  if (!isObjectLike(value) || typeof safeGet(value, Symbol.asyncIterator) !== "function") {
+  if (!Object.isExtensible(value)) {
     return false;
   }
   const generator = instrumentGenerator(value, accumulator, span, tracer, () => {});
