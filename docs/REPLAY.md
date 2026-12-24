@@ -537,17 +537,20 @@ your code.
   - its output is the function's return value: a span whose output was set
     with `span.setOutput()` cannot be served, since what the caller received
     was not recorded (`reincarn8.output.source` is `set_output`);
-  - its return value is not something the caller had yet to read
-    (TypeScript). A generator, a stream or another iterable gives its values
-    only as the caller loops over it, after the call. When its JSON has no
+  - its return value is not something the caller had yet to read.
+    A generator, a stream or another iterable gives its values only as the
+    caller loops over it, after the call. In TypeScript, when its JSON has no
     value in it, only empty objects or lists, the span has no output, and
-    `reincarn8.output.source` is `async_iterable` or `iterator`. To replay
-    such a call, return the values as an array. An iterable that holds its
-    data, such as a client's page of results with its `data`, is recorded
-    and served as its JSON, and so are an array, a `Map` and a `Set`. So is
-    a stream object with data of its own, such as Node's `Readable` or
-    Anthropic's `MessageStream`: a replay serves that data, which cannot be
-    looped over;
+    `reincarn8.output.source` is `async_iterable` or `iterator`. In Python,
+    so does a generator or an async generator returned by a function traced
+    with `r8.wrap`, `r8.span` or a traced tool, whose span stays open while
+    the caller reads it. To replay such a call, return the values as an array
+    (a list in Python). An iterable that holds its data, such as a client's
+    page of results with its `data`, is recorded and served as its JSON, and
+    so are an array, a `Map` and a `Set`, and in Python a list, tuple, dict,
+    set, str, bytes or pydantic model. So is a stream object with data of its
+    own, such as Node's `Readable` or Anthropic's `MessageStream`: a replay
+    serves that data, which cannot be looped over;
   - it is not a Vercel AI SDK tool whose streamed result was cut short, as
     when the run was aborted (`reincarn8.stream.incomplete`): the run never
     got that tool's result;
