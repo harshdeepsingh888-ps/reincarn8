@@ -50,9 +50,21 @@ JavaScript with gifenc. The script:
   one from its failed `get_weather` call;
 - writes `docs/screenshots/trace-list.png` (1440 wide at 2×, cut just below
   the list), `trace-detail.png` and `diff.png` (1440×900 at 2×) and
-  `demo.gif` (1200×750, about 13 seconds, looping), under the names the
+  `demo.gif` (1200×750, about 11 seconds, looping), under the names the
   README links to;
 - stops the server and removes the container, even when a step fails.
+
+Without Docker, let GitHub do it: the "Capture the README's visuals" workflow
+(`.github/workflows/capture.yml`) runs the same script on a throwaway database
+with Inter as the system font, and uploads the four files as an artifact. It
+commits nothing. With the
+[GitHub CLI](https://cli.github.com), from the repository root:
+
+```bash
+gh workflow run capture.yml
+gh run list --workflow capture.yml --limit 1     # its ID, once it is done
+gh run download <run-id> --name screenshots --dir docs/screenshots
+```
 
 Two captures give the same pixels. `scripts/capture-demo/freeze.mjs` fixes
 each run's start time, its trace and span IDs, and its span durations (the
