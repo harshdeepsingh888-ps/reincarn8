@@ -131,7 +131,7 @@ Reincarn8 is not:
 - **A framework.** LangGraph's checkpoints serve agents built on LangGraph.
 - **An eval platform.**
 
-It records and replays the OpenAI, Anthropic and Gemini calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); models reached through LiteLLM, and Gemini inside Google ADK or LangChain, aren't recorded yet.
+It records and replays the OpenAI, Anthropic and Gemini calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); models reached through LiteLLM, and Gemini inside LangChain, aren't recorded yet.
 
 <!-- pre-release-note: npm pypi -->
 The current limits:

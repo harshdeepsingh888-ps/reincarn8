@@ -849,8 +849,9 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
 
 Each has a doc of its own, with an example:
 
-- **Google ADK:** `LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))`, with
-  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
+- **Google ADK:** `LlmAgent(model=Gemini(model="gemini-2.5-flash", client=wrap_genai(genai.Client(), reincarn8=r8)),
+  tools=trace_adk_tools([get_weather], reincarn8=r8))` (or `OpenAILlm` / `AnthropicLlm` given a wrapped client),
+  with `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
 - **CrewAI:** `wrap_crewai_llm(LLM("openai/gpt-4.1"), reincarn8=r8)` and
   `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/CREWAI.md).
 - **Pydantic AI:** `Agent(model, tools=[get_weather], capabilities=[trace_pydantic_ai_tools(reincarn8=r8)])`. See

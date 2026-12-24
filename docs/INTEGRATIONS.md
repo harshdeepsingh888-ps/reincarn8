@@ -7,7 +7,7 @@ guide with the setup and the full list of caveats.
 - **yes:** with OpenAI and Anthropic models (and Gemini, through Google's
   Gen AI clients), the framework's model calls and tools are recorded, and
   a run replays from any step. Models reached through LiteLLM, and Gemini
-  inside Google ADK or LangChain, aren't recorded (see the limits);
+  inside LangChain, aren't recorded (see the limits);
 - **partial:** the same, but one of OpenAI or Anthropic, or the
   framework's default model, isn't recorded (see the limits);
 - **inspect-only:** you can view the traces, but not replay them.
@@ -36,7 +36,7 @@ OTLP endpoint, but those traces are inspect-only.
 | Pydantic AI | Python | A wrapped client given to the provider (`OpenAIProvider(openai_client=...)`, `AnthropicProvider(anthropic_client=...)`), `trace_pydantic_ai_tools()` in `capabilities`; or OTLP via `Agent.instrument_all()` | yes | Calls other than `messages`, `chat.completions` and `responses` aren't recorded | [PYDANTIC_AI.md](PYDANTIC_AI.md) | pydantic-ai-slim 2.84.0 (read against), openai 3.76.0, anthropic 2.25.0 |
 | LlamaIndex | Python | `OpenAI(async_openai_client=wrap_openai(...))` or `trace_llama_index_llm(llm)` (Anthropic), `trace_llama_index_tools(tools or agent)`; or OTLP via OpenInference's `LlamaIndexInstrumentor` | yes | A served tool doesn't write to the workflow `Context`; Anthropic's `beta.messages.parse` (structured output) isn't recorded | [LLAMA_INDEX.md](LLAMA_INDEX.md) | llama-index-core 0.14.26, llama-index-llms-openai 0.9.1, llama-index-llms-anthropic 0.13.2 (read against; real-package tests skipped unless installed) |
 | Microsoft Agent Framework | Python | `OpenAIChatClient` / `OpenAIChatCompletionClient` (`async_client=`) or `AnthropicClient` (`anthropic_client=`) given a wrapped client, `trace_agent_framework_tools(tools or agent)`; or its own OTLP export | yes | Background responses (`background=True`) aren't recorded; a served tool doesn't write to the session | [AGENT_FRAMEWORK.md](AGENT_FRAMEWORK.md) | agent-framework-core 1.29.0, agent-framework-openai 1.19.1, agent-framework-orchestrations 1.4.2, agent-framework-anthropic 1.0.0b261215 (beta) (read against; real-package tests skipped unless installed) |
-| Google ADK | Python | `OpenAILlm` / `AnthropicLlm` with a client wrapped by `wrap_openai` / `wrap_anthropic`, `trace_adk_tools(...)`; or ADK's OTLP export | partial | Gemini models (ADK's default) and LiteLLM models aren't recorded; over OTLP, LiteLLM calls are labelled `gcp.gemini` and need a [prices file row](ADK.md#2-over-otlp) | [ADK.md](ADK.md) | google-adk 2.17.1, openai 3.76.1, anthropic 2.25.0 |
+| Google ADK | Python | `Gemini` / `OpenAILlm` / `AnthropicLlm` with a client wrapped by `wrap_genai` / `wrap_openai` / `wrap_anthropic`, `trace_adk_tools(...)`; or ADK's OTLP export | yes | LiteLLM models aren't recorded, nor a model given as a string; one agent per event loop with `Gemini(client=...)`; over OTLP, LiteLLM calls are labelled `gcp.gemini` and need a [prices file row](ADK.md#2-over-otlp) | [ADK.md](ADK.md) | google-adk 2.17.1, google-genai 3.12.0, openai 3.76.1, anthropic 2.25.0 |
 | Any OpenTelemetry exporter | any | `POST /otlp/v1/traces` (GenAI and OpenInference conventions) | inspect-only | Can't be replayed | [OTLP.md](OTLP.md) | OpenInference conventions 0.1.48 (attribute names) |
 
 ## Which should I use?
