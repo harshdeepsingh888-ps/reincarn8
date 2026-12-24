@@ -46,6 +46,11 @@ function useRecordedReplay(traceId: string, spanId?: string): Recorded | null {
   return recorded.find(({ from }) => from.spanId === spanId) ?? recorded[0] ?? null;
 }
 
+/** "the failed get_weather": the run has a second one, its retry. */
+function theSpan(span: SpanOutlineNode): string {
+  return `the ${span.status === "error" ? "failed " : ""}${span.name}`;
+}
+
 const stepClass =
   "rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-left font-medium hover:bg-indigo-100 dark:border-indigo-700 dark:bg-transparent dark:hover:bg-indigo-900/60";
 
@@ -63,8 +68,7 @@ export function TraceGuide({ outline, onOpenSpan, onReplayFrom }: TraceGuideProp
   const { from, replay } = recorded;
   const steps = [
     <button key="open" type="button" onClick={() => onOpenSpan(from.spanId)} className={stepClass}>
-      Open the {from.status === "error" ? "failed " : ""}
-      {from.name}
+      Open {theSpan(from)}
     </button>,
     <button key="replay" type="button" onClick={() => onReplayFrom(from.spanId)} className={stepClass}>
       Replay from {from.name}
@@ -124,7 +128,7 @@ export function RecordedReplay({ traceId, span }: RecordedReplayProps) {
       <p className="font-semibold">
         {from.spanId === span.spanId
           ? "This replay is already recorded."
-          : `A replay of this run from ${from.name} is already recorded.`}
+          : `A replay of this run from ${theSpan(from)} is already recorded.`}
       </p>
       <p className="mt-2 flex flex-wrap gap-2">
         <Link

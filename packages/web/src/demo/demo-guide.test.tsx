@@ -180,9 +180,9 @@ describe("the replay dialog, when a replay of the trace is recorded", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  test("from another span: says where the recorded one starts", async () => {
+  test("from the retry, which has the same name: says the recorded one starts at the failed call", async () => {
     const { recorded } = await dialogFrom("a000000000000004");
-    expect(recorded).toHaveTextContent("A replay of this run from get_weather is already recorded.");
+    expect(recorded).toHaveTextContent("A replay of this run from the failed get_weather is already recorded.");
     expect(within(recorded).getByRole("link", { name: "Compare it with this run" })).toHaveAttribute("href", DIFF);
   });
 });
