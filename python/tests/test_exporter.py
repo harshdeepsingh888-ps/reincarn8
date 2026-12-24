@@ -279,8 +279,10 @@ def test_after_a_failed_send_the_next_one_tries_again() -> None:
     exporter = Exporter(
         config(max_batch_size=10), lambda t, m, e=None: problems.append(t), server, sleep=lambda _s: None
     )
+    exporter._ensure_thread = lambda: None  # queue them all before the send starts, so they are one send
     for index in range(25):
         exporter.enqueue(span(f"a{index}"))
+    exporter._ensure_thread = Exporter._ensure_thread.__get__(exporter)
     assert exporter.flush(5)
     assert exporter.stats().dropped_spans == 25 and problems == ["export_failed"]
 

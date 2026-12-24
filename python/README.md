@@ -762,6 +762,7 @@ PowerShell, with the environment from [Install](#install):
 ```powershell
 .venv\Scripts\python.exe -m reincarn8 pull <traceId> [-o <file>]
 .venv\Scripts\python.exe -m reincarn8 inspect <file>
+.venv\Scripts\python.exe -m reincarn8 doctor [--allow-insecure]
 .venv\Scripts\python.exe -m reincarn8 --help
 .venv\Scripts\python.exe -m reincarn8 --version
 ```
@@ -771,6 +772,7 @@ bash:
 ```bash
 .venv/bin/python -m reincarn8 pull <traceId> [-o <file>]
 .venv/bin/python -m reincarn8 inspect <file>
+.venv/bin/python -m reincarn8 doctor [--allow-insecure]
 .venv/bin/python -m reincarn8 --help
 .venv/bin/python -m reincarn8 --version
 ```
@@ -807,6 +809,42 @@ bash:
   cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a
   root because their parents form a cycle is not drawn: `inspect` says so and exits `1`. Both CLIs print the same
   text for the cases in `fixtures/cli-inspect-cases.json`.
+
+- **`doctor`** checks your setup, one line per check (`ok`, `warn` or `FAIL`), in this order:
+  - the server URL `pull` would use, and where it came from;
+  - whether `GET /health` answers within 3 seconds, with the quickstart's start commands when it doesn't;
+  - whether `REINCARN8_API_KEY` is set in the environment, only in `./.env` (a warning: the SDK reads only the
+    environment), or not at all;
+  - whether the server accepts the key (`GET /v1/pricing`);
+  - the transport: over plain `http://` to a host other than this machine (`127.0.0.1`, `::1`, `localhost`) the key
+    would travel unencrypted, so `doctor` warns and doesn't send it unless given `--allow-insecure`;
+  - `REINCARN8_RECORD`: unset or `none` is fine, `missing` or `all` is a warning (tests will record), anything else
+    fails;
+  - the SDK's and Python's versions.
+
+  It never prints any part of the key. It exits `0` when no check fails (warnings allowed), `1` when one does. Its
+  text is in `fixtures/contract/doctor.json`, for the TypeScript CLI to match. With the server not started:
+
+  ```text
+  $ python -m reincarn8 doctor
+  ok    server URL: http://127.0.0.1:4000 (from the default)
+  FAIL  reachable: http://127.0.0.1:4000/health: connection refused
+        Start it from the root of a clone of the repository, as the README's quickstart does:
+          docker compose up -d --wait
+          npm start
+        (the quickstart's steps 1 to 4: the first time, create .env and run npm install, npm run build and
+        npm run db:migrate before npm start)
+  ok    API key: REINCARN8_API_KEY is set in the environment
+  warn  key accepted: skipped: the server didn't answer
+  ok    transport: http to this machine (loopback)
+  ok    record mode: REINCARN8_RECORD is not set: cassette tests replay
+  ok    versions: reincarn8 0.1.0, Python 3.12.10
+  1 check failed.
+  ```
+
+  A refused connection, a timeout and an unknown host read the same on every system; the versions are yours. A
+  `user:password@` in `REINCARN8_BASE_URL` fails the first check, since neither the CLI nor the SDKs can use one,
+  and an empty `REINCARN8_API_KEY` in the environment fails the key check, as it hides any key in `./.env`.
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a

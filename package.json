@@ -35,5 +35,10 @@
   },
   "devDependencies": {
     "gifenc": "^1.0.3"
+  },
+  "overrides": {
+    "tsup": {
+      "esbuild": "^0.28.2"
+    }
   }
 }

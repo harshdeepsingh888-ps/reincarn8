@@ -47,6 +47,24 @@ unless -o names another file. It reads, from the shell or else from the
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 """
 
+#: The Python CLI's own commands, which the TypeScript CLI doesn't have yet. HELP is the TypeScript CLI's help;
+#: these lines go before its "Exit codes" paragraph (test_cli_parity compares the rest).
+PYTHON_ONLY_HELP = f"""\
+doctor checks this setup, one line per check: the server URL and where it
+came from, whether the server answers, the API key (never printed) and
+whether the server accepts it, the transport, REINCARN8_RECORD and the
+versions. It exits 1 if a check fails. It sends the key over plain http
+only to this machine, unless given --allow-insecure.
+  {PROG} doctor [--allow-insecure]
+
+"""
+
+
+def full_help() -> str:
+    """The help this CLI prints: HELP with the Python-only commands before its exit codes."""
+    head, exit_codes, tail = HELP.rpartition("Exit codes:")
+    return f"{head}{PYTHON_ONLY_HELP}{exit_codes}{tail}"
+
 Fetch = Callable[[str, dict[str, str]], tuple[int, str]]
 
 
@@ -559,11 +577,14 @@ def main(
     fetch: Fetch | None = None,
 ) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
+    env_given = env  # doctor reads the environment and ./.env apart, to say where each setting came from
     env = with_dot_env(os.environ, os.getcwd()) if env is None else env
     command, rest = (argv[0], argv[1:]) if argv else (None, [])
     try:
-        if command in (None, "--help", "-h", "help") or (command in ("pull", "inspect") and _asks_for_help(rest)):
-            sys.stdout.write(HELP)
+        if command in (None, "--help", "-h", "help") or (
+            command in ("pull", "inspect", "doctor") and _asks_for_help(rest)
+        ):
+            sys.stdout.write(full_help())
             return USAGE if command is None else OK
         if command in ("--version", "-v"):
             sys.stdout.write(f"{SDK_VERSION}\n")
@@ -574,6 +595,16 @@ def main(
         if command == "inspect":
             print(_show(inspect(rest)))
             return OK
+        if command == "doctor":
+            from ._doctor import doctor, urllib_fetch
+
+            try:
+                environ = os.environ if env_given is None else env_given
+                lines, code = doctor(rest, environ, os.getcwd(), fetch or urllib_fetch)
+            except ValueError as error:
+                raise CliError(str(error), USAGE) from None
+            print("\n".join(lines))
+            return code
         raise CliError(f"Unknown command {_js_string(command)}. Run {PROG} --help.", USAGE)
     except CliError as error:
         print(_show(f"reincarn8: {error}"), file=sys.stderr)
