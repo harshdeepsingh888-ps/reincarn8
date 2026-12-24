@@ -1,8 +1,11 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 
+import replayDocs from "../../../../docs/REPLAY.md?raw";
+import readme from "../../../../README.md?raw";
 import type { SpanOutlineNode } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
-import { fullReplayRefusal, notReplayable, replayPlan, replaySnippet } from "./replay";
+import { fullReplayRefusal, notReplayable, pythonReplaySnippet, replayPlan, replaySnippet } from "./replay";
 
 /** The plan for a trace with these roots and no orphans. */
 const planOf = (spans: SpanOutlineNode[], spanId: string) => replayPlan({ spans, orphans: [] }, spanId);
@@ -306,24 +309,42 @@ describe("replayPlan", () => {
   });
 });
 
-test("replaySnippet fills in the ids as string literals", () => {
-  expect(replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003")).toBe(
-    [
-      "const result = await r8.replay(",
-      "  {",
-      '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
-      '    fromSpanId: "a000000000000003",',
-      "  },",
-      "  // TODO: your agent's entry point, called as the recorded run was.",
-      "  () => runAgent(),",
-      ");",
-      "console.log(result.traceId, result.divergences);",
-    ].join("\n"),
-  );
-});
+describe("the replay code", () => {
+  /** The first code block of a language in a Markdown text. */
+  const firstBlock = (markdown: string, language: string) =>
+    new RegExp(`^\`\`\`${language}\n(.*?)\n\`\`\`$`, "ms").exec(markdown.replace(/\r\n/g, "\n"))?.[1];
 
-test("replaySnippet parses as pasted", () => {
-  const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
-  // Compiled, not run: inside an async function, as the user's program would have it.
-  expect(() => new Function("r8", "runAgent", `return (async () => {\n${snippet}\n})`)).not.toThrow();
+  test("is what docs/REPLAY.md starts with, in both languages", () => {
+    // The docs' example ids.
+    const ids = ["4bf92f3577b34da6a3ce929d0e0e4736", "a1b2c3d4e5f60718"] as const;
+
+    expect(replaySnippet(...ids)).toBe(firstBlock(replayDocs, "ts"));
+    expect(pythonReplaySnippet(...ids)).toBe(firstBlock(replayDocs, "python"));
+  });
+
+  test("is what the README's replay section gives", () => {
+    const section = readme.slice(readme.indexOf("In your own code, wrap the agent's entry point in `r8.replay`"));
+
+    expect(replaySnippet("<trace id>", "<span id>")).toBe(firstBlock(section, "ts"));
+  });
+
+  test("replays with the agent's own r8: another one would serve nothing, and run the whole agent live", () => {
+    const typescript = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+    const python = pythonReplaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+
+    expect(typescript).toContain('import { r8, runAgent } from "./agent";');
+    expect(python).toContain("from agent import r8, run_agent");
+    expect(typescript + python).not.toContain("Reincarn8(");
+  });
+
+  test("parses as pasted, in a file where top-level await works", () => {
+    const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+    const { diagnostics } = ts.transpileModule(snippet, {
+      fileName: "replay.mts",
+      reportDiagnostics: true,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+
+    expect(diagnostics?.map((each) => ts.flattenDiagnosticMessageText(each.messageText, "\n"))).toEqual([]);
+  });
 });

@@ -16,15 +16,15 @@ It awaits, so put it inside an async function (or a `.mts` file, where
 top-level `await` works):
 
 ```ts
-import { createReincarn8 } from "@reincarn8/sdk";
-
-import { runAgent } from "./agent"; // your agent's entry point
-
-const r8 = createReincarn8(); // reads REINCARN8_API_KEY
+// Your agent's entry point, and the r8 it is traced with.
+import { r8, runAgent } from "./agent";
 
 const result = await r8.replay(
-  { sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736", fromSpanId: "a1b2c3d4e5f60718" },
-  () => runAgent(), // call your agent's entry point, as in production
+  {
+    sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736",
+    fromSpanId: "a1b2c3d4e5f60718",
+  },
+  () => runAgent(), // called as the recorded run was
 );
 await r8.flush();
 
@@ -34,18 +34,23 @@ console.log(result.traceId, result.divergences);
 In Python:
 
 ```python
-from reincarn8 import Reincarn8
+# Your agent's entry point, and the r8 it is traced with.
+from agent import r8, run_agent
 
-from agent import run_agent  # your agent's entry point, called as the recorded run was
-
-r8 = Reincarn8()  # reads REINCARN8_API_KEY
 result = r8.replay(
-    run_agent,
+    run_agent,  # called as the recorded run was
     source_trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
     from_span_id="a1b2c3d4e5f60718",
 )
 print(result.trace_id, result.divergences)
 ```
+
+**Replay with the same `r8` your agent is traced with**: a replay only
+serves the spans its own client opens. With another `r8`, even one made the
+same way, nothing is served: the whole agent runs live, side effects
+included, and only the result's `divergences` say so (`missing_call`,
+`replay_point_not_reached`). If your entry point takes `r8` as an argument,
+pass it the one you replay with.
 
 Both download the recording from the server, so they need the API key in
 `REINCARN8_API_KEY`, as for recording. To replay without a server, pass a
@@ -59,10 +64,10 @@ replay, it names the call and the reason, and offers to replay from that
 call instead.
 
 The viewer does not run the replay itself: it can't run your agent. Paste a
-snippet into your code, put your agent's entry point where it says
-`runAgent()` (`run_agent` in Python), and run it; the replay then shows up
-in the viewer, linked to its source. (The example agent has a script for
-this: see below.)
+snippet into your code, put your agent's module and entry point where it
+says `./agent` and `runAgent` (`agent` and `run_agent` in Python), and run
+it; the replay then shows up in the viewer, linked to its source. (The
+example agent has a script for this: see below.)
 
 ## Which replay do I want?
 
@@ -356,7 +361,9 @@ divergence is the one to fix: later ones often follow from it.
   The replay never reached tool "get_weather" (f0acff8f87a6b1cc)
   ```
 
-  Call the agent the way the recorded run did, with the same input.
+  Call the agent the way the recorded run did, with the same input. If every
+  step ran live, the agent is traced with another `r8` than the one you
+  replayed with: use the agent's own.
 - **`name_mismatch`**: the root span has another name.
 
   ```text

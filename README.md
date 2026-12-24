@@ -373,20 +373,23 @@ entry point in place of `runAgent()`), or copy a span's ID from
 function (or a `.mts` file, where top-level `await` works):
 
 ```ts
-const r8 = createReincarn8(); // reads REINCARN8_API_KEY
+// Your agent's entry point, and the r8 it is traced with.
+import { r8, runAgent } from "./agent";
+
 const result = await r8.replay(
   {
     sourceTraceId: "<trace id>",
     fromSpanId: "<span id>",
   },
-  // TODO: your agent's entry point, called as the recorded run was.
-  () => runAgent(),
+  () => runAgent(), // called as the recorded run was
 );
+await r8.flush();
+
 console.log(result.traceId, result.divergences);
 ```
 
-A short script that exits right after should `await r8.flush()` first, so
-the replay's spans are sent.
+Replay with the same `r8` your agent is traced with: a replay only serves
+the spans its own client opens.
 
 Wrap anything with side effects (email, payments, writes) as kind `"tool"`:
 tools are served before the replay point, and after it a tool call with a

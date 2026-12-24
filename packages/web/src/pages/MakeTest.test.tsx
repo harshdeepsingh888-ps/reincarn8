@@ -272,9 +272,11 @@ describe("Make this a test, on the trace detail page", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Python" }));
     expect(codeBlock(dialog, "Python replay code")).toBe(
       [
-        "# TODO: your agent's entry point, called as the recorded run was.",
+        "# Your agent's entry point, and the r8 it is traced with.",
+        "from agent import r8, run_agent",
+        "",
         "result = r8.replay(",
-        "    run_agent,",
+        "    run_agent,  # called as the recorded run was",
         `    source_trace_id="${TRACE_ID}",`,
         '    from_span_id="a000000000000003",',
         ")",

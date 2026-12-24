@@ -180,6 +180,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The replay code in "Replay from here" and "Make this a test" is a whole script, the one `docs/REPLAY.md` starts with: it imports the agent and the `r8` the agent is traced with, and in TypeScript it flushes at the end, so that a short script sends the replay. (#210)
 - `docs/REPLAY.md` and `docs/TESTING.md` in the "Replay from here" and "Make this a test" dialogs, and beside a "Make this a test" that is off, are links to those pages. (#207)
 - The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed; its first and last are named as the SDKs name calls (`the 3rd llm "chat" call`). A full replay that stopped says so on the diff page ("stopped early: N recorded spans were not run"), and the trace page's full-replay banner now reads "its calls are served from the recording". The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
@@ -467,6 +468,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `docs/REPLAY.md` and the root `README.md`: the first replay snippets use the agent's own `r8`. With a new one, as they had it, a replay serves nothing and runs the whole agent live, its side effects included. (#210)
 - Root `README.md`: Try it and the Quickstart point to the 60-second Docker path; the opening names Gemini; the cassette-test and replay snippets are self-contained; the generated Python test's `compare_output=True` is mentioned beside TypeScript's; and `REINCARN8_API_KEY` is said to be read by the SDKs, the CLI and the examples' scripts. (#209)
 
 - `docs/REPLAY.md`: the first snippets are self-contained; `r8.replay` and `r8.find_break` are said to raise `TypeError` in Python for a function that returns a generator; the `captureContent: false` limitation is the replaying SDK's; `not_replayable` includes a `fromSpanId` not under the root; where a span ID comes from; what a served call returns in Python, checked by `tests/test_json_return_values.py`; and the diff's row states are a table. (#208)

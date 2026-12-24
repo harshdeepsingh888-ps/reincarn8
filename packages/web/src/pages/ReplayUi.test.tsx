@@ -227,13 +227,16 @@ describe("Replay from here", () => {
     let dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
     expect(within(dialog).getByRole("tab", { name: "TypeScript" })).toHaveAttribute("aria-selected", "true");
     expect(dialog).toHaveTextContent("unless you list it in liveTools.");
+    expect(dialog).toHaveTextContent("It awaits, so put it inside an async function");
     await user.click(within(dialog).getByRole("tab", { name: "Python" }));
     const code = within(within(dialog).getByRole("tabpanel", { name: "Python" })).getByText(/r8\.replay\(/);
     expect(code.textContent).toBe(
       [
-        "# TODO: your agent's entry point, called as the recorded run was.",
+        "# Your agent's entry point, and the r8 it is traced with.",
+        "from agent import r8, run_agent",
+        "",
         "result = r8.replay(",
-        "    run_agent,",
+        "    run_agent,  # called as the recorded run was",
         `    source_trace_id="${TRACE_ID}",`,
         '    from_span_id="a000000000000003",',
         ")",
@@ -243,6 +246,7 @@ describe("Replay from here", () => {
     // The option by its Python name; what is served does not depend on the language.
     expect(dialog).toHaveTextContent("unless you list it in live_tools.");
     expect(dialog).not.toHaveTextContent("liveTools");
+    expect(dialog).not.toHaveTextContent("It awaits");
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent("1 step (200 tokens, $0.000039)");
     expect(within(dialog).queryByRole("button", { name: "Copy the TypeScript replay code" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Copy the Python replay code" }));
