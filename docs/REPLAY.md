@@ -12,10 +12,15 @@ So a run that broke at step 7 can be re-run from step 7, with a fix, as
 often as needed, without paying for steps 1 to 6 again and without them
 behaving differently this time.
 
+It awaits, so put it inside an async function (or a `.mts` file, where
+top-level `await` works):
+
 ```ts
 import { createReincarn8 } from "@reincarn8/sdk";
 
-const r8 = createReincarn8();
+import { runAgent } from "./agent"; // your agent's entry point
+
+const r8 = createReincarn8(); // reads REINCARN8_API_KEY
 
 const result = await r8.replay(
   { sourceTraceId: "4bf92f3577b34da6a3ce929d0e0e4736", fromSpanId: "a1b2c3d4e5f60718" },
@@ -29,7 +34,11 @@ console.log(result.traceId, result.divergences);
 In Python:
 
 ```python
-# TODO: your agent's entry point, called as the recorded run was.
+from reincarn8 import Reincarn8
+
+from agent import run_agent  # your agent's entry point, called as the recorded run was
+
+r8 = Reincarn8()  # reads REINCARN8_API_KEY
 result = r8.replay(
     run_agent,
     source_trace_id="4bf92f3577b34da6a3ce929d0e0e4736",
@@ -106,8 +115,9 @@ is listed apart from the divergences that would fail a test. The diff page shows
 served, `get_weather` changed from error to ok (the first divergence), the
 retry only in the recording.
 
-Pass a span ID as the second argument to replay from another step. The
-script is [examples/basic-agent/src/replay.ts](../examples/basic-agent/src/replay.ts).
+Pass a span ID as the second argument to replay from another step: the
+viewer's span panel has **Copy span ID**, and for a cassette, each line of
+`reincarn8 inspect <file>` ends with its span's ID. The script is [examples/basic-agent/src/replay.ts](../examples/basic-agent/src/replay.ts).
 
 ## Concepts
 
@@ -272,19 +282,22 @@ reports what the served steps cost in the recording as "saved".
 `/diff?base=&head=` in the viewer, aligns the two traces span by span.
 For a replay, spans are paired through `reincarn8.replay.source_span_id`;
 for two unrelated traces, by their place in the tree (kind, name and order
-among siblings). Each row is `same`, `changed` (with the fields that differ:
-name, status, error, input, output, model), `added` (only in the head),
-`removed` (only in the base), `cached` (served from the recording) or
-`skipped` (recorded under a span that was served, so never reached) or
-`not_run` (the replay stopped before it: a recorded span after the last
-one the replay reached, when the head's run ended in an error, or a call
-it blocked with the recorded input; a replay that succeeded with fewer
-calls took another path, so those spans stay `removed`). A
-call the replay blocked because its input differed is an `arguments`
+among siblings). Each row is one of:
+
+| Row | Meaning |
+| --- | --- |
+| `same` | The span is the same on both sides |
+| `changed` | It differs, with the fields that differ: name, status, error, input, output, model |
+| `added` | Only in the head |
+| `removed` | Only in the base |
+| `cached` | Served from the recording |
+| `skipped` | Recorded under a span that was served, so never reached |
+| `not_run` | The replay stopped before it: a recorded span after the last one the replay reached, when the head's run ended in an error, or a call it blocked with the recorded input. A replay that succeeded with fewer calls took another path, so those spans stay `removed` |
+
+A call the replay blocked because its input differed is an `arguments`
 divergence, and the agent that failed only because of it is not counted
-again. The
-first divergence is the earliest changed, added or removed row with no
-differing row below it: the deepest place the runs first went apart.
+again. The first divergence is the earliest changed, added or removed row
+with no differing row below it: the deepest place the runs first went apart.
 
 A live step rarely answers word for word as recorded, so each differing
 row is also classed: `status` (ok on one side, error on the other, or
@@ -524,7 +537,8 @@ trace.
 | `attempts` | One per replay, in the order run: the step (with `fullReplay`), `status` (`succeeded`, `failed`, `expect_failed`, `blocked`, `diverged`, `not_reached`), `replayTraceId`, `error`, `expectFailures`, `blockedTools`, `divergences` (before or at the step), `calls`, `usage` and `durationMs` |
 
 It rejects (raises, in Python) only with `ReplaySetupError`, before any replay: bad options,
-a candidate not in the trace, or a trace that cannot be downloaded.
+a candidate not in the trace, or a trace that cannot be downloaded. In Python it also raises
+`TypeError` at its first replay if the agent returns a generator (see [python/README.md](../python/README.md#record-and-cassette-tests)).
 There is no CLI command yet: the search runs your agent, so it lives in
 your code.
 
@@ -591,9 +605,11 @@ your code.
 - **Only the first root trace is replayed.** A second trace started inside
   the replayed function is recorded as a normal trace and reported as
   `unexpected_trace`. Replays do not nest.
-- **Inputs are compared only when they can be.** With `captureContent: false`,
-  or a recorded input larger than 8 times `maxPayloadBytes`, calls are
-  matched by kind and name alone, and `result.inputsVerified` is false.
+- **Inputs are compared only when they can be.** When the replaying SDK has
+  `captureContent: false`, or a recorded input is larger than 8 times
+  `maxPayloadBytes`, calls are matched by kind and name alone, and
+  `result.inputsVerified` is false. (A recording made with `captureContent:
+  false` can't be served at all: see [What can be replayed](#what-can-be-replayed).)
 - **A served tool that streamed its result gives only the last value.** This
   is for the Vercel AI SDK, where a tool's `execute` can be an async
   generator: the last value it yields is the tool's result, and the ones
@@ -644,9 +660,28 @@ return value, read back with `JSON.parse`.
   an iterator: a served page of results has its `data`, but cannot be
   looped over to get the next pages.
 
+In Python, a served call returns what the recorder made of the value, read
+back as JSON (`tests/test_json_return_values.py` checks each of these):
+
+- a `datetime` as its ISO string in UTC with milliseconds, as JavaScript's
+  `toISOString` gives it (a naive one is taken as local time); a `date` or
+  `time` as its `isoformat()`;
+- a `tuple`, `set` or `frozenset` as a list;
+- `Decimal`, `UUID` and paths as their `str()`;
+- an `Enum` member as its value;
+- a dataclass as a dict of its fields, a pydantic model as its
+  `model_dump(mode="json")`, and another object as a dict of its attributes
+  that don't start with `_`; an object with none of these, such as one with
+  `__slots__`, as its `str()`;
+- an exception as `{"name": <its class name>, "message": <its str()>}`;
+- an `int` beyond JavaScript's safe integers (2^53) as the nearest float;
+  `nan` and the infinities as `None`; dict keys as strings;
+- `bytes`, `bytearray` and `memoryview` as the binary marker string above.
+
 So code after a served call should treat its result as data. A served
-function that returned a Date or a class instance gives the program a string
-or a plain object, and the program may behave differently.
+function that returned a Date or a class instance (in Python, a `datetime`,
+a dataclass or a model) gives the program a string or a plain object (a
+dict), and the program may behave differently.
 
 ### A call that failed in the recording
 
@@ -789,7 +824,9 @@ r8.replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayRe
 Runs `fn` as a replay. `fn` should call your agent the way production does:
 the replay recognizes calls by the spans they open. It runs outside any
 span of the caller. `r8.replay` rejects only with `ReplaySetupError`, before
-`fn` runs; what `fn` returns or throws is in `result.outcome`.
+`fn` runs; what `fn` returns or throws is in `result.outcome`. In Python,
+`r8.replay` also raises `TypeError` once `fn` has returned a generator (see
+[python/README.md](../python/README.md#record-and-cassette-tests)).
 
 Spans are sent as for any run; call `r8.flush()` (or `r8.shutdown()` before
 exiting) before opening the replay in the viewer.
@@ -853,7 +890,7 @@ are non-enumerable. A call the recording failed is not one of these: see
 | `cassette_not_found` | The key's project has no such trace |
 | `invalid_cassette` | The cassette is not a valid recording |
 | `span_not_found` | The recording has no span `fromSpanId` |
-| `not_replayable` | The trace or a call to serve cannot be replayed (see [What can be replayed](#what-can-be-replayed)) |
+| `not_replayable` | The trace or a call to serve cannot be replayed, or `fromSpanId` is not under the trace's root (see [What can be replayed](#what-can-be-replayed)) |
 | `nested_replay` | `r8.replay` was called inside another replay |
 
 Outside a replay the SDK behaves exactly as before: none of these is ever
