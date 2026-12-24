@@ -49,7 +49,8 @@ export type TestAvailability = { available: true } | { available: false; reason:
 /**
  * Whether a test can replay this trace. GET /v1/traces/:id/cassette answers
  * 409 trace_incomplete without a root span; for the rest, see
- * notReplayable, the same rule and words as "Replay from here".
+ * notReplayable, the same rule and words as "Replay from here", with where
+ * to read about tests.
  */
 export function testAvailability(outline: TraceOutline): TestAvailability {
   const { trace } = outline;
@@ -60,7 +61,7 @@ export function testAvailability(outline: TraceOutline): TestAvailability {
     };
   }
   const reason = notReplayable(outline);
-  return reason === null ? { available: true } : { available: false, reason };
+  return reason === null ? { available: true } : { available: false, reason: `${reason} See docs/TESTING.md.` };
 }
 
 /**

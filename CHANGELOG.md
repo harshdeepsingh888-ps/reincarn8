@@ -186,6 +186,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- **Make this a test** points to docs/TESTING.md after the reason when it is off, and the guide says when that is. (#198)
 - **Replay from here** is off, with the reason, on every span of a trace that can't be replayed at all: one where some span has no sequence number, or where two have the same one. Before, it was offered from any other span, and the SDK then refused the replay. **Make this a test** follows the same rule and shows the same reason; it did not notice a repeated number. (#196)
 - In a cost estimate's breakdown, the amounts line up at the decimal point, with the = signs in a column. (#185)
 - The diff reads on a phone: the tree shows every span's name with its badges clear of the durations, the totals stack their labels above the values, and the selected pair gives Base and Head the width, with each change under Head and span ids on one line. (#171)
