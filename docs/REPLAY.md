@@ -570,6 +570,12 @@ your code.
 - **Inputs are compared only when they can be.** With `captureContent: false`,
   or a recorded input larger than 8 times `maxPayloadBytes`, calls are
   matched by kind and name alone, and `result.inputsVerified` is false.
+- **A served tool that streamed its result gives only the last value.** This
+  is for the Vercel AI SDK, where a tool's `execute` can be an async
+  generator: the last value it yields is the tool's result, and the ones
+  before it (a "loading" status, say) are not recorded. The model is sent
+  the same result; an interface that shows the earlier values has none to
+  show. See [AI_SDK.md](AI_SDK.md#replay).
 - **A served stream arrives in fewer, larger pieces.** It is rebuilt from
   the recorded response, not from the chunks the provider sent, so each
   piece of text or JSON comes in one event:

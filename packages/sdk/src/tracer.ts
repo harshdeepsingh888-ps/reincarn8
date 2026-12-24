@@ -96,6 +96,12 @@ export interface StartSpanRequest {
   /** Whether the caller can serve a recorded result in a replay (run() and the LLM wrappers can). */
   canServe?: boolean;
   /**
+   * For run(): sees what the function returned, before the span ends with
+   * it. True when it will end the span itself, later: a result the caller
+   * has yet to read, such as an async generator.
+   */
+  endsLater?: (span: RecordingSpan, result: unknown) => boolean;
+  /**
    * When the span started, on config.monotonicNow()'s clock; default now.
    * For spans built after the fact from a message stream (claude-agent.ts).
    */
@@ -643,8 +649,19 @@ export class Tracer {
       throw error;
     }
 
-    this.endWhenSettled(span, result);
+    if (!this.endsLater(request, span, result)) {
+      this.endWhenSettled(span, result);
+    }
     return result;
+  }
+
+  private endsLater(request: StartSpanRequest, span: RecordingSpan, result: unknown): boolean {
+    try {
+      return request.endsLater?.(span, result) === true;
+    } catch (error) {
+      this.report("internal", "Could not follow a returned result; its span ends now", error);
+      return false;
+    }
   }
 
   /** Ends `span` now, or when `result` settles if it is a thenable. */

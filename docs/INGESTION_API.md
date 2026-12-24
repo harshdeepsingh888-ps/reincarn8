@@ -272,7 +272,7 @@ send them with the meaning given here.
 | `reincarn8.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
 | `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes`. Also `"reincarn8.genai.response"` and `"reincarn8.genai.chunks"`, the attributes of those names |
 | `reincarn8.dropped_attributes` | Any span | How many of the span's own attributes the SDK left out, past the first 224 it exports |
-| `reincarn8.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
+| `reincarn8.stream.incomplete` | LLM spans, and the Vercel AI SDK's tool spans | `true` when the program stopped reading a streamed response, or a tool's streamed result, before its end |
 | `reincarn8.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
 | `reincarn8.replay.from_span_id` | A replay's root span, unless it is a full replay | The span it replays from (16 hex characters). Absent on a full replay, which has no replay point |
 | `reincarn8.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |

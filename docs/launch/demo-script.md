@@ -17,7 +17,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
 | 0:10–0:25 | Terminal: `npm start -w examples/basic-agent` | "This weather agent is traced with a few lines: a wrapped model client, a wrapped tool, and one trace around the run. Its weather tool timed out once, then was retried." |
 | 0:25–0:40 | Viewer: the trace list, open the new trace, click the first `get_weather` span, marked ↻ recovered | "Here's the run. This call failed, then the run continued: the tree shows its timeout, its error and its input." |
 | 0:40–0:55 | Terminal: `npm run replay -w examples/basic-agent -- <traceId>` | "Now replay from that failed call, with the API fixed. The model call before it is served from the recording: zero tokens, zero network. Everything from the failure on runs live." |
-| 0:55–1:10 | Viewer: open the diff link the script printed, then click "Jump to first divergence" | "The diff lines the two runs up: one step served, the tool flipped from error to ok, and the retry is gone." |
+| 0:55–1:10 | Viewer: open the diff link the script printed. It opens on the first divergence, `get_weather` | "The diff lines the two runs up: one step served, the tool flipped from error to ok, and the retry is gone." |
 | 1:10–1:25 | Editor: `examples/basic-agent/test/weather.cassette.test.ts`. Then the terminal: `npm run test:replay -w examples/basic-agent`, passing | "A recording is also a test. This one replays offline in CI and fails when the agent makes a different call or answers differently." |
 | 1:25–1:30 | The README's Docker quickstart | "Self-hosted, MIT, one Docker Compose file. Link below." |
 
@@ -50,9 +50,21 @@ JavaScript with gifenc. The script:
   one from its failed `get_weather` call;
 - writes `docs/screenshots/trace-list.png` (1440 wide at 2×, cut just below
   the list), `trace-detail.png` and `diff.png` (1440×900 at 2×) and
-  `demo.gif` (1200×750, about 13 seconds, looping), under the names the
+  `demo.gif` (1200×750, about 11 seconds, looping), under the names the
   README links to;
 - stops the server and removes the container, even when a step fails.
+
+Without Docker, let GitHub do it: the "Capture the README's visuals" workflow
+(`.github/workflows/capture.yml`) runs the same script on a throwaway database
+with Inter as the system font, and uploads the four files as an artifact. It
+commits nothing. With the
+[GitHub CLI](https://cli.github.com), from the repository root:
+
+```bash
+gh workflow run capture.yml
+gh run list --workflow capture.yml --limit 1     # its ID, once it is done
+gh run download <run-id> --name screenshots --dir docs/screenshots
+```
 
 Two captures give the same pixels. `scripts/capture-demo/freeze.mjs` fixes
 each run's start time, its trace and span IDs, and its span durations (the

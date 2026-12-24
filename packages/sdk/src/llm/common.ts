@@ -52,8 +52,11 @@ export type ReportedFailure = Error | void;
 /** Collects a streamed response chunk by chunk. */
 export interface StreamAccumulator {
   add(chunk: unknown): void;
-  /** Records what was collected (output, model, usage) on the span. */
-  finish(span: RecordingSpan): ReportedFailure;
+  /**
+   * Records what was collected (output, model, usage) on the span, which
+   * then ends: `ok` is false when the stream threw.
+   */
+  finish(span: RecordingSpan, ok: boolean): ReportedFailure;
 }
 
 /** What differs between providers and APIs. */
@@ -260,7 +263,7 @@ function instrumentIterator(
     finished = true;
     let failure: ReportedFailure = undefined;
     try {
-      failure = accumulator.finish(span);
+      failure = accumulator.finish(span, outcome.ok);
       if (incomplete) {
         span.setSdkAttribute(STREAM_INCOMPLETE_ATTRIBUTE, true);
       }
@@ -385,6 +388,14 @@ function instrumentStream(
     }
   }
 
+  return replaceAsyncIterator(stream, instrument);
+}
+
+/** replaceIteratorSource for what `for await` reads: `stream[Symbol.asyncIterator]`. */
+function replaceAsyncIterator(
+  stream: object,
+  instrument: (iterator: AsyncIterator<unknown>) => AsyncIterator<unknown>,
+): boolean {
   const original = safeGet(stream, Symbol.asyncIterator);
   if (typeof original !== "function") {
     return false;
@@ -396,6 +407,21 @@ function instrumentStream(
     { configurable: true, writable: true, enumerable: false },
     instrument,
   );
+}
+
+/** `iterator`, with each of its methods run in the span's context. */
+function iteratorInContext(iterator: AsyncIterator<unknown>, span: RecordingSpan, tracer: Tracer): AsyncIterator<unknown> {
+  const { next, return: finish, throw: fail } = iterator;
+  const run = (method: typeof next | NonNullable<typeof finish>, args: unknown[]) =>
+    tracer.storage.run(
+      span.context,
+      () => Reflect.apply(method, iterator, args) as Promise<IteratorResult<unknown>>,
+    );
+  return {
+    next: (...args) => run(next, args),
+    ...(typeof finish === "function" ? { return: (value) => run(finish, [value]) } : {}),
+    ...(typeof fail === "function" ? { throw: (error) => run(fail, [error]) } : {}),
+  };
 }
 
 /**
@@ -416,22 +442,41 @@ function instrumentGenerator(
   if (!isAsyncIterator(generator) || !Object.isExtensible(generator)) {
     return false;
   }
-  const { next, return: finish, throw: fail } = generator;
-  const run = (method: typeof next | NonNullable<typeof finish>, args: unknown[]) =>
-    tracer.storage.run(
-      span.context,
-      () => Reflect.apply(method, generator, args) as Promise<IteratorResult<unknown>>,
-    );
-  const source: AsyncIterator<unknown> = {
-    next: (...args) => run(next, args),
-    ...(typeof finish === "function" ? { return: (value) => run(finish, [value]) } : {}),
-    ...(typeof fail === "function" ? { throw: (error) => run(fail, [error]) } : {}),
-  };
-  const traced = instrumentIterator(source, accumulator, span, tracer, onError);
+  const traced = instrumentIterator(iteratorInContext(generator, span, tracer), accumulator, span, tracer, onError);
   for (const key of ["next", "return", "throw"] as const) {
     Object.defineProperty(generator, key, { configurable: true, writable: true, enumerable: false, value: traced[key] });
   }
   return true;
+}
+
+/**
+ * Makes reading an async iterable a call returned feed the call's span: the
+ * span ends when the iteration does, and what the iterable does between two
+ * values runs in the span's context. The caller keeps the object it got:
+ * an async generator, read by `for await` or by calling next() on it, or
+ * any other object `for await` reads (its first iterator feeds the span).
+ * False if `value` is not async iterable, or cannot be changed: the span is
+ * then still the caller's to end.
+ */
+export function instrumentAsyncIterable(
+  value: unknown,
+  accumulator: StreamAccumulator,
+  span: RecordingSpan,
+  tracer: Tracer,
+): boolean {
+  if (!isObjectLike(value) || typeof safeGet(value, Symbol.asyncIterator) !== "function") {
+    return false;
+  }
+  const generator = instrumentGenerator(value, accumulator, span, tracer, () => {});
+  let instrumented = false;
+  const iterable = replaceAsyncIterator(value, (iterator) => {
+    if (instrumented || (generator && iterator === value)) {
+      return iterator;
+    }
+    instrumented = true;
+    return instrumentIterator(iteratorInContext(iterator, span, tracer), accumulator, span, tracer);
+  });
+  return generator || iterable;
 }
 
 /** Records a settled response; a stream's span stays open until it is consumed. */

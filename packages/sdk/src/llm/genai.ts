@@ -771,7 +771,7 @@ function createAdapter(provider: string, options: GenAIWrapperOptions | undefine
           rememberResponseClass(chunk);
           accumulator.add(chunk);
         },
-        finish: (span) => accumulator.finish(span),
+        finish: (span, ok) => accumulator.finish(span, ok),
       };
     },
 

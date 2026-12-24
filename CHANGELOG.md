@@ -184,6 +184,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- In a cost estimate's breakdown, the amounts line up at the decimal point, with the = signs in a column. (#185)
 - The diff reads on a phone: the tree shows every span's name with its badges clear of the durations, the totals stack their labels above the values, and the selected pair gives Base and Head the width, with each change under Head and span ids on one line. (#171)
 - Signal chips of one kind name their first span, e.g. "Repeated LLM call ×3 · plan", so they can be told apart. The diff page's totals fit a phone without sideways scroll. The demo's cost run no longer shows false loop signals. (#169)
 - The trace list shows each name in full at every width: below 768 px (phones, also on their side) only Status, Name, Duration and Errors, with the cost under the name, which wraps instead of being cut to two letters; Tokens and Cost come in from 768 px, Started and Spans from 1024 px. A name cut short on a wide screen shows in full on hover. The demo's banner link and Run your own stay on one line. (#167)
@@ -272,6 +273,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `traceTools` records and replays a Vercel AI SDK tool that streams its result (`execute` is an async generator): the output is the last value, a throw is the span's error, and spans opened in the generator are inside the tool's. Such a call was recorded as `{}` with status ok, so a replay could serve a silent success for a tool that had failed. **Recordings made before this need recording again**: they hold the `{}`. (#186)
 - When the SDK disables itself because it has no API key and `./.env` has a `REINCARN8_API_KEY` with a value (the CLI reads that file, the SDKs only the environment), its warning adds: "REINCARN8_API_KEY is in ./.env, but the SDK reads only the environment: load the file first (node --env-file=.env, or python-dotenv's load_dotenv()), or pass apiKey/api_key." The SDK only checks that the value is non-empty: it never loads the file or shows the value, and a missing or unreadable `.env` adds nothing. The sentence comes from a builder shared by both SDKs (`dotenvKeyHint` / `dotenv_key_hint`, in fixtures/contract/replay-messages.json), and the file is read by the CLIs' rules (fixtures/cli-dotenv-cases.json). The READMEs say how to load a `.env`. (#170)
 - A cassette test whose replay fails exactly as its recording did (the same error, no divergence) wrote a `passed` report while the test failed with the run's error, so the Action's summary could show a red job as passed. The report now says `failed`, with `failure` `the run threw <Type>: <message>`. The Python SDK already reported it failed; its `failure` now has the same wording (it was the error alone). (#156)
 - The CLI reads `.env` with its own parser, the Python CLI's, on every Node version, so both CLIs read a file the same way. Node's `util.parseEnv` ignored `.env` before Node 20.12 and, on Node 20.20, read `export` lines with extra spaces and lines without `=` differently. (#151)
@@ -395,6 +397,7 @@ If you ran it before the rename:
 
 #### Added
 
+- A workflow, "Capture the README's visuals" (`.github/workflows/capture.yml`), runs `npm run demo:capture` on a throwaway database and uploads the three screenshots and the GIF as an artifact, for a machine without Docker. It is started by hand, and runs on pull requests that change the capture. docs/launch/demo-script.md says how to use it. (#183)
 - Launch drafts for the owner to post: docs/launch/posts.md has two Show HN titles and a first comment, posts for r/LocalLLaMA and r/LangChain, and an X/Bluesky thread; scripts/launch-posts.test.mjs checks each against its limit (80 characters, 250 and 200 words, 5 posts of 280 characters). The blog draft gains the README's Try it lines and the record option, and every number in it is marked `<!-- check-number -->`. `npm run check:links` now counts only the relative links it checks. (#173)
 - The README opens with "Try it": the demo in the browser, the offline first run (Python or TypeScript), then the 10-minute quickstart. `npm run check:links` (scripts/check-links.mjs, no dependencies) checks that every relative link in the READMEs, docs/ and actions/ names a file that exists, and that every `#anchor` matches a heading by GitHub's slug rule; CI runs it. It found no broken links. (#172)
 - `python/README.md` opens with "Try it offline": a cassette test in two minutes with no server, no API key and no network. A small umbrella agent (a tool, and a model that is a plain function under `@r8.span(kind="llm")`) and a pytest test using the `reincarn8_cassette` fixture: record with `REINCARN8_RECORD=missing` (in PowerShell, a line that clears the variable again), replay, then change the prompt and see the `input_mismatch` it reports, quoted from a real run. The root README's Python section links to it. `tests/test_readme.py` walks the section as written in a fresh folder, with every socket connect failing, and checks the quoted failure against the run's. (#165)
@@ -423,6 +426,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- The README's three screenshots and its demo GIF show the current interface, in the Inter font. The GIF ends on the Compare page, which opens on the first divergence; the README's quickstart and the video script say so instead of asking for a click on "Jump to first divergence". (#184)
 - The launch drafts name the frameworks that record and replay (LangGraph in Python, CrewAI, Pydantic AI, LlamaIndex, the Vercel AI SDK, the OpenAI Agents SDK) and point to docs/INTEGRATIONS.md for the rest; the r/LangChain post says LangChain.js and LangGraph.js are partial (ChatAnthropic yes, ChatOpenAI not yet), as INTEGRATIONS.md does. (#174)
 - The weather example's fixture cassette moved to `tests/cassettes/test_weather_cassette/`, where the `reincarn8_cassette` fixture now looks for it. (#140)
 - The examples and docs call the API at `http://127.0.0.1:4000`, not `localhost`, which costs Python about 2 seconds a request on Windows. Links to the web UI still say `localhost`, because a browser keeps the API key for each address separately. (#46)
