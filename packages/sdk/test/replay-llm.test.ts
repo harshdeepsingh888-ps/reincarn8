@@ -687,7 +687,7 @@ async function roundTrip(adapter: LlmAdapter, output: unknown, attributes: JsonO
   for (const event of adapter.replayEvents(call, params)) {
     accumulator.add(event);
   }
-  accumulator.finish(span);
+  accumulator.finish(span, true);
   span.end({ ok: true, value: undefined });
   const exported = only(await sent(), "round-trip");
   assert.deepEqual(exported.output, output);
