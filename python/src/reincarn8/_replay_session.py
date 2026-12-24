@@ -14,6 +14,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ._attributes import (
+    GENAI_CHUNKS_ATTRIBUTE,
+    GENAI_RESPONSE_ATTRIBUTE,
     OUTPUT_SOURCE_ATTRIBUTE,
     REPLAY_BLOCKED_REASON_ATTRIBUTE,
     REPLAY_DIVERGENCE_ATTRIBUTE,
@@ -43,6 +45,8 @@ from ._replay_messages import (
 from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
+#: What a Gemini call's caller received beside its output (llm/_genai.py): a cut one cannot be served.
+_RECEIVED_ATTRIBUTES = (GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE)
 MAX_LISTED_SPANS = 20
 ABSENT = "absent"
 
@@ -478,6 +482,10 @@ class ReplaySession:
         attributes = span.get("attributes") or {}
         if attributes.get(OUTPUT_SOURCE_ATTRIBUTE) == "set_output":
             return "its output was set with span.set_output(), so what the caller received was not recorded"
+        cuts = attributes.get(TRUNCATED_FIELDS_ATTRIBUTE)
+        if isinstance(cuts, list) and any(key in cuts for key in _RECEIVED_ATTRIBUTES):
+            # What a Gemini call's caller received beside its output, a call that then failed included.
+            return "its output was cut by max_payload_bytes"
         if span["status"] == "error":
             return None
         if "output" in span:
