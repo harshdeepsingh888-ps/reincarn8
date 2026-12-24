@@ -387,9 +387,12 @@ output's. A replay refuses to serve a call when one of them was cut ("its output
 - **Errors:** a failed call raises google-genai's `ClientError` or `ServerError`, and so does its replay, by the
   recorded HTTP status: `code`, `str(error)` and the RPC `status` as recorded, with no response object.
 - **Streams:** the request goes out when you first read the stream (the first `next()`, or the first `__anext__`
-  after the `await`), and the span starts then. A stream you stop early (`break`, `close()`, `aclose()`) ends its
-  span with what it had read, marked `reincarn8.stream.incomplete`. A stream that broke off is replayed with the
-  chunks it had sent, then its error.
+  after the `await`), and the span starts then. A stream you stop early ends its span with what it had read, marked
+  `reincarn8.stream.incomplete`, when it is closed: by `close()` or `aclose()`, or, after a `break`, when Python lets
+  the generator go (at once for a sync one; for an async one, when the event loop finalizes it, at the latest when
+  `asyncio.run` returns). A stream that broke off is replayed with the chunks it had sent, then its error. An
+  automatic continuation (the client asking the API to go on with a long answer) is one span with the merged answer,
+  streamed or not.
 - **Served responses** are google-genai's own `GenerateContentResponse` objects, built as the client builds them: so
   `parsed` comes back from your `response_schema`, as live.
 
@@ -402,9 +405,10 @@ with `reincarn8.genai.afc: true`:
 - **The tools are not traced by themselves.** Decorate them with `@r8.span(kind="tool")`: their spans are then
   children of the call. A served call runs no tool.
 - **In a stream,** the span describes the last round trip too: a round trip ends where the chunks'
-  `automatic_function_calling_history` grows, or failing that where the response id changes. Every chunk after the
-  first round trip carries that whole history, so a long one can exceed `max_payload_bytes`, and the call then cannot
-  be replayed.
+  `automatic_function_calling_history` grows. With `ignore_call_history`, which leaves it out, a round trip ends where
+  the response id changes, and with no response ids either, the round trips' answers are merged into one output. Every
+  chunk after the first round trip carries that whole history, so a long one can exceed `max_payload_bytes`, and the
+  call then cannot be replayed.
 - **`automatic_function_calling_history`:** the client sets it to `[]` on every call where automatic function calling
   is not off, even when no tool ran. The recording leaves that empty list out, as the API's JSON (and a TypeScript
   recording) has none; a replay puts it back by the client's own rule, so you get what a live call gives.
@@ -414,7 +418,10 @@ with `reincarn8.genai.afc: true`:
   replay serves.
 - **Across SDKs:** the Python client yields no chunk for the tools' results in a stream, where `@google/genai` does.
   A Python recording of a streamed call with automatic function calling replays in TypeScript without them; a
-  TypeScript one replays in Python with them left out, as the Python client would.
+  TypeScript one replays in Python with them left out, as the Python client would. A failed call recorded in Python
+  is a `ClientError` or `ServerError`, which a TypeScript replay throws as its default error of that name, with the
+  recorded status and message; an `ApiError` recorded in TypeScript is raised in Python as a `ClientError` or
+  `ServerError`.
 
 ## Replay
 

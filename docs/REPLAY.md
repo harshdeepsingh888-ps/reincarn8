@@ -732,7 +732,10 @@ for a streamed call with automatic function calling: the Python client
 yields no chunk for the tools' results, where `@google/genai` does. A
 Python recording of such a call replays in TypeScript without them (and
 so without the tools' turns added to `contents`); a TypeScript one replays
-in Python with them left out, as the Python client would.
+in Python with them left out, as the Python client would. A failed call
+recorded in Python (`ClientError`, `ServerError`) is thrown by a TypeScript
+replay as the default error of that name, with the recorded status and
+message.
 
 Fields the recording did not keep (headers, `system_fingerprint`, request
 IDs, rate-limit information) are absent.
