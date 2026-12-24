@@ -16,6 +16,7 @@ import {
 import { fullReplayRefusal, pythonReplaySnippet, replayPlan, replaySnippet } from "../lib/replay";
 import { CopyButton } from "./CopyButton";
 import { Dialog } from "./Dialog";
+import { DocLink } from "./DocLink";
 
 type Language = "typescript" | "python";
 
@@ -67,6 +68,12 @@ export function MakeTestUnavailable({ outline, id, className = "" }: { outline: 
   return availability.available ? null : (
     <p id={id} className={`text-xs text-gray-600 dark:text-gray-400 ${className}`}>
       {availability.reason}
+      {availability.seeDocs && (
+        <>
+          {" "}
+          See <DocLink file="TESTING.md" />.
+        </>
+      )}
     </p>
   );
 }
@@ -192,7 +199,8 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
           <strong>This test would fail: the SDK will refuse its replay.</strong> It needs the recorded result of{" "}
           <code>{refusal.span.name}</code>, but {refusal.reason}.
           {refusal.count > 1 && <> It is the first of {refusal.count.toLocaleString("en-US")} such calls.</>} Record the
-          run again so that every call can be served: see &quot;What can be replayed&quot; in docs/REPLAY.md.
+          run again so that every call can be served: see &quot;What can be replayed&quot; in{" "}
+          <DocLink file="REPLAY.md" section="what-can-be-replayed" />.
         </p>
       )}
       <p className="text-sm">
@@ -235,7 +243,7 @@ function RunIt({ file, language }: { file: TestFile; language: Language }) {
     <p className="text-xs text-gray-600 dark:text-gray-400">
       3. Commit the cassette ({file.cassettePath}) with the test. It runs offline wherever your tests run
       {language === "typescript" ? " (node:test, vitest or jest)" : " (pytest)"}; in GitHub Actions, the replay-tests
-      action adds a summary of each replay. See docs/TESTING.md.
+      action adds a summary of each replay. See <DocLink file="TESTING.md" />.
     </p>
   );
 }

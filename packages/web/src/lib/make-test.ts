@@ -44,13 +44,13 @@ export function sdkBaseUrl(viewerBaseUrl: string): string {
   return cliBaseUrl(viewerBaseUrl) ?? CLI_DEFAULT_BASE_URL;
 }
 
-export type TestAvailability = { available: true } | { available: false; reason: string };
+/** `seeDocs`: docs/TESTING.md says more about the reason. */
+export type TestAvailability = { available: true } | { available: false; reason: string; seeDocs: boolean };
 
 /**
  * Whether a test can replay this trace. GET /v1/traces/:id/cassette answers
  * 409 trace_incomplete without a root span; for the rest, see
- * notReplayable, the same rule and words as "Replay from here", with where
- * to read about tests.
+ * notReplayable, the same rule and words as "Replay from here".
  */
 export function testAvailability(outline: TraceOutline): TestAvailability {
   const { trace } = outline;
@@ -58,10 +58,11 @@ export function testAvailability(outline: TraceOutline): TestAvailability {
     return {
       available: false,
       reason: "This trace has no root span yet, so it cannot be pulled as a cassette. Refresh once it arrives.",
+      seeDocs: false,
     };
   }
   const reason = notReplayable(outline);
-  return reason === null ? { available: true } : { available: false, reason: `${reason} See docs/TESTING.md.` };
+  return reason === null ? { available: true } : { available: false, reason, seeDocs: true };
 }
 
 /**

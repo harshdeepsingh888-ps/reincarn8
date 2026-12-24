@@ -1,5 +1,10 @@
 import type { TraceSummary } from "../api/types";
 
+/** `/diff?base=…&head=…`. */
+export function diffPath(base: string, head: string): string {
+  return `/diff?${new URLSearchParams({ base, head }).toString()}`;
+}
+
 /** Newest first, the server's order: startTime descending, then traceId descending. */
 export function compareNewestFirst(a: TraceSummary, b: TraceSummary): number {
   if (a.startTime !== b.startTime) {

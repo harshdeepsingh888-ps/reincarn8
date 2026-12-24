@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import type { TraceOutline, TracePage } from "../api/types";
+import { docUrl } from "../lib/repo";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 import { at, exampleOutline, outlineSpan, TRACE_ID } from "../test/spans";
 
@@ -194,6 +195,11 @@ describe("Replay from here", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
     expect(await navigator.clipboard.readText()).toBe(code.textContent);
+
+    const docs = within(dialog).getByRole("link", { name: "docs/REPLAY.md" });
+    expect(docs).toHaveAttribute("href", docUrl("REPLAY.md"));
+    // In a new tab: this dialog stays open.
+    expect(docs).toHaveAttribute("target", "_blank");
 
     // Tab stays in the dialog; Escape closes it and gives focus back.
     await user.tab();

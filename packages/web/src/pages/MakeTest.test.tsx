@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 
 import type { SpanDetail, SpanOutlineNode, TraceDiff, TraceOutline } from "../api/types";
 import { resetMakeTestLanguage } from "../components/MakeTestPanel";
+import { docUrl } from "../lib/repo";
 import { connectedStorage, jsonResponse, renderApp, TEST_KEY, traceSummary } from "../test/helpers";
 import { exampleOutline, TRACE_ID } from "../test/spans";
 
@@ -115,6 +116,8 @@ describe("Make this a test, on the trace detail page", () => {
     await user.click(within(dialog).getByRole("button", { name: "Copy the Python test file" }));
     expect(await navigator.clipboard.readText()).toBe(pyCode);
 
+    expect(within(dialog).getByRole("link", { name: "docs/TESTING.md" })).toHaveAttribute("href", docUrl("TESTING.md"));
+
     // The API key is in no copyable text.
     expect(dialog.textContent).not.toContain(TEST_KEY);
     // Every call of the example can be served: no warning.
@@ -135,7 +138,12 @@ describe("Make this a test, on the trace detail page", () => {
     const dialog = await screen.findByRole("dialog", { name: "Make this a test" });
     for (const language of ["TypeScript", "Python"]) {
       await user.click(await within(dialog).findByRole("tab", { name: language }));
-      expect(within(dialog).getByRole("note", { name: "Replay refused" })).toHaveTextContent(
+      const refusal = within(dialog).getByRole("note", { name: "Replay refused" });
+      expect(within(refusal).getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
+        "href",
+        docUrl("REPLAY.md", "what-can-be-replayed"),
+      );
+      expect(refusal).toHaveTextContent(
         `This test would fail: the SDK will refuse its replay. It needs the recorded result of get_weather, but ${cut}. It is the first of 2 such calls. Record the run again so that every call can be served: see "What can be replayed" in docs/REPLAY.md.`,
       );
       expect(codeBlock(dialog, `${language} test file`)).toContain("get_weather");
@@ -170,7 +178,10 @@ describe("Make this a test, on the trace detail page", () => {
     const reason =
       "This trace can't be replayed: its spans don't record their place in the run, as with OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it. See docs/TESTING.md.";
     // Text on the page, for those with no mouse to hover with.
-    expect(screen.getByText(reason)).toBeVisible();
+    const shown = screen.getByText(/^This trace can't be replayed/);
+    expect(shown).toBeVisible();
+    expect(shown).toHaveTextContent(reason);
+    expect(within(shown).getByRole("link", { name: "docs/TESTING.md" })).toHaveAttribute("href", docUrl("TESTING.md"));
     expect(button).toHaveAccessibleDescription(reason);
     expect(button).not.toHaveAttribute("title");
     // It can still take focus, so the reason can be read.

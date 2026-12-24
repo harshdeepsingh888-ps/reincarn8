@@ -17,15 +17,16 @@ const DEMO_SWAPS: Record<string, string> = {
   "main.tsx": "demo/main.tsx",
   "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
   "components/Dialog.tsx": "demo/DemoDialog.tsx",
+  "components/Extras.tsx": "demo/DemoExtras.tsx",
   "pages/ConnectPage.tsx": "demo/DemoConnectPage.tsx",
 };
 
 /**
  * `vite build --mode demo` (npm run build:demo): the viewer with no server,
  * reading recorded runs. It swaps a few modules for the ones in src/demo/
- * (which may still import the originals), so the normal build and the
- * modules it bundles are not changed at all: a normal dist/ comes out the
- * same, byte for byte.
+ * (which may still import the originals), so the normal build bundles
+ * nothing of the demo's: where the demo adds to a page, the page has a
+ * component of components/Extras.tsx, which is empty outside the demo.
  */
 function demoSwaps(): Plugin {
   const swaps = new Map(

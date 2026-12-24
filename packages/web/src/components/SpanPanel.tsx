@@ -4,6 +4,7 @@ import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
 import { formatBytes, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 import type { ReplayPlan } from "../lib/replay";
+import { docUrl } from "../lib/repo";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
 import { SpanCost } from "./Cost";
@@ -195,8 +196,7 @@ function Attributes({ attributes }: { attributes: SpanDetail["attributes"] }) {
 }
 
 /** docs/OTLP.md, "Capturing prompts and responses". */
-export const CAPTURING_CONTENT_DOCS =
-  "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md#capturing-prompts-and-responses";
+export const CAPTURING_CONTENT_DOCS = docUrl("OTLP.md", "capturing-prompts-and-responses");
 
 /**
  * An llm span from an OTLP trace (no sequence) with neither input nor output:
