@@ -347,6 +347,8 @@ If you ran it before the rename:
 
 #### Changed
 
+- A `cassette_test` or `acassette_test` with no `name` is named as TypeScript's `cassetteTest` names it: the cassette file's name without `.cassette.json` or `.json`, so `weather.cassette.json` gives `weather` (it gave `weather.cassette`). The name is the report's file name in `REINCARN8_REPORT_DIR`. The `reincarn8_cassette` fixture still names its test by its node id. (#PR)
+
 - `python -m reincarn8 inspect` ends each line with the span's id, whole, in brackets, to paste as `from_span_id`, as the TypeScript CLI does. (#202)
 
 - The Python SDK's replay is checked against the shared `fixtures/contract/replay-regions.json`, as the TypeScript SDK and the viewer are: in all 31 cases each span is served, runs live or is never reached as the fixture says, the replay-option cases included, and the refused cases are refused with their code. Nothing changed in the replay. (#199)
@@ -460,6 +462,8 @@ If you ran it before the rename:
 - `docs/OTLP.md`: the Python and JavaScript exporter snippets set up a provider but made no span and never shut it down, so pasted as they were they sent nothing. Each is now a complete example that sends a GenAI `chat` span, shuts the provider down and prints the trace's link; a curl example sends the same span as OTLP/JSON. (#109)
 
 #### Fixed
+
+- `docs/TESTING.md`: recording with `captureContent: false` is no longer offered as a way to hide secrets, since nothing can be served from such a cassette (`not_replayable`); the default test name reads the same for both SDKs; the first snippets are self-contained; Reports for CI shows the replay-tests action's step. The action's README says not to pass `--reincarn8-record` in `command`. (#PR)
 
 - `examples/basic-agent`: `npm run claude-agent` sends to the server on the root `.env`'s `PORT`, where the links it prints point; it sent to port 4000. All three scripts make their client with one helper, `createExampleReincarn8`. (#205)
 
