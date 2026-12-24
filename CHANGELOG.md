@@ -349,7 +349,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- The exporter test `test_after_a_failed_send_the_next_one_tries_again` no longer fails now and then. The exporter's thread could start sending the first 10 of its 25 spans while the rest were still being enqueued, so they went as two sends and two `export_failed` reports; the test now queues them all before the thread starts, as the tests around it do. The exporter's behaviour is unchanged: one report per send. (#PR)
+- The exporter test `test_after_a_failed_send_the_next_one_tries_again` no longer fails now and then. The exporter's thread could start sending the first 10 of its 25 spans while the rest were still being enqueued, so they went as two sends and two `export_failed` reports; the test now queues them all before the thread starts, as the tests around it do. The exporter's behaviour is unchanged: one report per send. (#179)
 
 - The Python SDK's two timing tests (find_break's candidates on a 3,000-deep recording, `finish()` on a 10,000-step run) no longer fail on a noisy CI runner. Like the server's and the TypeScript SDK's (#175), they check that the work scales linearly: the best of 5 runs at each size, and a ratio over 8 at 4× measured again up to 3 times before failing, so a quadratic still fails every try. Each run is timed in CPU time with the garbage collector off (wall time on Windows, whose CPU clock ticks every 15.6 ms), so other processes on a busy runner don't change the ratio. Their absolute bounds (200 ms, 1 s) hold under `REINCARN8_PERF=1`. (#177)
 
