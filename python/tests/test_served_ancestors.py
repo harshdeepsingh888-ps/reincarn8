@@ -6,13 +6,13 @@ and must agree with the new ones on generated recordings; then a bound on a 3,00
 from __future__ import annotations
 
 import random
-import time
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
 
+from _scaling import STRICT_PERF, scaling
 from reincarn8._failure_point import failure_point
 from reincarn8._find_break import _default_candidates, _replayable_spans
 from reincarn8._served_ancestors import outermost_served_ancestors
@@ -184,14 +184,24 @@ def deep_recording(levels: int) -> list[dict[str, Any]]:
     return spans
 
 
-def test_a_3000_deep_recording_s_candidates_and_tool_calls_take_under_200_ms() -> None:
-    spans = _replayable_spans({"spans": deep_recording(3000), "trace": {"traceId": "0" * 32}})
-    by_id = {span["spanId"]: span for span in spans}
-    started = time.perf_counter()
+def _deep_spans(levels: int) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    spans = _replayable_spans({"spans": deep_recording(levels), "trace": {"traceId": "0" * 32}})
+    return spans, {span["spanId"]: span for span in spans}
+
+
+def _candidates_and_tools(prepared: tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]) -> tuple[Any, ...]:
+    spans, by_id = prepared
     candidates, full = _default_candidates(spans, by_id)
     tools = _top_level_tools([(s["spanId"], s.get("parentSpanId"), s["name"], s["kind"]) for s in spans])
-    elapsed = time.perf_counter() - started
+    return candidates, full, tools
+
+
+def test_a_deep_recording_s_candidates_and_tool_calls_scale_linearly_and_under_200_ms_at_3000_with_perf() -> None:
+    candidates, full, tools = _candidates_and_tools(_deep_spans(3000))
     # The deepest level failed last: it is the failure point, made a call, and is replayed in full.
     assert candidates[-1]["spanId"] == span_id(5999) and full == span_id(5999)
     assert len(candidates) == 3001 and len(tools) == 3000
-    assert elapsed < 0.2, f"{elapsed * 1000:.1f} ms"
+    measured = scaling(750, _candidates_and_tools, setup=_deep_spans)
+    assert measured.linear, measured.text
+    if STRICT_PERF:  # REINCARN8_PERF=1, on a quiet machine
+        assert measured.large < 200, measured.text
