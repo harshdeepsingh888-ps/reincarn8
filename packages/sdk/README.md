@@ -9,7 +9,8 @@ server in the background.
 - **It never gets in your way.** The SDK never throws into your code, and
   never changes what your functions return or throw. If the server is down,
   your agent still runs.
-- Node.js 20 or later. ESM and CommonJS builds, with type declarations.
+- Node.js 20 or later (the server needs Node.js 20.19+ or 22.12+). ESM and CommonJS builds, with type
+  declarations.
 
 ## Install
 
@@ -64,7 +65,7 @@ npm install ../reincarn8/packages/sdk
 ### The agent
 
 Save this as `agent.mjs`. Its model is a plain function wrapped as an `llm` span, standing in for a real model
-call: a cassette serves an OpenAI or Anthropic call the same way.
+call: a cassette serves an OpenAI, Anthropic or Gemini call the same way.
 
 ```js
 import { createReincarn8 } from "@reincarn8/sdk";
@@ -149,11 +150,14 @@ send traces to the viewer as well, carry on with the quickstart.
 
 ## Quickstart
 
-Start the server and create an API key (see the
-[root README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), then set
-it in the shell that runs your code. The SDK reads its settings from the environment only, never from a `.env` file:
-the key you saved in the root `.env` in that quickstart is read only by the example scripts and the CLI. To use a
-`.env` anyway, load it when you start your code: `node --env-file=.env app.js` (Node 20.6 or later) or
+Start the server and create an API key, then set it in the shell that runs your code.
+Today the server runs from a clone of the repository: with Docker in about a minute
+([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker)) or from source
+([the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
+The server prints its first API key when it starts.
+
+The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root
+`.env` in that quickstart is read only by the example scripts and the CLI. To use a `.env` anyway, load it when you start your code: `node --env-file=.env app.js` (Node 20.6 or later) or
 `npx tsx --env-file=.env app.ts`. When the SDK finds no key but `./.env` has one, its warning says so.
 
 bash:
@@ -223,6 +227,10 @@ This records one trace: a `support-agent` span with two children,
 For a complete agent that runs without an OpenAI key, see
 [examples/basic-agent](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/examples/basic-agent/src/agent.ts) (`npm run
 example` from the root).
+
+**Next:** open the trace in the viewer, pick a span and press **Replay from here**. The viewer gives you the
+[`r8.replay`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/packages/sdk/README.md#r8replayoptions-fn) call to paste, with the IDs filled in, and
+[**Make this a test**](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md#turn-a-failed-run-into-a-test) turns a run into a cassette test.
 
 ## API
 

@@ -465,6 +465,8 @@ If you ran it before the rename:
 
 #### Fixed
 
+- `packages/sdk/README.md` and `python/README.md` (the npm and PyPI pages): the quick starts say the server runs from a clone of the repository today, with Docker or from source, and end with where to go next (Replay from here, `r8.replay`, Make this a test); the SDK page names Gemini in Try it offline and the Node.js versions the server needs; the Python page links the TypeScript SDK. (#PR)
+
 - Root `README.md`: Try it and the Quickstart point to the 60-second Docker path; the opening names Gemini; the cassette-test and replay snippets are self-contained; the generated Python test's `compare_output=True` is mentioned beside TypeScript's; and `REINCARN8_API_KEY` is said to be read by the SDKs, the CLI and the examples' scripts. (#209)
 
 - `docs/REPLAY.md`: the first snippets are self-contained; `r8.replay` and `r8.find_break` are said to raise `TypeError` in Python for a function that returns a generator; the `captureContent: false` limitation is the replaying SDK's; `not_replayable` includes a `fromSpanId` not under the root; where a span ID comes from; what a served call returns in Python, checked by `tests/test_json_return_values.py`; and the diff's row states are a table. (#208)
