@@ -240,7 +240,7 @@ Fix the cause and record the run again: see
 [What can be replayed](REPLAY.md#what-can-be-replayed).
 
 The button is off for a trace that can't be replayed at all, such as one
-sent over OpenTelemetry (OTLP), and its tooltip says why.
+sent over OpenTelemetry (OTLP), and the page says why.
 
 <!-- pre-release-note: npm pypi -->
 The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull

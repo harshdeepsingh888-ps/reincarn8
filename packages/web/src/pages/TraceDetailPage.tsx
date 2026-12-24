@@ -4,15 +4,17 @@ import { Link, useParams, useSearchParams } from "react-router";
 import { isApiError } from "../api/client";
 import { useReplays, useTraceOutline } from "../api/queries";
 import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
+import { BackToTree } from "../components/BackToTree";
 import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
-import { MakeTestButton } from "../components/MakeTestPanel";
+import { MakeTestButton, MakeTestUnavailable } from "../components/MakeTestPanel";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
+import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
 import { unpricedCallIds } from "../lib/costNotes";
@@ -209,7 +211,9 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(() =>
     selectedId === null ? null : { spanId: selectedId, request: 0 },
   );
-  const panelRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLElement>(null);
+  const { panelRef, showDetails } = useDetailsInView(selectedId);
+  const testReasonId = useId();
 
   const index = useMemo(() => indexSpans(spans, orphans), [spans, orphans]);
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
@@ -265,9 +269,9 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   }
 
   /**
-   * Selects a span anywhere in the tree: opens its ancestors, scrolls to it
-   * and, unless `focus` is false, moves keyboard focus to the tree with the
-   * span as its active row.
+   * Selects a span anywhere in the tree: opens its ancestors, scrolls the
+   * tree to it and, unless `focus` is false, moves keyboard focus to the
+   * tree with the span as its active row.
    */
   function reveal(spanId: string, focus = true) {
     const ancestors = ancestorIds(index, spanId);
@@ -283,6 +287,17 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     select(spanId);
     setActiveId(spanId);
     setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus }));
+  }
+
+  /** Goes to a span from elsewhere on the page: a button or a signal. */
+  function jumpTo(spanId: string) {
+    reveal(spanId);
+    showDetails(spanId);
+  }
+
+  function backToTree(spanId: string) {
+    reveal(spanId);
+    bringIntoView(treeRef.current, "nearest");
   }
 
   /** Moves the replay dialog to another span, selecting it behind the dialog. */
@@ -319,11 +334,11 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           </h1>
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
-            <MakeTestButton outline={outline} />
+            <MakeTestButton outline={outline} reasonId={testReasonId} />
             {jump !== null && (
               <button
                 type="button"
-                onClick={() => reveal(jump.spanId)}
+                onClick={() => jumpTo(jump.spanId)}
                 className={
                   jump.alarming
                     ? "rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
@@ -343,6 +358,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             </button>
           </div>
         </div>
+        <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />
         <dl aria-label="Trace summary" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <Stat label="Started">
             <time dateTime={trace.startTime}>{formatTimestamp(trace.startTime)}</time>
@@ -357,7 +373,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Stat label="Tokens in / out">{formatTokenPair(trace.inputTokens, trace.outputTokens)}</Stat>
           <Stat label="Cost">
             <Cost usd={trace.costUsd} source={trace.costSource} />
-            <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => reveal(unpriced.spanId)} />
+            <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => jumpTo(unpriced.spanId)} />
           </Stat>
           <Stat label="Trace ID">
             <span className="flex items-center gap-2">
@@ -376,11 +392,12 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         )}
       </header>
 
-      <SignalsStrip signals={outline.signals} onSelect={reveal} spanName={(spanId) => index.get(spanId)?.span.name} />
+      <SignalsStrip signals={outline.signals} onSelect={jumpTo} spanName={(spanId) => index.get(spanId)?.span.name} />
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section
+          ref={treeRef}
           aria-label="Span tree and timeline"
-          className="h-[60vh] min-h-0 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {rows.length === 0 ? (
             <p className="p-4 text-sm text-gray-500">This trace has no spans yet.</p>
@@ -392,7 +409,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               activeId={activeId}
               scrollTarget={scrollTarget}
               onActiveChange={setActiveId}
-              onSelect={select}
+              onSelect={(spanId) => {
+                select(spanId);
+                showDetails(spanId);
+              }}
               onToggle={toggle}
               recoveredIds={recoveredIds}
               unpricedIds={unpricedIds}
@@ -403,8 +423,11 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         <section
           ref={panelRef}
           aria-label="Selected span"
-          className="min-h-0 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
+          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          }`}
         >
+          {selected !== null && <BackToTree onClick={() => backToTree(selected.spanId)} />}
           {selected !== null ? (
             <SpanPanel
               key={selected.spanId}

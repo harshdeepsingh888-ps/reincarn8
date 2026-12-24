@@ -5,6 +5,7 @@ import { isApiError } from "../api/client";
 import { useDiff } from "../api/queries";
 import type { DiffNumbers, DiffState, TraceDiff, TraceSummary } from "../api/types";
 import { Cost, CostDelta, UnpricedCalls } from "../components/Cost";
+import { BackToTree } from "../components/BackToTree";
 import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
@@ -14,6 +15,7 @@ import { ErrorState } from "../components/ErrorState";
 import { MakeTestButtonFor } from "../components/MakeTestPanel";
 import { StatusBadge } from "../components/StatusBadge";
 import { unpricedCaution } from "../lib/costNotes";
+import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRows } from "../lib/diff-tree";
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 
@@ -280,7 +282,8 @@ function DiffView({ diff }: { diff: TraceDiff }) {
   const visible = useMemo(() => visibleDiffRows(index, collapsed, openNotRun), [index, collapsed, openNotRun]);
   const selectedIndex = selectedKey === null ? undefined : index.indexByKey.get(selectedKey);
   const selected = selectedIndex === undefined ? null : (diff.rows[selectedIndex] ?? null);
-  const panelRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLElement>(null);
+  const { panelRef, showDetails } = useDetailsInView(selectedKey);
 
   useEffect(() => {
     if (panelRef.current !== null) {
@@ -333,6 +336,12 @@ function DiffView({ diff }: { diff: TraceDiff }) {
     setScrollTarget((current) => ({ key, request: (current?.request ?? 0) + 1, focus }));
   }
 
+  /** Selects a row and brings it on screen, though it may be selected already: the first divergence is, on arrival. */
+  function goTo(key: string) {
+    reveal(key);
+    bringIntoView(treeRef.current, "nearest");
+  }
+
   function toggle(key: string, expanded: boolean) {
     if (isNotRunKey(key)) {
       setOpenNotRun((current) => {
@@ -372,7 +381,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
             {firstDivergence !== null ? (
               <button
                 type="button"
-                onClick={() => reveal(firstDivergence)}
+                onClick={() => goTo(firstDivergence)}
                 className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
               >
                 {stoppedOnly ? "Jump to where the run stopped" : "Jump to first divergence"}
@@ -403,8 +412,9 @@ function DiffView({ diff }: { diff: TraceDiff }) {
 
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section
+          ref={treeRef}
           aria-label="Aligned span tree"
-          className="h-[60vh] min-h-0 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {visible.length === 0 ? (
             <p className="p-4 text-sm text-gray-500">Neither trace has spans yet.</p>
@@ -417,7 +427,10 @@ function DiffView({ diff }: { diff: TraceDiff }) {
               hideWording={hideWording}
               scrollTarget={scrollTarget}
               onActiveChange={setActiveKey}
-              onSelect={select}
+              onSelect={(key) => {
+                select(key);
+                showDetails(key);
+              }}
               onToggle={toggle}
             />
           )}
@@ -426,8 +439,11 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={panelRef}
           aria-label="Selected span pair"
-          className="min-h-0 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
+          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          }`}
         >
+          {selected !== null && <BackToTree onClick={() => goTo(selected.key)} />}
           {selected !== null ? (
             <DiffRowPanel
               key={selected.key}

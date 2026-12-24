@@ -37,14 +37,13 @@ const buttonClass =
 
 /**
  * "Make this a test": opens a panel with the command that pulls the trace
- * as a cassette and a test file that replays it offline. A trace the
- * server cannot give as a cassette keeps the button, marked disabled with
- * the reason as its tooltip and description: a disabled button would take
- * no hover or focus, so nobody could read why.
+ * as a cassette and a test file that replays it offline. For a trace no
+ * test can replay, the button is marked disabled but still takes focus and
+ * taps, and is described by the reason, which MakeTestUnavailable shows
+ * with the id `reasonId`.
  */
-export function MakeTestButton({ outline }: { outline: TraceOutline }) {
+export function MakeTestButton({ outline, reasonId }: { outline: TraceOutline; reasonId: string }) {
   const [open, setOpen] = useState(false);
-  const reasonId = useId();
   const availability = useMemo(() => testAvailability(outline), [outline]);
   return (
     <>
@@ -52,29 +51,39 @@ export function MakeTestButton({ outline }: { outline: TraceOutline }) {
         type="button"
         aria-disabled={availability.available ? undefined : true}
         aria-describedby={availability.available ? undefined : reasonId}
-        title={availability.available ? undefined : availability.reason}
         onClick={() => availability.available && setOpen(true)}
         className={buttonClass}
       >
         Make this a test
       </button>
-      {!availability.available && (
-        <span id={reasonId} hidden>
-          {availability.reason}
-        </span>
-      )}
       {open && availability.available && <MakeTestDialog outline={outline} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** Why "Make this a test" is off for this trace, as text next to the button; nothing when it is on. */
+export function MakeTestUnavailable({ outline, id, className = "" }: { outline: TraceOutline; id: string; className?: string }) {
+  const availability = useMemo(() => testAvailability(outline), [outline]);
+  return availability.available ? null : (
+    <p id={id} className={`text-xs text-gray-600 dark:text-gray-400 ${className}`}>
+      {availability.reason}
+    </p>
   );
 }
 
 /** The button for a trace whose outline this page has not loaded: the diff page's head. */
 export function MakeTestButtonFor({ traceId }: { traceId: string }) {
   const outline = useTraceOutline(traceId);
+  const reasonId = useId();
   if (!outline.isSuccess) {
     return null;
   }
-  return <MakeTestButton outline={outline.data} />;
+  return (
+    <>
+      <MakeTestButton outline={outline.data} reasonId={reasonId} />
+      <MakeTestUnavailable outline={outline.data} id={reasonId} className="mt-1" />
+    </>
+  );
 }
 
 function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose(): void }) {
