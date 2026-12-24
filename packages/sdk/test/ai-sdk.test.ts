@@ -1114,7 +1114,7 @@ describe("a tool that streams its result: execute returns an async iterable", ()
       assert.deepEqual(result.divergences, []);
       assert.equal(ran, 1);
       assert.deepEqual(replayed.preliminary, live.preliminary);
-      assert.deepEqual(only(spans, "weather").output, weather.output);
+      assert.deepEqual(only(spans, "weather").output, { status: "ok", text: "Oslo: 12C" });
     });
 
     test(`${mode}: a span opened in the generator is the tool's child, and the tool's span ends after it`, async () => {
@@ -1234,17 +1234,25 @@ describe("a tool that streams its result: execute returns an async iterable", ()
     }
   });
 
-  test("a plain generator is not streamed: the AI SDK takes the generator object as the result, so its output is {}", async () => {
-    const execute: Execute = function* () {
-      yield "loading";
-      yield "Oslo: 12C";
-    };
-    const { live, weather, cassette } = await recordRun("generateText", execute);
-    // What the model was told is what the span says.
-    assert.match(JSON.stringify(live.prompts[1]), /"output":\{"type":"json","value":\{\}\}/);
-    assert.deepEqual(weather.output, {});
-    const { result, ran } = await replayRun(cassette, "generateText", execute);
-    assert.deepEqual(result.divergences, []);
-    assert.equal(ran, 0);
-  });
+  const notStreamed: Array<[what: string, execute: Execute]> = [
+    [
+      "a plain generator",
+      function* () {
+        yield "loading";
+        yield "Oslo: 12C";
+      },
+    ],
+    ["a promise of an async generator", async (input) => loadThenAnswer(input)],
+  ];
+  for (const [what, execute] of notStreamed) {
+    test(`${what} is not streamed: the AI SDK takes the generator object as the result, so the output is {}`, async () => {
+      const { live, weather, cassette } = await recordRun("generateText", execute);
+      // What the model was told is what the span says.
+      assert.match(JSON.stringify(live.prompts[1]), /"output":\{"type":"json","value":\{\}\}/);
+      assert.deepEqual(weather.output, {});
+      const { result, ran } = await replayRun(cassette, "generateText", execute);
+      assert.deepEqual(result.divergences, []);
+      assert.equal(ran, 0);
+    });
+  }
 });
