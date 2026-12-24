@@ -2,8 +2,9 @@
 
 A port of packages/sdk/src/replay/session.ts. Pure: no I/O. The tracer asks
 it about each span as the span starts. With no replay point (a full replay)
-every recorded span but the root is "before" the point: each llm, tool and
-retrieval call is served, and nothing runs live but agent and function code.
+every recorded span, the root included, is "before" the point: each llm, tool
+and retrieval call is served, a root one too, and nothing runs live but agent
+and function code.
 """
 
 from __future__ import annotations
@@ -472,8 +473,11 @@ class ReplaySession:
     # -- regions and recordings --
 
     def _region(self, node: SourceNode) -> str:
+        """Where a recorded span is relative to the replay point. In a full replay (no point) every span is before
+        it, the root included, as in the TypeScript SDK: a root llm, tool or retrieval call is served like any other,
+        and an agent or function root runs because its kind does."""
         if self.point is None:
-            return "ancestor" if node is self.root else "before"
+            return "before"
         if node is self.point:
             return "point"
         if id(node) in self.point_ancestors:
