@@ -129,8 +129,8 @@ token, cache reads and writes included:
   context rates"; the Gemini API page gives the same two prices. The
   threshold is on the "query input context", and neither page says whether
   what built-in tools returned (`toolUsePromptTokenCount`) counts. It is
-  billed as input, so `wrapGenAI` puts it in `inputTokens`, and it
-  counts here.
+  billed as input, so `wrapGenAI` (and Python's `wrap_genai`) puts it in
+  `inputTokens`, and it counts here.
 - Claude Sonnet 4 and Sonnet 4.5: the pricing page gives no prices above
   their 200,000-token context window, so longer prompts get no estimate.
 
@@ -215,7 +215,7 @@ prices were read from the pages on 2026-12-23. Notes:
   no cache-write tokens).
 - On the Gemini API only, Gemini 3 Flash Preview and Gemini 2.5
   Flash-Lite have a flat price, with no long-context tier.
-- No Flex, Priority or Batch tiers yet. `wrapGenAI` records the tier that
+- No Flex, Priority or Batch tiers yet. `wrapGenAI` (`wrap_genai`) records the tier that
   served a call, and one other than the standard tier gets no estimate,
   with the note `tier_unpriced`. A span that names no tier is priced at
   the standard one.
@@ -456,8 +456,8 @@ It does not know about:
   for google-genai reports output tokens as `candidates_token_count`
   only, without the thinking tokens (`thoughts_token_count`) that Gemini
   bills as output, so a thinking model's estimate over OTLP is too low.
-  The server cannot add what the span does not carry; `wrapGenAI` counts
-  both. It is the only exporter we know of that does this: OpenAI's and
+  The server cannot add what the span does not carry; `wrapGenAI` and
+  `wrap_genai` count both. It is the only exporter we know of that does this: OpenAI's and
   Anthropic's output counts include reasoning and thinking tokens;
 - the earlier requests of a Gemini call whose tools the client ran itself:
   it returns the last request's usage only, so the estimate is too low.

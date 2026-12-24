@@ -244,6 +244,35 @@ def check_llm_wrappers(code: str, env: Env) -> None:
     assert [span["model"] for span in llm] == ["gpt-4o-mini-2024-07-18", "claude-sonnet-4-5"]
 
 
+def check_gemini(code: str, env: Env) -> None:
+    """google.genai.Client is swapped, while the block runs, for one whose requests reach a fake transport."""
+    if sys.version_info < (3, 11):
+        pytest.skip("google-genai's dev extra installs on Python 3.11 and later only")
+    genai = pytest.importorskip("google.genai", reason="google-genai is not installed: pip install -e 'python[dev]'")
+    import httpx
+
+    reply = {"candidates": [{"content": {"role": "model", "parts": [{"text": "Paris."}]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 2, "totalTokenCount": 7},
+             "modelVersion": "gemini-2.5-flash", "responseId": "resp-readme"}
+    real = genai.Client
+
+    def client(**options: Any) -> Any:
+        transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=reply))
+        return real(api_key="test-key", http_options={"client_args": {"transport": transport}}, **options)
+
+    r8 = env.reincarn8()
+    genai.Client = client
+    try:
+        namespace = run_block(code, {"r8": r8})
+    finally:
+        genai.Client = real
+    assert namespace["response"].text == "Paris."
+    assert r8.flush(5)
+    [llm] = [span for span in env.transport.spans if span["kind"] == "llm"]
+    assert (llm["name"], llm["provider"], llm["model"]) == ("generate_content gemini-2.5-flash", "gcp.gemini",
+                                                            "gemini-2.5-flash")
+
+
 def check_replay(code: str, env: Env) -> None:
     r8 = env.reincarn8()
     agent = weather_agent(r8, env.providers)
@@ -726,6 +755,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
     "Spans": check_spans,
     "LLM wrappers": check_llm_wrappers,
+    "Gemini (google-genai)": check_gemini,
     "Replay": check_replay,
     "Replay / Find where it broke": check_find_break,
     "Record and cassette tests": check_record_and_cassette_tests,

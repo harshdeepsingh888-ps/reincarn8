@@ -12,6 +12,7 @@ import contextvars
 import functools
 import inspect
 import itertools
+import json
 import math
 import os
 import threading
@@ -63,6 +64,8 @@ MAX_BATCH_SIZE = 1000
 DEFAULT_MAX_BATCH_BYTES = 4 * 1024 * 1024
 DEFAULT_FLUSH_INTERVAL = 1.0
 MIN_PAYLOAD_BYTES = 1024
+#: set_content_attribute's "no metadata given" (None is a value a caller may record).
+UNSET_METADATA: Any = object()
 #: How long the exit handler waits for queued spans to be sent.
 EXIT_FLUSH_TIMEOUT = 5.0
 
@@ -339,6 +342,8 @@ class RecordingSpan:
         self.attributes: dict[str, Any] = {}
         _copy_entries(request.attributes, self.attributes)
         self.sdk_attributes: dict[str, Any] = {}
+        #: Attributes that hold what the caller received (set_content_attribute), serialized when set.
+        self.content_attributes: dict[str, Payload] = {}
         self.model: Any = None
         self.provider: Any = None
         self.usage: dict[str, Any] = {}
@@ -366,6 +371,30 @@ class RecordingSpan:
 
     def set_sdk_attribute(self, key: str, value: Any) -> None:
         self.sdk_attributes[key] = clean_sdk_value(value)
+
+    def set_content_attribute(self, key: str, value: Any, metadata: Any = UNSET_METADATA) -> None:
+        """An attribute that holds content, as the output does (packages/sdk/src/tracer.ts setContentAttribute):
+        serialized now, cut to what max_payload_bytes leaves after the span's other content attributes (at least
+        1 KiB), and listed in reincarn8.truncated_fields when cut. With capture_content=False, `metadata` is recorded
+        in its place, when given. Never raises."""
+        try:
+            config = self.tracer.config
+            if not config.capture_content:
+                if metadata is not UNSET_METADATA:
+                    self.set_sdk_attribute(key, metadata)
+                return
+            if not (self.exported or self.context.trace.capture is not None):
+                return
+            self.content_attributes.pop(key, None)
+            used = sum(
+                len(json.dumps(other.value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                for other in self.content_attributes.values()
+            )
+            payload = serialize_payload(value, max(MIN_PAYLOAD_BYTES, config.max_payload_bytes - used))
+            if payload is not None:
+                self.content_attributes[key] = payload
+        except Exception as error:
+            self.tracer.report("internal", f"Could not serialize the span attribute {key}; it is left out", error)
 
     def end(self, ok: bool, value: Any = None, error: BaseException | None = None) -> None:
         """Ends the span once; later calls do nothing. Never raises."""
@@ -447,6 +476,10 @@ class RecordingSpan:
         if dropped > 0:
             attributes = dict(itertools.islice(attributes.items(), MAX_SPAN_ATTRIBUTES))
         attributes.update(self.sdk_attributes)
+        for key, content in self.content_attributes.items():
+            attributes[key] = content.value
+            if content.truncated:
+                truncated.append(key)
         if dropped > 0:
             attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped
         if config.capture_content and self.output_set_by_user:

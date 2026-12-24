@@ -9,6 +9,11 @@ MAX_SPAN_ATTRIBUTES = 224
 #: "set_output" when user code chose the span's output with span.set_output().
 OUTPUT_SOURCE_ATTRIBUTE = "reincarn8.output.source"
 
+#: wrap_genai: a Gemini response as the caller received it, but for its candidates' content (the span's output).
+GENAI_RESPONSE_ATTRIBUTE = "reincarn8.genai.response"
+#: wrap_genai: a streamed call's chunks, whole.
+GENAI_CHUNKS_ATTRIBUTE = "reincarn8.genai.chunks"
+
 REPLAY_MODE_ATTRIBUTE = "reincarn8.replay.mode"
 REPLAY_SOURCE_SPAN_ATTRIBUTE = "reincarn8.replay.source_span_id"
 REPLAY_DIVERGENCE_ATTRIBUTE = "reincarn8.replay.divergence"
