@@ -707,7 +707,7 @@ def cassette_test(
     path = Path(cassette)
     label = name or path.stem
     if _should_record(path, _effective_mode(record)):
-        recorded = reincarn8.record(fn)
+        recorded = reincarn8._tracer.record(fn, "cassette_test")
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
         missed = _check_expectations(expect, _recorded_outcome(recorded)) if expect and recorded.outcome.ok else []
@@ -720,7 +720,8 @@ def cassette_test(
         cassette = _load_cassette(path)
         captured: list[dict[str, Any]] = []
         result = reincarn8._tracer.replay(
-            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured
+            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured,
+            "cassette_test",
         )
     except Exception as error:
         _report_raised(label, path, started, error)
@@ -758,7 +759,7 @@ async def acassette_test(
     path = Path(cassette)
     label = name or path.stem
     if _should_record(path, _effective_mode(record)):
-        recorded = await reincarn8.arecord(fn)
+        recorded = await reincarn8._tracer.arecord(fn, "acassette_test")
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
         missed = []
@@ -773,7 +774,8 @@ async def acassette_test(
         cassette = _load_cassette(path)
         captured: list[dict[str, Any]] = []
         result = await reincarn8._tracer.areplay(
-            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured
+            fn, _replay_options(cassette, live_tools, on_divergence), reincarn8._cassette_fetch, captured,
+            "acassette_test",
         )
     except Exception as error:
         _report_raised(label, path, started, error)

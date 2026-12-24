@@ -27,6 +27,7 @@ from ._attributes import (
     DROPPED_ATTRIBUTES_ATTRIBUTE,
     MAX_SPAN_ATTRIBUTES,
     OUTPUT_SOURCE_ATTRIBUTE,
+    STREAM_INCOMPLETE_ATTRIBUTE,
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._dotenv import dotenv_has_api_key
@@ -349,6 +350,8 @@ class RecordingSpan:
         self.usage: dict[str, Any] = {}
         self.ended = False
         self.output_set_by_user = False
+        #: "iterator" or "async_iterable" for a function that returned a generator: its values are not recorded.
+        self.output_source: str | None = None
         self.context = SpanContext(trace, self)
         self.handle = SpanHandle(self)
 
@@ -482,7 +485,9 @@ class RecordingSpan:
                 truncated.append(key)
         if dropped > 0:
             attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped
-        if config.capture_content and self.output_set_by_user:
+        if config.capture_content and self.output_source is not None:
+            attributes[OUTPUT_SOURCE_ATTRIBUTE] = self.output_source
+        elif config.capture_content and self.output_set_by_user:
             attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output"
         if truncated:
             attributes[TRUNCATED_FIELDS_ATTRIBUTE] = truncated
@@ -639,8 +644,23 @@ class Tracer:
         if inspect.iscoroutine(result):
             # A coroutine runs when awaited: run it inside the span, which ends when it does.
             return self._run_coroutine(span, result)
-        span.end(True, result)
-        return result
+        return self._finish(span, result)
+
+    def _finish(self, span: RecordingSpan, result: Any) -> Any:
+        """Ends the span with what the function returned. A generator or an async generator has not run yet: it
+        is returned wrapped, and the span ends when it does."""
+        if inspect.isgenerator(result):
+            span.output_source = "iterator"
+            wrapped: Any = self._run_generator(span, result)
+        elif inspect.isasyncgen(result):
+            span.output_source = "async_iterable"
+            wrapped = self._run_async_generator(span, result)
+        else:
+            span.end(True, result)
+            return result
+        # Never read, the wrapper never runs: the span ends when the wrapper is let go, as a stream left unread.
+        weakref.finalize(wrapped, _abandon_if_open, span)
+        return wrapped
 
     async def _run_coroutine(self, span: RecordingSpan, coroutine: Any) -> Any:
         token = self.activate(span)
@@ -651,8 +671,86 @@ class Tracer:
             raise
         finally:
             self.deactivate(token)
-        span.end(True, result)
-        return result
+        return self._finish(span, result)
+
+    def _abandon(self, span: RecordingSpan) -> None:
+        _abandon_if_open(span)
+
+    def _step_context(self, span: RecordingSpan, context: SpanContext | None) -> contextvars.Token[Any]:
+        """Makes the span, or the span the body left open at its last yield (a `with r8.span()` around it), the
+        active one for the next step."""
+        return self.storage.set(context if context is not None else span.context)
+
+    def _run_generator(self, span: RecordingSpan, generator: Any) -> Any:
+        """A generator the function returned, run in the span step by step: spans its body opens nest in it, and
+        the span ends when it returns, raises, or is closed before its end (marked reincarn8.stream.incomplete).
+        Its values are not recorded; the span says so, and a replay cannot serve it. send() and throw() reach the
+        generator as they would unwrapped."""
+        throw: BaseException | None = None
+        sent: Any = None
+        context: SpanContext | None = None
+        while True:
+            token = self._step_context(span, context)
+            try:
+                item = generator.throw(throw) if throw is not None else generator.send(sent)
+            except StopIteration as stop:
+                span.end(True, UNDEFINED)
+                return stop.value
+            except BaseException as error:
+                span.end(False, error=error)
+                raise
+            finally:
+                context = self.storage.get()
+                self.deactivate(token)
+            throw = None
+            try:
+                sent = yield item
+            except GeneratorExit:
+                # close(), or a break that let the generator go: the consumer stopped reading.
+                self._abandon(span)
+                token = self.activate(span)
+                try:
+                    generator.close()
+                finally:
+                    self.deactivate(token)
+                raise
+            except BaseException as thrown:
+                throw = thrown
+
+    async def _run_async_generator(self, span: RecordingSpan, generator: Any) -> Any:
+        """_run_generator for an async generator. A CancelledError at the yield (the event loop's finalizer
+        closing a generator left after a break, which asyncio.run cancels) is the consumer stopping too."""
+        import asyncio
+
+        throw: BaseException | None = None
+        sent: Any = None
+        context: SpanContext | None = None
+        while True:
+            token = self._step_context(span, context)
+            try:
+                item = await (generator.athrow(throw) if throw is not None else generator.asend(sent))
+            except StopAsyncIteration:
+                span.end(True, UNDEFINED)
+                return
+            except BaseException as error:
+                span.end(False, error=error)
+                raise
+            finally:
+                context = self.storage.get()
+                self.deactivate(token)
+            throw = None
+            try:
+                sent = yield item
+            except (GeneratorExit, asyncio.CancelledError):
+                self._abandon(span)
+                token = self.activate(span)
+                try:
+                    await generator.aclose()
+                finally:
+                    self.deactivate(token)
+                raise
+            except BaseException as thrown:
+                throw = thrown
 
     async def run_async(
         self, request: StartSpanRequest, fn: Callable[..., Any], *args: Any, **kwargs: Any
@@ -671,8 +769,7 @@ class Tracer:
             raise
         finally:
             self.deactivate(token)
-        span.end(True, result)
-        return result
+        return self._finish(span, result)
 
 
     # -- replay and record --
@@ -759,7 +856,8 @@ class Tracer:
         self.storage.reset(tokens[1])
 
     def replay(
-        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None,
+        method: str = "r8.replay",
     ) -> Any:
         from ._replay_session import Outcome
 
@@ -772,10 +870,12 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.replay_scope, tokens, "active_replays")
+        _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
 
     async def areplay(
-        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None
+        self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None,
+        method: str = "r8.areplay",
     ) -> Any:
         from ._replay_session import Outcome
 
@@ -789,6 +889,7 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.replay_scope, tokens, "active_replays")
+        _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
 
     def _record_result(self, scope: dict[str, Any], outcome: Any) -> Any:
@@ -801,7 +902,7 @@ class Tracer:
         cassette = cassette_from_spans(spans, _iso(self.wall_ms()))
         return RecordResult(cassette, cassette["trace"]["traceId"], outcome)
 
-    def record(self, fn: Callable[[], Any]) -> Any:
+    def record(self, fn: Callable[[], Any], method: str = "r8.record") -> Any:
         from ._replay_session import Outcome
 
         scope = {"claimed": False, "spans": []}
@@ -812,9 +913,10 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.capture_scope, tokens, "active_captures")
+        _refuse_generator(method, outcome)
         return self._record_result(scope, outcome)
 
-    async def arecord(self, fn: Callable[[], Any]) -> Any:
+    async def arecord(self, fn: Callable[[], Any], method: str = "r8.arecord") -> Any:
         from ._replay_session import Outcome
 
         scope = {"claimed": False, "spans": []}
@@ -826,6 +928,7 @@ class Tracer:
             outcome = Outcome(False, error=error)
         finally:
             self._leave(self.capture_scope, tokens, "active_captures")
+        _refuse_generator(method, outcome)
         return self._record_result(scope, outcome)
 
 
@@ -937,6 +1040,31 @@ class SpanScope:
         if self._options.get("kind") == "tool":
             setattr(wrapper, TRACED_MARK, True)
         return wrapper
+
+
+def _refuse_generator(method: str, outcome: Any) -> None:
+    """Raises TypeError when the function given to record or replay returned a generator: its trace would end
+    before anything read it. A sync generator is closed first; an unstarted async one is left to its finalizer."""
+    value = outcome.value if outcome.ok else None
+    if inspect.isgenerator(value):
+        value.close()
+        raise TypeError(
+            f"{method} ran a function that returned a generator, which it would end before reading; read it "
+            f"inside the function, e.g. {method}(lambda: list(agent()))"
+        )
+    if inspect.isasyncgen(value):
+        raise TypeError(
+            f"{method} ran a function that returned an async generator, which it would end before reading; read "
+            f"it inside the function, e.g. async def run(): return [item async for item in agent()], then "
+            f"await {method}(run)"
+        )
+
+
+def _abandon_if_open(span: RecordingSpan) -> None:
+    """Ends a generator's span that is still open: its consumer stopped reading (or never began)."""
+    if not span.ended:
+        span.set_sdk_attribute(STREAM_INCOMPLETE_ATTRIBUTE, True)
+        span.end(True, UNDEFINED)
 
 
 _instances: weakref.WeakSet[Reincarn8] = weakref.WeakSet()
