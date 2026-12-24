@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml)
 
-Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI and
-Anthropic calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
+Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI,
+Anthropic and Gemini calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
 CrewAI, Mastra, Pydantic AI and more ([the list](docs/INTEGRATIONS.md)); traces from any OpenTelemetry
 exporter can be viewed.
 
@@ -25,6 +25,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 <!-- demo-link: pages -->
 - **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
 - **Offline in two minutes, no server and no key:** [Python](python/README.md#try-it-offline) or [TypeScript](packages/sdk/README.md#try-it-offline).
+- **With Docker, in about a minute:** [one command, then the example, the replay and the diff](#or-the-60-second-path-with-docker).
 - **The full stack in 10 minutes:** [the quickstart](#quickstart-the-first-10-minutes).
 
 | Traces | A failed tool call, and why | A replay compared with its recording |
@@ -50,6 +51,9 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 > own today, install them from the clone: see [Use the SDK in your own project](#use-the-sdk-in-your-own-project).
 
 ## Quickstart: the first 10 minutes
+
+Have Docker? The [60-second path](#or-the-60-second-path-with-docker) replaces steps 1 to 4: it runs the server and
+the viewer in Docker, then goes on from step 5.
 
 You need:
 - a clone of this repository;
@@ -369,6 +373,7 @@ entry point in place of `runAgent()`), or copy a span's ID from
 function (or a `.mts` file, where top-level `await` works):
 
 ```ts
+const r8 = createReincarn8(); // reads REINCARN8_API_KEY
 const result = await r8.replay(
   {
     sourceTraceId: "<trace id>",
@@ -394,15 +399,20 @@ replayed, the limitations and the whole API are in
 Record a run once, commit the cassette, and replay it offline in every test run:
 
 ```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
 import { createReincarn8 } from "@reincarn8/sdk";
 import { cassetteTest } from "@reincarn8/sdk/testing";
 
+import { runAgent } from "../src/agent"; // your agent, traced with the r8 it is given
+
 test("the weather agent", async () => {
-  const r8 = createReincarn8({ enabled: false });
+  const r8 = createReincarn8({ enabled: false }); // no key, nothing sent
   const { value } = await cassetteTest({
     reincarn8: r8,
     cassette: "test/cassettes/weather.cassette.json",
-    run: () => runAgent(r8, client),
+    run: () => runAgent(r8, "Do I need an umbrella in Oslo?"),
   });
   assert.match(value.answer, /umbrella/);
 });
@@ -458,8 +468,9 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 3. **Point the test at your agent and commit both.** The test checks
    which tools ran (`toolCalled`, `tool_called` in Python). When the run
    returned text, it also checks that text's first line (`outputMatches`,
-   `output_matches`). Otherwise the TypeScript test compares the run's
-   recorded output with the replay's (`compareOutput: true`), and you add
+   `output_matches`). Otherwise the test compares the run's recorded
+   output with the replay's (`compareOutput: true`, `compare_output=True` in
+   Python), and you add
    your own check of what it returns with `satisfies`. In CI, the action
    above runs it.
 
@@ -651,7 +662,7 @@ Every field, limit and status code is in
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the timing tests also hold their absolute bounds: the server's 2,000-span diff a 300 ms median instead of 2,000 ms, and the linear-time checks of the SDK and the server their time limits as well as their growth ratio. It also runs the server test that lists 50 traces of 2,000 spans in under 300 ms, skipped otherwise. Use it on a quiet machine |
-| `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
+| `REINCARN8_API_KEY` | unset | The API key. Read by the SDKs, the CLI and the examples' scripts |
 | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
 | `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/v1` |

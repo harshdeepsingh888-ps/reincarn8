@@ -465,6 +465,8 @@ If you ran it before the rename:
 
 #### Fixed
 
+- Root `README.md`: Try it and the Quickstart point to the 60-second Docker path; the opening names Gemini; the cassette-test and replay snippets are self-contained; the generated Python test's `compare_output=True` is mentioned beside TypeScript's; and `REINCARN8_API_KEY` is said to be read by the SDKs, the CLI and the examples' scripts. (#PR)
+
 - `docs/REPLAY.md`: the first snippets are self-contained; `r8.replay` and `r8.find_break` are said to raise `TypeError` in Python for a function that returns a generator; the `captureContent: false` limitation is the replaying SDK's; `not_replayable` includes a `fromSpanId` not under the root; where a span ID comes from; what a served call returns in Python, checked by `tests/test_json_return_values.py`; and the diff's row states are a table. (#208)
 
 - `docs/TESTING.md`: recording with `captureContent: false` is no longer offered as a way to hide secrets, since nothing can be served from such a cassette (`not_replayable`); the default test name reads the same for both SDKs; the first snippets are self-contained; Reports for CI shows the replay-tests action's step. The action's README says not to pass `--reincarn8-record` in `command`. (#206)
