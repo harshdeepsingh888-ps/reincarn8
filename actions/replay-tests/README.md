@@ -20,12 +20,11 @@ It works for TypeScript tests (`cassetteTest` from `@reincarn8/sdk/testing`) and
 
 The summary step runs `summary.mjs` with the runner's Node.js, so a Python job needs no `setup-node`.
 
-## The SDK must be installable in CI
+The workflows below pin the action to a release tag, `@v0.2.0`, the release of `@reincarn8/sdk` and
+`@reincarn8/cli` it shipped with. `@master` follows unreleased changes.
 
-<!-- pre-release-note: npm pypi -->
-`@reincarn8/sdk` and the Python SDK are not published to npm or PyPI yet. Your CI has to install them the way you
-do locally, from the Reincarn8 repository. The workflows below do that. Once the packages are published, a plain
-`npm ci` or `pip install -r requirements.txt` does it, and those steps go.
+Your project lists the SDK among its dependencies as usual (`@reincarn8/sdk` in `package.json`, `reincarn8` in
+`requirements.txt`), so the install step that runs your tests installs it too.
 
 ## TypeScript
 
@@ -44,23 +43,13 @@ jobs:
           cache: npm
       - run: npm ci
 
-      # pre-release-note: npm
-      # @reincarn8/sdk is not on npm yet: build it from the Reincarn8 repository.
-      - uses: actions/checkout@v7
-        with:
-          repository: harshdeepsingh888-ps/reincarn8
-          path: .reincarn8-src
-      - run: npm ci && npm run build -w @reincarn8/sdk
-        working-directory: .reincarn8-src
-      - run: npm install --no-save ./.reincarn8-src/packages/sdk
-
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@master
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.2.0
         with:
           command: npm test
 ```
 
 `command` is whatever runs your cassette tests: `npm test`, or a script that runs only them, such as the example's
-`npm run test:replay`. Keep `.reincarn8-src` out of your test runner's search path if it looks for tests everywhere.
+`npm run test:replay`.
 
 ## Python
 
@@ -78,11 +67,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt
 
-      # pre-release-note: pypi
-      # reincarn8 is not on PyPI yet: install it from the Reincarn8 repository.
-      - run: python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
-
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@master
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.2.0
         with:
           command: python -m pytest -q
 ```

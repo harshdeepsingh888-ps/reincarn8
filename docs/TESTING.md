@@ -234,13 +234,12 @@ and Python:
 - the command that pulls a trace into your repository as a cassette;
 - a test file that replays it with outcome checks.
 
-<!-- pre-release-note: npm pypi -->
-The command is `node <reincarn8>/packages/cli/bin/reincarn8.js pull
-<traceId> -o <file>` or `python -m reincarn8 pull <traceId> -o <file>`.
-The packages aren't on npm or PyPI yet: `<reincarn8>` is a clone of
-Reincarn8 where `npm install` and `npm run build` have run once, and
-`python -m reincarn8` comes with the package installed from GitHub. Both
-read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
+The command is `npx reincarn8 pull <traceId> -o <file>` or
+`python -m reincarn8 pull <traceId> -o <file>`, after the install line the
+dialog shows with it: `npm install --save-dev @reincarn8/sdk
+@reincarn8/cli` or `pip install reincarn8`. (`npx reincarn8` runs
+`@reincarn8/cli` only where it is installed; elsewhere it fetches
+`reincarn8`, a placeholder package.) Both read `REINCARN8_API_KEY`, and `REINCARN8_BASE_URL` if the server isn't the
 default, from your shell (or from a `.env` file in the folder you run it
 from; the SDKs themselves read only the environment). Its cassette path is the one the test reads: for Python, the
 `reincarn8_cassette` fixture's `tests/cassettes/<test file stem>/<test name>.json`.

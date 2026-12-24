@@ -8,7 +8,6 @@ import {
   failedStep,
   makeTest,
   outputCheck,
-  CLONE_PLACEHOLDER,
   testAvailability,
   toolNames,
   type TestFile,
@@ -183,21 +182,18 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
         ) : null}{" "}
         set in your shell (or in a <code>.env</code> file in the folder you run it from):
       </p>
-      {/* pre-release-note: npm pypi */}
       <p className="text-xs text-gray-600 dark:text-gray-400" data-install-note="">
-        The packages aren&apos;t on npm or PyPI yet.{" "}
+        If your project doesn&apos;t have {language === "typescript" ? "them" : "it"} yet, install{" "}
         {language === "typescript" ? (
           <>
-            The command runs the CLI from a clone of Reincarn8: <code>{CLONE_PLACEHOLDER}</code> is its folder, where{" "}
-            <code>npm install</code> and <code>npm run build</code> have run once.
+            <code>@reincarn8/sdk</code> and <code>@reincarn8/cli</code>
           </>
         ) : (
-          <>
-            <code>python -m reincarn8</code> comes with the package installed from GitHub:{" "}
-            <code>pip install &quot;git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python&quot;</code>.
-          </>
-        )}
+          <code>reincarn8</code>
+        )}{" "}
+        first:
       </p>
+      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} install command`} text={file.install} />
       <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} pull command`} text={file.command} />
       <p className="text-sm">
         2. Save this as <code>{file.fileName}</code>, and point it at your agent:

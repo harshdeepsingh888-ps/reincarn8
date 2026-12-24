@@ -93,17 +93,15 @@ If the change is intended, record the cassette again with REINCARN8_RECORD=all.
 
 In Python, `cassette_test` does the same, and the pytest fixture `reincarn8_cassette` names each test's cassette after its file and test, `tests/cassettes/<file stem>/<test name>.json`. `python -m reincarn8 pull <traceId> -o <that path>` saves a trace there.
 
-<!-- pre-release-note: npm -->
 Under the hood:
 - **Recording** is one environment variable: `REINCARN8_RECORD=missing` records a test's first cassette; `all` records it again.
   Under pytest, `pytest --reincarn8-record=missing` does the same for one run. A run that records says so, with
   `reincarn8: recording cassettes (missing, from --reincarn8-record)` in pytest's header, or the same line on stderr
   in TypeScript, so a variable left set in a shell can't record silently.
-- **Pulling a trace from the server**, in a clone of the repository with the key in `REINCARN8_API_KEY`:
+- **Pulling a trace from the server**, in your project with the key in `REINCARN8_API_KEY`:
 
   ```bash
-  npm install
-  npm run build
+  npm install --save-dev @reincarn8/cli
   npx reincarn8 pull <traceId>
   ```
 
@@ -133,9 +131,8 @@ Reincarn8 is not:
 
 It records and replays the OpenAI and Anthropic calls and the tools of TypeScript and Python agents, directly or through the frameworks in [docs/INTEGRATIONS.md](../INTEGRATIONS.md); other providers' models aren't recorded yet.
 
-<!-- pre-release-note: npm pypi -->
 The current limits:
-- There are SDKs for TypeScript and Python only, and they are not on npm or PyPI yet.
+- There are SDKs for TypeScript and Python only.
 - Traces that arrive over OpenTelemetry show in the viewer but cannot be replayed, because they carry no start order.
 
 ## Run the full stack

@@ -11,21 +11,19 @@ from any step, without paying again for the steps before it.
 
 ## Install
 
-<!-- pre-release-note: pypi -->
-The SDK is not on PyPI yet, so `pip install reincarn8` does not work until it is published. Install it
-from a clone of this repository into a virtual environment, from the repository root.
+Install it from PyPI into a virtual environment.
 
 PowerShell:
 
 ```powershell
 py -m venv .venv
-.venv\Scripts\python.exe -m pip install ./python
+.venv\Scripts\python.exe -m pip install reincarn8
 ```
 
 bash (Linux, macOS, Git Bash):
 
 ```bash
-python3 -m venv .venv && .venv/bin/python -m pip install ./python
+python3 -m venv .venv && .venv/bin/python -m pip install reincarn8
 ```
 
 The commands name the environment's Python rather than a bare `python` or `pip`: on Windows, `python` may be the
@@ -33,14 +31,9 @@ Microsoft Store's placeholder ("Python was not found") even where `py` and `pip`
 `.venv\Scripts\python.exe` needs no `Activate.ps1`, which PowerShell's default execution policy blocks. In this README,
 `python` means that Python: `.venv\Scripts\python.exe` on Windows, `.venv/bin/python` elsewhere.
 
-<!-- pre-release-note: pypi -->
-Add `-e` (`-m pip install -e ./python`) to install it in editable mode. [Development](#development) installs
-`"python[dev]"` instead, which adds the test and lint tools. Without a clone, install it from GitHub, into an
-environment made the same way:
-
-```bash
-python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python"
-```
+To work on the SDK, install a clone of the repository in editable mode instead, from its root:
+`python -m pip install -e ./python`. [Development](#development) installs `"python[dev]"`, which adds the test and
+lint tools.
 
 `reincarn8.__version__` is the SDK's version (also exported as `SDK_VERSION`, the same value, as in the TypeScript
 SDK).
@@ -51,21 +44,18 @@ A cassette test, in two minutes, with no server, no API key and no network: reco
 as a pytest test, then change one line and watch the test fail. In an empty folder, make a virtual environment and
 install the SDK and pytest into it.
 
-<!-- pre-release-note: pypi -->
-The SDK isn't on PyPI yet, so this installs it from this repository.
-
 PowerShell:
 
 ```powershell
 py -m venv .venv
-.venv\Scripts\python.exe -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python" pytest
+.venv\Scripts\python.exe -m pip install reincarn8 pytest
 .venv\Scripts\Activate.ps1
 ```
 
 bash (Linux, macOS, Git Bash):
 
 ```bash
-python3 -m venv .venv && .venv/bin/python -m pip install "git+https://github.com/harshdeepsingh888-ps/reincarn8#subdirectory=python" pytest
+python3 -m venv .venv && .venv/bin/python -m pip install reincarn8 pytest
 source .venv/bin/activate
 ```
 
