@@ -239,6 +239,7 @@ If you ran it before the rename:
 
 #### Changed
 
+- Development only: tsup, which builds the SDK and the CLI, uses esbuild 0.28.2 or later, through an npm override in the root `package.json`. `npm audit` no longer reports GHSA-g7r4-m6w7-qqqr, a flaw in esbuild's development server on Windows. No published file changes. (#178)
 - CI tests the published packages on Node 20.0, the lowest version they declare, and runs their tests on the latest Node 20. (#151)
 - `reincarn8 pull` writes the cassette as it encodes it, about 1 MB at a time, as the Python CLI does, and keeps the response text only until it is parsed: the whole file's text is never held in memory. The bytes are the same as before. A 10,000-span cassette (a 23 MB response) peaked at 172 MB and now at 146 MB. (#147)
 - `reincarn8 pull --help` and `inspect -h` print the help and exit 0, as `--help` does, instead of an "Unknown option" error with exit code 2. A `--help` after `--` is still an argument. Both CLIs run the cases in `fixtures/cli-help-cases.json`. (#148)
