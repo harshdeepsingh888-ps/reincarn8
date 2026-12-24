@@ -178,23 +178,29 @@ def doctor(
     # 1. The server URL.
     url, source = server_url(environ, dotenv)
     shown = _shown_url(url)
-    if shown != url:
+    # A user:password@ can't be used by the CLI or the SDKs (Node's fetch refuses such a URL outright), so nothing is
+    # sent to it: the server URL check fails, and the two checks that would send skip.
+    bad_url = shown != url
+    if bad_url:
         say(m.FAIL, m.SERVER_URL, m.server_url_credentials_detail(shown, source))
     else:
         say(m.OK, m.SERVER_URL, m.server_url_detail(shown, source))
 
     # 2. Whether it answers.
     reachable = False
-    try:
-        status, text = fetch(f"{url}/health", {"Accept": "application/json"})
-    except Exception as error:  # refused, a timeout, a bad URL: all mean no answer
-        say(m.FAIL, m.REACHABLE, m.unreachable_detail(shown, _reason(error, url)), m.start_commands())
+    if bad_url:
+        say(m.WARN, m.REACHABLE, m.skipped_bad_url_detail())
     else:
-        if status == 200:
-            reachable = True
-            say(m.OK, m.REACHABLE, m.reachable_detail(shown, _version(text)))
+        try:
+            status, text = fetch(f"{url}/health", {"Accept": "application/json"})
+        except Exception as error:  # refused, a timeout, a bad URL: all mean no answer
+            say(m.FAIL, m.REACHABLE, m.unreachable_detail(shown, _reason(error, url)), m.start_commands())
         else:
-            say(m.FAIL, m.REACHABLE, m.health_status_detail(shown, status))
+            if status == 200:
+                reachable = True
+                say(m.OK, m.REACHABLE, m.reachable_detail(shown, _version(text)))
+            else:
+                say(m.FAIL, m.REACHABLE, m.health_status_detail(shown, status))
 
     # 3. The API key: the environment's, else ./.env's (which the CLI reads, and the SDKs don't).
     key = _text(environ, "REINCARN8_API_KEY")
@@ -221,7 +227,9 @@ def doctor(
     insecure = scheme != "https" and host not in LOOPBACK
 
     # 4. Whether the server accepts the key.
-    if not reachable:
+    if bad_url:
+        say(m.WARN, m.KEY_ACCEPTED, m.skipped_bad_url_detail())
+    elif not reachable:
         say(m.WARN, m.KEY_ACCEPTED, m.key_skipped_unreachable_detail())
     elif not key:
         say(m.WARN, m.KEY_ACCEPTED, m.key_skipped_missing_detail())

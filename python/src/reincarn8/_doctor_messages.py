@@ -144,6 +144,11 @@ def key_check_unreachable_detail(reason: str) -> str:
     return f"GET {KEY_CHECK_PATH}: {reason}"
 
 
+def skipped_bad_url_detail() -> str:
+    """For reachable and key accepted when the server URL has a user:password@: nothing is sent to such a URL."""
+    return "skipped: the server URL can't be used (see server URL)"
+
+
 def key_skipped_unreachable_detail() -> str:
     return "skipped: the server didn't answer"
 

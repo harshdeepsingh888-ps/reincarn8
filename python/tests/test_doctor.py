@@ -150,12 +150,15 @@ def test_the_server_url_is_pulls_and_says_where_it_came_from(
         ("http://me@127.0.0.1:4210", "http://127.0.0.1:4210"),
     ],
 )
-def test_a_user_or_password_in_the_url_fails_is_not_printed_and_the_other_checks_go_on(
-    tmp_path: Path, url: str, shown: str
-) -> None:
-    checks, lines, code, _ = run(tmp_path, {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": url})
+def test_a_user_or_password_in_the_url_fails_once_and_nothing_is_sent(tmp_path: Path, url: str, shown: str) -> None:
+    checks, lines, code, server = run(tmp_path, {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": url})
     assert code == 1
     assert checks[m.SERVER_URL] == (m.FAIL, m.server_url_credentials_detail(shown, "env-url"))
+    assert checks[m.REACHABLE] == (m.WARN, m.skipped_bad_url_detail())
+    assert checks[m.KEY_ACCEPTED] == (m.WARN, m.skipped_bad_url_detail())
+    assert server.requests == [], "nothing is sent to a URL with a user:password@"
+    assert [status for status, _ in checks.values()].count(m.FAIL) == 1
+    assert lines[-1] == m.doctor_summary(1, 2)
     assert list(checks) == CONTRACT["checks"]
     assert not any("hunter22" in line for line in lines)
     assert lines[0].startswith("FAIL  server URL: ") and "me@" not in lines[0] and "me:" not in lines[0]
@@ -464,15 +467,19 @@ def test_the_real_fetch_reports_a_redirect_and_never_follows_it_with_the_key(tmp
     assert seen == [], "the key never reached the redirect's target"
 
 
-def test_a_password_in_the_url_is_masked_in_the_real_fetchs_error(tmp_path: Path) -> None:
+def test_a_password_in_the_url_is_never_printed_or_sent_with_the_real_fetch(tmp_path: Path) -> None:
     from reincarn8._doctor import urllib_fetch
 
-    # urllib reads "pw123@host" as the port and quotes it in its error; no request is made.
+    calls: list[str] = []
+
+    def fetch(url: str, headers: dict[str, str]) -> tuple[int, str]:
+        calls.append(url)
+        return urllib_fetch(url, headers)
+
     env = {"REINCARN8_API_KEY": KEY, "REINCARN8_BASE_URL": "https://me:pw123@r8host.invalid/"}
-    lines, _ = doctor([], env, str(tmp_path), urllib_fetch)
-    output = "\n".join(lines)
-    assert "pw123" not in output
-    assert "[password]" in output
+    lines, code = doctor([], env, str(tmp_path), fetch)
+    assert (code, calls) == (1, [])
+    assert "pw123" not in "\n".join(lines)
 
 
 def test_a_key_with_non_ascii_characters_is_masked_before_the_ascii_pass(tmp_path: Path) -> None:

@@ -304,6 +304,12 @@
       "expected": "GET /v1/pricing: no answer within 3 s"
     },
     {
+      "name": "skipped_bad_url_detail",
+      "builder": "skipped_bad_url_detail",
+      "args": [],
+      "expected": "skipped: the server URL can't be used (see server URL)"
+    },
+    {
       "name": "key_skipped_unreachable_detail",
       "builder": "key_skipped_unreachable_detail",
       "args": [],
