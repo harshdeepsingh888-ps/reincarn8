@@ -237,3 +237,370 @@ def test_usage_becomes_tokens_as_the_cost_fixture_says(case: dict[str, Any]) -> 
     assert span.get("outputTokens") == expected["outputTokens"]
     usage_keys = ("gen_ai.usage.cache_read.input_tokens", "reincarn8.llm.service_tier")
     assert {k: span["attributes"][k] for k in usage_keys if k in span["attributes"]} == expected["attributes"]
+
+
+# -- behaviour beyond the fixtures ---------------------------------------------------------------------------------
+
+MODEL = "gemini-2.5-flash"
+
+
+def function_call_reply(response_id: str | None = "resp-fc") -> dict[str, Any]:
+    reply: dict[str, Any] = {
+        "candidates": [{"content": {"role": "model", "parts": [{"functionCall": {"name": "get_weather",
+                                                                                  "args": {"city": "Paris"}}}]},
+                        "finishReason": "STOP", "index": 0}],
+        "usageMetadata": {"promptTokenCount": 30, "candidatesTokenCount": 8, "totalTokenCount": 38},
+        "modelVersion": MODEL,
+    }
+    if response_id is not None:
+        reply["responseId"] = response_id
+    return reply
+
+
+def text_reply(text: str, response_id: str | None = "resp-text") -> dict[str, Any]:
+    reply: dict[str, Any] = {
+        "candidates": [{"content": {"role": "model", "parts": [{"text": text}]}, "finishReason": "STOP", "index": 0}],
+        "usageMetadata": {"promptTokenCount": 45, "candidatesTokenCount": 4, "totalTokenCount": 49},
+        "modelVersion": MODEL,
+    }
+    if response_id is not None:
+        reply["responseId"] = response_id
+    return reply
+
+
+def chunk(text: str) -> dict[str, Any]:
+    return {"candidates": [{"content": {"role": "model", "parts": [{"text": text}]}}], "modelVersion": MODEL}
+
+
+def get_weather(city: str) -> str:
+    """The weather in a city."""
+    return "Sunny"
+
+
+def record_and_replay(replies: list[Any], call: Any, **options: Any) -> tuple[Any, Any, Any, FakeGemini]:
+    """Records call(client) with the replies, then replays it with a client that has none."""
+    r8, transport = make_trace(**options)
+    fake = FakeGemini(replies)
+    client = wrap_genai(fake.client(), reincarn8=r8)
+    rec = r8.record(r8.trace("agent")(lambda: call(client)))
+    assert rec.outcome.ok, rec.outcome.error
+    offline = FakeGemini()
+    client = wrap_genai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert offline.requests == [] and result.divergences == [], result.divergences
+    assert result.outcome.ok, result.outcome.error
+    assert r8.flush(5)
+    return rec, result, transport, fake
+
+
+HISTORY_CASES = {
+    "no tools": (None, [text_reply("Hi")], []),
+    "disable=True": ({"tools": [get_weather], "automatic_function_calling": {"disable": True}},
+                     [function_call_reply()], None),
+    "a function_declarations tool": ({"tools": [{"function_declarations": [{"name": "get_weather"}]}]},
+                                     [function_call_reply()], None),
+    "maximum_remote_calls=1": ({"tools": [get_weather], "automatic_function_calling": {"maximum_remote_calls": 1}},
+                               [function_call_reply()], []),
+    "callables": ({"tools": [get_weather]}, [function_call_reply(), text_reply("It is sunny.")], 3),
+    "ignore_call_history": ({"tools": [get_weather], "automatic_function_calling": {"ignore_call_history": True}},
+                            [function_call_reply(), text_reply("It is sunny.")], None),
+}
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+@pytest.mark.parametrize("name", list(HISTORY_CASES))
+def test_a_replay_gives_the_automatic_function_calling_history_a_live_call_gives(name: str, is_async: bool) -> None:
+    config, replies, expected = HISTORY_CASES[name]
+
+    def call(client: Any) -> Any:
+        if is_async:
+            response = asyncio.run(client.aio.models.generate_content(model=MODEL, contents="Hi", config=config))
+        else:
+            response = client.models.generate_content(model=MODEL, contents="Hi", config=config)
+        return to_json(response.automatic_function_calling_history)
+
+    rec, result, _, _ = record_and_replay(replies, call)
+    assert result.outcome.value == rec.outcome.value
+    live = rec.outcome.value
+    assert (len(live) if isinstance(expected, int) else live) == expected
+
+
+def test_wrapping_twice_records_each_call_once_and_returns_the_same_client() -> None:
+    r8, transport = make_trace()
+    fake = FakeGemini([text_reply("Hi")])
+    client = fake.client()
+    assert wrap_genai(wrap_genai(client, reincarn8=r8), reincarn8=r8) is client
+    r8.trace("agent")(lambda: client.models.generate_content(model=MODEL, contents="Hi"))()
+    assert r8.flush(5)
+    assert len(_llm_spans(transport.spans)) == 1
+
+
+def test_a_chat_gives_a_span_per_round_trip_and_a_wrapped_tool_is_served_in_its_replay() -> None:
+    r8, _ = make_trace()
+    ran: list[str] = []
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        """The weather in a city."""
+        ran.append(city)
+        return "Sunny"
+
+    def agent(client: Any) -> str:
+        chat = client.chats.create(model=MODEL, config={"tools": [get_weather]})
+        return chat.send_message("Weather in Paris?").text
+
+    fake = FakeGemini([function_call_reply(), text_reply("It is sunny.")])
+    rec = r8.record(r8.trace("agent")(lambda: agent(wrap_genai(fake.client(), reincarn8=r8))))
+    assert rec.outcome.value == "It is sunny." and ran == ["Paris"]
+    llm = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert [span["usage"]["inputTokens"] for span in llm] == [30, 45]
+    # The chat runs the tool itself, between the two calls, with automatic function calling off for each.
+    assert all("reincarn8.genai.afc" not in span["attributes"] for span in llm)
+
+    offline = FakeGemini()
+    result = r8.replay(r8.trace("agent")(lambda: agent(wrap_genai(offline.client(), reincarn8=r8))),
+                       cassette=rec.cassette)
+    assert result.outcome.value == "It is sunny." and result.divergences == [] and offline.requests == []
+    assert ran == ["Paris"]  # served: the tool did not run again
+
+
+def test_an_automatic_function_calling_stream_without_response_ids_describes_its_last_round_trip() -> None:
+    ran: list[str] = []
+    r8, _ = make_trace()
+
+    @r8.span(kind="tool")
+    def get_weather(city: str) -> str:
+        """The weather in a city."""
+        ran.append(city)
+        return "Sunny"
+
+    function_call = function_call_reply(None)
+    del function_call["candidates"][0]["finishReason"], function_call["candidates"][0]["index"]
+
+    def call(client: Any) -> list[str]:
+        config = {"tools": [get_weather]}
+        stream = client.models.generate_content_stream(model=MODEL, contents="Weather?", config=config)
+        return [chunk.text or "" for chunk in stream if chunk.candidates[0].content.parts[0].text is not None]
+
+    fake = FakeGemini([[function_call], [chunk("It is "), chunk("sunny.")]])
+    client = wrap_genai(fake.client(), reincarn8=r8)
+    rec = r8.record(r8.trace("agent")(lambda: call(client)))
+    assert rec.outcome.value == ["It is ", "sunny."] and ran == ["Paris"] and len(fake.requests) == 2
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    [tool] = [span for span in rec.cassette["spans"] if span["kind"] == "tool"]
+    assert tool["parentSpanId"] == llm["spanId"]  # the client runs the tool inside the stream's next()
+    assert llm["output"] == {"role": "model", "parts": [{"text": "It is sunny."}]}
+    assert llm["attributes"]["reincarn8.genai.afc"] is True
+    assert len(llm["attributes"][CHUNKS]) == 3
+
+    offline = FakeGemini()
+    client = wrap_genai(offline.client(), reincarn8=r8)
+    result = r8.replay(r8.trace("agent")(lambda: call(client)), cassette=rec.cassette)
+    assert result.outcome.value == ["It is ", "sunny."] and result.divergences == [] and offline.requests == []
+    assert ran == ["Paris"]
+
+
+THREE_CHUNKS = [chunk("One "), chunk("two "), chunk("three.")]
+
+
+def _stopped_span(stop: str) -> dict[str, Any]:
+    r8, transport = make_trace()
+    client = wrap_genai(FakeGemini([THREE_CHUNKS]).client(), reincarn8=r8)
+
+    def sync_agent() -> None:
+        stream = client.models.generate_content_stream(model=MODEL, contents="Count")
+        for index, _ in enumerate(stream):
+            if index == 1:
+                break
+        if stop == "close":
+            stream.close()
+        else:
+            del stream  # the generator is closed when it is let go
+
+    async def async_agent() -> None:
+        stream = await client.aio.models.generate_content_stream(model=MODEL, contents="Count")
+        index = 0
+        async for _ in stream:
+            if index == 1:
+                break
+            index += 1
+        await stream.aclose()
+
+    if stop == "aclose":
+        r8.trace("agent")(lambda: asyncio.run(async_agent()))()
+    else:
+        r8.trace("agent")(sync_agent)()
+    assert r8.flush(5)
+    [span] = _llm_spans(transport.spans)
+    return span
+
+
+@pytest.mark.parametrize("stop", ["break", "close", "aclose"])
+def test_a_stream_stopped_early_ends_its_span_as_an_abandoned_stream(stop: str) -> None:
+    span = _stopped_span(stop)
+    assert span["status"] == "ok"
+    assert span["attributes"]["reincarn8.stream.incomplete"] is True
+    assert span["output"] == {"role": "model", "parts": [{"text": "One two "}]}
+    assert len(span["attributes"][CHUNKS]) == 2
+
+
+def test_a_pydantic_response_schema_is_recorded_as_the_request_carries_it_and_parsed_on_replay() -> None:
+    import pydantic
+
+    class City(pydantic.BaseModel):
+        name: str
+
+    config = {"response_mime_type": "application/json", "response_schema": City}
+
+    def call(client: Any) -> Any:
+        return client.models.generate_content(model=MODEL, contents="A city?", config=config).parsed
+
+    rec, result, _, fake = record_and_replay([text_reply('{"name": "Paris"}')], call)
+    assert rec.outcome.value == City(name="Paris")
+    assert isinstance(result.outcome.value, City) and result.outcome.value == City(name="Paris")
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    recorded = llm["input"]["config"]["responseSchema"]
+    from google.genai import _transformers
+
+    assert recorded == to_json(_transformers.t_schema(None, City))
+    assert recorded["properties"]["name"]["type"] == "STRING"
+    sent = fake.requests[0]["body"]["generationConfig"]["responseSchema"]
+    assert sent["type"] == recorded["type"] == "OBJECT" and sent["properties"] == recorded["properties"]
+
+
+def test_a_cassette_recorded_with_a_config_dict_replays_a_call_with_a_config_object() -> None:
+    r8, _ = make_trace()
+    fake = FakeGemini([text_reply("Hi")])
+    client = wrap_genai(fake.client(), reincarn8=r8)
+    rec = r8.record(r8.trace("agent")(
+        lambda: client.models.generate_content(model=MODEL, contents="Hi", config={"temperature": 0}).text))
+    offline = wrap_genai(FakeGemini().client(), reincarn8=r8)
+    config = types.GenerateContentConfig(temperature=0)
+    result = r8.replay(r8.trace("agent")(
+        lambda: offline.models.generate_content(model=MODEL, contents="Hi", config=config).text), cassette=rec.cassette)
+    assert result.outcome.value == "Hi" and result.divergences == []
+
+
+def _error_facts(error: BaseException) -> tuple[Any, ...]:
+    return (type(error).__name__, isinstance(error, errors.ClientError), isinstance(error, errors.ServerError),
+            getattr(error, "code", None), getattr(error, "status", None), str(error))
+
+
+def test_an_api_error_is_raised_again_as_google_genai_s_own_class() -> None:
+    body = {"error": {"code": 429, "message": "slow down", "status": "RESOURCE_EXHAUSTED"}}
+
+    def call(client: Any) -> Any:
+        try:
+            client.models.generate_content(model=MODEL, contents="Hi")
+        except errors.APIError as error:
+            return _error_facts(error)
+        return None
+
+    rec, result, transport, _ = record_and_replay([(429, body)], call)
+    assert rec.outcome.value[:5] == ("ClientError", True, False, 429, "RESOURCE_EXHAUSTED")
+    assert result.outcome.value == rec.outcome.value
+    [recorded, served] = _llm_spans(transport.spans)
+    assert served["error"]["type"] == recorded["error"]["type"] == "ClientError"
+    assert served["error"]["message"] == recorded["error"]["message"]
+
+
+def test_a_typescript_api_error_is_raised_as_a_client_error() -> None:
+    case = next(case for case in CALLS if case["name"] == "plain")
+    cassette = typescript_cassette(case)
+    llm = cassette["spans"][1]
+    message = json.dumps({"error": {"code": 429, "message": "slow down", "status": "RESOURCE_EXHAUSTED"}})
+    llm.update(status="error", error={"type": "ApiError", "message": message, "status": 429})
+    for key in ("output", "model"):
+        llm.pop(key, None)
+    r8, _ = make_trace()
+    client = wrap_genai(FakeGemini().client(), reincarn8=r8)
+
+    def agent() -> Any:
+        with r8.trace("agent"):
+            try:
+                _call(client, case, False)
+            except errors.ClientError as error:
+                return type(error).__name__, error.code, error.status, error.message, str(error)
+        return None
+
+    result = r8.replay(agent, cassette=cassette)
+    assert result.outcome.value == ("ApiError", 429, "RESOURCE_EXHAUSTED", "slow down", message)
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+def test_a_stream_that_breaks_off_is_served_with_its_chunks_then_its_error(is_async: bool) -> None:
+    events = [chunk("a"), {"error": {"code": 500, "message": "boom", "status": "INTERNAL"}}]
+
+    def call(client: Any) -> Any:
+        texts: list[str] = []
+
+        async def consume_async() -> None:
+            async for item in await client.aio.models.generate_content_stream(model=MODEL, contents="Hi"):
+                texts.append(item.text)
+
+        try:
+            if is_async:
+                asyncio.run(consume_async())
+            else:
+                for item in client.models.generate_content_stream(model=MODEL, contents="Hi"):
+                    texts.append(item.text)
+        except errors.APIError as error:
+            return texts, _error_facts(error)
+        return texts, None
+
+    rec, result, transport, _ = record_and_replay([events], call)
+    assert rec.outcome.value[0] == ["a"] and rec.outcome.value[1][:5] == ("ServerError", False, True, 500, "INTERNAL")
+    assert result.outcome.value == rec.outcome.value
+    recorded = _llm_spans(transport.spans)[0]
+    assert recorded["status"] == "error" and len(recorded["attributes"][CHUNKS]) == 1
+
+
+def test_the_api_key_and_the_http_headers_are_not_recorded() -> None:
+    case = next(case for case in CALLS if case["name"] == "plain")
+    _, _, rec, fake = record_case(case, False)
+    assert fake.requests[0]["headers"]["x-goog-api-key"] == "secret-test-key"
+    text = json.dumps(rec.cassette)
+    assert "secret-test-key" not in text and "x-goog-api-key" not in text.lower()
+
+
+def test_capture_content_false_records_the_response_metadata_only() -> None:
+    case = next(case for case in CALLS if case["name"] == "plain")
+    r8, transport = make_trace(capture_content=False)
+    client = wrap_genai(FakeGemini(case["replies"]).client(), reincarn8=r8)
+    r8.trace("agent")(lambda: _call(client, case, False))()
+    assert r8.flush(5)
+    [span] = _llm_spans(transport.spans)
+    assert "input" not in span and "output" not in span
+    assert span["attributes"][RESPONSE] == {
+        "responseId": "resp-plain", "modelVersion": MODEL,
+        "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 2, "thoughtsTokenCount": 6,
+                          "totalTokenCount": 13},
+        "candidates": [{"index": 0, "finishReason": "STOP",
+                        "safetyRatings": [{"category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE"}]}],
+    }
+
+
+def test_importing_reincarn8_does_not_import_google_genai() -> None:
+    import subprocess
+
+    source = str(Path(__file__).resolve().parents[1] / "src")
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import reincarn8; reincarn8.wrap_genai; "
+            "assert 'google.genai' not in sys.modules and 'google' not in sys.modules, sorted(sys.modules)")
+    subprocess.run([sys.executable, "-I", "-c", code, source], check=True, stdin=subprocess.DEVNULL, timeout=60)
+
+
+def test_a_recording_whose_chunks_were_cut_is_refused() -> None:
+    r8, _ = make_trace(max_payload_bytes=1024)
+    replies = [[chunk("x" * 400) for _ in range(6)]]
+    fake = FakeGemini(replies)
+    client = wrap_genai(fake.client(), reincarn8=r8)
+
+    def call(client: Any) -> list[str]:
+        return [item.text for item in client.models.generate_content_stream(model=MODEL, contents="Hi")]
+
+    rec = r8.record(r8.trace("agent")(lambda: call(client)))
+    [llm] = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert CHUNKS in llm["attributes"]["reincarn8.truncated_fields"]
+    offline = wrap_genai(FakeGemini().client(), reincarn8=r8)
+    with pytest.raises(ReplaySetupError, match="its output was cut by max_payload_bytes"):
+        r8.replay(r8.trace("agent")(lambda: call(offline)), cassette=rec.cassette)
