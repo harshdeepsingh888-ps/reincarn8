@@ -147,7 +147,7 @@ This needs a running server and its API key, the `openai` package (`python -m pi
 API key. Today the server runs from a clone of the repository: with Docker in about a minute
 ([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker)) or from source
 ([the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
-The server prints its first API key when it starts.
+On its first start the server prints an API key once.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
 in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs
