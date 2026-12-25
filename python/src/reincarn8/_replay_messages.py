@@ -409,3 +409,30 @@ def output_differs_message(expected: str | None, returned: str | None) -> str:
     """output_equals' failure: the expected and the returned value (canonical JSON, None for none) as a line diff."""
     diff = line_diff(pretty_json_lines(expected), pretty_json_lines(returned))
     return "\n".join(["the output differs (- expected, + returned)", *diff])
+
+
+def other_client_message(kind: str, name: str, more: int) -> str:
+    """A replay that diverged after spans were opened by a Reincarn8 client other than the replaying one."""
+    subject = f"The {kind} span {quoted(name)}" + (f" and {more} more" if more > 0 else "")
+    verb, pronoun = ("were", "they") if more > 0 else ("was", "it")
+    return (
+        f"{subject} {verb} opened by a different Reincarn8 client than the one replaying, so {pronoun} ran live and"
+        " nothing was served. Replay with the client your agent is traced with (import the agent's own r8) instead"
+        " of creating a new client."
+    )
+
+
+def no_own_span_message() -> str:
+    """A replay that diverged while its function opened no span with the replaying client."""
+    return (
+        "The replay's function opened no span with the replaying client, so nothing was served. If your agent is"
+        " traced with another Reincarn8 client, replay with that one (import the agent's own r8)."
+    )
+
+
+def nothing_recorded_message() -> str:
+    """A cassette test that recorded nothing: no cassette is written."""
+    return (
+        "the function started no trace, so there is nothing to record. If your agent is traced with another"
+        " Reincarn8 client, record with that one (import the agent's own r8)."
+    )

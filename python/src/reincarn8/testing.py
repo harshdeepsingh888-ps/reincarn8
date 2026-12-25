@@ -42,6 +42,7 @@ from ._replay_messages import (
     error_description,
     expectations_cause,
     no_trace_outcome_line,
+    nothing_recorded_message,
     outcome_line,
     output_differs_message,
     output_mismatch_message,
@@ -339,7 +340,7 @@ def _should_record(path: Path, mode: str) -> bool:
 def _write_cassette(path: Path, result: RecordResult) -> None:
     __tracebackhide__ = True  # pytest shows the test's line and the message, not the SDK's frames
     if result.cassette is None:
-        raise AssertionError("the function started no trace, so there is nothing to record")
+        raise AssertionError(nothing_recorded_message())
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(result.cassette, indent=2, ensure_ascii=False) + "\n"
     # Whole or not at all: a re-record that fails part-way leaves the cassette that was there. LF on every OS, so

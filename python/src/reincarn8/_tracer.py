@@ -498,6 +498,13 @@ class RecordingSpan:
 
 # -- the tracer --------------------------------------------------------------
 
+#: The replay running in this context, whichever client runs it: (a weak reference to its tracer, its session). A
+#: tracer's own replay_scope is seen only by that tracer, so this is how another client's spans are noticed: an
+#: agent traced with its module's client, replayed by a new one, makes all its calls live.
+_ACTIVE_REPLAY: contextvars.ContextVar[tuple[weakref.ref[Tracer], Any] | None] = contextvars.ContextVar(
+    "reincarn8_active_replay", default=None
+)
+
 
 class Tracer:
     """The part of a Reincarn8 the LLM wrappers and replay build on."""
@@ -559,6 +566,9 @@ class Tracer:
 
     def start_span(self, request: StartSpanRequest) -> RecordingSpan | None:
         """A new span, or None if nothing is recorded. Never raises."""
+        running = _ACTIVE_REPLAY.get()
+        if running is not None and running[0]() is not self:
+            self._note_other_client(running[1], request)
         if not self.active:
             return None
         try:
@@ -585,6 +595,14 @@ class Tracer:
         except Exception as error:
             self.report("internal", "Could not start a span; the function runs untraced", error)
             return None
+
+    def _note_other_client(self, session: Any, request: StartSpanRequest) -> None:
+        """Tells the replay another client runs that this one opened a root span outside it. Never raises."""
+        try:
+            if self.storage.get() is None and self.replay_scope.get() is None:
+                session.note_other_client(request.kind, span_name_text(request.name))
+        except Exception as error:
+            self.report("internal", "Could not check the span against the replay in progress", error)
 
     def _claim_capture(self) -> list[dict[str, Any]] | None:
         scope = self.capture_scope.get()
@@ -864,11 +882,13 @@ class Tracer:
         session = self._replay_session(fn, options, cassette_fetch)
         session.capture = capture
         tokens = self._enter(self.replay_scope, session, "active_replays")
+        running = _ACTIVE_REPLAY.set((weakref.ref(self), session))
         try:
             outcome = Outcome(True, fn())
         except Exception as error:
             outcome = Outcome(False, error=error)
         finally:
+            _ACTIVE_REPLAY.reset(running)
             self._leave(self.replay_scope, tokens, "active_replays")
         _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
@@ -882,12 +902,14 @@ class Tracer:
         session = self._replay_session(fn, options, cassette_fetch)
         session.capture = capture
         tokens = self._enter(self.replay_scope, session, "active_replays")
+        running = _ACTIVE_REPLAY.set((weakref.ref(self), session))
         try:
             result = fn()
             outcome = Outcome(True, await result if inspect.isawaitable(result) else result)
         except Exception as error:
             outcome = Outcome(False, error=error)
         finally:
+            _ACTIVE_REPLAY.reset(running)
             self._leave(self.replay_scope, tokens, "active_replays")
         _refuse_generator(method, outcome)
         return session.finish(outcome, INVALID_TRACE_ID)
