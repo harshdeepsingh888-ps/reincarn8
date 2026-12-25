@@ -91,6 +91,9 @@ interface TraceViewProps {
 
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
 
+/** One line, cut rather than wrapped. The padding, taken back by the margin, leaves room for a link's focus ring. */
+const cutLineClass = "-m-1 truncate p-1";
+
 /**
  * On a replay: where it came from, named from the source trace's outline
  * (cached, and without payloads), and a link to compare the two.
@@ -104,8 +107,10 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
       ? null
       : findSpan([...source.data.spans, ...source.data.orphans], fromSpanId);
   const sourceName = source.data?.trace.name ?? null;
+  // The ids show until the source arrives, then the names. Each half has a line of its own that is cut rather
+  // than wrapped, so the banner's height does not depend on them and the tree below stays where it is.
   const sourceLink = (
-    <Link to={`/traces/${replayOf.traceId}`} className={linkClass}>
+    <Link to={`/traces/${replayOf.traceId}`} title={sourceName ?? undefined} className={linkClass}>
       {sourceName ?? <code className="text-xs">{replayOf.traceId}</code>}
     </Link>
   );
@@ -114,7 +119,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
     <div
       role="note"
       aria-label="Replay"
-      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100"
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-950 sm:flex-nowrap dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-100"
     >
       <ReplayBadge />
       {missing ? (
@@ -133,19 +138,27 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
         </p>
       ) : (
         <>
-          {fromSpanId === null ? (
-            <p className="min-w-0 break-words">A full replay of {sourceLink}: its calls are served from the recording</p>
-          ) : (
-            <p className="min-w-0 break-words">
-              Replay of {sourceLink} from{" "}
-              <Link to={`/traces/${replayOf.traceId}?span=${fromSpanId}`} className={linkClass}>
-                {span?.name ?? <code className="text-xs">{fromSpanId}</code>}
-              </Link>
-            </p>
-          )}
+          <p className="flex min-w-0 grow basis-[calc(100%-5rem)] flex-col sm:basis-0 lg:flex-row lg:gap-x-1">
+            {fromSpanId === null ? (
+              <>
+                <span className={cutLineClass}>A full replay of {sourceLink}:</span>{" "}
+                <span className="lg:shrink-0">its calls are served from the recording</span>
+              </>
+            ) : (
+              <>
+                <span className={cutLineClass}>Replay of {sourceLink}</span>{" "}
+                <span className={cutLineClass}>
+                  from{" "}
+                  <Link to={`/traces/${replayOf.traceId}?span=${fromSpanId}`} title={span?.name} className={linkClass}>
+                    {span?.name ?? <code className="text-xs">{fromSpanId}</code>}
+                  </Link>
+                </span>
+              </>
+            )}
+          </p>
           <Link
             to={diffPath(replayOf.traceId, traceId)}
-            className="ml-auto rounded-md bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800"
+            className="ml-auto shrink-0 rounded-md bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800"
           >
             Compare with source
           </Link>
