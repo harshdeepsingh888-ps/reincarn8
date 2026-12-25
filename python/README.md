@@ -6,7 +6,7 @@ run from any step, without paying again for the steps before it.
 
 - Python 3.10 or later, zero runtime dependencies.
 - The same wire format, reserved attributes and replay semantics as the TypeScript SDK
-  (`packages/sdk`), down to the bytes of canonical JSON and its hashes.
+  ([`packages/sdk`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/packages/sdk/README.md)), down to the bytes of canonical JSON and its hashes.
 - Nothing the SDK does raises into your code: problems are logged once per kind (logger `reincarn8`).
 
 ## Install
@@ -143,9 +143,11 @@ to the viewer as well, carry on with the quick start.
 
 ## Quick start
 
-This needs a running server and its API key (see the
-[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
-`openai` package (`python -m pip install openai`) and an OpenAI API key.
+This needs a running server and its API key, the `openai` package (`python -m pip install openai`) and an OpenAI
+API key. Today the server runs from a clone of the repository: with Docker in about a minute
+([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker)) or from source
+([the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
+On its first start the server prints an API key once.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
 in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs
@@ -196,6 +198,10 @@ r8.flush()
 ```
 
 It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
+
+**Next:** in the viewer, pick a span and press **Replay from here**. It gives you the
+[`r8.replay`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/python/README.md#replay) call to paste, with the IDs filled in, and
+[**Make this a test**](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md#turn-a-failed-run-into-a-test) turns a run into a cassette test.
 
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code. With
 `enabled=False`, the `disabled` message comes at the first traced call, and never inside `r8.record`, `r8.replay`
