@@ -7,6 +7,32 @@ test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests."
 // A phone: one column, with the details below the tree.
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
+test("on a phone, a replay's tree stays where it is when its source's name arrives", async ({ page }) => {
+  const sourceId = process.env.E2E_REPLAY_SOURCE_ID ?? "";
+  const replayId = process.env.E2E_REPLAY_TRACE_ID ?? "";
+  await page.goto(`/traces/${replayId}`);
+  await expect(page).toHaveURL(/\/connect$/);
+
+  // The source answers late, so the banner first has its ids, which are longer than most names.
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/v1/traces/${sourceId}?*`, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await page.getByLabel("API key").fill(process.env.E2E_REPLAY_API_KEY ?? "");
+  await page.getByRole("button", { name: "Connect" }).click();
+  const banner = page.getByRole("note", { name: "Replay" });
+  await expect(banner).toContainText(`Replay of ${sourceId} from `);
+  const tree = page.getByRole("tree", { name: "Spans" });
+  await expect(tree).toBeVisible();
+  const before = await tree.boundingBox();
+
+  release();
+  await expect(banner).toContainText("Replay of weather-agent from get_weather");
+  expect(await tree.boundingBox()).toEqual(before);
+});
+
 test("on a phone, a tapped span's details and the first divergence come into view", async ({ page }) => {
   const sourceId = process.env.E2E_REPLAY_SOURCE_ID ?? "";
   const replayId = process.env.E2E_REPLAY_TRACE_ID ?? "";

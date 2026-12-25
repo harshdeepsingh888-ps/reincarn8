@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Web UI
+
+#### Fixed
+
+- A replay's page no longer moves when the name of the run it replays arrives, by 48 px on a phone. (#217)
+
 ### TypeScript SDK, CLI and GitHub Action
 
 #### Added
