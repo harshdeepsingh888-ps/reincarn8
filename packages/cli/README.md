@@ -107,7 +107,7 @@ ok    API key: REINCARN8_API_KEY is set in the environment
 warn  key accepted: skipped: the server didn't answer
 ok    transport: http to this machine (loopback)
 ok    record mode: REINCARN8_RECORD is not set: cassette tests replay
-ok    versions: @reincarn8/cli 0.2.0, Node 22.12.0
+ok    versions: @reincarn8/cli 0.3.0, Node 22.12.0
 1 check failed.
 ```
 
