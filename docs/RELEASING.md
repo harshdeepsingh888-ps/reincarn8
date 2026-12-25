@@ -165,6 +165,17 @@ The first push to `master` that runs the **Server image** workflow creates the p
    npm deprecate @reincarn8/cli@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
    ```
 
+### If a publish job fails
+
+- **"check the tag and the packages" fails.** Nothing was published. Fix the problem on `master`, delete the tag
+  and tag again, as [step 7](#each-release) says. CI's "release checks" job runs the same checks on Node 24 on
+  every pull request, so this should be rare.
+- **"publish to npm" fails with `E404 Not Found - PUT https://registry.npmjs.org/@reincarn8%2f…`**, right after
+  "Provenance statement published". The trusted publisher on npmjs.com does not match the run. On each package's
+  **Settings → Trusted Publisher**, check the five fields: GitHub Actions, `harshdeepsingh888-ps`, `reincarn8`,
+  `release.yml` (the file name only) and `npm`. Then choose **Re-run failed jobs** on the same run. Do not move
+  the tag. The re-run waits for your approval in the `npm` environment again.
+
 ## Not automatic
 
 None of these happen on their own:

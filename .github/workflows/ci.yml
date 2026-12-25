@@ -71,6 +71,25 @@ jobs:
       - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli
       - run: npm test -w @reincarn8/sdk -w @reincarn8/cli
 
+  # release.yml checks a release on Node 24, while the other jobs here run 20
+  # and 22. A failure only Node 24 showed once stopped a release after its tag
+  # was pushed (#219), so its checks run here too, as it runs them: no database.
+  release-checks:
+    name: release checks (Node 24, as release.yml runs them)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm install --global npm@11
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - run: npm run test:pack
+
   # What the release workflow would publish, checked on every pull request:
   # the tarballs' contents, and the metadata npm reads.
   publish-dry-run:
