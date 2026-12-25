@@ -6,7 +6,7 @@ import testing from "../../../../docs/TESTING.md?raw";
 import readme from "../../../../README.md?raw";
 import { CAPTURING_CONTENT_DOCS } from "../components/SpanPanel";
 import { QUICK_START_URL } from "../demo/demo-links";
-import { docUrl, REPO_URL } from "./repo";
+import { docUrl, DOCS_REF, REPO_URL } from "./repo";
 
 /** The anchor GitHub gives each heading of a Markdown page. */
 function anchors(markdown: string): string[] {
@@ -24,10 +24,10 @@ function anchors(markdown: string): string[] {
 describe("the viewer's links to the docs", () => {
   test.each([
     { url: QUICK_START_URL, page: REPO_URL, markdown: readme },
-    { url: CAPTURING_CONTENT_DOCS, page: `${REPO_URL}/blob/master/docs/OTLP.md`, markdown: otlp },
+    { url: CAPTURING_CONTENT_DOCS, page: `${REPO_URL}/blob/${DOCS_REF}/docs/OTLP.md`, markdown: otlp },
     {
       url: docUrl("REPLAY.md", "what-can-be-replayed"),
-      page: `${REPO_URL}/blob/master/docs/REPLAY.md`,
+      page: `${REPO_URL}/blob/${DOCS_REF}/docs/REPLAY.md`,
       markdown: replay,
     },
   ])("$url is a section of its page", ({ url, page, markdown }) => {
@@ -40,7 +40,7 @@ describe("the viewer's links to the docs", () => {
     { file: "REPLAY.md", markdown: replay },
     { file: "TESTING.md", markdown: testing },
   ])("docs/$file is linked on GitHub, on master", ({ file, markdown }) => {
-    expect(docUrl(file)).toBe(`${REPO_URL}/blob/master/docs/${file}`);
+    expect(docUrl(file)).toBe(`${REPO_URL}/blob/${DOCS_REF}/docs/${file}`);
     expect(anchors(markdown).length).toBeGreaterThan(0);
   });
 });
