@@ -534,7 +534,8 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
         ? `cassetteTest ${JSON.stringify(name)}: the replay differs from ${file}${because}`
         : `cassetteTest ${JSON.stringify(name)}: the replay of ${file} does not meet its expectations${because}`,
       ...listed(shown),
-      ...(intended ? [rerecordHint()] : []),
+      // After other_client, recording again would go through the same wrong client: its message says what to do.
+      ...(intended && !replay.divergences.some((d) => d.kind === "other_client") ? [rerecordHint()] : []),
     ].join("\n");
     throw new CassetteTestError(message, failures, replay, thrown);
   }

@@ -11,6 +11,18 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### TypeScript SDK, CLI and GitHub Action
+
+#### Added
+
+- `r8.replay`, `r8.findBreak` and `cassetteTest` say when the agent's calls went through another Reincarn8 client than the replaying one: an `other_client` problem reported to the replaying client's logger at the first such span, and, when the replay diverges, an `other_client` divergence first (a new `ReplayDivergenceKind`). A replay that matched stays clean. A cassette test that fails this way no longer suggests recording again, and an empty recording's error gives the same hint. (#215)
+
+### Python SDK
+
+#### Added
+
+- A replay run by another client than the one the agent is traced with says so. A warning is logged at the first span another Reincarn8 client opens during a replay; and when the replay diverges (`missing_call` or `replay_point_not_reached`), a new `other_client` divergence comes first, telling you to replay with the agent's own `r8`. A replay that matched stays clean, so two clients can still be used on purpose. A cassette test that records nothing says the same before failing, and writes no cassette. The TypeScript SDK does the same (above); the messages are contract fixture cases. (#215)
+
 ## [0.2.0] - 2026-12-25
 
 The first release on npm.

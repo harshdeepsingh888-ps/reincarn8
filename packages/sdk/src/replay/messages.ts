@@ -233,6 +233,33 @@ export function missingCallMessage(kind: string, name: string, spanId: string, n
   return `The recording's ${ordinal(nth)} ${kind} ${quoted(name)} call (${retry ? "its retry, " : ""}${spanId}) has no counterpart in the replay`;
 }
 
+/** A replay that diverged after spans were opened by a Reincarn8 client other than the replaying one. */
+export function otherClientMessage(kind: string, name: string, more: number): string {
+  const subject = `The ${kind} span ${quoted(name)}` + (more > 0 ? ` and ${more} more` : "");
+  const [verb, pronoun] = more > 0 ? ["were", "they"] : ["was", "it"];
+  return (
+    `${subject} ${verb} opened by a different Reincarn8 client than the one replaying, so ${pronoun} ran live and` +
+    " nothing was served. Replay with the client your agent is traced with (import the agent's own r8) instead" +
+    " of creating a new client."
+  );
+}
+
+/** A replay that diverged while its function opened no span with the replaying client. */
+export function noOwnSpanMessage(): string {
+  return (
+    "The replay's function opened no span with the replaying client, so nothing was served. If your agent is" +
+    " traced with another Reincarn8 client, replay with that one (import the agent's own r8)."
+  );
+}
+
+/** A cassette test that recorded nothing: no cassette is written. */
+export function nothingRecordedMessage(): string {
+  return (
+    "the function started no trace, so there is nothing to record. If your agent is traced with another" +
+    " Reincarn8 client, record with that one (import the agent's own r8)."
+  );
+}
+
 export function pointNotReachedMessage(kind: string, name: string, spanId: string): string {
   return `The replay never reached ${kind} ${quoted(name)} (${spanId})`;
 }
