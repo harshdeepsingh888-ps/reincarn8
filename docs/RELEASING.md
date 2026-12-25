@@ -141,15 +141,33 @@ The first push to `master` that runs the **Server image** workflow creates the p
 
 ## Each release
 
-1. **Choose the version.**
-   - The three packages move together.
-   - Set `version` in `packages/sdk/package.json`, `packages/cli/package.json` and `packages/mcp/package.json`.
-   - Set `SDK_VERSION` in `packages/sdk/src/version.ts`; a test checks that it matches.
-   - Set the examples' `@reincarn8/sdk` dependency.
-   - Then run `npm install` at the root, so that `package-lock.json` follows.
-2. **Update the changelog.** In `CHANGELOG.md`, move the TypeScript SDK entries (and anything else this release ships) from `## [Unreleased]` into a new `## [<version>] - <YYYY-MM-DD>` section below it, as [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) does.
-3. **Remove the pre-release notes.** Every note that holds only until the packages are on npm has a `pre-release-note` marker naming `npm` on the line before it. Run `node scripts/release-guard.mjs npm`, remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for npm." In `docker-compose.image.yml`, keep the line under the marker and change its `edge` to `latest`. The Release workflow runs the same check and stops while any note is left.
-4. **Check everything** on a clean checkout of `master`, with a disposable PostgreSQL database in `TEST_DATABASE_URL`:
+Below, `X.Y.Z` is the version you release.
+
+1. **Set the version.** The three packages move together. Change `version` in `packages/sdk/package.json`, then run:
+
+   ```bash
+   node scripts/version-pins.mjs
+   ```
+
+   It lists every other place that still names another version. Change them until it prints that every place agrees. CI and the Release workflow run the same check. These are the places:
+
+   | Where | What |
+   | --- | --- |
+   | `packages/sdk/package.json`, `packages/cli/package.json`, `packages/mcp/package.json` | `version` |
+   | `packages/sdk/src/version.ts` | `SDK_VERSION` |
+   | `examples/basic-agent/package.json`, `examples/study-agent/package.json` | The `@reincarn8/sdk` dependency |
+   | `packages/web/src/lib/repo.ts` | `DOCS_REF`, the tag the viewer's docs links open: `vX.Y.Z` |
+   | `README.md`, `actions/replay-tests/README.md` | The replay-tests action's pins: `@vX.Y.Z` |
+   | `docs/SELF_HOSTING.md` | The image tags of one release: `X.Y.Z` and `X.Y` |
+   | `docker-compose.image.yml` | The example tag in the comment above `image:` |
+   | `packages/cli/README.md` | The CLI's version in `doctor`'s sample output |
+
+   Two things are not in that check:
+   - **`package-lock.json`:** run `npm install` at the root. Exactly five lines change: the three packages' versions and the two examples' dependency.
+   - **`CHANGELOG.md`:** the next step.
+2. **Update the changelog.** In `CHANGELOG.md`, move the entries this release ships from `## [Unreleased]` into a new `## [X.Y.Z] - <YYYY-MM-DD>` section below it, as [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) does. The date is the day you push the tag, so set it last. The Python SDK's entries stay under `## [Unreleased]`, unless you release it too ([python/RELEASING.md](../python/RELEASING.md)).
+3. **Remove the pre-release notes.** Every note that holds only until the packages are on npm has a `pre-release-note` marker naming `npm` on the line before it. Run `node scripts/release-guard.mjs npm`, remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for npm." If a file is listed under `NOT_PUBLISHED` in `scripts/release-guard.test.mjs`, take it off that list. The Release workflow runs the same check and stops while any note is left.
+4. **Check everything** on a clean checkout of the branch, with a disposable PostgreSQL database in `TEST_DATABASE_URL`:
 
    ```bash
    npm ci
@@ -175,22 +193,21 @@ The first push to `master` that runs the **Server image** workflow creates the p
    ```
 
    Each tarball holds only `dist/`, `README.md`, `LICENSE` and `package.json`, and the CLI's and the MCP server's also `bin/`.
-6. **Merge to `master`**, with the version, the changelog and the READMEs in the pull request.
+6. **Merge to `master`** when you are ready to push the tag: until it is there, the demo's docs links and the action's pins name a tag that does not exist.
 7. **Push a tag** on that merge commit. This is what publishes:
 
    ```bash
-   git tag -a v0.2.0 -m "v0.2.0"
-   git push origin v0.2.0
+   git tag -a vX.Y.Z -m "vX.Y.Z"
+   git push origin vX.Y.Z
    ```
 
-   The Release workflow checks that the tag matches every package's version, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk`, `@reincarn8/cli` and `@reincarn8/mcp`, in that order, with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again. If some packages were published and a later one was not, choose **Re-run failed jobs** on the same run instead: it skips those that npm already has. Do not move the tag then, because npm never takes the same version twice.
-   The same tag starts the **Server image** workflow, which checks the version and the notes again, starts the image, and publishes it as `0.2.0`, `0.2` and `latest`. It does not wait for the `npm` approval. Before the first release there is no `latest`, so push that tag as soon as step 6 is merged: until its run is done, `docker-compose.image.yml` on `master` names an image that does not exist yet.
+   The Release workflow checks that the tag matches every package's version, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk`, `@reincarn8/cli` and `@reincarn8/mcp`, in that order, with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/vX.Y.Z` and `git tag -d vX.Y.Z`), and tag again. If some packages were published and a later one was not, choose **Re-run failed jobs** on the same run instead: it skips those that npm already has. Do not move the tag then, because npm never takes the same version twice.
+   The same tag starts the **Server image** workflow, which checks the version and the notes again, starts the image, and publishes it as `X.Y.Z`, `X.Y` and `latest`. It does not wait for the `npm` approval.
 8. **Create a GitHub release** from the tag, with the changelog section as its notes.
-9. **After the first release only**, mark the placeholders deprecated:
+9. **After a package's first release only**, mark its placeholder deprecated:
 
    ```bash
-   npm deprecate @reincarn8/sdk@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
-   npm deprecate @reincarn8/cli@0.0.1-bootstrap.0 "Placeholder; use 0.2.0 or later"
+   npm deprecate @reincarn8/<package>@0.0.1-bootstrap.0 "Placeholder; use a later version"
    ```
 
 ### If a publish job fails
@@ -203,6 +220,10 @@ The first push to `master` that runs the **Server image** workflow creates the p
   **Settings → Trusted Publisher**, check the five fields: GitHub Actions, `harshdeepsingh888-ps`, `reincarn8`,
   `release.yml` (the file name only) and `npm`. Then choose **Re-run failed jobs** on the same run. Do not move
   the tag. The re-run waits for your approval in the `npm` environment again.
+  - **If only a new package failed,** the ones before it are already published, and the re-run skips them.
+  - **"Pending validation"** on a new trusted publisher is not an error. npm validates it at its first publish.
+- **npm lists a version `0.0.0-stage` that nobody published.** That is expected: npm adds this stub itself when a package
+  is first published, for its staged publishing.
 
 ## Not automatic
 

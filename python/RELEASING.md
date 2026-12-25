@@ -79,18 +79,23 @@ deletion to yourself, and block force pushes. Then only you can start a release.
 
 1. **Pick the version.** It follows [Semantic Versioning](https://semver.org); while the major version is 0, a minor
    bump may break the API.
-2. **Bump it** in a pull request:
-   - `version` in `python/pyproject.toml`;
-   - `SDK_VERSION` in `python/src/<module>/_version.py`. It is sent in the User-Agent, and the tests check it;
-     update `tests/test_exporter.py` if it asserts the string. `tests/test_packaging.py` fails while the two differ.
-   
+2. **Bump it** in a pull request. Change `version` in `python/pyproject.toml`, then run
+   `node scripts/version-pins.mjs` from the repository root. It lists every other place that still names another
+   version, and CI runs it too. These are the places:
+
+   | Where | What |
+   | --- | --- |
+   | `python/pyproject.toml` | `version` |
+   | `python/src/<module>/_version.py` | `SDK_VERSION`, which is also sent in the User-Agent |
+   | `python/README.md` | The version in `doctor`'s sample output |
+
    Remove the pre-release notes: every note that holds only until the package is on PyPI has a `pre-release-note`
    marker naming `pypi` on the line before it. Run `node scripts/release-guard.mjs pypi` from the repository root,
    remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for
    pypi." The workflow runs the same check on the tag and stops while any note is left.
 
    In `CHANGELOG.md`, move the Python SDK entries from `## [Unreleased]` into a new
-   `## [python-v<version>] - <YYYY-MM-DD>` section below it.
+   `## [python-v<version>] - <YYYY-MM-DD>` section below it. The date is the day you push the tag, so set it last.
 3. **Wait for the pull request's checks:** "Python SDK" (tests on 3.10–3.14 and Windows, plus the end-to-end test)
    and "Release Python SDK" (build, `twine check --strict`, and the wheel smoke test on 3.10 and 3.14). Merge it.
 4. **Tag the merge commit** on master and push the tag. The tag must be exactly `python-v` + the version in
@@ -98,8 +103,8 @@ deletion to yourself, and block force pushes. Then only you can start a release.
 
    ```sh
    git switch master && git pull
-   git tag -a python-v0.1.0 -m "Python SDK 0.1.0"
-   git push origin python-v0.1.0
+   git tag -a python-v<version> -m "Python SDK <version>"
+   git push origin python-v<version>
    ```
 
 5. **Approve TestPyPI.** In the "Release Python SDK" run, after build and smoke pass, the TestPyPI job waits for

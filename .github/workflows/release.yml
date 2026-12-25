@@ -47,6 +47,10 @@ jobs:
       # for npm in any tracked file (scripts/release-guard.mjs), must be gone.
       - name: No pre-release notes for npm remain
         run: node scripts/release-guard.mjs npm
+      # The READMEs, the viewer's docs links and the examples name the version
+      # too (scripts/version-pins.mjs): none may still name the last release.
+      - name: Every place that names the version agrees
+        run: node scripts/version-pins.mjs
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
