@@ -29,6 +29,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - `@reincarn8/mcp`, an MCP server with which a coding agent finds a failed run, reads the step it failed at and gets the script that replays it from there. It only reads. Setup is in [its README](packages/mcp/README.md). (#216)
 - `r8.replay`, `r8.findBreak` and `cassetteTest` say when the agent's calls went through another Reincarn8 client than the replaying one: an `other_client` problem reported to the replaying client's logger at the first such span, and, when the replay diverges, an `other_client` divergence first (a new `ReplayDivergenceKind`). A replay that matched stays clean. A cassette test that fails this way no longer suggests recording again, and an empty recording's error gives the same hint. (#215)
 
+### Examples and docs
+
+#### Changed
+
+- The README's comparison and trace screenshots and its demo GIF show the current interface: the comparison's counts with their meaning, and the line that says a failed call was recovered. (#222)
+
 ### Python SDK
 
 #### Added
