@@ -11,6 +11,8 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+## [python-v0.2.0] - 2026-12-25
+
 ### Python SDK
 
 #### Added
