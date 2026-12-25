@@ -49,9 +49,9 @@ print(result.trace_id, result.divergences)
 serves the spans its own client opens. With another `r8`, even one made the
 same way, nothing is served: the whole agent runs live, side effects
 included. The result's `divergences` say so (`missing_call`,
-`replay_point_not_reached`); in Python, an `other_client` divergence comes
-first and names the fix, and a warning is logged at the first span the other
-client opens. If your entry point takes `r8` as an argument, pass it the one
+`replay_point_not_reached`), with an `other_client` divergence first that
+names the fix, and a warning is logged at the first span the other client
+opens. If your entry point takes `r8` as an argument, pass it the one
 you replay with.
 
 Both download the recording from the server, so they need the API key in
@@ -202,7 +202,7 @@ its binaries are compared by length only.
 | `unexpected_trace` | A second root span (trace) started inside the replayed function. It is recorded as a normal trace |
 | `missing_call` | A recorded call the replay never made (only the topmost: not its children, and never the point itself). When the recording made that call more than once in the same place, the message says which one (`The recording's 2nd tool "get_weather" call`), and "its retry" when the call before it failed |
 | `replay_point_not_reached` | The replayed function finished without reaching the point |
-| `other_client` | Python only for now. Listed first, when the replay diverged (`missing_call` or `replay_point_not_reached`) and another Reincarn8 client opened spans while it ran, or the function opened none with the replaying client. A replay that matched has none, even if another client was used on purpose |
+| `other_client` | Listed first, when the replay diverged (`missing_call` or `replay_point_not_reached`) and another Reincarn8 client opened spans while it ran, or the function opened none with the replaying client. A replay that matched has none, even if another client was used on purpose |
 
 An `input_mismatch` message names the call and the first difference:
 
@@ -363,7 +363,7 @@ divergence is the one to fix: later ones often follow from it.
   ```text
   The replay never reached tool "get_weather" (f0acff8f87a6b1cc)
   ```
-- **`other_client`** (Python): the agent's calls went through another client.
+- **`other_client`**: the agent's calls went through another client.
 
   ```text
   The tool span "get_weather" was opened by a different Reincarn8 client than the one replaying, so it ran live and nothing was served. Replay with the client your agent is traced with (import the agent's own r8) instead of creating a new client.
