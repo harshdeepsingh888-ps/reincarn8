@@ -3,7 +3,7 @@ from __future__ import annotations
 import gzip
 
 from helpers import FakeTransport, make_trace
-from reincarn8 import Response
+from reincarn8 import SDK_VERSION, Response
 from reincarn8._exporter import Exporter, ExporterConfig, Stats, parse_retry_after
 from reincarn8._json import dumps
 
@@ -30,7 +30,7 @@ def test_headers_and_gzip_above_16_kib() -> None:
     assert exporter.flush(5)
     first, second = transport.requests
     assert first["headers"]["Authorization"] == "Bearer k"
-    assert first["headers"]["User-Agent"] == "reincarn8-sdk-python/0.1.0"
+    assert first["headers"]["User-Agent"] == f"reincarn8-sdk-python/{SDK_VERSION}"
     assert "Content-Encoding" not in first["headers"]
     assert first["text"] == '{"spans":[{"name":"small","pad":"xxxxxxxxxx"}]}'
     assert second["headers"]["Content-Encoding"] == "gzip"

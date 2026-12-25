@@ -961,7 +961,7 @@ bash:
   warn  key accepted: skipped: the server didn't answer
   ok    transport: http to this machine (loopback)
   ok    record mode: REINCARN8_RECORD is not set: cassette tests replay
-  ok    versions: reincarn8 0.1.0, Python 3.12.10
+  ok    versions: reincarn8 0.2.0, Python 3.12.10
   1 check failed.
   ```
 

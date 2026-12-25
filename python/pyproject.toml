@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "reincarn8"
-version = "0.1.0"
+version = "0.2.0"
 description = "Python SDK for Reincarn8, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests."
 readme = { file = "README.md", content-type = "text/markdown" }
 requires-python = ">=3.10"

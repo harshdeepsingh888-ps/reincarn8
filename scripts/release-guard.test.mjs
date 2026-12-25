@@ -122,8 +122,8 @@ test("an unknown release is an error, not a pass", () => {
   assert.throws(() => preReleaseNotes(marked, "pip"), /unknown release "pip"/);
 });
 
-/** What may still say that it is not published: @reincarn8/mcp is not in a release yet. */
-const NOT_PUBLISHED = { npm: ["packages/mcp/README.md"], pypi: [] };
+/** What may still say that it is not published: nothing, since 0.3.0 has every npm package. */
+const NOT_PUBLISHED = { npm: [], pypi: [] };
 
 test("only what is not published yet has a pre-release note, and the guard stops the release until it is gone", () => {
   const files = trackedFiles(root);
