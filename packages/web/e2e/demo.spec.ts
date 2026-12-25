@@ -249,6 +249,42 @@ test("the demo build serves its runs and answers deep links on GitHub Pages", ()
   expect(statSync(path.join(DIST, "demo-data.json")).size).toBeLessThan(1024 * 1024);
 });
 
+test("every page a link can name has its own file, with the title the app gives it and a preview", async ({ page, request }) => {
+  const site = `https://harshdeepsingh888-ps.github.io${DEMO_BASE}`;
+  const pages = [
+    { route: "", title: "Traces · Reincarn8" },
+    { route: `traces/${EXAMPLE_RUN}`, title: "weather-agent · Reincarn8" },
+    { route: `traces/${REPLAY}`, title: "weather-agent (replay) · Reincarn8" },
+    { route: "connect", title: "Connect · Reincarn8" },
+  ];
+  for (const { route, title } of pages) {
+    const response = await request.get(`${DEMO_BASE}${route}`);
+    expect(response.status(), route).toBe(200);
+    const html = await response.text();
+    expect(html, route).toContain(`<title>${title}</title>`);
+    expect(html, route).toContain(`<meta property="og:url" content="${site}${route}" />`);
+    expect(html, route).toContain(`<meta property="og:image" content="${site}social-card.png" />`);
+    await page.goto(`${DEMO_BASE}${route}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(title);
+  }
+  const card = await request.get(`${DEMO_BASE}social-card.png`);
+  expect(card.headers()["content-type"]).toBe("image/png");
+});
+
+test("a link that names a page's file opens the page, at its clean address", async ({ page }) => {
+  await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}.html`);
+  await expect(page.getByRole("heading", { level: 1, name: "weather-agent" })).toBeVisible();
+  await expect(page).toHaveURL(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+  await page.goto(`${DEMO_BASE}diff.html?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+  await expect(page).toHaveTitle("Compare weather-agent runs · Reincarn8");
+  await expect(page).toHaveURL(REPLAY_DIFF);
+  await expect(page).not.toHaveURL(/\.html/);
+  await page.goto(`${DEMO_BASE}index.html`);
+  await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
+  await expect(page.locator('a[href*=".html"]')).toHaveCount(0);
+});
+
 test("the demo's stylesheet is index.css over every source, src/demo included", () => {
   const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
   const base = (file: string) => {

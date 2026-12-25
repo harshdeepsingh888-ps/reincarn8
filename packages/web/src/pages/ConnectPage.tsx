@@ -3,6 +3,7 @@ import { Navigate, useLocation } from "react-router";
 
 import { createApiClient, isApiError, normalizeBaseUrl } from "../api/client";
 import { useConnection } from "../connection/ConnectionProvider";
+import { usePageTitle } from "../lib/page-title";
 
 /** Explains a failed connection check in terms of what to fix. */
 /**
@@ -51,6 +52,7 @@ interface LocationState {
 }
 
 export function ConnectPage() {
+  usePageTitle("Connect");
   const { connection, connect, notice, lastServerUrl, fetchImpl } = useConnection();
   const location = useLocation();
   const from = (location.state as LocationState | null)?.from;

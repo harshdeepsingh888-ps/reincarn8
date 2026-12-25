@@ -9,7 +9,7 @@ import "./demo.css";
 import { routes } from "../routes";
 import { isDemoData } from "./demo-data";
 import { createDemoFetch } from "./demo-fetch";
-import { demoAssetUrl, DEMO_SERVER_URL } from "./demo-links";
+import { demoAssetUrl, DEMO_SERVER_URL, withoutHtmlFile } from "./demo-links";
 
 /**
  * The demo build's entry (vite.config.ts swaps it in for src/main.tsx): the
@@ -37,6 +37,10 @@ const fetchImpl = createDemoFetch(async () => {
   return body;
 });
 
+const { pathname, search, hash } = window.location;
+if (withoutHtmlFile(pathname) !== pathname) {
+  window.history.replaceState(null, "", withoutHtmlFile(pathname) + search + hash);
+}
 const router = createBrowserRouter(routes, { basename: import.meta.env.BASE_URL.replace(/\/$/, "") || "/" });
 const root = document.getElementById("root");
 if (root === null) {
