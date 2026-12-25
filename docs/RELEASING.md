@@ -149,7 +149,7 @@ Below, `X.Y.Z` is the version you release.
    node scripts/version-pins.mjs
    ```
 
-   It lists every other place that still names another version. Change them until it prints that every place agrees. CI and the Release workflow run the same check. These are the places:
+   It lists every other place that still names another version. Change them until it prints that every place agrees. CI and the release workflows run the same check. These are the places:
 
    | Where | What |
    | --- | --- |

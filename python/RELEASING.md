@@ -81,7 +81,7 @@ deletion to yourself, and block force pushes. Then only you can start a release.
    bump may break the API.
 2. **Bump it** in a pull request. Change `version` in `python/pyproject.toml`, then run
    `node scripts/version-pins.mjs` from the repository root. It lists every other place that still names another
-   version, and CI runs it too. These are the places:
+   version. CI and the release workflow run it too. These are the places:
 
    | Where | What |
    | --- | --- |
