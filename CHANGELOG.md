@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Examples and docs
+
+#### Changed
+
+- The release guides, [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md), hold for any version and list every place a release changes. `node scripts/version-pins.mjs`, run in CI and before publishing, fails when one of them still names another version. (#224)
+
 ## [python-v0.2.0] - 2026-12-25
 
 ### Python SDK

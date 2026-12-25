@@ -83,6 +83,8 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      # Every place that names a release's version agrees with its package.
+      - run: node scripts/version-pins.mjs
       - run: npm install --global npm@11
       - run: npm ci
       - run: npm run typecheck

@@ -61,6 +61,7 @@ jobs:
             }
           '
           node scripts/release-guard.mjs npm
+          node scripts/version-pins.mjs
       # Before the builder starts, so that it can run ARM steps.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
