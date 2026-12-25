@@ -16,6 +16,7 @@ import {
   formatTimestamp,
   formatTokenPair,
 } from "../lib/format";
+import { usePageTitle } from "../lib/page-title";
 import { mergeTraces } from "../lib/traces";
 import { useKeepScrollPosition } from "../lib/use-keep-scroll-position";
 import { useNow } from "../lib/use-now";
@@ -74,6 +75,7 @@ const STATUS_OPTIONS: Array<{ value: SpanStatus | null; label: string; hint: str
 ];
 
 export function TraceListPage() {
+  usePageTitle("Traces");
   const { connection } = useConnection();
   const [searchParams, setSearchParams] = useSearchParams();
   const status = parseStatus(searchParams.get("status"));

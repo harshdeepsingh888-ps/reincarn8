@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
+import { DOCS_REF, REPO_URL } from "../src/lib/repo";
 
 /**
  * The demo build (npm run demo:ci: record, build:demo, then this), served by
@@ -23,7 +24,6 @@ const LOOPING_RUN = fixedTraceId(3);
 const FAILED_RUN = fixedTraceId(4);
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist-demo");
 const NEEDS_SERVER = "These steps need your own Reincarn8 server.";
-const REPO = "https://github.com/harshdeepsingh888-ps/reincarn8";
 /** The replay compared with its source; the page adds the row it selects. */
 const REPLAY_DIFF = new RegExp(`/diff\\?base=${EXAMPLE_RUN}&head=${REPLAY}(&|$)`);
 
@@ -156,11 +156,11 @@ test("the first page points to a run to start with, whose guide goes to what its
   const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
   await expect(dialog.getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute(
     "href",
-    `${REPO}#quickstart-the-first-10-minutes`,
+    `${REPO_URL}#quickstart-the-first-10-minutes`,
   );
   await expect(dialog.getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
     "href",
-    `${REPO}/blob/master/docs/REPLAY.md`,
+    `${REPO_URL}/blob/${DOCS_REF}/docs/REPLAY.md`,
   );
   const recorded = dialog.getByTestId("recorded-replay");
   await expect(recorded).toContainText("This replay is already recorded.");
@@ -247,6 +247,42 @@ test("the demo build serves its runs and answers deep links on GitHub Pages", ()
   // Pages answers an unknown path with 404.html: the app, which routes it.
   expect(readFileSync(path.join(DIST, "404.html"), "utf8")).toBe(readFileSync(path.join(DIST, "index.html"), "utf8"));
   expect(statSync(path.join(DIST, "demo-data.json")).size).toBeLessThan(1024 * 1024);
+});
+
+test("every page a link can name has its own file, with the title the app gives it and a preview", async ({ page, request }) => {
+  const site = `https://harshdeepsingh888-ps.github.io${DEMO_BASE}`;
+  const pages = [
+    { route: "", title: "Traces · Reincarn8" },
+    { route: `traces/${EXAMPLE_RUN}`, title: "weather-agent · Reincarn8" },
+    { route: `traces/${REPLAY}`, title: "weather-agent (replay) · Reincarn8" },
+    { route: "connect", title: "Connect · Reincarn8" },
+  ];
+  for (const { route, title } of pages) {
+    const response = await request.get(`${DEMO_BASE}${route}`);
+    expect(response.status(), route).toBe(200);
+    const html = await response.text();
+    expect(html, route).toContain(`<title>${title}</title>`);
+    expect(html, route).toContain(`<meta property="og:url" content="${site}${route}" />`);
+    expect(html, route).toContain(`<meta property="og:image" content="${site}social-card.png" />`);
+    await page.goto(`${DEMO_BASE}${route}`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(title);
+  }
+  const card = await request.get(`${DEMO_BASE}social-card.png`);
+  expect(card.headers()["content-type"]).toBe("image/png");
+});
+
+test("a link that names a page's file opens the page, at its clean address", async ({ page }) => {
+  await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}.html`);
+  await expect(page.getByRole("heading", { level: 1, name: "weather-agent" })).toBeVisible();
+  await expect(page).toHaveURL(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+  await page.goto(`${DEMO_BASE}diff.html?base=${EXAMPLE_RUN}&head=${REPLAY}`);
+  await expect(page).toHaveTitle("Compare weather-agent runs · Reincarn8");
+  await expect(page).toHaveURL(REPLAY_DIFF);
+  await expect(page).not.toHaveURL(/\.html/);
+  await page.goto(`${DEMO_BASE}index.html`);
+  await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
+  await expect(page.locator('a[href*=".html"]')).toHaveCount(0);
 });
 
 test("the demo's stylesheet is index.css over every source, src/demo included", () => {

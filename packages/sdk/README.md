@@ -14,10 +14,9 @@ server in the background.
 
 ## Install
 
-<!-- pre-release-note: npm -->
-> **Note:** This package is not published yet. npm has an empty placeholder package under its name
-> (`0.0.1-bootstrap.0`), so `npm install @reincarn8/sdk` succeeds but the import then fails. Use it from a clone
-> of the repository, as below.
+```bash
+npm install @reincarn8/sdk
+```
 
 Inside the Reincarn8 repository it is a workspace package, and `npm
 install` at the root links it. To use it from another project, build it in
@@ -32,13 +31,6 @@ npm run build -w @reincarn8/sdk
 npm install /path/to/reincarn8/packages/sdk
 ```
 
-<!-- pre-release-note: npm -->
-Once it is published:
-
-```bash
-npm install @reincarn8/sdk
-```
-
 `SDK_VERSION` is the SDK's version, as in its `package.json` (the Python SDK exports the same name).
 
 ## Try it offline
@@ -47,19 +39,12 @@ A cassette test, in two minutes, with no server, no API key and no network: reco
 as a `node:test` test, then change one line and watch the test fail. It needs Node.js 20 or later and nothing else.
 The files are plain JavaScript (`.mjs`), so they run without a build step; in TypeScript the code is the same.
 
-<!-- pre-release-note: npm -->
-The SDK isn't on npm yet, so this builds it from a clone of the repository, then installs it in a new folder beside
-the clone. The commands are the same in PowerShell and bash:
+Install the SDK from npm in a new folder. The commands are the same in PowerShell and bash:
 
 ```bash
-git clone https://github.com/harshdeepsingh888-ps/reincarn8.git
-cd reincarn8
-npm install
-npm run build -w @reincarn8/sdk
-cd ..
 mkdir umbrella
 cd umbrella
-npm install ../reincarn8/packages/sdk
+npm install @reincarn8/sdk
 ```
 
 ### The agent
@@ -151,9 +136,10 @@ send traces to the viewer as well, carry on with the quickstart.
 ## Quickstart
 
 Start the server and create an API key, then set it in the shell that runs your code.
-Today the server runs from a clone of the repository: with Docker in about a minute
-([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker)) or from source
-([the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
+The server runs from its published Docker image, with no clone
+([the published image](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SELF_HOSTING.md#without-a-clone-the-published-image)), or from a clone of the
+repository ([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker) or
+[the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
 On its first start the server prints an API key once.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root

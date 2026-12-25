@@ -59,7 +59,7 @@ test("the test the viewer makes for this agent's run passes, once its TODOs are 
   delete env.REINCARN8_RECORD;
   delete env.REINCARN8_API_KEY;
   const tsx = createRequire(import.meta.url).resolve("tsx/cli");
-  const run = spawnSync(process.execPath, [tsx, "--test", typescript.fileName], { cwd: root, env, encoding: "utf8" });
+  const run = spawnSync(process.execPath, [tsx, "--test", "--test-reporter=tap", typescript.fileName], { cwd: root, env, encoding: "utf8" });
   assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
   assert.match(run.stdout, /# pass 1\b/);
   assert.match(run.stdout, /# fail 0\b/);

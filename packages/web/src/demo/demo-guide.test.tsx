@@ -6,7 +6,7 @@ import type { TraceSummary } from "../api/types";
 import { fakeFetch, fakeScreen, connectedStorage, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 import { exampleOutline, TRACE_ID } from "../test/spans";
 import { resetGuide } from "./DemoExtras";
-import { OTHER_RUNS } from "./DemoIntro";
+import { OTHER_RUNS } from "./demo-about";
 import { DEMO_RUNS } from "./demo-runs";
 
 // As the demo build does (vite.config.ts); the Dialog's note has its own test in demo-ui.test.tsx.
