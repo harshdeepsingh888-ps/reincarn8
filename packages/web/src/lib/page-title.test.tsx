@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 
 import type { TraceDiff } from "../api/types";
 import { connectedStorage, fakeFetch, jsonResponse, memoryStorage, renderApp, traceSummary } from "../test/helpers";
@@ -62,16 +62,26 @@ describe("the tab's title", () => {
   });
 
   test("follows the page, and is not changed before the next one has its name", async () => {
+    // Every title the tab shows: an effect sets it, a moment after the page is drawn.
+    const titles: string[] = [];
+    const observer = new MutationObserver(() => {
+      if (titles.at(-1) !== document.title) titles.push(document.title);
+    });
+    observer.observe(document.head, { childList: true, characterData: true, subtree: true });
+    onTestFinished(() => observer.disconnect());
+
+    const [trace, comparison, list] = ["weather-agent · Reincarn8", "Compare weather-agent runs · Reincarn8", "Traces · Reincarn8"];
     const { router } = show(`/traces/${TRACE_ID}`);
-    await waitFor(() => expect(document.title).toBe("weather-agent · Reincarn8"));
-    // The comparison is in the cache the second time: its name still wins.
-    for (let visit = 0; visit < 2; visit += 1) {
-      await router.navigate(`/diff?base=${TRACE_ID}&head=${REPLAY_ID}`);
-      await waitFor(() => expect(document.title).toBe("Compare weather-agent runs · Reincarn8"));
-      await router.navigate("/");
-      await screen.findByRole("heading", { name: "Traces" });
-      expect(document.title).toBe("Traces · Reincarn8");
-    }
+    await waitFor(() => expect(titles).toEqual([trace]));
+    await router.navigate(`/diff?base=${TRACE_ID}&head=${REPLAY_ID}`);
+    await waitFor(() => expect(titles).toEqual([trace, comparison]));
+    await router.navigate("/");
+    await waitFor(() => expect(titles).toEqual([trace, comparison, list]));
+    // The comparison is in the cache now: its name still wins.
+    await router.navigate(`/diff?base=${TRACE_ID}&head=${REPLAY_ID}`);
+    await waitFor(() => expect(titles).toEqual([trace, comparison, list, comparison]));
+    await screen.findByRole("heading", { level: 1, name: "Compare traces" });
+    expect(titles).toEqual([trace, comparison, list, comparison]);
   });
 });
 
