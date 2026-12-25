@@ -20,7 +20,7 @@ CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in [docs
 ## Try it
 
 <!-- demo-link: pages -->
-- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
+- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/traces), recorded runs, read-only.
 <!-- check-number -->
 - **Offline in two minutes, no server and no key:** [Python](../../python/README.md#try-it-offline) or [TypeScript](../../packages/sdk/README.md#try-it-offline).
 <!-- check-number -->

@@ -40,7 +40,7 @@ The same recordings work as regression tests: commit a cassette file, and the te
 There are SDKs for TypeScript and Python. They record OpenAI, Anthropic and Gemini calls and your own tools, directly or through LangGraph (Python), CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md with what each supports.
 
 Three ways to try it:
-- in your browser, recorded runs, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/
+- in your browser, recorded runs, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/traces
 - offline in two minutes, no server and no key: "Try it offline" in the Python or TypeScript README
 - the full stack with Docker Compose, about 10 minutes, from the README
 
@@ -126,7 +126,7 @@ A recording is also a regression test: commit the cassette, and it replays offli
 <!-- demo-link: pages -->
 ```text
 Try it:
-- in your browser, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/
+- in your browser, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/traces
 - offline in two minutes, no server or key: "Try it offline" in the README
 - the full stack with Docker Compose
 ```
