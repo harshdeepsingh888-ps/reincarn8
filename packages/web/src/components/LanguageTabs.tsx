@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 export type Language = "typescript" | "python";
 
@@ -32,17 +32,49 @@ export function useLanguage(): LanguageProps {
   };
 }
 
-/** TypeScript and Python tabs over `children`, the panel for the chosen language. */
+/**
+ * TypeScript and Python tabs over `children`, the panel for the chosen language.
+ * One stop for Tab, on the chosen tab; the arrow keys, Home and End choose another.
+ */
 export function LanguageTabs({ language, onLanguage, children }: LanguageProps & { children: ReactNode }) {
   const tabsId = useId();
+  const tabs = useRef(new Map<Language, HTMLButtonElement>());
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const at = LANGUAGES.indexOf(language);
+    const last = LANGUAGES.length - 1;
+    const targets: Record<string, number> = {
+      ArrowRight: at === last ? 0 : at + 1,
+      ArrowLeft: at === 0 ? last : at - 1,
+      Home: 0,
+      End: last,
+    };
+    const next = LANGUAGES[targets[event.key] ?? -1];
+    if (next !== undefined) {
+      event.preventDefault();
+      onLanguage(next);
+      tabs.current.get(next)?.focus();
+    }
+  }
+
   return (
     <div>
-      <div role="tablist" aria-label="Language" className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
+      <div role="tablist" aria-label="Language" onKeyDown={onKeyDown} className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
         {LANGUAGES.map((key) => (
           <button
             key={key}
+            ref={(tab) => {
+              if (tab !== null) {
+                tabs.current.set(key, tab);
+              }
+              return () => void tabs.current.delete(key);
+            }}
             type="button"
             role="tab"
+            tabIndex={language === key ? 0 : -1}
             id={`${tabsId}-${key}`}
             aria-selected={language === key}
             aria-controls={`${tabsId}-panel`}

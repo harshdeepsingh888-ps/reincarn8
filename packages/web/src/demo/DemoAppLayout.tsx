@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 
+import { useFocusAfterNavigation } from "../lib/focus";
 import { DemoBanner } from "./DemoBanner";
 import { DemoIntro } from "./DemoIntro";
 import { demoAssetUrl } from "./demo-links";
@@ -11,6 +13,8 @@ import { demoAssetUrl } from "./demo-links";
  */
 export function AppLayout() {
   const { pathname } = useLocation();
+  const pageRef = useRef<HTMLElement>(null);
+  useFocusAfterNavigation(pageRef);
   return (
     <div className="flex min-h-screen flex-col">
       <DemoBanner />
@@ -22,7 +26,7 @@ export function AppLayout() {
           </Link>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4">
+      <main ref={pageRef} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 outline-none">
         {pathname === "/" && <DemoIntro />}
         <Outlet />
       </main>
