@@ -33,9 +33,8 @@ services:
     restart: unless-stopped
 
   server:
-    # At a release, change edge (the latest master) to latest (the latest release):
-    # pre-release-note: npm
-    image: ghcr.io/harshdeepsingh888-ps/reincarn8-server:${REINCARN8_IMAGE_TAG:-edge}
+    # latest is the latest release; REINCARN8_IMAGE_TAG picks another (edge, 0.2.0): see docs/SELF_HOSTING.md.
+    image: ghcr.io/harshdeepsingh888-ps/reincarn8-server:${REINCARN8_IMAGE_TAG:-latest}
     environment:
       # Percent-encode the password if it has characters such as @ : / ?
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-reincarn8}@postgres:5432/reincarn8

@@ -111,9 +111,6 @@ keep your runs.
 | `latest` | The latest release |
 | `0.2.0`, `0.2` | One release, or the latest one of its line |
 
-<!-- pre-release-note: npm -->
-> **No release yet.** Until the first one, only `edge` and the `sha-` tags exist, and the file uses `edge`.
-
 ## Without Docker
 
 Run the server from a clone of this repository, with Node.js `^20.19.0 || >=22.12.0`, against a PostgreSQL 16

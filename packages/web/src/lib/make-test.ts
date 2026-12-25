@@ -150,14 +150,18 @@ export function outputCheck(output: JsonValue | undefined, attributes?: JsonObje
   return text === "" ? null : { kind: "contains", text };
 }
 
-// pre-release-note: npm
 /**
- * Where the CLI is while the packages are not on npm: in a clone of
- * Reincarn8, built once. The pull commands name it with this placeholder.
+ * What the pull command and the test need installed. In TypeScript, the
+ * command is `npx reincarn8` from @reincarn8/cli: in a folder without it,
+ * npx would fetch the unrelated placeholder package `reincarn8`, so the
+ * dialog always shows this line beside it.
  */
-export const CLONE_PLACEHOLDER = "<reincarn8>";
+export const TYPESCRIPT_INSTALL = "npm install --save-dev @reincarn8/sdk @reincarn8/cli";
+export const PYTHON_INSTALL = "pip install reincarn8";
 
 export interface TestFile {
+  /** The command that installs the packages the pull command and the test use. */
+  install: string;
   /** The command that writes the cassette where the test reads it. */
   command: string;
   /** Where the cassette goes, relative to the project (TypeScript) or the tests folder's parent (Python). */
@@ -205,7 +209,8 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   ];
   const tsImports = ["cassetteTest", ...(output === null ? [] : ["outputMatches"]), ...(tools.length > 0 ? ["toolCalled"] : [])];
   const typescript: TestFile = {
-    command: `node ${CLONE_PLACEHOLDER}/packages/cli/bin/reincarn8.js pull ${traceId} -o ${tsCassette}`,
+    install: TYPESCRIPT_INSTALL,
+    command: `npx reincarn8 pull ${traceId} -o ${tsCassette}`,
     cassettePath: tsCassette,
     fileName: `test/${base}-${short}.cassette.test.ts`,
     code: [
@@ -249,6 +254,7 @@ export function makeTest({ traceId, name, tools, output }: MakeTestInput): MadeT
   ];
   const pyImports = [...(output === null ? [] : ["output_matches"]), ...(tools.length > 0 ? ["tool_called"] : [])];
   const python: TestFile = {
+    install: PYTHON_INSTALL,
     command: `python -m reincarn8 pull ${traceId} -o ${pyCassette}`,
     cassettePath: pyCassette,
     fileName: `tests/${pyTest}.py`,
