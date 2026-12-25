@@ -160,8 +160,8 @@ If you ran it before the rename:
 
 #### Added
 
-- A shared link to the demo has a preview, with a title, a description and a picture for each recorded run. (#undefined)
-- The browser tab has the page's name: the trace's, with "(replay)" for a replay, or what is compared. (#undefined)
+- A shared link to the demo has a preview, with a title, a description and a picture for each recorded run. (#214)
+- The browser tab has the page's name: the trace's, with "(replay)" for a replay, or what is compared. (#214)
 - On a replay's page, the steps served from the recording are marked "served", in the tree and in the span's panel. (#211)
 - "Replay from here" gives its code in Python too, in the same tabs as "Make this a test", and the language picked in one opens in the other. (#210)
 - The demo guides a first visit: its first page says what Reincarn8 does and which run to open first, that run has a guide of three steps, and the replay dialog links to the replay the demo has recorded and to the comparison. It has no Live or Refresh, since nothing new comes in. (#207)
@@ -196,7 +196,7 @@ If you ran it before the rename:
 
 #### Fixed
 
-- A link to a run or a comparison in the demo answers 200, not 404. (#undefined)
+- A link to a run or a comparison in the demo answers 200, not 404. (#214)
 - In the demo, a run's guide and list of replays come with the page, and no longer push its tree down a moment later. A trace's replays are asked for together with it. (#211)
 - "Replay from here" gives the served steps' cost when some of them are tools, which record none; only a model call or a span with tokens leaves it unknown. When nothing would be served it says that the whole run is live, not "0 steps (0 tokens, $0)". (#211)
 - On a phone, the app's header no longer covers the title and the close button of a "Replay from here" dialog. (#210)
