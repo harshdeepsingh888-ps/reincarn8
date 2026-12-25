@@ -13,6 +13,11 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ### Web UI
 
+#### Changed
+
+- On a comparison, the status, path, arguments and wording counts say what they mean, and "Hide wording-only changes" shows only when there are any. (#218)
+- After a link to another page, the keyboard's focus is on that page. The arrow keys switch between TypeScript and Python in the code dialogs. (#218)
+
 #### Fixed
 
 - A replay's page no longer moves when the name of the run it replays arrives, by 48 px on a phone. (#217)

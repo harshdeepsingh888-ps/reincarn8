@@ -45,7 +45,8 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
     if (event.key !== "Tab" || dialogRef.current === null) {
       return;
     }
-    const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    // Without what Tab passes over, such as the tab of the language not chosen.
+    const focusable = [...dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(({ tabIndex }) => tabIndex >= 0);
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
     if (first === undefined || last === undefined) {

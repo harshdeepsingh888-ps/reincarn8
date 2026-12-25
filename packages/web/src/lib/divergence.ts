@@ -19,6 +19,14 @@ export const DIVERGENCE_DESCRIPTIONS: Record<DivergenceClass, string> = {
   wording: "The same step with other text: the same model, tool calls and inputs.",
 };
 
+/** The same, short enough to stand beside the chips over the tree. */
+export const DIVERGENCE_MEANINGS: Record<DivergenceClass, string> = {
+  status: "ok in one run and failed in the other, or failed differently",
+  path: "another step, a missing or extra one, or other tool calls",
+  arguments: "the same step with other arguments or another model",
+  wording: "the same step with other text",
+};
+
 /** Where the setting is kept, in localStorage. */
 export const HIDE_WORDING_KEY = "reincarn8.diff.hideWording";
 

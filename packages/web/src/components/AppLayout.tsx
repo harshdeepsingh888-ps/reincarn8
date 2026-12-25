@@ -1,9 +1,13 @@
+import { useRef } from "react";
 import { Link, Outlet } from "react-router";
 
 import { useConnection } from "../connection/ConnectionProvider";
+import { useFocusAfterNavigation } from "../lib/focus";
 
 export function AppLayout() {
   const { connection, disconnect } = useConnection();
+  const pageRef = useRef<HTMLElement>(null);
+  useFocusAfterNavigation(pageRef);
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -25,7 +29,7 @@ export function AppLayout() {
           </button>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4">
+      <main ref={pageRef} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 outline-none">
         <Outlet />
       </main>
     </div>

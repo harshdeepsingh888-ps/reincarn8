@@ -114,7 +114,10 @@ describe("divergence classes on the diff page", () => {
     const toggle = await screen.findByRole("checkbox", { name: "Hide wording-only changes" });
     expect(toggle).toBeChecked();
     const classes = screen.getByRole("list", { name: "Divergences by class" });
-    expect(within(classes).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1arguments", "2wording"]);
+    expect(within(classes).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "1arguments the same step with other arguments or another model",
+      "2wording the same step with other text",
+    ]);
     // Hidden: a reworded row is greyed out with a "wording" chip for its state, its name unchanged;
     // the argument change keeps its badges.
     const chat = treeItem(/^chat, llm, changed: output differ \(wording\)$/);
@@ -142,6 +145,13 @@ describe("divergence classes on the diff page", () => {
     expect(chat).toHaveTextContent(/changed/);
     await user.click(screen.getByRole("button", { name: "Jump to first divergence" }));
     expect(router.state.location.search).toContain("row=a000000000000002%3Ab000000000000002");
+  });
+
+  test("with no wording-only change there is nothing to hide, so no checkbox", async () => {
+    renderApp(PATH, { fetchImpl: server(diffFixture(ROWS.slice(2), "a000000000000003:b000000000000003")), storage: connectedStorage() });
+    const classes = await screen.findByRole("list", { name: "Divergences by class" });
+    expect(within(classes).getAllByRole("listitem")).toHaveLength(1);
+    expect(screen.queryByRole("checkbox", { name: "Hide wording-only changes" })).toBeNull();
   });
 
   test("a reworded replay with nothing else changed says only wording differs", async () => {
