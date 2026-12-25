@@ -3,20 +3,24 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { isApiError } from "../api/client";
 import { useReplays, useTraceOutline } from "../api/queries";
-import type { ReplayOf, SpanOutlineNode, TraceOutline } from "../api/types";
+import type { ReplayOf, TraceOutline } from "../api/types";
+import { BackToTree } from "../components/BackToTree";
 import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
-import { MakeTestButton } from "../components/MakeTestPanel";
+import { HAS_SERVER, replaysStartOpen, TraceGuide } from "../components/Extras";
+import { MakeTestButton, MakeTestUnavailable } from "../components/MakeTestPanel";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
+import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { replayPlan } from "../lib/replay";
 import { unpricedCallIds } from "../lib/costNotes";
-import { ancestorIds, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
+import { diffPath } from "../lib/traces";
+import { ancestorIds, findSpan, firstError, firstInTreeOrder, flattenTree, indexSpans } from "../lib/tree";
 import { timeWindow } from "../lib/waterfall";
 
 function Stat({ label, children }: { label: string; children: ReactNode }) {
@@ -31,8 +35,13 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
 export function TraceDetailPage() {
   const { traceId = "" } = useParams();
   const outline = useTraceOutline(traceId);
+  // Asked for together with the outline, not after it, so that the list of
+  // replays above the tree moves it as little as can be. A server's trace
+  // does not wait for the list. The demo's does: its runs are at hand, and
+  // its guide comes with the list, so the page shows whole.
+  const replays = useReplays(traceId);
 
-  if (outline.isPending) {
+  if (outline.isPending || (!HAS_SERVER && replays.isPending)) {
     return (
       <p role="status" className="py-12 text-center text-sm text-gray-500">
         Loading trace…
@@ -68,22 +77,6 @@ interface TraceViewProps {
   outline: TraceOutline;
   refreshing: boolean;
   onRefresh(): void;
-}
-
-/** `/diff?base=…&head=…`. */
-export function diffPath(base: string, head: string): string {
-  return `/diff?${new URLSearchParams({ base, head }).toString()}`;
-}
-
-function findSpan(roots: readonly SpanOutlineNode[], spanId: string): SpanOutlineNode | null {
-  const stack = [...roots];
-  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
-    if (span.spanId === spanId) {
-      return span;
-    }
-    stack.push(...span.children);
-  }
-  return null;
 }
 
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
@@ -155,7 +148,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
 /** On any trace: the replays recorded from it, newest first, each with a Compare link. */
 function ReplayList({ traceId }: { traceId: string }) {
   const replays = useReplays(traceId);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(replaysStartOpen);
   const listId = useId();
   if (!replays.isSuccess || replays.data.traces.length === 0) {
     return null;
@@ -209,7 +202,9 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   const [scrollTarget, setScrollTarget] = useState<ScrollTarget | null>(() =>
     selectedId === null ? null : { spanId: selectedId, request: 0 },
   );
-  const panelRef = useRef<HTMLDivElement>(null);
+  const treeRef = useRef<HTMLElement>(null);
+  const { panelRef, showDetails } = useDetailsInView(selectedId);
+  const testReasonId = useId();
 
   const index = useMemo(() => indexSpans(spans, orphans), [spans, orphans]);
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
@@ -237,15 +232,20 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     [spans, orphans, unpricedIds],
   );
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
-  const replay = useMemo(
-    () => (selected === null ? undefined : replayPlan(spans, selected.spanId)),
-    [spans, selected],
+  const plan = useMemo(
+    () => (selected === null ? undefined : replayPlan({ spans, orphans }, selected.spanId)),
+    [spans, orphans, selected],
   );
+  /** The span whose replay dialog is open. */
+  const [replayingFrom, setReplayingFrom] = useState<string | null>(null);
 
   useEffect(() => {
     if (panelRef.current !== null) {
       panelRef.current.scrollTop = 0;
     }
+    // A dialog left by selecting another span, as with the browser's Back,
+    // does not open again when its span is selected later.
+    setReplayingFrom((current) => (current === selectedId ? current : null));
   }, [selectedId]);
 
   function select(spanId: string) {
@@ -260,10 +260,11 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   }
 
   /**
-   * Selects a span anywhere in the tree: opens its ancestors, scrolls to it
-   * and moves keyboard focus to the tree with the span as its active row.
+   * Selects a span anywhere in the tree: opens its ancestors, scrolls the
+   * tree to it and, unless `focus` is false, moves keyboard focus to the
+   * tree with the span as its active row.
    */
-  function reveal(spanId: string) {
+  function reveal(spanId: string, focus = true) {
     const ancestors = ancestorIds(index, spanId);
     if (ancestors.some((id) => collapsed.has(id))) {
       setCollapsed((current) => {
@@ -276,7 +277,24 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     }
     select(spanId);
     setActiveId(spanId);
-    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus: true }));
+    setScrollTarget((current) => ({ spanId, request: (current?.request ?? 0) + 1, focus }));
+  }
+
+  /** Goes to a span from elsewhere on the page: a button or a signal. */
+  function jumpTo(spanId: string) {
+    reveal(spanId);
+    showDetails(spanId);
+  }
+
+  function backToTree(spanId: string) {
+    reveal(spanId);
+    bringIntoView(treeRef.current, "nearest");
+  }
+
+  /** Opens the replay dialog for a span, or moves it there, selecting the span behind the dialog. */
+  function replayFrom(spanId: string) {
+    reveal(spanId, false);
+    setReplayingFrom(spanId);
   }
 
   function toggle(spanId: string, expanded: boolean) {
@@ -307,11 +325,11 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           </h1>
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
-            <MakeTestButton outline={outline} />
+            <MakeTestButton outline={outline} reasonId={testReasonId} />
             {jump !== null && (
               <button
                 type="button"
-                onClick={() => reveal(jump.spanId)}
+                onClick={() => jumpTo(jump.spanId)}
                 className={
                   jump.alarming
                     ? "rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
@@ -321,16 +339,20 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 {jump.label}
               </button>
             )}
-            <button
-              type="button"
-              onClick={onRefresh}
-              disabled={refreshing}
-              className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
-            >
-              {refreshing ? "Refreshing…" : "Refresh"}
-            </button>
+            {HAS_SERVER && (
+              <button
+                type="button"
+                onClick={onRefresh}
+                disabled={refreshing}
+                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+              >
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+            )}
           </div>
         </div>
+        <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />
+        <TraceGuide outline={outline} onOpenSpan={jumpTo} onReplayFrom={replayFrom} />
         <dl aria-label="Trace summary" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <Stat label="Started">
             <time dateTime={trace.startTime}>{formatTimestamp(trace.startTime)}</time>
@@ -345,7 +367,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Stat label="Tokens in / out">{formatTokenPair(trace.inputTokens, trace.outputTokens)}</Stat>
           <Stat label="Cost">
             <Cost usd={trace.costUsd} source={trace.costSource} />
-            <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => reveal(unpriced.spanId)} />
+            <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => jumpTo(unpriced.spanId)} />
           </Stat>
           <Stat label="Trace ID">
             <span className="flex items-center gap-2">
@@ -364,11 +386,12 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         )}
       </header>
 
-      <SignalsStrip signals={outline.signals} onSelect={reveal} spanName={(spanId) => index.get(spanId)?.span.name} />
+      <SignalsStrip signals={outline.signals} onSelect={jumpTo} spanName={(spanId) => index.get(spanId)?.span.name} />
       <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <section
+          ref={treeRef}
           aria-label="Span tree and timeline"
-          className="h-[60vh] min-h-0 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {rows.length === 0 ? (
             <p className="p-4 text-sm text-gray-500">This trace has no spans yet.</p>
@@ -380,7 +403,10 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               activeId={activeId}
               scrollTarget={scrollTarget}
               onActiveChange={setActiveId}
-              onSelect={select}
+              onSelect={(spanId) => {
+                select(spanId);
+                showDetails(spanId);
+              }}
               onToggle={toggle}
               recoveredIds={recoveredIds}
               unpricedIds={unpricedIds}
@@ -391,14 +417,24 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         <section
           ref={panelRef}
           aria-label="Selected span"
-          className="min-h-0 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800"
+          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          }`}
         >
+          {selected !== null && <BackToTree onClick={() => backToTree(selected.spanId)} />}
           {selected !== null ? (
             <SpanPanel
               key={selected.spanId}
               traceId={trace.traceId}
               span={selected}
-              replay={replay}
+              replay={
+                plan && {
+                  plan,
+                  open: replayingFrom === selected.spanId,
+                  onOpenChange: (open) => setReplayingFrom(open ? selected.spanId : null),
+                  onReplayFrom: replayFrom,
+                }
+              }
               recovered={recoveredIds.has(selected.spanId)}
             />
           ) : (

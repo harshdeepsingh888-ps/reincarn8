@@ -1,18 +1,15 @@
 import {
-  OUTPUT_SOURCE_ATTRIBUTE,
   REPLAY_BLOCKED_REASON_ATTRIBUTE,
   REPLAY_DIVERGENCE_ATTRIBUTE,
   REPLAY_FROM_SPAN_ATTRIBUTE,
   REPLAY_MODE_ATTRIBUTE,
   REPLAY_SOURCE_SPAN_ATTRIBUTE,
   REPLAY_SOURCE_TRACE_ATTRIBUTE,
-  TRUNCATED_FIELDS_ATTRIBUTE,
 } from "../attributes";
 import { canonicalSha256 } from "../canonical";
 import {
   legacyBinaryValue,
   safeGet,
-  TRUNCATED_KEY,
   TRUNCATED_SHA256_KEY,
   type Payload,
 } from "../serialize";
@@ -33,6 +30,7 @@ import {
   unexpectedTraceMessage,
   unservableLine,
 } from "./messages";
+import { hasContent, isTruncationMarker, unservableReason } from "./unservable";
 
 import type {
   Cassette,
@@ -175,10 +173,6 @@ function hasOwn(target: object, key: string): boolean {
   return Object.prototype.hasOwnProperty.call(target, key);
 }
 
-function isTruncationMarker(value: JsonValue | undefined): value is { [key: string]: JsonValue } {
-  return typeof value === "object" && value !== null && !Array.isArray(value) && value[TRUNCATED_KEY] === true;
-}
-
 function firstUnconsumed(list: { nodes: SourceNode[]; next: number }): SourceNode | undefined {
   while (list.next < list.nodes.length) {
     const node = list.nodes[list.next];
@@ -306,7 +300,7 @@ export class ReplaySession {
   ) {
     this.cassette = cassette;
     this.inputsVerified = settings.captureContent;
-    this.contentCaptured = cassette.spans.some((span) => hasOwn(span, "input") || hasOwn(span, "output"));
+    this.contentCaptured = hasContent(cassette.spans);
 
     const ordered = [...cassette.spans].sort((a, b) => a.sequence - b.sequence);
     const byId = new Map<string, CassetteSpan>(ordered.map((span) => [span.spanId, span]));
@@ -397,7 +391,7 @@ export class ReplaySession {
       if (this.hasServedAncestor(node)) {
         continue;
       }
-      const reason = this.unservableReason(node);
+      const reason = unservableReason(node.span, this.contentCaptured);
       if (reason !== undefined) {
         unusable.push({ node, reason });
       }
@@ -423,26 +417,6 @@ export class ReplaySession {
       }
     }
     return false;
-  }
-
-  /** Why the recording cannot stand in for the call, or undefined if it can. */
-  private unservableReason(node: SourceNode): string | undefined {
-    const { span } = node;
-    if (span.attributes[OUTPUT_SOURCE_ATTRIBUTE] === "set_output") {
-      return "its output was set with span.setOutput(), so what the caller received was not recorded";
-    }
-    if (span.status === "error") {
-      return undefined; // The recorded error is thrown again.
-    }
-    if (hasOwn(span, "output")) {
-      const truncated = span.attributes[TRUNCATED_FIELDS_ATTRIBUTE];
-      if (isTruncationMarker(span.output) || (Array.isArray(truncated) && truncated.includes("output"))) {
-        return "its output was cut by maxPayloadBytes";
-      }
-      return undefined;
-    }
-    // No output: the function returned undefined, unless nothing was captured.
-    return this.contentCaptured ? undefined : "it was recorded with captureContent: false";
   }
 
   private region(node: SourceNode): Region {
@@ -526,7 +500,7 @@ export class ReplaySession {
 
   /** Whether a recorded result can be served in place of the call. */
   private servable(node: SourceNode): boolean {
-    return this.unservableReason(node) === undefined;
+    return unservableReason(node.span, this.contentCaptured) === undefined;
   }
 
   /** The value or error a served call settles with. */

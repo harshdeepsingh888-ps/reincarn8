@@ -44,12 +44,6 @@ unless -o names another file. It reads, from the shell or else from the
                        port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
 
-Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
-"""
-
-#: The Python CLI's own commands, which the TypeScript CLI doesn't have yet. HELP is the TypeScript CLI's help;
-#: these lines go before its "Exit codes" paragraph (test_cli_parity compares the rest).
-PYTHON_ONLY_HELP = f"""\
 doctor checks this setup, one line per check: the server URL and where it
 came from, whether the server answers, the API key (never printed) and
 whether the server accepts it, the transport, REINCARN8_RECORD and the
@@ -57,13 +51,8 @@ versions. It exits 1 if a check fails. It sends the key over plain http
 only to this machine, unless given --allow-insecure.
   {PROG} doctor [--allow-insecure]
 
+Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 """
-
-
-def full_help() -> str:
-    """The help this CLI prints: HELP with the Python-only commands before its exit codes."""
-    head, exit_codes, tail = HELP.rpartition("Exit codes:")
-    return f"{head}{PYTHON_ONLY_HELP}{exit_codes}{tail}"
 
 Fetch = Callable[[str, dict[str, str]], tuple[int, str]]
 
@@ -337,8 +326,8 @@ def _tokens(span: dict[str, Any]) -> str:
 
 
 def render_tree(cassette: dict[str, Any]) -> list[str]:
-    """The cassette as a tree, one span a line: kind, name, status, tokens. ASCII only, so it reads the same in
-    every console."""
+    """The cassette as a tree, one span a line: kind, name, status, tokens, then the span id in brackets, whole, to
+    paste as from_span_id. ASCII only, so it reads the same in every console."""
     trace, spans = cassette["trace"], cassette["spans"]
     ids = {span["spanId"] for span in spans}
     children: dict[str | None, list[dict[str, Any]]] = {}
@@ -372,7 +361,7 @@ def render_tree(cassette: dict[str, Any]) -> list[str]:
         shown_depth = f"[depth {depth}] " if depth > MAX_DRAWN_DEPTH else ""
         lines.append(
             f"{prefix}{'`- ' if last else '|- '}{shown_depth}{span['kind']}  {span['name']}{shown_model}  "
-            f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}"
+            f"{js_text(span.get('status', UNDEFINED))}{_tokens(span)}  [{span['spanId']}]"
         )
         kids = [] if span["spanId"] in expanded else children.get(span["spanId"], [])
         expanded.add(span["spanId"])
@@ -584,7 +573,7 @@ def main(
         if command in (None, "--help", "-h", "help") or (
             command in ("pull", "inspect", "doctor") and _asks_for_help(rest)
         ):
-            sys.stdout.write(full_help())
+            sys.stdout.write(HELP)
             return USAGE if command is None else OK
         if command in ("--version", "-v"):
             sys.stdout.write(f"{SDK_VERSION}\n")

@@ -2,8 +2,9 @@
 
 A port of packages/sdk/src/replay/session.ts. Pure: no I/O. The tracer asks
 it about each span as the span starts. With no replay point (a full replay)
-every recorded span but the root is "before" the point: each llm, tool and
-retrieval call is served, and nothing runs live but agent and function code.
+every recorded span, the root included, is "before" the point: each llm, tool
+and retrieval call is served, a root one too, and nothing runs live but agent
+and function code.
 """
 
 from __future__ import annotations
@@ -14,6 +15,8 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from ._attributes import (
+    GENAI_CHUNKS_ATTRIBUTE,
+    GENAI_RESPONSE_ATTRIBUTE,
     OUTPUT_SOURCE_ATTRIBUTE,
     REPLAY_BLOCKED_REASON_ATTRIBUTE,
     REPLAY_DIVERGENCE_ATTRIBUTE,
@@ -21,6 +24,7 @@ from ._attributes import (
     REPLAY_MODE_ATTRIBUTE,
     REPLAY_SOURCE_SPAN_ATTRIBUTE,
     REPLAY_SOURCE_TRACE_ATTRIBUTE,
+    STREAM_INCOMPLETE_ATTRIBUTE,
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
@@ -43,6 +47,18 @@ from ._replay_messages import (
 from ._serialize import TRUNCATED_KEY, TRUNCATED_SHA256_KEY, UNDEFINED, http_status, legacy_binary_value, to_json_value
 
 CACHED_KINDS = frozenset({"llm", "tool", "retrieval"})
+#: A call that returned a generator (Python) or an iterable with no values in its JSON (TypeScript), by
+#: reincarn8.output.source: its values were not recorded, so a replay cannot give its caller what it read. The
+#: TypeScript SDK's wording, word for word.
+_ITERATOR_REASONS = {
+    "iterator": "it returned an iterator, whose values were not recorded",
+    "async_iterable": "it returned an async iterable, whose values were not recorded",
+}
+_CUT_SHORT_REASON = (
+    "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded"
+)
+#: What a Gemini call's caller received beside its output (llm/_genai.py): a cut one cannot be served.
+_RECEIVED_ATTRIBUTES = (GENAI_RESPONSE_ATTRIBUTE, GENAI_CHUNKS_ATTRIBUTE)
 MAX_LISTED_SPANS = 20
 ABSENT = "absent"
 
@@ -108,7 +124,8 @@ class ReplayResult:
     #: None for a full replay.
     from_span_id: str | None
     outcome: Outcome
-    reached_replay_point: bool
+    #: Whether the replay point ran; None for a full replay, which has none (null in to_json, as in TypeScript).
+    reached_replay_point: bool | None
     #: False when some call was matched by kind and name alone, its input not compared.
     inputs_verified: bool
     divergences: list[Divergence]
@@ -457,8 +474,11 @@ class ReplaySession:
     # -- regions and recordings --
 
     def _region(self, node: SourceNode) -> str:
+        """Where a recorded span is relative to the replay point. In a full replay (no point) every span is before
+        it, the root included, as in the TypeScript SDK: a root llm, tool or retrieval call is served like any other,
+        and an agent or function root runs because its kind does."""
         if self.point is None:
-            return "ancestor" if node is self.root else "before"
+            return "before"
         if node is self.point:
             return "point"
         if id(node) in self.point_ancestors:
@@ -476,8 +496,18 @@ class ReplaySession:
     def _unservable_reason(self, node: SourceNode) -> str | None:
         span = node.span
         attributes = span.get("attributes") or {}
-        if attributes.get(OUTPUT_SOURCE_ATTRIBUTE) == "set_output":
+        source = attributes.get(OUTPUT_SOURCE_ATTRIBUTE)
+        if source == "set_output":
             return "its output was set with span.set_output(), so what the caller received was not recorded"
+        if source in _ITERATOR_REASONS:
+            return _ITERATOR_REASONS[source]
+        if span["kind"] == "tool" and attributes.get(STREAM_INCOMPLETE_ATTRIBUTE) is True:
+            # A tool whose result the run stopped reading; a model's stream left early is served as recorded.
+            return _CUT_SHORT_REASON
+        cuts = attributes.get(TRUNCATED_FIELDS_ATTRIBUTE)
+        if isinstance(cuts, list) and any(key in cuts for key in _RECEIVED_ATTRIBUTES):
+            # What a Gemini call's caller received beside its output, a call that then failed included.
+            return "its output was cut by max_payload_bytes"
         if span["status"] == "error":
             return None
         if "output" in span:
@@ -783,7 +813,7 @@ class ReplaySession:
             source_trace_id=self.cassette["trace"]["traceId"],
             from_span_id=self.point.span["spanId"] if self.point is not None else None,
             outcome=outcome,
-            reached_replay_point=self.point_started,
+            reached_replay_point=None if self.point is None else self.point_started,
             inputs_verified=self.inputs_verified,
             divergences=list(self.divergences),
             calls=calls,

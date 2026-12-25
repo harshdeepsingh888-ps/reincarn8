@@ -4,10 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as RealAppLayout from "../components/AppLayout";
 import * as RealDialog from "../components/Dialog";
+import * as RealExtras from "../components/Extras";
 import * as RealConnectPage from "../pages/ConnectPage";
 import * as DemoAppLayout from "./DemoAppLayout";
 import * as DemoConnectPage from "./DemoConnectPage";
 import * as DemoDialog from "./DemoDialog";
+import * as DemoExtras from "./DemoExtras";
 import { NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
 
 describe("the demo build's swapped modules", () => {
@@ -17,20 +19,29 @@ describe("the demo build's swapped modules", () => {
     expect(names(DemoAppLayout)).toEqual(names(RealAppLayout));
     expect(names(DemoDialog)).toEqual(names(RealDialog));
     expect(names(DemoConnectPage)).toEqual(names(RealConnectPage).filter((name) => name !== "describeConnectError"));
+    // resetGuide is for tests.
+    expect(names(DemoExtras).filter((name) => name !== "resetGuide")).toEqual(names(RealExtras));
   });
 
-  it("the layout shows the banner and a Run your own link where Disconnect is", () => {
-    const router = createMemoryRouter([
-      { path: "/", element: <DemoAppLayout.AppLayout />, children: [{ index: true, element: <p>the list</p> }] },
-    ]);
+  it("the layout says once that this is a demo and where to run your own, and has nothing to disconnect", () => {
+    const router = createMemoryRouter(
+      [
+        {
+          element: <DemoAppLayout.AppLayout />,
+          children: [{ path: "/traces/:traceId", element: <p>a run</p> }],
+        },
+      ],
+      { initialEntries: ["/traces/1"] },
+    );
     render(<RouterProvider router={router} />);
 
     const banner = screen.getByRole("note", { name: "Demo" });
     expect(banner).toHaveTextContent("Demo: recorded runs, read-only. Run your own in 10 minutes →");
     expect(within(banner).getByRole("link")).toHaveAttribute("href", QUICK_START_URL);
-    expect(screen.getByRole("link", { name: "Run your own" })).toHaveAttribute("href", QUICK_START_URL);
+    expect(screen.getAllByText(/Demo: recorded runs/)).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /Run your own/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
-    expect(screen.getByText("the list")).toBeInTheDocument();
+    expect(screen.getByText("a run")).toBeInTheDocument();
   });
 
   it("a dialog keeps its content and says that its steps need your own server", () => {
@@ -40,7 +51,9 @@ describe("the demo build's swapped modules", () => {
       </DemoDialog.Dialog>,
     );
     const dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
-    expect(within(dialog).getByRole("note")).toHaveTextContent(NEEDS_SERVER);
+    const note = within(dialog).getByRole("note");
+    expect(note).toHaveTextContent(NEEDS_SERVER);
+    expect(within(note).getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute("href", QUICK_START_URL);
     expect(within(dialog).getByText('fromSpanId: "b000000000000002"')).toBeInTheDocument();
   });
 

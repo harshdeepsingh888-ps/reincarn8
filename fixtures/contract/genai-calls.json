@@ -1,0 +1,510 @@
+{
+  "description": "Gemini API replies, the llm span both SDKs record for them (wrapGenAI / wrap_genai) and the response a replay serves. packages/sdk/test/contract-genai.test.ts sends each reply through the real @google/genai client on a fake transport, compares the span with `expected`, then replays the call with no network. `replies` are the API's answers to the call's requests, in order: one JSON body, or for a streamed call a list of events. `served` is what the caller gets back, as the API's camelCase JSON: the response, or for a streamed call its chunks. It is the same live and in the replay, but for the HTTP headers, which are not recorded: sdkHttpResponse is { headers: {} }. `expected.attributes` is every attribute of the span but one: a streamed call's span also has reincarn8.genai.chunks, which is exactly `served`. `expected` has no `output` key when the span has no output. The served call's span has the same output, reincarn8.genai.response and reincarn8.genai.chunks as the recorded one, and no token counts, usage or reincarn8.genai.usage_scope attributes. With `automaticTool`, the call is given a tool the client runs itself, which returns `response`; its declaration is not part of the recorded input, which holds { callableTool: true } in its place.",
+  "cases": [
+    {
+      "name": "plain",
+      "method": "generateContent",
+      "request": {
+        "model": "models/gemini-2.5-flash",
+        "contents": "Capital of France?",
+        "config": { "temperature": 0 }
+      },
+      "replies": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [
+                  { "text": "France, so Paris.", "thought": true },
+                  { "text": "Paris.", "thoughtSignature": "c2lnbmF0dXJlLTE=" }
+                ],
+                "role": "model"
+              },
+              "finishReason": "STOP",
+              "index": 0,
+              "safetyRatings": [{ "category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE" }]
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 5,
+            "candidatesTokenCount": 2,
+            "thoughtsTokenCount": 6,
+            "totalTokenCount": 13
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-plain"
+        }
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "ok",
+        "provider": "gcp.gemini",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 5,
+        "outputTokens": 8,
+        "input": {
+          "model": "models/gemini-2.5-flash",
+          "contents": "Capital of France?",
+          "config": { "temperature": 0 }
+        },
+        "output": {
+          "role": "model",
+          "parts": [
+            { "text": "France, so Paris.", "thought": true },
+            { "text": "Paris.", "thoughtSignature": "c2lnbmF0dXJlLTE=" }
+          ]
+        },
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-plain",
+          "gen_ai.response.finish_reasons": ["STOP"],
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "candidates": [
+              {
+                "finishReason": "STOP",
+                "index": 0,
+                "safetyRatings": [{ "category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE" }]
+              }
+            ],
+            "usageMetadata": {
+              "promptTokenCount": 5,
+              "candidatesTokenCount": 2,
+              "thoughtsTokenCount": 6,
+              "totalTokenCount": 13
+            },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "resp-plain"
+          }
+        }
+      },
+      "served": {
+        "sdkHttpResponse": { "headers": {} },
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                { "text": "France, so Paris.", "thought": true },
+                { "text": "Paris.", "thoughtSignature": "c2lnbmF0dXJlLTE=" }
+              ]
+            },
+            "finishReason": "STOP",
+            "index": 0,
+            "safetyRatings": [{ "category": "HARM_CATEGORY_HARASSMENT", "probability": "NEGLIGIBLE" }]
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 5,
+          "candidatesTokenCount": 2,
+          "thoughtsTokenCount": 6,
+          "totalTokenCount": 13
+        },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-plain"
+      }
+    },
+    {
+      "name": "several candidates, one of them without content",
+      "method": "generateContent",
+      "request": {
+        "model": "gemini-2.5-flash",
+        "contents": "A name for a cat?",
+        "config": { "candidateCount": 3 }
+      },
+      "replies": [
+        {
+          "candidates": [
+            { "content": { "role": "model", "parts": [{ "text": "Miso" }] }, "finishReason": "STOP", "index": 0 },
+            { "finishReason": "SAFETY", "index": 1 },
+            { "content": { "role": "model", "parts": [{ "text": "Olive" }] }, "finishReason": "MAX_TOKENS", "index": 2 }
+          ],
+          "usageMetadata": { "promptTokenCount": 6, "candidatesTokenCount": 4, "totalTokenCount": 10 },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-multi"
+        }
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "ok",
+        "provider": "gcp.gemini",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 6,
+        "outputTokens": 4,
+        "input": {
+          "model": "gemini-2.5-flash",
+          "contents": "A name for a cat?",
+          "config": { "candidateCount": 3 }
+        },
+        "output": [
+          { "role": "model", "parts": [{ "text": "Miso" }] },
+          null,
+          { "role": "model", "parts": [{ "text": "Olive" }] }
+        ],
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-multi",
+          "gen_ai.response.finish_reasons": ["STOP", "SAFETY", "MAX_TOKENS"],
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "candidates": [
+              { "finishReason": "STOP", "index": 0 },
+              { "finishReason": "SAFETY", "index": 1 },
+              { "finishReason": "MAX_TOKENS", "index": 2 }
+            ],
+            "usageMetadata": { "promptTokenCount": 6, "candidatesTokenCount": 4, "totalTokenCount": 10 },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "resp-multi"
+          }
+        }
+      },
+      "served": {
+        "sdkHttpResponse": { "headers": {} },
+        "candidates": [
+          { "content": { "role": "model", "parts": [{ "text": "Miso" }] }, "finishReason": "STOP", "index": 0 },
+          { "finishReason": "SAFETY", "index": 1 },
+          { "content": { "role": "model", "parts": [{ "text": "Olive" }] }, "finishReason": "MAX_TOKENS", "index": 2 }
+        ],
+        "usageMetadata": { "promptTokenCount": 6, "candidatesTokenCount": 4, "totalTokenCount": 10 },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-multi"
+      }
+    },
+    {
+      "name": "streamed, Vertex AI",
+      "method": "generateContentStream",
+      "vertexai": true,
+      "request": {
+        "model": "gemini-2.5-flash",
+        "contents": [{ "role": "user", "parts": [{ "text": "Weather in Paris?" }] }]
+      },
+      "replies": [
+        [
+          {
+            "candidates": [{ "content": { "role": "model", "parts": [{ "text": "Look it", "thought": true }] } }],
+            "usageMetadata": { "trafficType": "ON_DEMAND" },
+            "modelVersion": "gemini-2.5-flash",
+            "createTime": "2026-12-24T09:00:00.000000Z",
+            "responseId": "resp-stream"
+          },
+          {
+            "candidates": [{ "content": { "role": "model", "parts": [{ "text": " up.", "thought": true }, { "text": "One " }] } }],
+            "usageMetadata": { "trafficType": "ON_DEMAND" },
+            "modelVersion": "gemini-2.5-flash",
+            "createTime": "2026-12-24T09:00:00.000000Z",
+            "responseId": "resp-stream"
+          },
+          {
+            "candidates": [{ "content": { "role": "model", "parts": [{ "text": "moment." }] } }],
+            "usageMetadata": { "trafficType": "ON_DEMAND" },
+            "modelVersion": "gemini-2.5-flash",
+            "createTime": "2026-12-24T09:00:00.000000Z",
+            "responseId": "resp-stream"
+          },
+          {
+            "candidates": [
+              {
+                "content": {
+                  "role": "model",
+                  "parts": [
+                    {
+                      "functionCall": { "name": "get_weather", "args": { "city": "Paris" } },
+                      "thoughtSignature": "c2lnbmF0dXJlLTI="
+                    }
+                  ]
+                },
+                "finishReason": "STOP"
+              }
+            ],
+            "usageMetadata": {
+              "promptTokenCount": 40,
+              "cachedContentTokenCount": 16,
+              "candidatesTokenCount": 9,
+              "thoughtsTokenCount": 3,
+              "totalTokenCount": 52,
+              "trafficType": "ON_DEMAND"
+            },
+            "modelVersion": "gemini-2.5-flash",
+            "createTime": "2026-12-24T09:00:00.000000Z",
+            "responseId": "resp-stream"
+          }
+        ]
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "ok",
+        "provider": "gcp.vertex_ai",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 40,
+        "outputTokens": 12,
+        "input": {
+          "model": "gemini-2.5-flash",
+          "contents": [{ "role": "user", "parts": [{ "text": "Weather in Paris?" }] }]
+        },
+        "output": {
+          "role": "model",
+          "parts": [
+            { "text": "Look it up.", "thought": true },
+            { "text": "One moment." },
+            {
+              "functionCall": { "name": "get_weather", "args": { "city": "Paris" } },
+              "thoughtSignature": "c2lnbmF0dXJlLTI="
+            }
+          ]
+        },
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-stream",
+          "gen_ai.response.finish_reasons": ["STOP"],
+          "gen_ai.usage.cache_read.input_tokens": 16,
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "candidates": [{ "finishReason": "STOP" }],
+            "usageMetadata": {
+              "promptTokenCount": 40,
+              "cachedContentTokenCount": 16,
+              "candidatesTokenCount": 9,
+              "thoughtsTokenCount": 3,
+              "totalTokenCount": 52,
+              "trafficType": "ON_DEMAND"
+            },
+            "modelVersion": "gemini-2.5-flash",
+            "createTime": "2026-12-24T09:00:00.000000Z",
+            "responseId": "resp-stream"
+          }
+        }
+      },
+      "served": [
+        {
+          "sdkHttpResponse": { "headers": {} },
+          "candidates": [{ "content": { "role": "model", "parts": [{ "text": "Look it", "thought": true }] } }],
+          "usageMetadata": { "trafficType": "ON_DEMAND" },
+          "modelVersion": "gemini-2.5-flash",
+          "createTime": "2026-12-24T09:00:00.000000Z",
+          "responseId": "resp-stream"
+        },
+        {
+          "sdkHttpResponse": { "headers": {} },
+          "candidates": [{ "content": { "role": "model", "parts": [{ "text": " up.", "thought": true }, { "text": "One " }] } }],
+          "usageMetadata": { "trafficType": "ON_DEMAND" },
+          "modelVersion": "gemini-2.5-flash",
+          "createTime": "2026-12-24T09:00:00.000000Z",
+          "responseId": "resp-stream"
+        },
+        {
+          "sdkHttpResponse": { "headers": {} },
+          "candidates": [{ "content": { "role": "model", "parts": [{ "text": "moment." }] } }],
+          "usageMetadata": { "trafficType": "ON_DEMAND" },
+          "modelVersion": "gemini-2.5-flash",
+          "createTime": "2026-12-24T09:00:00.000000Z",
+          "responseId": "resp-stream"
+        },
+        {
+          "sdkHttpResponse": { "headers": {} },
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [
+                  {
+                    "functionCall": { "name": "get_weather", "args": { "city": "Paris" } },
+                    "thoughtSignature": "c2lnbmF0dXJlLTI="
+                  }
+                ]
+              },
+              "finishReason": "STOP"
+            }
+          ],
+          "usageMetadata": {
+            "promptTokenCount": 40,
+            "cachedContentTokenCount": 16,
+            "candidatesTokenCount": 9,
+            "thoughtsTokenCount": 3,
+            "totalTokenCount": 52,
+            "trafficType": "ON_DEMAND"
+          },
+          "modelVersion": "gemini-2.5-flash",
+          "createTime": "2026-12-24T09:00:00.000000Z",
+          "responseId": "resp-stream"
+        }
+      ]
+    },
+    {
+      "name": "automatic function calling: two requests, one span, the last one's usage",
+      "method": "generateContent",
+      "automaticTool": {
+        "declaration": {
+          "name": "get_weather",
+          "parametersJsonSchema": { "type": "object", "properties": { "city": { "type": "string" } } }
+        },
+        "response": { "result": "Sunny" }
+      },
+      "request": { "model": "gemini-2.5-flash", "contents": "Weather in Paris?" },
+      "replies": [
+        {
+          "candidates": [
+            {
+              "content": {
+                "role": "model",
+                "parts": [{ "functionCall": { "name": "get_weather", "args": { "city": "Paris" } } }]
+              },
+              "finishReason": "STOP",
+              "index": 0
+            }
+          ],
+          "usageMetadata": { "promptTokenCount": 30, "candidatesTokenCount": 8, "totalTokenCount": 38 },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-afc-1"
+        },
+        {
+          "candidates": [
+            { "content": { "role": "model", "parts": [{ "text": "It is sunny." }] }, "finishReason": "STOP", "index": 0 }
+          ],
+          "usageMetadata": { "promptTokenCount": 45, "candidatesTokenCount": 4, "totalTokenCount": 49 },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-afc-2"
+        }
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "ok",
+        "provider": "gcp.gemini",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 45,
+        "outputTokens": 4,
+        "input": {
+          "model": "gemini-2.5-flash",
+          "contents": "Weather in Paris?",
+          "config": { "tools": [{ "callableTool": true }] }
+        },
+        "output": { "role": "model", "parts": [{ "text": "It is sunny." }] },
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-afc-2",
+          "gen_ai.response.finish_reasons": ["STOP"],
+          "reincarn8.genai.afc": true,
+          "reincarn8.genai.usage_scope": "last_round_trip",
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "candidates": [{ "finishReason": "STOP", "index": 0 }],
+            "automaticFunctionCallingHistory": [
+              { "role": "user", "parts": [{ "text": "Weather in Paris?" }] },
+              {
+                "role": "model",
+                "parts": [{ "functionCall": { "name": "get_weather", "args": { "city": "Paris" } } }]
+              },
+              {
+                "role": "user",
+                "parts": [{ "functionResponse": { "name": "get_weather", "response": { "result": "Sunny" } } }]
+              }
+            ],
+            "usageMetadata": { "promptTokenCount": 45, "candidatesTokenCount": 4, "totalTokenCount": 49 },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "resp-afc-2"
+          }
+        }
+      },
+      "served": {
+        "sdkHttpResponse": { "headers": {} },
+        "candidates": [
+          { "content": { "role": "model", "parts": [{ "text": "It is sunny." }] }, "finishReason": "STOP", "index": 0 }
+        ],
+        "automaticFunctionCallingHistory": [
+          { "role": "user", "parts": [{ "text": "Weather in Paris?" }] },
+          {
+            "role": "model",
+            "parts": [{ "functionCall": { "name": "get_weather", "args": { "city": "Paris" } } }]
+          },
+          {
+            "role": "user",
+            "parts": [{ "functionResponse": { "name": "get_weather", "response": { "result": "Sunny" } } }]
+          }
+        ],
+        "usageMetadata": { "promptTokenCount": 45, "candidatesTokenCount": 4, "totalTokenCount": 49 },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-afc-2"
+      }
+    },
+    {
+      "name": "one candidate without content: a span without output",
+      "method": "generateContent",
+      "request": { "model": "gemini-2.5-flash", "contents": "Something unsafe" },
+      "replies": [
+        {
+          "candidates": [{ "finishReason": "SAFETY", "index": 0 }],
+          "usageMetadata": { "promptTokenCount": 4, "thoughtsTokenCount": 11, "totalTokenCount": 15 },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-empty"
+        }
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "ok",
+        "provider": "gcp.gemini",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 4,
+        "outputTokens": 11,
+        "input": { "model": "gemini-2.5-flash", "contents": "Something unsafe" },
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-empty",
+          "gen_ai.response.finish_reasons": ["SAFETY"],
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "candidates": [{ "finishReason": "SAFETY", "index": 0 }],
+            "usageMetadata": { "promptTokenCount": 4, "thoughtsTokenCount": 11, "totalTokenCount": 15 },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "resp-empty"
+          }
+        }
+      },
+      "served": {
+        "sdkHttpResponse": { "headers": {} },
+        "candidates": [{ "finishReason": "SAFETY", "index": 0 }],
+        "usageMetadata": { "promptTokenCount": 4, "thoughtsTokenCount": 11, "totalTokenCount": 15 },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-empty"
+      }
+    },
+    {
+      "name": "blocked prompt: the span fails, the call returns",
+      "method": "generateContent",
+      "request": { "model": "gemini-2.5-flash", "contents": "Something blocked" },
+      "replies": [
+        {
+          "promptFeedback": { "blockReason": "PROHIBITED_CONTENT" },
+          "usageMetadata": { "promptTokenCount": 7, "totalTokenCount": 7 },
+          "modelVersion": "gemini-2.5-flash",
+          "responseId": "resp-blocked"
+        }
+      ],
+      "expected": {
+        "name": "generate_content gemini-2.5-flash",
+        "status": "error",
+        "error": { "type": "PromptBlocked", "message": "The prompt was blocked: PROHIBITED_CONTENT" },
+        "provider": "gcp.gemini",
+        "model": "gemini-2.5-flash",
+        "inputTokens": 7,
+        "input": { "model": "gemini-2.5-flash", "contents": "Something blocked" },
+        "attributes": {
+          "gen_ai.operation.name": "generate_content",
+          "gen_ai.response.id": "resp-blocked",
+          "reincarn8.genai.response": {
+            "sdkHttpResponse": { "headers": {} },
+            "promptFeedback": { "blockReason": "PROHIBITED_CONTENT" },
+            "usageMetadata": { "promptTokenCount": 7, "totalTokenCount": 7 },
+            "modelVersion": "gemini-2.5-flash",
+            "responseId": "resp-blocked"
+          }
+        }
+      },
+      "served": {
+        "sdkHttpResponse": { "headers": {} },
+        "promptFeedback": { "blockReason": "PROHIBITED_CONTENT" },
+        "usageMetadata": { "promptTokenCount": 7, "totalTokenCount": 7 },
+        "modelVersion": "gemini-2.5-flash",
+        "responseId": "resp-blocked"
+      }
+    }
+  ]
+}

@@ -1,4 +1,5 @@
-import type { SpanOutlineNode } from "../api/types";
+import type { SpanOutlineNode, TraceOutline } from "../api/types";
+import { unpricedCallIds } from "./costNotes";
 
 /**
  * What r8.replay would do from a span, as far as the outline tells: the
@@ -11,14 +12,132 @@ import type { SpanOutlineNode } from "../api/types";
  * - Everything else runs live.
  *
  * The SDK replays the tree under the trace's first root, so a span outside
- * it (an orphan, or under a second root) cannot be replayed from, and nor
- * can a span with no sequence: it was recorded by an SDK from before
- * replay, or sent by another client, and its place in the run is unknown.
- * A trace with no sequence at all (an OTLP trace, or one sent to
- * /v1/spans by an older SDK or another client) gets a reason of its own.
+ * it (an orphan, or under a second root) cannot be replayed from. Some
+ * traces cannot be replayed from any span: see notReplayable.
+ *
+ * fixtures/contract/replay-regions.json holds the cases that this and the
+ * TypeScript SDK's replay are both checked against.
+ *
+ * A replay that needs a recorded result it cannot serve is refused by the
+ * SDK before it runs anything. The outline says which spans those are; one
+ * from an older server does not, and the plan then foresees no refusal.
  */
 
 export const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
+
+/** Whether a span of a replay was served from the recording: the call did not run. */
+export function isServed(span: Pick<SpanOutlineNode, "replayMode">): boolean {
+  return span.replayMode === "cached";
+}
+
+/** Why the SDK would refuse the replay, with not_replayable. */
+export interface ReplayRefusal {
+  /**
+   * The first of the served spans, in the order they started, whose
+   * recorded result cannot be served. A replay from it runs it live.
+   */
+  span: SpanOutlineNode;
+  /** Why not, as a clause: "its output was cut by …". */
+  reason: string;
+  /** How many of the served spans cannot be. */
+  count: number;
+}
+
+const quoted = ({ name, spanId }: SpanOutlineNode) => `"${name}" (${spanId})`;
+
+/**
+ * Why no replay of the trace can start, from any span or whole, or null.
+ * The sequence says in which order the spans started, and a replay follows
+ * it, so every span needs one of its own, those no replay reaches included
+ * (orphans, a second root's tree):
+ *
+ * - A span with none came from another client (OTLP) or from an SDK from
+ *   before replay. The server gives no cassette of such a trace (409).
+ * - Two spans with the same one: the SDK refuses the cassette.
+ */
+export function notReplayable({ spans, orphans }: Pick<TraceOutline, "spans" | "orphans">): string | null {
+  const unnumbered: SpanOutlineNode[] = [];
+  const bySequence = new Map<number, SpanOutlineNode>();
+  let repeated: { sequence: number; first: SpanOutlineNode; second: SpanOutlineNode } | null = null;
+  // In tree order, so the span named is the first one the user sees.
+  const stack = [...spans, ...orphans].reverse();
+  for (let span = stack.pop(); span !== undefined; span = stack.pop()) {
+    stack.push(...[...span.children].reverse());
+    const { sequence } = span;
+    if (sequence === null) {
+      unnumbered.push(span);
+      continue;
+    }
+    const first = bySequence.get(sequence);
+    if (first === undefined) {
+      bySequence.set(sequence, span);
+    } else if (repeated === null || sequence < repeated.sequence) {
+      repeated = { sequence, first, second: span };
+    }
+  }
+  const [unknown] = unnumbered;
+  if (unknown !== undefined && bySequence.size === 0) {
+    return (
+      "This trace can't be replayed: its spans don't record their place in the run, as with " +
+      "OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it."
+    );
+  }
+  if (unknown !== undefined) {
+    const which =
+      unnumbered.length === 1
+        ? `its span ${quoted(unknown)} has no sequence number, so its place in the run is unknown`
+        : `${unnumbered.length.toLocaleString("en-US")} of its spans have no sequence number, the first ${quoted(unknown)}, so their place in the run is unknown`;
+    return (
+      `This trace can't be replayed: ${which}, and the server refuses to give such a trace's cassette. ` +
+      "Spans recorded by a Reincarn8 SDK with replay support have one."
+    );
+  }
+  if (repeated !== null) {
+    const { sequence, first, second } = repeated;
+    return (
+      `This trace can't be replayed: sequence ${sequence} appears twice, on its spans ${quoted(first)} and ${quoted(second)}, ` +
+      "so which of them started first is unknown."
+    );
+  }
+  return null;
+}
+
+/**
+ * The spans a replay serves in the tree under `root`: calls that do not run,
+ * nor does anything inside them, so what is under one is not listed.
+ */
+function servedSpans(root: SpanOutlineNode, runs: (span: SpanOutlineNode) => boolean): SpanOutlineNode[] {
+  const served: SpanOutlineNode[] = [];
+  const stack: SpanOutlineNode[] = [root];
+  while (stack.length > 0) {
+    const span = stack.pop() as SpanOutlineNode;
+    if (SERVED_KINDS.has(span.kind) && !runs(span)) {
+      served.push(span);
+    } else {
+      stack.push(...span.children);
+    }
+  }
+  return served;
+}
+
+/** Whether the SDK refuses a replay that serves these spans. */
+function refusalOf(served: readonly SpanOutlineNode[]): ReplayRefusal | null {
+  const refused = served
+    .flatMap((span) => (typeof span.unservable === "string" ? [{ span, reason: span.unservable }] : []))
+    .sort((a, b) => (a.span.sequence ?? 0) - (b.span.sequence ?? 0));
+  const first = refused[0];
+  return first === undefined ? null : { ...first, count: refused.length };
+}
+
+/**
+ * Why the SDK would refuse to replay the whole run, as a cassette test
+ * does, or null when it would not. With no replay point, every llm, tool
+ * and retrieval call is served, a root span that is itself one included.
+ */
+export function fullReplayRefusal(roots: readonly SpanOutlineNode[]): ReplayRefusal | null {
+  const root = roots[0];
+  return root === undefined ? null : refusalOf(servedSpans(root, () => false));
+}
 
 export type ReplayPlan =
   | {
@@ -29,23 +148,26 @@ export type ReplayPlan =
       inputTokens: number;
       outputTokens: number;
       /**
-       * Their recorded cost; null unless every one of them recorded a cost
-       * (a tool or an unpriced model records none), so a partial sum is
-       * never shown as the total.
+       * Their recorded cost; null when one that spent tokens has none (an
+       * unpriced model), so a partial sum is never shown as the total. A
+       * step that spends none, such as a tool, adds nothing to it.
        */
       costUsd: number | null;
       /** Some of that cost is the server's estimate, not a reported one. */
       costEstimated: boolean;
+      /** Null when the replay would start, as far as the outline tells. */
+      refusal: ReplayRefusal | null;
     }
   | { available: false; reason: string };
 
-export function replayPlan(
-  roots: readonly SpanOutlineNode[],
-  spanId: string,
-): ReplayPlan {
-  const root = roots[0];
+export function replayPlan(trace: Pick<TraceOutline, "spans" | "orphans">, spanId: string): ReplayPlan {
+  const root = trace.spans[0];
   if (root === undefined) {
     return { available: false, reason: "This trace has no root span to replay." };
+  }
+  const refused = notReplayable(trace);
+  if (refused !== null) {
+    return { available: false, reason: refused };
   }
   const path = pathTo(root, spanId);
   if (path === null) {
@@ -56,44 +178,25 @@ export function replayPlan(
     };
   }
   const point = path[path.length - 1] as SpanOutlineNode;
-  if (point.sequence === null) {
-    return {
-      available: false,
-      reason: hasAnySequence(roots)
-        ? "This span has no sequence number, so its place in the run is unknown. Spans recorded by a " +
-          "Reincarn8 SDK with replay support have one."
-        : "This trace can't be replayed: its spans don't record their place in the run, as with " +
-          "OpenTelemetry (OTLP) traces. Record the run with the Reincarn8 SDK to replay it.",
-    };
-  }
-
+  // Every span has a sequence: notReplayable.
+  const startedBefore = (span: SpanOutlineNode) => (span.sequence ?? 0) < (point.sequence ?? 0);
   const ancestors = new Set(path.slice(0, -1));
+  const served = servedSpans(root, (span) => ancestors.has(span) || !startedBefore(span));
   const plan = {
     available: true as const,
-    steps: 0,
+    steps: served.length,
     inputTokens: 0,
     outputTokens: 0,
-    costUsd: 0 as number | null,
+    costUsd: 0,
     costEstimated: false,
+    refusal: refusalOf(served),
   };
-  const stack: SpanOutlineNode[] = [root];
-  while (stack.length > 0) {
-    const span = stack.pop() as SpanOutlineNode;
-    const served =
-      span !== point &&
-      !ancestors.has(span) &&
-      span.sequence !== null &&
-      span.sequence < point.sequence &&
-      SERVED_KINDS.has(span.kind);
-    if (served) {
-      plan.steps += 1;
-      addUsage(plan, span);
-      continue;
-    }
-    stack.push(...span.children);
+  for (const span of served) {
+    addUsage(plan, span);
   }
-  plan.costUsd = plan.costUsd === null ? null : Math.round(plan.costUsd * 1e8) / 1e8;
-  return plan;
+  // One of them without its cost makes the total unknown.
+  const unpriced = unpricedCallIds(served, [], spendsWithoutCost).size > 0;
+  return { ...plan, costUsd: unpriced ? null : Math.round(plan.costUsd * 1e8) / 1e8 };
 }
 
 /** The spans from `root` down to the span with `spanId`, or null if it is not under `root`. */
@@ -111,8 +214,13 @@ function pathTo(root: SpanOutlineNode, spanId: string): SpanOutlineNode[] | null
   return null;
 }
 
+/** A model call, or any span that reports tokens, that has no cost. */
+function spendsWithoutCost(span: SpanOutlineNode): boolean {
+  return span.costUsd === null && (span.kind === "llm" || span.inputTokens !== null || span.outputTokens !== null);
+}
+
 function addUsage(
-  plan: { inputTokens: number; outputTokens: number; costUsd: number | null; costEstimated: boolean },
+  plan: { inputTokens: number; outputTokens: number; costUsd: number; costEstimated: boolean },
   top: SpanOutlineNode,
 ): void {
   const stack = [top];
@@ -125,8 +233,7 @@ function addUsage(
       plan.outputTokens += span.outputTokens ?? 0;
     }
     if (span.costIncludesChildren !== true) {
-      // One span without a cost makes the total unknown.
-      plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
+      plan.costUsd += span.costUsd ?? 0;
       plan.costEstimated ||= span.costSource === "estimated";
     }
     stack.push(...span.children);
@@ -134,39 +241,45 @@ function addUsage(
 }
 
 /**
- * The code to paste into the user's program, ids filled in. One option
- * per line, so the dialog shows every line whole, with no scrolling. It
- * parses as pasted; runAgent stands for the user's entry point, as in the
- * Python snippet and the cassette test (make-test.ts).
+ * A script that replays the trace, ids filled in: the first block of
+ * docs/REPLAY.md, as replay.test.ts checks. runAgent stands for the user's
+ * entry point. One option per line, so the dialog shows every line whole,
+ * with no scrolling.
+ *
+ * r8 is imported from the agent, not made here: a replay reaches only the
+ * spans of its own Reincarn8. With another one nothing is served, and the
+ * whole agent runs live, its side effects included.
  */
 export function replaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
+    "// Your agent's entry point, and the r8 it is traced with.",
+    'import { r8, runAgent } from "./agent";',
+    "",
     "const result = await r8.replay(",
     "  {",
     `    sourceTraceId: ${JSON.stringify(sourceTraceId)},`,
     `    fromSpanId: ${JSON.stringify(fromSpanId)},`,
     "  },",
-    "  // TODO: your agent's entry point, called as the recorded run was.",
-    "  () => runAgent(),",
+    "  () => runAgent(), // called as the recorded run was",
     ");",
+    "await r8.flush();",
+    "",
     "console.log(result.traceId, result.divergences);",
   ].join("\n");
 }
 
-/** Whether any span of the tree has a sequence number. */
-function hasAnySequence(nodes: readonly SpanOutlineNode[]): boolean {
-  return nodes.some((node) => node.sequence !== null || hasAnySequence(node.children));
-}
-
 /**
- * The same replay for the Python SDK (python/README.md): r8.replay takes
- * the function first, then the ids as keyword arguments.
+ * The same script for the Python SDK, whose r8.replay takes the function
+ * first, then the ids as keyword arguments. No flush: the SDK sends what is
+ * queued when the process exits.
  */
 export function pythonReplaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
-    "# TODO: your agent's entry point, called as the recorded run was.",
+    "# Your agent's entry point, and the r8 it is traced with.",
+    "from agent import r8, run_agent",
+    "",
     "result = r8.replay(",
-    "    run_agent,",
+    "    run_agent,  # called as the recorded run was",
     `    source_trace_id=${JSON.stringify(sourceTraceId)},`,
     `    from_span_id=${JSON.stringify(fromSpanId)},`,
     ")",

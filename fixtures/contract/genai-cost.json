@@ -1,0 +1,103 @@
+{
+  "description": "How a Gemini response's usageMetadata becomes a span's token counts, and what the server then bills. packages/sdk/test/contract-genai.test.ts sends each usage through the real @google/genai client and compares the span with `span`; packages/server/test/genai-cost.test.ts prices that span, and expects `billed` tokens x the price table's entry for the model (its long-context prices with `longContext`), or no estimate for the reason in `costNote`. Google's price page puts the long-context threshold on the \"query input context\" and does not say whether the results of built-in tools count towards it. They are billed as input, so here they do.",
+  "cases": [
+    {
+      "name": "cached, tool-use and thinking tokens",
+      "vertexai": true,
+      "model": "gemini-2.5-flash",
+      "usageMetadata": {
+        "promptTokenCount": 1000,
+        "cachedContentTokenCount": 400,
+        "toolUsePromptTokenCount": 50,
+        "candidatesTokenCount": 100,
+        "thoughtsTokenCount": 30,
+        "totalTokenCount": 1180,
+        "trafficType": "ON_DEMAND"
+      },
+      "span": {
+        "provider": "gcp.vertex_ai",
+        "inputTokens": 1050,
+        "outputTokens": 130,
+        "attributes": { "gen_ai.usage.cache_read.input_tokens": 400 }
+      },
+      "billed": { "input": 650, "cacheRead": 400, "output": 130 }
+    },
+    {
+      "name": "a prompt of 200,000 tokens is not a long one",
+      "vertexai": true,
+      "model": "gemini-2.5-pro",
+      "usageMetadata": { "promptTokenCount": 200000, "candidatesTokenCount": 10, "totalTokenCount": 200010 },
+      "span": { "provider": "gcp.vertex_ai", "inputTokens": 200000, "outputTokens": 10, "attributes": {} },
+      "billed": { "input": 200000, "cacheRead": 0, "output": 10 }
+    },
+    {
+      "name": "a prompt over 200,000 tokens with its tool-use tokens is a long one",
+      "vertexai": true,
+      "model": "gemini-2.5-pro",
+      "usageMetadata": {
+        "promptTokenCount": 199990,
+        "cachedContentTokenCount": 100000,
+        "toolUsePromptTokenCount": 50,
+        "candidatesTokenCount": 100,
+        "thoughtsTokenCount": 30,
+        "totalTokenCount": 200170
+      },
+      "span": {
+        "provider": "gcp.vertex_ai",
+        "inputTokens": 200040,
+        "outputTokens": 130,
+        "attributes": { "gen_ai.usage.cache_read.input_tokens": 100000 }
+      },
+      "billed": { "input": 100040, "cacheRead": 100000, "output": 130, "longContext": true }
+    },
+    {
+      "name": "all the output went to thinking",
+      "model": "gemini-2.5-flash-lite",
+      "usageMetadata": { "promptTokenCount": 20, "thoughtsTokenCount": 64, "totalTokenCount": 84, "serviceTier": "standard" },
+      "span": {
+        "provider": "gcp.gemini",
+        "inputTokens": 20,
+        "outputTokens": 64,
+        "attributes": { "reincarn8.llm.service_tier": "standard" }
+      },
+      "billed": { "input": 20, "cacheRead": 0, "output": 64 }
+    },
+    {
+      "name": "the unspecified service tier is the standard one, and is not recorded",
+      "model": "gemini-2.5-flash-lite",
+      "usageMetadata": { "promptTokenCount": 20, "candidatesTokenCount": 5, "totalTokenCount": 25, "serviceTier": "unspecified" },
+      "span": { "provider": "gcp.gemini", "inputTokens": 20, "outputTokens": 5, "attributes": {} },
+      "billed": { "input": 20, "cacheRead": 0, "output": 5 }
+    },
+    {
+      "name": "the flex tier has no price in the table",
+      "model": "gemini-2.5-flash-lite",
+      "usageMetadata": { "promptTokenCount": 20, "candidatesTokenCount": 5, "totalTokenCount": 25, "serviceTier": "flex" },
+      "span": {
+        "provider": "gcp.gemini",
+        "inputTokens": 20,
+        "outputTokens": 5,
+        "attributes": { "reincarn8.llm.service_tier": "flex" }
+      },
+      "costNote": "tier_unpriced"
+    },
+    {
+      "name": "Vertex AI names the priority tier in trafficType",
+      "vertexai": true,
+      "model": "gemini-2.5-flash",
+      "usageMetadata": {
+        "promptTokenCount": 20,
+        "candidatesTokenCount": 5,
+        "totalTokenCount": 25,
+        "trafficType": "ON_DEMAND_PRIORITY"
+      },
+      "span": {
+        "provider": "gcp.vertex_ai",
+        "inputTokens": 20,
+        "outputTokens": 5,
+        "attributes": { "reincarn8.llm.service_tier": "priority" }
+      },
+      "costNote": "tier_unpriced"
+    }
+  ]
+}

@@ -15,10 +15,10 @@ import json
 from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from typing import Any, Protocol
 
+from .._attributes import STREAM_INCOMPLETE_ATTRIBUTE
 from .._serialize import UNDEFINED, safe_getattr
 from .._tracer import RecordingSpan, StartSpanRequest, Tracer, get_default_tracer
 
-STREAM_INCOMPLETE_ATTRIBUTE = "reincarn8.stream.incomplete"
 RESPONSE_ID_ATTRIBUTE = "gen_ai.response.id"
 FINISH_REASONS_ATTRIBUTE = "gen_ai.response.finish_reasons"
 #: Prompt tokens read from the provider's prompt cache: a part of the span's inputTokens.

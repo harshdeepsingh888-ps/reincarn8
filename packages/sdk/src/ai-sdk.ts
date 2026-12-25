@@ -6,9 +6,12 @@ import {
   FINISH_REASONS_ATTRIBUTE,
   RESPONSE_ID_ATTRIBUTE,
   STREAM_INCOMPLETE_ATTRIBUTE,
+  instrumentAsyncIterable,
+  isAsyncIterable,
   resolveTracer,
   serveLlmCall,
   type LlmWrapperOptions,
+  type StreamAccumulator,
 } from "./llm/common";
 import type { RecordedLlmCall } from "./llm/replay";
 import { isReplayedError, markReplayed, type SpanReplay } from "./replay/session";
@@ -891,6 +894,11 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
  * recording; after it, it runs only if allowed by liveTools. Tools without
  * an execute are returned as they are.
  *
+ * A tool that streams its result (execute is an async generator) is
+ * recorded as the AI SDK reads it: the span ends when the generator does,
+ * with the last value it yielded as its output. A replay serves that value
+ * alone, without the preliminary ones before it.
+ *
  * ```ts
  * await generateText({ model, tools: traceTools({ weather: tool({ ... }) }), prompt });
  * ```
@@ -910,9 +918,39 @@ function tracedExecute(
   execute: Function,
   options: AiSdkOptions | undefined,
 ): (input: never, options: never) => unknown {
-  // Where the model call that asked for this tool call was made: a
-  // streamed call's tools may run where that context is lost.
-  return tracedToolExecute(name, execute as (input: never, options: never) => unknown, options, (tracer, args) =>
-    toolCallContext(tracer, read(args[1], "toolCallId")),
-  );
+  return tracedToolExecute(name, execute as (input: never, options: never) => unknown, options, {
+    // Where the model call that asked for this tool call was made: a
+    // streamed call's tools may run where that context is lost.
+    parentOf: (tracer, args) => toolCallContext(tracer, read(args[1], "toolCallId")),
+    endSpan: (tracer, span, result) => {
+      if (!isAsyncIterable(result)) {
+        // The AI SDK awaits it and takes what it gets as the result, without
+        // reading it: even a generator, which the model is sent as {}.
+        tracer.endWhenSettled(span, result);
+      } else if (!instrumentAsyncIterable(result, new LastValue(), span, tracer)) {
+        // The AI SDK will read it, and its values cannot be seen.
+        span.end({ ok: true, value: undefined, unread: "async_iterable" });
+      }
+    },
+  });
+}
+
+/**
+ * The result of a tool whose execute returned an async iterable, as the AI
+ * SDK's executeTool reads it: the last value yielded. The ones before it
+ * are preliminary, and a generator's return value is ignored.
+ */
+class LastValue implements StreamAccumulator {
+  private last: unknown;
+
+  add(value: unknown): void {
+    this.last = value;
+  }
+
+  finish(span: RecordingSpan, ok: boolean): void {
+    // A tool that threw has no result, whatever it yielded first.
+    if (ok) {
+      span.setOutput(this.last);
+    }
+  }
 }

@@ -1,9 +1,10 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 
 import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
 import { formatBytes, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
-import type { ReplayPlan } from "../lib/replay";
+import { isServed, type ReplayPlan } from "../lib/replay";
+import { docUrl } from "../lib/repo";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
 import { SpanCost } from "./Cost";
@@ -13,7 +14,8 @@ import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
 import { LongText } from "./LongText";
 import { ReplayDialog } from "./ReplayDialog";
-import { RecoveredBadge } from "./RecoveredBadge";
+import { RECOVERED_NOTE, RecoveredBadge } from "./RecoveredBadge";
+import { ServedBadge } from "./ServedBadge";
 import { StatusBadge } from "./StatusBadge";
 import { TotalMark } from "./TotalMark";
 import { TranscriptView } from "./TranscriptView";
@@ -195,8 +197,7 @@ function Attributes({ attributes }: { attributes: SpanDetail["attributes"] }) {
 }
 
 /** docs/OTLP.md, "Capturing prompts and responses". */
-export const CAPTURING_CONTENT_DOCS =
-  "https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/OTLP.md#capturing-prompts-and-responses";
+export const CAPTURING_CONTENT_DOCS = docUrl("OTLP.md", "capturing-prompts-and-responses");
 
 /**
  * An llm span from an OTLP trace (no sequence) with neither input nor output:
@@ -232,26 +233,47 @@ function TruncationNotice({ attributes }: { attributes: SpanDetail["attributes"]
   );
 }
 
+interface SpanReplay {
+  /** What a replay from this span would do. */
+  plan: ReplayPlan;
+  /** Whether the dialog is open: the page's to keep, since the dialog can move to another span's panel. */
+  open: boolean;
+  onOpenChange(open: boolean): void;
+  /** Selects another span and opens its dialog instead. */
+  onReplayFrom(spanId: string): void;
+}
+
 interface SpanPanelProps {
   traceId: string;
   span: SpanOutlineNode;
-  /** What a replay from this span would do; omitted where replay is not offered. */
-  replay?: ReplayPlan;
+  /** "Replay from here"; omitted where replay is not offered. */
+  replay?: SpanReplay;
   /** A failed span the run recovered from: its Error pill is marked so. */
   recovered?: boolean;
 }
 
-function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOutlineNode; plan: ReplayPlan }) {
-  const [open, setOpen] = useState(false);
+function ReplayFromHere({ traceId, span, replay }: { traceId: string; span: SpanOutlineNode; replay: SpanReplay }) {
+  const { plan, open, onOpenChange, onReplayFrom } = replay;
   const reasonId = useId();
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  function close() {
+    onOpenChange(false);
+    // The dialog gives focus back to what opened it, which is gone when it
+    // was opened from another span's.
+    buttonRef.current?.focus();
+  }
+
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <button
+        ref={buttonRef}
         type="button"
-        disabled={!plan.available}
+        // Not `disabled`: that would take no focus, so nobody could be told why.
+        aria-disabled={plan.available ? undefined : true}
         aria-describedby={plan.available ? undefined : reasonId}
-        onClick={() => setOpen(true)}
-        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+        onClick={() => plan.available && onOpenChange(true)}
+        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800"
       >
         Replay from here
       </button>
@@ -261,7 +283,7 @@ function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOu
         </p>
       )}
       {open && plan.available && (
-        <ReplayDialog traceId={traceId} span={span} plan={plan} onClose={() => setOpen(false)} />
+        <ReplayDialog traceId={traceId} span={span} plan={plan} onClose={close} onReplayFrom={onReplayFrom} />
       )}
     </div>
   );
@@ -272,8 +294,10 @@ function ReplayFromHere({ traceId, span, plan }: { traceId: string; span: SpanOu
  * shows at once; input, output and attributes are fetched for this span
  * only.
  */
-export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPanelProps) {
+export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = false }: SpanPanelProps) {
   const detail = useSpanDetail(traceId, span.spanId);
+  const recovered = recoveredFrom && span.status === "error";
+  const served = isServed(span);
 
   return (
     <div className="px-4 pb-6">
@@ -283,11 +307,16 @@ export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPane
           <span className="min-w-0 break-words">{span.name}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <StatusBadge status={span.status} />
-            {recovered && span.status === "error" && <RecoveredBadge />}
+            {recovered && <RecoveredBadge />}
+            {served && <ServedBadge />}
           </span>
         </h2>
-        {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} plan={replay} />}
+        {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} replay={replay} />}
       </div>
+      {recovered && <p className="mb-2 text-sm text-amber-800 dark:text-amber-300">{RECOVERED_NOTE}</p>}
+      {served && (
+        <p className="mb-2 text-sm text-sky-800 dark:text-sky-300">Served from the recording: this step did not run.</p>
+      )}
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
         <Fact label="Kind">{span.kind}</Fact>

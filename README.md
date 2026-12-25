@@ -2,15 +2,15 @@
 
 [![CI](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml/badge.svg)](https://github.com/harshdeepsingh888-ps/reincarn8/actions/workflows/ci.yml)
 
-Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI and
-Anthropic calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
+Reincarn8 is a **replay-first debugger for AI agents**, in TypeScript and Python. It records OpenAI,
+Anthropic and Gemini calls and your tools, directly or through LangGraph, the Vercel AI SDK, the OpenAI Agents SDK,
 CrewAI, Mastra, Pydantic AI and more ([the list](docs/INTEGRATIONS.md)); traces from any OpenTelemetry
 exporter can be viewed.
 
 > Reproduce any agent failure from the exact step it broke, without paying again
 > for the steps before it.
 
-![A 13-second demo: the trace list shows three runs of the example agent and a replay. One run is opened and its failed get_weather call selected, showing WeatherTimeoutError. Its replay is compared with it, and Jump to first divergence selects get_weather, changed from error to ok.](docs/screenshots/demo.gif)
+![An 11-second demo: the trace list shows three runs of the example agent and a replay. One run is opened and its failed get_weather call selected, showing WeatherTimeoutError. Its replay is compared with it, and the Compare page opens on the first divergence: get_weather, changed from error to ok.](docs/screenshots/demo.gif)
 
 - **Record:** an SDK captures every agent step, LLM call and tool call as
   spans.
@@ -25,6 +25,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 <!-- demo-link: pages -->
 - **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
 - **Offline in two minutes, no server and no key:** [Python](python/README.md#try-it-offline) or [TypeScript](packages/sdk/README.md#try-it-offline).
+- **With Docker, in about a minute:** [one command, then the example, the replay and the diff](#or-the-60-second-path-with-docker).
 - **The full stack in 10 minutes:** [the quickstart](#quickstart-the-first-10-minutes).
 
 | Traces | A failed tool call, and why | A replay compared with its recording |
@@ -34,8 +35,8 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 **In this repository:**
 
 - **Record:** the TypeScript SDK, [`@reincarn8/sdk`](packages/sdk/README.md), and the
-  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic and Vercel AI SDK calls
-  are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
+  [Python SDK](python/README.md) record spans from your code. OpenAI, Anthropic, Gemini and
+  Vercel AI SDK calls are traced automatically. Spans can also come over plain HTTP ([docs/INGESTION_API.md](docs/INGESTION_API.md))
   or OpenTelemetry ([docs/OTLP.md](docs/OTLP.md)). The trace viewer shows where a run failed, why, and what
   it cost.
 - **Replay:** re-run a recorded trace from any step, with the steps before it served from the recording,
@@ -45,6 +46,9 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
   [GitHub Action](actions/replay-tests/action.yml).
 
 ## Quickstart: the first 10 minutes
+
+Have Docker? The [60-second path](#or-the-60-second-path-with-docker) replaces steps 1 to 4: it runs the server and
+the viewer in Docker, then goes on from step 5.
 
 You need:
 - a clone of this repository;
@@ -156,9 +160,10 @@ cd reincarn8
    [Replay a run from any step](#replay-a-run-from-any-step).
 
 8. **Compare the two runs.** Open the link the replay prints. The diff page shows the two runs side by
-   side, and **Jump to first divergence** selects `get_weather`: the first span that differs between the
-   two runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
-   the replay printed "No divergences", because every call before the replay point matched.
+   side and opens on the first divergence, `get_weather`: the first span that differs between the two
+   runs (it failed in the recording and succeeds in the replay). That is not a replay divergence:
+   the replay printed "No divergences", because every call before the replay point matched. From
+   another span, **Jump to first divergence** goes back to it.
 
 9. **Make it a test.** The example's cassette test replays a recorded run offline, with no server and
    no model:
@@ -277,7 +282,8 @@ step 4. The server URL defaults to the page's own address.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red. A failed call the run recovered from (retried, or followed by more
-  work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
+  work) is amber and labelled **↻ recovered**. On a replay, a step that came
+  from the recording is labelled **served**. In a failed run, **Jump to
   failure** goes to where it failed, past the calls it recovered from; in a
   run that finished, **Jump to first failed span** goes to the earliest failed
   span. A **Signals**
@@ -358,23 +364,28 @@ to compare the two runs:
 In your own code, wrap the agent's entry point in `r8.replay`. Every span in
 the viewer has **Replay from here**, which gives you this snippet with the
 IDs filled in (the viewer doesn't run it: paste it into your code, with your
-entry point in place of `runAgent()`). It awaits, so put it inside an async
-function (or a `.mts` file, where top-level `await` works):
+entry point in place of `runAgent()`), or copy a span's ID from
+`npx reincarn8 inspect <file>`. It awaits, so run it as a `.mts` file, or
+put the part after the import inside an async function:
 
 ```ts
+// Your agent's entry point, and the r8 it is traced with.
+import { r8, runAgent } from "./agent";
+
 const result = await r8.replay(
   {
     sourceTraceId: "<trace id>",
     fromSpanId: "<span id>",
   },
-  // TODO: your agent's entry point, called as the recorded run was.
-  () => runAgent(),
+  () => runAgent(), // called as the recorded run was
 );
+await r8.flush();
+
 console.log(result.traceId, result.divergences);
 ```
 
-A short script that exits right after should `await r8.flush()` first, so
-the replay's spans are sent.
+Replay with the same `r8` your agent is traced with: a replay only serves
+the spans its own client opens.
 
 Wrap anything with side effects (email, payments, writes) as kind `"tool"`:
 tools are served before the replay point, and after it a tool call with a
@@ -387,15 +398,20 @@ replayed, the limitations and the whole API are in
 Record a run once, commit the cassette, and replay it offline in every test run:
 
 ```ts
+import assert from "node:assert/strict";
+import test from "node:test";
+
 import { createReincarn8 } from "@reincarn8/sdk";
 import { cassetteTest } from "@reincarn8/sdk/testing";
 
+import { runAgent } from "../src/agent"; // your agent, traced with the r8 it is given
+
 test("the weather agent", async () => {
-  const r8 = createReincarn8({ enabled: false });
+  const r8 = createReincarn8({ enabled: false }); // no key, nothing sent
   const { value } = await cassetteTest({
     reincarn8: r8,
     cassette: "test/cassettes/weather.cassette.json",
-    run: () => runAgent(r8, client),
+    run: () => runAgent(r8, "Do I need an umbrella in Oslo?"),
   });
   assert.match(value.answer, /umbrella/);
 });
@@ -451,8 +467,9 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 3. **Point the test at your agent and commit both.** The test checks
    which tools ran (`toolCalled`, `tool_called` in Python). When the run
    returned text, it also checks that text's first line (`outputMatches`,
-   `output_matches`). Otherwise the TypeScript test compares the run's
-   recorded output with the replay's (`compareOutput: true`), and you add
+   `output_matches`). Otherwise the test compares the run's recorded
+   output with the replay's (`compareOutput: true`, `compare_output=True` in
+   Python), and you add
    your own check of what it returns with `satisfies`. In CI, the action
    above runs it.
 
@@ -463,8 +480,8 @@ The full workflow is in [docs/TESTING.md](docs/TESTING.md).
 
 ## Python
 
-The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI and Anthropic
-clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
+The [Python SDK](python/README.md) records the same spans as the TypeScript SDK, wraps OpenAI, Anthropic and
+Gemini clients, and replays runs and cassette tests the same way. It needs Python 3.10 or later and has no runtime
 dependencies.
 
 To start without a server or an API key, [Try it offline](python/README.md#try-it-offline) records a small agent and
@@ -636,7 +653,7 @@ Every field, limit and status code is in
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the timing tests also hold their absolute bounds: the server's 2,000-span diff a 300 ms median instead of 2,000 ms, and the linear-time checks of the SDK and the server their time limits as well as their growth ratio. It also runs the server test that lists 50 traces of 2,000 spans in under 300 ms, skipped otherwise. Use it on a quiet machine |
-| `REINCARN8_API_KEY` | unset | The SDK's API key. Read by the SDK and `npm run example` |
+| `REINCARN8_API_KEY` | unset | The API key. Read by the SDKs, the CLI and the examples' scripts |
 | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
 | `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/v1` |
@@ -651,7 +668,7 @@ audit; check each project's docs.
 | | Reincarn8 | Laminar | LangGraph time travel | Temporal |
 | --- | --- | --- | --- | --- |
 | What it is | Tracing, replay from a step, and traces as tests, for agents in any framework | Open-source observability for LLM apps: OpenTelemetry-based tracing, and evals that can run in CI | Replaying and forking a LangGraph run from a saved checkpoint | Durable execution: workflows survive crashes by replaying their event history |
-| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `reincarn8Middleware`, `traceTools`, `r8.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `r8.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
+| What you change in your code | Wrap the model clients and tools (`wrapOpenAI`, `wrapAnthropic`, `wrapGenAI`, `reincarn8Middleware`, `traceTools`, `r8.wrap`; in Python, `wrap_openai`, `wrap_anthropic`, `wrap_genai`, `r8.wrap`) | Add its SDK and instrumentation | Build the agent as a LangGraph graph, with a checkpointer | Write the agent as deterministic workflows and activities |
 | What a replay starts from | Recorded spans: each LLM and tool call's input and output ([cassette](packages/server/src/modules/tracing/cassette.ts)) | n/a | The graph state saved at each step | The workflow's event history |
 | Earlier steps on replay | Served from the recording, matched by input; a changed input is a divergence ([session.ts](packages/sdk/src/replay/session.ts)) | n/a | Not re-run: execution resumes from the checkpoint's state | Activity results come from history; workflow code re-runs deterministically |
 | Recorded runs as offline tests | `cassetteTest` ([testing.ts](packages/sdk/src/testing.ts)); in Python, `cassette_test` and a pytest fixture ([python/README.md](python/README.md#record-and-cassette-tests)) | Evals over datasets (a different idea: scores outputs, does not replay calls) | No | No |

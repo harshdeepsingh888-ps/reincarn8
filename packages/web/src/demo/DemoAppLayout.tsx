@@ -1,14 +1,16 @@
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 
 import { DemoBanner } from "./DemoBanner";
-import { demoAssetUrl, QUICK_START_URL } from "./demo-links";
+import { DemoIntro } from "./DemoIntro";
+import { demoAssetUrl } from "./demo-links";
 
 /**
  * The demo's AppLayout (the demo build swaps it in, see vite.config.ts): the
- * banner, and a "Run your own" link where Disconnect is, since there is no
- * server to disconnect from.
+ * banner over every page, no server to disconnect from, and over the list
+ * of runs what to open first.
  */
 export function AppLayout() {
+  const { pathname } = useLocation();
   return (
     <div className="flex min-h-screen flex-col">
       <DemoBanner />
@@ -18,19 +20,10 @@ export function AppLayout() {
             <img src={demoAssetUrl("favicon.svg")} alt="" className="h-5 w-5" />
             Reincarn8
           </Link>
-          {/* The name never shrinks into it: the subtitle gives way first, and below 380 px it goes. */}
-          <span className="hidden min-w-0 truncate text-xs text-gray-500 min-[380px]:inline dark:text-gray-400">
-            Demo: recorded runs
-          </span>
-          <a
-            href={QUICK_START_URL}
-            className="ml-auto shrink-0 whitespace-nowrap rounded-md border border-gray-300 px-2 py-1 text-sm hover:bg-gray-100 sm:px-3 dark:border-gray-700 dark:hover:bg-gray-800"
-          >
-            Run your own
-          </a>
         </div>
       </header>
       <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4">
+        {pathname === "/" && <DemoIntro />}
         <Outlet />
       </main>
     </div>

@@ -4,13 +4,15 @@
  * With DATABASE_URL (or TEST_DATABASE_URL) naming a throwaway database, it
  * migrates it, creates a project and key, starts the server, and records:
  * the example agent's run (its weather call times out, the retry answers),
- * its replay from the failed call (examples/basic-agent), and a synthetic
- * run with many priced LLM calls and one unpriced. Then it fetches what the
+ * its replay from the failed call (examples/basic-agent), and the synthetic
+ * runs of src/demo/demo-runs.ts: one with many priced LLM calls and one
+ * unpriced, one that loops, and one that fails. Then it fetches what the
  * viewer asks for, as the viewer asks, and writes .demo/demo-data.json:
- * ids and the start time made fixed (two recordings are identical apart
- * from the real runs' millisecond timings), the repository's path made neutral, and checked
- * for keys, local paths, other hosts and emails (src/demo/scrub.ts). The
- * build (npm run build:demo) serves that file next to the page.
+ * ids and the start time made fixed (two recordings differ only in the real
+ * runs' timings, and in updatedAt, which no page shows), the repository's
+ * path made neutral, and checked for keys, local paths, other hosts and
+ * emails (src/demo/scrub.ts). The build (npm run build:demo) serves that
+ * file next to the page.
  */
 import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,6 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import type { DemoData } from "../src/demo/demo-data";
+import { DEMO_RUNS, REAL_RUNS_AT, syntheticRuns } from "../src/demo/demo-runs";
 import { normalizeRecording, outlineSpanIds } from "../src/demo/normalize";
 import { scrubFindings } from "../src/demo/scrub";
 
@@ -59,112 +62,6 @@ async function waitForHealth(output: () => string): Promise<void> {
     await sleep(200);
   }
   throw new Error(`The server did not start on port ${PORT}:\n${output()}`);
-}
-
-/** The synthetic run with many LLM calls: priced models from the server's table, and one it has no price for. */
-function costRunSpans(): unknown[] {
-  const traceId = "c0570000000000000000000000000001";
-  const start = Date.now() - 10 * 60_000;
-  const at = (ms: number) => new Date(start + ms).toISOString();
-  let next = 1;
-  const id = () => (next++).toString(16).padStart(16, "0");
-  const root = id();
-  const spans: unknown[] = [
-    {
-      traceId,
-      spanId: root,
-      name: "demo-research-agent",
-      kind: "agent",
-      status: "ok",
-      startTime: at(0),
-      endTime: at(96_000),
-      input: { task: "Summarize the attached notes" },
-      output: { summary: "Three themes run through the notes: (synthetic demo text)." },
-    },
-  ];
-  // Each step has its own prompt, as a real agent's would: the same prompt
-  // three times in a row reads as a loop.
-  const calls = [
-    {
-      name: "plan",
-      model: "claude-sonnet-5-5",
-      provider: "anthropic",
-      inputTokens: 2400,
-      outputTokens: 320,
-      prompt: (note: number) => `Plan the summary of note ${note}.`,
-      answer: (note: number) => `Note ${note}: three points, then a one-line verdict.`,
-    },
-    {
-      name: "summarize",
-      model: "gpt-5.4-mini",
-      provider: "openai",
-      inputTokens: 5200,
-      outputTokens: 610,
-      prompt: (note: number) => `Summarize note ${note}.`,
-      answer: (note: number) => `Note ${note}: a short synthetic summary.`,
-    },
-    {
-      name: "check",
-      model: "gemini-3.5-flash-lite",
-      provider: "gemini",
-      inputTokens: 1800,
-      outputTokens: 90,
-      prompt: (note: number) => `Check the summary of note ${note}.`,
-      answer: () => "Consistent with the note.",
-    },
-  ];
-  for (let note = 0; note < 9; note += 1) {
-    const offset = 1_000 + note * 10_000;
-    const search = id();
-    spans.push({
-      traceId,
-      spanId: search,
-      parentSpanId: root,
-      name: "search_notes",
-      kind: "tool",
-      status: "ok",
-      startTime: at(offset),
-      endTime: at(offset + 400),
-      input: { query: `note ${note + 1}` },
-      output: { matches: 3 },
-    });
-    calls.forEach((call, index) => {
-      const begin = offset + 500 + index * 3_000;
-      spans.push({
-        traceId,
-        spanId: id(),
-        parentSpanId: root,
-        name: call.name,
-        kind: "llm",
-        status: "ok",
-        startTime: at(begin),
-        endTime: at(begin + 2_500),
-        input: [{ role: "user", content: call.prompt(note + 1) }],
-        output: [{ role: "assistant", content: call.answer(note + 1) }],
-        model: call.model,
-        provider: call.provider,
-        inputTokens: call.inputTokens + note * 100,
-        outputTokens: call.outputTokens,
-      });
-    });
-  }
-  spans.push({
-    traceId,
-    spanId: id(),
-    parentSpanId: root,
-    name: "classify",
-    kind: "llm",
-    status: "ok",
-    startTime: at(91_000),
-    endTime: at(95_000),
-    input: [{ role: "user", content: "Which theme does each note belong to?" }],
-    output: [{ role: "assistant", content: "Notes 1-3: cost; 4-6: speed; 7-9: quality." }],
-    model: "demo-model-1",
-    provider: "acme",
-    inputTokens: 3000,
-    outputTokens: 120,
-  });
-  return spans;
 }
 
 async function getJson(apiKey: string, pathAndQuery: string): Promise<unknown> {
@@ -244,10 +141,10 @@ async function main(): Promise<void> {
     const posted = await fetch(`${BASE_URL}/v1/spans`, {
       method: "POST",
       headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ spans: costRunSpans() }),
+      body: JSON.stringify({ spans: syntheticRuns(Date.now() - REAL_RUNS_AT) }),
     });
     if (!posted.ok) {
-      throw new Error(`Posting the cost run: HTTP ${posted.status} ${await posted.text()}`);
+      throw new Error(`Posting the synthetic runs: HTTP ${posted.status} ${await posted.text()}`);
     }
 
     const exampleEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: BASE_URL };
@@ -263,8 +160,10 @@ async function main(): Promise<void> {
     }
 
     const data = await fetchAll(apiKey, [[baseId, replayId]]);
-    if (data.traces.length !== 3) {
-      throw new Error(`Expected 3 recorded runs, found ${data.traces.length}.`);
+    // In this order: the runs' fixed ids go by it.
+    const names = data.traces.map((trace) => trace.name);
+    if (names.join() !== DEMO_RUNS.join()) {
+      throw new Error(`Expected the runs ${DEMO_RUNS.join(", ")}; found ${names.join(", ")}.`);
     }
     const text = normalizeRecording(data, {
       start: FIXED_START,

@@ -227,8 +227,8 @@ def check_spans(code: str, env: Env) -> None:
 
 
 def check_llm_wrappers(code: str, env: Env) -> None:
-    r8 = env.reincarn8()
-    namespace = run_block(code, {"r8": r8})
+    namespace = run_block(code, {})  # the block makes its own r8, the fixture's Reincarn8
+    r8 = namespace["r8"]
     with r8.trace("calls"):
         chat = namespace["openai_client"].chat.completions.create(
             model="gpt-4o-mini", messages=[{"role": "user", "content": "Umbrella?"}]
@@ -242,6 +242,35 @@ def check_llm_wrappers(code: str, env: Env) -> None:
     llm = [span for span in env.transport.spans if span["kind"] == "llm"]
     assert [span["provider"] for span in llm] == ["openai", "anthropic"]
     assert [span["model"] for span in llm] == ["gpt-4o-mini-2024-07-18", "claude-sonnet-4-5"]
+
+
+def check_gemini(code: str, env: Env) -> None:
+    """google.genai.Client is swapped, while the block runs, for one whose requests reach a fake transport."""
+    if sys.version_info < (3, 11):
+        pytest.skip("google-genai's dev extra installs on Python 3.11 and later only")
+    genai = pytest.importorskip("google.genai", reason="google-genai is not installed: pip install -e 'python[dev]'")
+    import httpx
+
+    reply = {"candidates": [{"content": {"role": "model", "parts": [{"text": "Paris."}]}, "finishReason": "STOP"}],
+             "usageMetadata": {"promptTokenCount": 5, "candidatesTokenCount": 2, "totalTokenCount": 7},
+             "modelVersion": "gemini-2.5-flash", "responseId": "resp-readme"}
+    real = genai.Client
+
+    def client(**options: Any) -> Any:
+        transport = httpx.MockTransport(lambda _request: httpx.Response(200, json=reply))
+        return real(api_key="test-key", http_options={"client_args": {"transport": transport}}, **options)
+
+    r8 = env.reincarn8()
+    genai.Client = client
+    try:
+        namespace = run_block(code, {"r8": r8})
+    finally:
+        genai.Client = real
+    assert namespace["response"].text == "Paris."
+    assert r8.flush(5)
+    [llm] = [span for span in env.transport.spans if span["kind"] == "llm"]
+    assert (llm["name"], llm["provider"], llm["model"]) == ("generate_content gemini-2.5-flash", "gcp.gemini",
+                                                            "gemini-2.5-flash")
 
 
 def check_replay(code: str, env: Env) -> None:
@@ -726,6 +755,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     "Quick start": check_quick_start,
     "Spans": check_spans,
     "LLM wrappers": check_llm_wrappers,
+    "Gemini (google-genai)": check_gemini,
     "Replay": check_replay,
     "Replay / Find where it broke": check_find_break,
     "Record and cassette tests": check_record_and_cassette_tests,
@@ -741,10 +771,24 @@ COVERAGE: dict[str, Callable[..., None]] = {
 UNDOCUMENTED: frozenset[str] = frozenset()
 
 
+#: Exports that share a name with a provider's type the README also names in code (OpenAI's `Response`): for these,
+#: `Response` alone could be the other one, so only a call `Response(` or `reincarn8.Response` counts.
+SHARED_NAMES: frozenset[str] = frozenset({"Response"})
+
+
+def documented(name: str, text: str) -> bool:
+    """Whether the README names an export as code: `Name` or `Name(...)` in backticks, a call Name( anywhere (a code
+    block included), or reincarn8.Name. A plain word doesn't count, as the phrase "Outcome checks" didn't."""
+    escaped = re.escape(name)
+    qualified = rf"(?<![\w.]){escaped}\(|reincarn8\.{escaped}(?!\w)"
+    if name in SHARED_NAMES:
+        return re.search(qualified, text) is not None
+    return re.search(rf"`{escaped}[`(]|{qualified}", text) is not None
+
+
 def test_every_exported_name_is_in_the_readme() -> None:
     text = README.read_text(encoding="utf-8")
-    missing = [name for name in reincarn8.__all__
-               if name not in UNDOCUMENTED and not re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text)]
+    missing = [name for name in reincarn8.__all__ if name not in UNDOCUMENTED and not documented(name, text)]
     assert missing == [], f"exported, but not in python/README.md (document it, or list it in UNDOCUMENTED): {missing}"
 
 

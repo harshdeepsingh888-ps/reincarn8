@@ -1,0 +1,349 @@
+{
+  "description": "Which recorded spans a replay serves. Each case is a recorded trace (`spans`; `sequence` is the order they started in) and a replay point, `from` (null: a full replay). `fate` is what happens to the call that stands for the span, when the replay makes the recorded calls again: `served` (its recorded result is returned, its function does not run), `live` (its function runs), `inside_served` (it is never made: a span above it is served) or `not_replayed` (it is outside the first root's tree). Every output was recorded whole, every call can be served and gets the input it got then, and liveTools allows every tool. `replay` is the option the call is made with; it is not recorded. A case with `refused` cannot be replayed at all, and says why; its spans have no fate, and `code` is the ReplaySetupError code of a replay from the server. With `cassette: 409`, GET /v1/traces/:traceId/cassette refuses the trace itself (a cassette file with such spans is invalid_cassette); it answers 200 for every other case. A case with `webSkips` is not one the viewer can judge, and says why. packages/sdk/test/replay-regions.test.ts and packages/web/src/lib/replay-regions.test.ts check the fates and refusals, and packages/server/test/tracing.api.test.ts the endpoint's answers.",
+  "cases": [
+    {
+      "name": "a full replay with an agent root: every llm, tool and retrieval call is served, the last one too",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "search", "kind": "tool", "sequence": 3, "fate": "served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "embed", "kind": "llm", "sequence": 4, "fate": "inside_served"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "step", "kind": "function", "sequence": 5, "fate": "live"},
+        {"spanId": "c000000000000006", "parentSpanId": "c000000000000005", "name": "documents", "kind": "retrieval", "sequence": 6, "fate": "served"},
+        {"spanId": "c000000000000007", "parentSpanId": "c000000000000001", "name": "writer", "kind": "agent", "sequence": 7, "fate": "live"},
+        {"spanId": "c000000000000008", "parentSpanId": "c000000000000007", "name": "draft", "kind": "llm", "sequence": 8, "fate": "served"},
+        {"spanId": "c000000000000009", "parentSpanId": "c000000000000001", "name": "publish", "kind": "tool", "sequence": 9, "fate": "served"}
+      ]
+    },
+    {
+      "name": "a full replay whose root is itself an llm call: the root is served, and nothing inside it runs",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "root", "kind": "llm", "sequence": 1, "fate": "served"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "inside", "kind": "tool", "sequence": 2, "fate": "inside_served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "deeper", "kind": "llm", "sequence": 3, "fate": "inside_served"}
+      ]
+    },
+    {
+      "name": "a full replay whose root is itself a tool call: the root is served, and nothing inside it runs",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "root", "kind": "tool", "sequence": 1, "fate": "served"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "inside", "kind": "tool", "sequence": 2, "fate": "inside_served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "deeper", "kind": "llm", "sequence": 3, "fate": "inside_served"}
+      ]
+    },
+    {
+      "name": "a full replay whose root is itself a retrieval call: the root is served, and nothing inside it runs",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "root", "kind": "retrieval", "sequence": 1, "fate": "served"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "inside", "kind": "tool", "sequence": 2, "fate": "inside_served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "deeper", "kind": "llm", "sequence": 3, "fate": "inside_served"}
+      ]
+    },
+    {
+      "name": "a full replay with a function root: the root runs, and the calls inside it are served",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "main", "kind": "function", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "chat", "kind": "llm", "sequence": 2, "fate": "served"}
+      ]
+    },
+    {
+      "name": "a point at the root: everything runs",
+      "from": "c000000000000001",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "search", "kind": "tool", "sequence": 3, "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "embed", "kind": "llm", "sequence": 4, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a point at a root that is itself a call: everything runs",
+      "from": "c000000000000001",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "lookup", "kind": "tool", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "rows", "kind": "retrieval", "sequence": 2, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a point deep in a branch: it and its ancestors run, the calls that started before it are served",
+      "from": "c000000000000007",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "researcher", "kind": "agent", "sequence": 3, "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "documents", "kind": "retrieval", "sequence": 4, "fate": "served"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000003", "name": "step", "kind": "function", "sequence": 5, "fate": "live"},
+        {"spanId": "c000000000000006", "parentSpanId": "c000000000000005", "name": "think", "kind": "llm", "sequence": 6, "fate": "served"},
+        {"spanId": "c000000000000007", "parentSpanId": "c000000000000005", "name": "fetch", "kind": "tool", "sequence": 7, "fate": "live"},
+        {"spanId": "c000000000000008", "parentSpanId": "c000000000000005", "name": "read", "kind": "llm", "sequence": 8, "fate": "live"},
+        {"spanId": "c000000000000009", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 9, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a point inside a tool: that tool runs, though it is a call that started before the point",
+      "from": "c000000000000004",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "research", "kind": "tool", "sequence": 2, "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "query", "kind": "llm", "sequence": 3, "fate": "served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000002", "name": "summary", "kind": "llm", "sequence": 4, "fate": "live"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 5, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a point with spans inside it: they started after it, and run",
+      "from": "c000000000000002",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "research", "kind": "tool", "sequence": 2, "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "query", "kind": "llm", "sequence": 3, "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "lookup", "kind": "tool", "sequence": 4, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a served span with children: none of them runs, whatever its kind",
+      "from": "c000000000000006",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "research", "kind": "tool", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "researcher", "kind": "agent", "sequence": 3, "fate": "inside_served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "query", "kind": "llm", "sequence": 4, "fate": "inside_served"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000002", "name": "format", "kind": "function", "sequence": 5, "fate": "inside_served"},
+        {"spanId": "c000000000000006", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 6, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a served span still running when the point started: what started inside it after the point does not run either",
+      "from": "c000000000000003",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "slow", "kind": "tool", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fast", "kind": "llm", "sequence": 3, "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000002", "name": "late", "kind": "llm", "sequence": 4, "fate": "inside_served"}
+      ]
+    },
+    {
+      "name": "a function still running when the point started: it runs, its earlier call is served and its later one runs",
+      "from": "c000000000000004",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "slow", "kind": "function", "sequence": 2, "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "early", "kind": "llm", "sequence": 3, "fate": "served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "fast", "kind": "llm", "sequence": 4, "fate": "live"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000002", "name": "late", "kind": "llm", "sequence": 5, "fate": "live"}
+      ]
+    },
+    {
+      "name": "spans after the point run, of every kind",
+      "from": "c000000000000003",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": 3, "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "read", "kind": "llm", "sequence": 4, "fate": "live"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "documents", "kind": "retrieval", "sequence": 5, "fate": "live"},
+        {"spanId": "c000000000000006", "parentSpanId": "c000000000000001", "name": "write", "kind": "tool", "sequence": 6, "fate": "live"},
+        {"spanId": "c000000000000007", "parentSpanId": "c000000000000006", "name": "check", "kind": "llm", "sequence": 7, "fate": "live"},
+        {"spanId": "c000000000000008", "parentSpanId": "c000000000000001", "name": "writer", "kind": "agent", "sequence": 8, "fate": "live"},
+        {"spanId": "c000000000000009", "parentSpanId": "c000000000000008", "name": "format", "kind": "function", "sequence": 9, "fate": "live"}
+      ]
+    },
+    {
+      "name": "replay \"cache\" on an agent and a function before the point: served, and nothing inside them runs",
+      "from": "c000000000000006",
+      "webSkips": "The outline does not hold a call's replay option, so the viewer plans with the default.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "researcher", "kind": "agent", "sequence": 2, "replay": "cache", "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "query", "kind": "llm", "sequence": 3, "fate": "inside_served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "format", "kind": "function", "sequence": 4, "replay": "cache", "fate": "served"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000004", "name": "lookup", "kind": "tool", "sequence": 5, "fate": "inside_served"},
+        {"spanId": "c000000000000006", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 6, "fate": "live"}
+      ]
+    },
+    {
+      "name": "replay \"cache\" on an ancestor of the point, on the point or after it: it runs",
+      "from": "c000000000000003",
+      "webSkips": "The outline does not hold a call's replay option, so the viewer plans with the default.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "researcher", "kind": "agent", "sequence": 2, "replay": "cache", "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "step", "kind": "function", "sequence": 3, "replay": "cache", "fate": "live"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "writer", "kind": "agent", "sequence": 4, "replay": "cache", "fate": "live"}
+      ]
+    },
+    {
+      "name": "replay \"rerun\" on a tool before the point: it runs, and the calls inside it are served",
+      "from": "c000000000000005",
+      "webSkips": "The outline does not hold a call's replay option, so the viewer plans with the default.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "clock", "kind": "tool", "sequence": 2, "replay": "rerun", "fate": "live"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000002", "name": "zone", "kind": "llm", "sequence": 3, "fate": "served"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "search", "kind": "tool", "sequence": 4, "fate": "served"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 5, "fate": "live"}
+      ]
+    },
+    {
+      "name": "replay \"cache\" on an agent root of a full replay: the whole run is served",
+      "from": null,
+      "webSkips": "The outline does not hold a call's replay option, so the viewer plans with the default.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "replay": "cache", "fate": "served"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "inside_served"}
+      ]
+    },
+    {
+      "name": "replay \"rerun\" on a tool root of a full replay: it runs, and the calls inside it are served",
+      "from": null,
+      "webSkips": "The outline does not hold a call's replay option, so the viewer plans with the default.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "lookup", "kind": "tool", "sequence": 1, "replay": "rerun", "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "query", "kind": "llm", "sequence": 2, "fate": "served"}
+      ]
+    },
+    {
+      "name": "an orphan, whose parent never arrived: no replay reaches it, nor what is under it",
+      "from": "c000000000000005",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000099", "name": "lost", "kind": "tool", "sequence": 3, "fate": "not_replayed"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "under lost", "kind": "llm", "sequence": 4, "fate": "not_replayed"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 5, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a second root in the trace: only the first root's tree is replayed",
+      "from": "c000000000000005",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "first", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": null, "name": "second", "kind": "agent", "sequence": 3, "fate": "not_replayed"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "search", "kind": "tool", "sequence": 4, "fate": "not_replayed"},
+        {"spanId": "c000000000000005", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 5, "fate": "live"}
+      ]
+    },
+    {
+      "name": "a full replay of a trace with a second root and an orphan: only the first root's tree is replayed",
+      "from": null,
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "first", "kind": "agent", "sequence": 1, "fate": "live"},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2, "fate": "served"},
+        {"spanId": "c000000000000003", "parentSpanId": null, "name": "second", "kind": "tool", "sequence": 3, "fate": "not_replayed"},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000099", "name": "lost", "kind": "llm", "sequence": 4, "fate": "not_replayed"}
+      ]
+    },
+    {
+      "name": "a point that is an orphan",
+      "from": "c000000000000003",
+      "code": "not_replayable",
+      "refused": "The point is not under the first root, so a replay never reaches it.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000099", "name": "lost", "kind": "tool", "sequence": 3}
+      ]
+    },
+    {
+      "name": "a point under a second root",
+      "from": "c000000000000004",
+      "code": "not_replayable",
+      "refused": "The point is not under the first root, so a replay never reaches it.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "first", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": null, "name": "second", "kind": "agent", "sequence": 3},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000003", "name": "answer", "kind": "llm", "sequence": 4}
+      ]
+    },
+    {
+      "name": "a point that is not in the trace",
+      "from": "c000000000000009",
+      "code": "span_not_found",
+      "refused": "There is no such span.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2}
+      ]
+    },
+    {
+      "name": "a point with no sequence",
+      "from": "c000000000000003",
+      "code": "not_replayable",
+      "cassette": 409,
+      "refused": "Its place in the run is unknown.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": null}
+      ]
+    },
+    {
+      "name": "another span with no sequence",
+      "from": "c000000000000004",
+      "code": "not_replayable",
+      "cassette": 409,
+      "refused": "One span whose place in the run is unknown is enough: the server gives no cassette of the trace.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": null},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 4}
+      ]
+    },
+    {
+      "name": "an orphan with no sequence",
+      "from": "c000000000000004",
+      "code": "not_replayable",
+      "cassette": 409,
+      "refused": "One span whose place in the run is unknown is enough, even one no replay reaches.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000099", "name": "lost", "kind": "tool", "sequence": null},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 4}
+      ]
+    },
+    {
+      "name": "a full replay of a trace with a span with no sequence",
+      "from": null,
+      "code": "not_replayable",
+      "cassette": 409,
+      "refused": "One span whose place in the run is unknown is enough: the server gives no cassette of the trace.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": null}
+      ]
+    },
+    {
+      "name": "two spans with the same sequence",
+      "from": "c000000000000004",
+      "code": "invalid_cassette",
+      "refused": "Which of them started first is unknown.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": 2},
+        {"spanId": "c000000000000004", "parentSpanId": "c000000000000001", "name": "answer", "kind": "llm", "sequence": 4}
+      ]
+    },
+    {
+      "name": "a full replay of a trace with two spans with the same sequence",
+      "from": null,
+      "code": "invalid_cassette",
+      "refused": "Which of them started first is unknown.",
+      "spans": [
+        {"spanId": "c000000000000001", "parentSpanId": null, "name": "agent", "kind": "agent", "sequence": 1},
+        {"spanId": "c000000000000002", "parentSpanId": "c000000000000001", "name": "plan", "kind": "llm", "sequence": 2},
+        {"spanId": "c000000000000003", "parentSpanId": "c000000000000001", "name": "fetch", "kind": "tool", "sequence": 2}
+      ]
+    }
+  ]
+}

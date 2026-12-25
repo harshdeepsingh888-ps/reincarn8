@@ -1,0 +1,425 @@
+{
+  "description": "Why a replay cannot serve a recorded call: the SDKs refuse such a replay with not_replayable, and the trace outline's `unservable` says it beforehand. `span` holds the fields the rule reads, as a cassette has them: a span without an `output` key recorded none. `contentCaptured` is false when no span of the recording has an input or output. `reason` is null when the call can be served, a text both SDKs and the server use, or an object with each one's own wording: `typescript` and `python` name the SDK's own options, and `server` names both. packages/sdk/test/unservable.test.ts and packages/server/test/unservable.test.ts check every case.",
+  "cases": [
+    {
+      "name": "a recorded output",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {},
+        "output": {
+          "rows": 3
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "an output recorded as null",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {},
+        "output": null
+      },
+      "reason": null
+    },
+    {
+      "name": "no output: the call returned nothing",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {}
+      },
+      "reason": null
+    },
+    {
+      "name": "no output, in a recording without content",
+      "contentCaptured": false,
+      "span": {
+        "kind": "llm",
+        "status": "ok",
+        "attributes": {}
+      },
+      "reason": {
+        "typescript": "it was recorded with captureContent: false",
+        "python": "it was recorded with capture_content=False",
+        "server": "it was recorded with captureContent: false / capture_content=False"
+      }
+    },
+    {
+      "name": "a failed call is served though it has no output",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "error",
+        "attributes": {}
+      },
+      "reason": null
+    },
+    {
+      "name": "a failed call is served in a recording without content too",
+      "contentCaptured": false,
+      "span": {
+        "kind": "llm",
+        "status": "error",
+        "attributes": {}
+      },
+      "reason": null
+    },
+    {
+      "name": "an output chosen with setOutput",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.output.source": "set_output"
+        },
+        "output": {
+          "pick": 1
+        }
+      },
+      "reason": {
+        "typescript": "its output was set with span.setOutput(), so what the caller received was not recorded",
+        "python": "its output was set with span.set_output(), so what the caller received was not recorded",
+        "server": "its output was set with span.setOutput() / span.set_output(), so what the caller received was not recorded"
+      }
+    },
+    {
+      "name": "an output chosen with setOutput, on a call that then failed",
+      "contentCaptured": true,
+      "span": {
+        "kind": "retrieval",
+        "status": "error",
+        "attributes": {
+          "reincarn8.output.source": "set_output"
+        },
+        "output": {
+          "pick": 1
+        }
+      },
+      "reason": {
+        "typescript": "its output was set with span.setOutput(), so what the caller received was not recorded",
+        "python": "its output was set with span.set_output(), so what the caller received was not recorded",
+        "server": "its output was set with span.setOutput() / span.set_output(), so what the caller received was not recorded"
+      }
+    },
+    {
+      "name": "the rule is the same for every kind: a replay can serve an agent span marked replay: \"cache\"",
+      "contentCaptured": true,
+      "span": {
+        "kind": "agent",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.output.source": "set_output"
+        },
+        "output": {
+          "pick": 1
+        }
+      },
+      "reason": {
+        "typescript": "its output was set with span.setOutput(), so what the caller received was not recorded",
+        "python": "its output was set with span.set_output(), so what the caller received was not recorded",
+        "server": "its output was set with span.setOutput() / span.set_output(), so what the caller received was not recorded"
+      }
+    },
+    {
+      "name": "an async iterable",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.output.source": "async_iterable"
+        }
+      },
+      "reason": "it returned an async iterable, whose values were not recorded"
+    },
+    {
+      "name": "an iterator",
+      "contentCaptured": true,
+      "span": {
+        "kind": "retrieval",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.output.source": "iterator"
+        }
+      },
+      "reason": "it returned an iterator, whose values were not recorded"
+    },
+    {
+      "name": "an output source this version does not know",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.output.source": "elsewhere"
+        },
+        "output": "x"
+      },
+      "reason": null
+    },
+    {
+      "name": "a tool whose streamed result was cut short",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.stream.incomplete": true
+        },
+        "output": {
+          "status": "halfway"
+        }
+      },
+      "reason": "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded"
+    },
+    {
+      "name": "a tool whose streamed result was cut short, then failed",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "error",
+        "attributes": {
+          "reincarn8.stream.incomplete": true
+        }
+      },
+      "reason": "its streamed result was cut short (the run stopped reading it), so what the caller got was not recorded"
+    },
+    {
+      "name": "a model's stream left early is served as far as it was read",
+      "contentCaptured": true,
+      "span": {
+        "kind": "llm",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.stream.incomplete": true
+        },
+        "output": {
+          "role": "assistant",
+          "content": "One two"
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "a retrieval's stream left early is served as far as it was read",
+      "contentCaptured": true,
+      "span": {
+        "kind": "retrieval",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.stream.incomplete": true
+        },
+        "output": [
+          "a"
+        ]
+      },
+      "reason": null
+    },
+    {
+      "name": "only true marks a stream as cut short",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.stream.incomplete": "true"
+        },
+        "output": "x"
+      },
+      "reason": null
+    },
+    {
+      "name": "an output cut to a marker, listed in truncated_fields",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "output"
+          ]
+        },
+        "output": {
+          "reincarn8.truncated": true,
+          "limitBytes": 1024,
+          "sha256": "ab",
+          "preview": "{\"rows\":[…"
+        }
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    },
+    {
+      "name": "an output cut to a marker that truncated_fields does not list",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {},
+        "output": {
+          "reincarn8.truncated": true,
+          "limitBytes": 1024,
+          "sha256": "ab",
+          "preview": "{\"rows\":[…"
+        }
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    },
+    {
+      "name": "an output listed in truncated_fields that is no marker",
+      "contentCaptured": true,
+      "span": {
+        "kind": "llm",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "input",
+            "output"
+          ]
+        },
+        "output": "x"
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    },
+    {
+      "name": "an output that only looks like a marker",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {},
+        "output": {
+          "reincarn8.truncated": false
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "only the input was cut",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "input"
+          ]
+        },
+        "output": "x"
+      },
+      "reason": null
+    },
+    {
+      "name": "a failed call whose output was cut: its error is served",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "error",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "output"
+          ]
+        },
+        "output": {
+          "reincarn8.truncated": true,
+          "limitBytes": 1024,
+          "sha256": "ab",
+          "preview": "{\"rows\":[…"
+        }
+      },
+      "reason": null
+    },
+    {
+      "name": "truncated_fields that is not a list",
+      "contentCaptured": true,
+      "span": {
+        "kind": "tool",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": "output"
+        },
+        "output": "x"
+      },
+      "reason": null
+    },
+    {
+      "name": "a Gemini response cut beside its output",
+      "contentCaptured": true,
+      "span": {
+        "kind": "llm",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "reincarn8.genai.response"
+          ]
+        },
+        "output": {
+          "role": "model",
+          "parts": []
+        }
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    },
+    {
+      "name": "Gemini chunks cut beside the output",
+      "contentCaptured": true,
+      "span": {
+        "kind": "llm",
+        "status": "ok",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "reincarn8.genai.chunks"
+          ]
+        },
+        "output": {
+          "role": "model",
+          "parts": []
+        }
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    },
+    {
+      "name": "Gemini chunks cut, on a call that failed after giving some",
+      "contentCaptured": true,
+      "span": {
+        "kind": "llm",
+        "status": "error",
+        "attributes": {
+          "reincarn8.truncated_fields": [
+            "reincarn8.genai.chunks"
+          ]
+        }
+      },
+      "reason": {
+        "typescript": "its output was cut by maxPayloadBytes",
+        "python": "its output was cut by max_payload_bytes",
+        "server": "its output was cut by maxPayloadBytes / max_payload_bytes"
+      }
+    }
+  ]
+}

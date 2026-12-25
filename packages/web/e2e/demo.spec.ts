@@ -11,15 +11,21 @@ import { DEMO_BASE } from "../playwright.demo.config";
  * The demo build (npm run demo:ci: record, build:demo, then this), served by
  * `vite preview` under its sub-path: no server, no database. The recorded
  * runs' ids are fixed (scripts/record-demo.ts numbers them oldest first):
- * the cost run, the example's run, then its replay.
+ * the cost run, the example's run, its replay, then the run that loops and
+ * the one that fails (src/demo/demo-runs.ts).
  */
 const fixedTraceId = (index: number) =>
   createHash("sha256").update(`reincarn8-demo/trace/${index}`).digest("hex").slice(0, 32);
 const COST_RUN = fixedTraceId(0);
 const EXAMPLE_RUN = fixedTraceId(1);
 const REPLAY = fixedTraceId(2);
+const LOOPING_RUN = fixedTraceId(3);
+const FAILED_RUN = fixedTraceId(4);
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist-demo");
 const NEEDS_SERVER = "These steps need your own Reincarn8 server.";
+const REPO = "https://github.com/harshdeepsingh888-ps/reincarn8";
+/** The replay compared with its source; the page adds the row it selects. */
+const REPLAY_DIFF = new RegExp(`/diff\\?base=${EXAMPLE_RUN}&head=${REPLAY}(&|$)`);
 
 /** Errors in the page or its console, and any request that leaves the demo's own origin. */
 function watchProblems(page: Page, origin: string): string[] {
@@ -40,14 +46,16 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
 }) => {
   const problems = watchProblems(page, baseURL ?? "");
 
-  // The list: the three recorded runs, under the banner.
+  // The list: the five recorded runs, under the banner.
   await page.goto(DEMO_BASE);
   await expect(page.getByRole("note", { name: "Demo" })).toContainText("Demo: recorded runs, read-only.");
-  await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
-  await expect(page.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`)).toHaveText("demo-research-agent");
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
+  await expect(page.getByText("5 traces, all shown")).toBeVisible();
+  const list = page.getByRole("table");
+  await expect(list.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`)).toHaveText("demo-research-agent");
 
   // The example's run: its failed call, and "Replay from here" with its note.
-  await page.locator(`a[href="${DEMO_BASE}traces/${EXAMPLE_RUN}"]`).click();
+  await list.locator(`a[href="${DEMO_BASE}traces/${EXAMPLE_RUN}"]`).click();
   await expect(page).toHaveURL(`${baseURL}${DEMO_BASE}traces/${EXAMPLE_RUN}`);
   const tree = page.getByRole("tree", { name: "Spans" });
   await expect(tree.getByRole("treeitem")).toHaveCount(5);
@@ -66,9 +74,13 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   await page.keyboard.press("Escape");
 
   // The replay, opened by a deep link: compare it with its source, then jump to the first divergence.
+  // Its one served step is marked.
   await page.goto(`${DEMO_BASE}traces/${REPLAY}`);
+  const servedRows = page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /, served from recording, / });
+  await expect(servedRows).toHaveCount(1);
+  await expect(servedRows).toContainText("served");
   await page.getByRole("note", { name: "Replay" }).getByRole("link", { name: "Compare with source" }).click();
-  await expect(page).toHaveURL(new RegExp(`/diff\\?base=${EXAMPLE_RUN}&head=${REPLAY}`));
+  await expect(page).toHaveURL(REPLAY_DIFF);
   const aligned = page.getByRole("tree", { name: "Aligned spans" });
   const divergence = aligned.getByRole("treeitem", { name: /^get_weather, tool, changed: .*first divergence$/ });
   await page.getByRole("button", { name: "Jump to first divergence" }).click();
@@ -78,7 +90,7 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
 
   // The cost run: the unpriced call is marked, and the header's count goes to it.
   await page.goto(DEMO_BASE);
-  await page.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`).click();
+  await list.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`).click();
   const costTree = page.getByRole("tree", { name: "Spans" });
   // The unpriced call is the run's last span, below the virtualized tree's
   // first screen: the header's count scrolls it into view and selects it.
@@ -100,9 +112,135 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   await expect(page.getByRole("note").filter({ hasText: NEEDS_SERVER })).toBeVisible();
   await expect(page.getByRole("button", { name: "Connect" })).toBeDisabled();
   await page.getByRole("link", { name: "Back to the recorded runs" }).click();
-  await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
 
   expect(problems).toEqual([]);
+});
+
+test("the first page points to a run to start with, whose guide goes to what its replay changed", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchProblems(page, baseURL ?? "");
+  await page.goto(DEMO_BASE);
+  const intro = page.getByRole("region", { name: "About this demo" });
+  await expect(intro).toContainText("Reincarn8 records each step of an AI agent's run");
+  await expect(intro).toContainText("Start here: weather-agent");
+  for (const [name, run] of [
+    ["demo-failed-booking", FAILED_RUN],
+    ["demo-looping-agent", LOOPING_RUN],
+    ["demo-research-agent", COST_RUN],
+  ] as const) {
+    await expect(intro.getByRole("link", { name })).toHaveAttribute("href", `${DEMO_BASE}traces/${run}`);
+  }
+  // Nothing new ever comes in: no Live here, no Refresh on a run.
+  await expect(page.getByRole("button", { name: "Live" })).toHaveCount(0);
+  await intro.getByRole("link", { name: "weather-agent" }).click();
+  await expect(page).toHaveURL(`${baseURL}${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+  const guide = page.getByRole("region", { name: "Guide" });
+  await expect(guide.getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Refresh" })).toHaveCount(0);
+  await expect(intro).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Replays of this trace" }).getByRole("listitem")).toHaveCount(1);
+
+  // 1: the failed call.
+  await guide.getByRole("button", { name: "Open the failed get_weather" }).click();
+  await expect(
+    page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /^get_weather, tool, failed/ }),
+  ).toHaveAttribute("aria-selected", "true");
+  const panel = page.getByRole("region", { name: "Selected span" });
+  await expect(panel.getByText("WeatherTimeoutError", { exact: true })).toBeVisible();
+
+  // 2: its replay dialog, which has the recorded replay and the docs.
+  await guide.getByRole("button", { name: "Replay from get_weather" }).click();
+  const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
+  await expect(dialog.getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute(
+    "href",
+    `${REPO}#quickstart-the-first-10-minutes`,
+  );
+  await expect(dialog.getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
+    "href",
+    `${REPO}/blob/master/docs/REPLAY.md`,
+  );
+  const recorded = dialog.getByTestId("recorded-replay");
+  await expect(recorded).toContainText("This replay is already recorded.");
+  await expect(recorded.getByRole("link", { name: "Open the replay" })).toHaveAttribute(
+    "href",
+    `${DEMO_BASE}traces/${REPLAY}`,
+  );
+  await recorded.getByRole("link", { name: "Compare it with this run" }).click();
+  await expect(page).toHaveURL(REPLAY_DIFF);
+  await expect(page.getByRole("tree", { name: "Aligned spans" })).toBeVisible();
+
+  // 3: the same comparison, from the guide.
+  await page.goBack();
+  await expect(dialog).toHaveCount(0);
+  await guide.getByRole("link", { name: "Compare with the recorded replay" }).click();
+  await expect(page).toHaveURL(REPLAY_DIFF);
+
+  // Closed, the guide stays closed on the way back to the run.
+  await page.goBack();
+  await guide.getByRole("button", { name: "Close the guide" }).click();
+  await page.getByRole("link", { name: "← Traces" }).click();
+  await intro.getByRole("link", { name: "weather-agent" }).click();
+  await expect(page.getByRole("button", { name: /Replays \(1\)/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(guide).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("the Failed filter finds the failed run, which jumps to its failure and says how to test the fix", async ({
+  page,
+  baseURL,
+}) => {
+  const problems = watchProblems(page, baseURL ?? "");
+  await page.goto(DEMO_BASE);
+  await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: "Failed" }).click();
+  await expect(page.getByText("1 trace, all shown")).toBeVisible();
+  await page.getByRole("table").getByRole("link", { name: "demo-failed-booking" }).click();
+  await expect(page).toHaveURL(`${baseURL}${DEMO_BASE}traces/${FAILED_RUN}`);
+
+  // The failure: the third try, not the two the agent went on from.
+  const tree = page.getByRole("tree", { name: "Spans" });
+  await page.getByRole("button", { name: "Jump to failure" }).click();
+  await expect(tree.getByRole("treeitem").last()).toHaveAttribute("aria-selected", "true");
+  await expect(tree.getByRole("treeitem", { name: /^book_table, tool, failed, recovered/ })).toHaveCount(2);
+  const panel = page.getByRole("region", { name: "Selected span" });
+  await expect(panel.getByText("BookingTimeoutError", { exact: true })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Replay from here" }).click();
+  const replayDialog = page.getByRole("dialog", { name: "Replay from book_table" });
+  await expect(replayDialog.locator("pre").first()).toContainText("fromSpanId:");
+  await expect(replayDialog.getByRole("note", { name: "Replay refused" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Make this a test" }).click();
+  const testDialog = page.getByRole("dialog", { name: "Make this a test" });
+  await expect(testDialog).toContainText("This run failed. A test from it can only pass after the fix.");
+  await expect(testDialog).toContainText("Replay from the first failed step, book_table");
+  expect(problems).toEqual([]);
+});
+
+test("the looping run ends OK, and its signal goes to the call it repeats", async ({ page }) => {
+  await page.goto(`${DEMO_BASE}traces/${LOOPING_RUN}`);
+  await expect(page.getByRole("heading", { level: 1, name: "demo-looping-agent" })).toBeVisible();
+  const signals = page.getByRole("region", { name: "Signals" }).getByRole("button");
+  await expect(signals).toHaveCount(1);
+  await expect(signals).toHaveText(/^Repeated tool call\s*×5$/);
+  await signals.click();
+  await expect(
+    page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /^search_docs, tool, / }).first(),
+  ).toHaveAttribute("aria-selected", "true");
+});
+
+test("the cost run can be replayed and made a test", async ({ page }) => {
+  await page.goto(`${DEMO_BASE}traces/${COST_RUN}`);
+  await page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /^summarize, llm, / }).first().click();
+  await page.getByRole("region", { name: "Selected span" }).getByRole("button", { name: "Replay from here" }).click();
+  const replayDialog = page.getByRole("dialog", { name: "Replay from summarize" });
+  await expect(replayDialog.getByTestId("replay-served")).toContainText("2 steps");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Make this a test" }).click();
+  await expect(page.getByRole("dialog", { name: "Make this a test" })).toContainText("replays it offline");
 });
 
 test("the demo build serves its runs and answers deep links on GitHub Pages", () => {
@@ -141,7 +279,7 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
     await page.setViewportSize(viewport);
     await page.goto(DEMO_BASE);
     const names = page.getByRole("table").getByRole("link");
-    await expect(names).toHaveCount(3);
+    await expect(names).toHaveCount(5);
     for (const name of await names.all()) {
       const fit = await name.evaluate((element) => {
         const cell = element.closest("td") as HTMLElement;
@@ -176,7 +314,7 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
   }
 });
 
-test("on a phone, the banner's link and Run your own stay on one line", async ({ page }) => {
+test("on a phone, the banner's link stays on one line, the only Run your own", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(DEMO_BASE);
   const oneLine = (element: Element) => {
@@ -186,14 +324,43 @@ test("on a phone, the banner's link and Run your own stay on one line", async ({
     );
   };
   await expect.poll(() => page.getByRole("note", { name: "Demo" }).getByRole("link").evaluate(oneLine)).toBe(true);
-  await expect.poll(() => page.getByRole("link", { name: "Run your own", exact: true }).evaluate(oneLine)).toBe(true);
+  await expect(page.getByRole("link", { name: /Run your own/ })).toHaveCount(1);
 });
 
-test("at every width, the cost run's page and the replay's diff fit without sideways scroll; the cost run shows no loop", async ({
+test("on a phone, the guided run's tree stays where it first shows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  // Every top the tree has had, from its first frame on.
+  await page.addInitScript(() => {
+    const tops: number[] = [];
+    Object.assign(window, { treeTops: tops });
+    const look = () => {
+      const tree = document.querySelector("section[aria-label='Span tree and timeline']");
+      if (tree !== null) {
+        const top = Math.round(tree.getBoundingClientRect().top + window.scrollY);
+        if (tops[tops.length - 1] !== top) tops.push(top);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+  await expect(page.getByRole("region", { name: "Guide" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Replays of this trace" })).toBeVisible();
+  await page.waitForTimeout(500);
+  const tops = await page.evaluate(() => (window as unknown as { treeTops: number[] }).treeTops);
+  expect(tops, `the tree's tops: ${tops.join(", ")}`).toHaveLength(1);
+});
+
+test("at every width, the runs' pages, the guided replay dialog and the replay's diff fit without sideways scroll; only the looping run shows a loop", async ({
   page,
 }) => {
+  const spans = page.getByRole("tree", { name: "Spans" });
+  const guide = page.getByRole("region", { name: "Guide" });
   const pages = [
-    { name: "the cost run", url: `${DEMO_BASE}traces/${COST_RUN}`, ready: page.getByRole("tree", { name: "Spans" }) },
+    { name: "the guided run", url: `${DEMO_BASE}traces/${EXAMPLE_RUN}`, ready: guide },
+    { name: "the cost run", url: `${DEMO_BASE}traces/${COST_RUN}`, ready: spans },
+    { name: "the looping run", url: `${DEMO_BASE}traces/${LOOPING_RUN}`, ready: spans },
+    { name: "the failed run", url: `${DEMO_BASE}traces/${FAILED_RUN}`, ready: spans },
     {
       name: "the replay's diff",
       url: `${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`,
@@ -214,12 +381,32 @@ test("at every width, the cost run's page and the replay's diff fit without side
         `${name} at ${viewport.width}×${viewport.height}: ${JSON.stringify(widths)}`,
       ).toBeLessThanOrEqual(widths.viewport);
     }
+
+    // The guide's dialog: neither it nor the page behind it scrolls sideways, and nothing covers its Close.
+    await page.goto(`${DEMO_BASE}traces/${EXAMPLE_RUN}`);
+    await guide.getByRole("button", { name: "Replay from get_weather" }).click();
+    const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
+    await expect(dialog.getByTestId("recorded-replay")).toBeVisible();
+    const over = await dialog.evaluate((element) => ({
+      dialog: element.scrollWidth - element.clientWidth,
+      page: document.documentElement.scrollWidth - window.innerWidth,
+    }));
+    const label = `the dialog at ${viewport.width}×${viewport.height}: ${JSON.stringify(over)}`;
+    expect(over.dialog, label).toBeLessThanOrEqual(0);
+    expect(over.page, label).toBeLessThanOrEqual(0);
+    const closeOnTop = await dialog.getByRole("button", { name: "Close" }).evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    });
+    expect(closeOnTop, label).toBe(true);
   }
 
-  // Three models given each note's steps, each its own prompt: not a loop.
-  await page.goto(`${DEMO_BASE}traces/${COST_RUN}`);
-  await expect(page.getByRole("tree", { name: "Spans" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Repeated LLM call/ })).toHaveCount(0);
+  // Three models given each note's steps, each its own prompt: not a loop. Nor are three failed tries.
+  for (const run of [COST_RUN, FAILED_RUN]) {
+    await page.goto(`${DEMO_BASE}traces/${run}`);
+    await expect(spans).toBeVisible();
+    await expect(page.getByRole("region", { name: "Signals" })).toHaveCount(0);
+  }
 });
 
 test("on a phone, every row of the replay's diff shows its span's name in full, on top, and every duration is on top too", async ({

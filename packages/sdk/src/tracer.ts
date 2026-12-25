@@ -8,7 +8,7 @@ import {
 } from "./attributes";
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
-import { resolveConfig, type Environment, type ResolvedConfig } from "./options";
+import { MIN_PAYLOAD_BYTES, resolveConfig, type Environment, type ResolvedConfig } from "./options";
 import { fetchCassette, isTraceId, validateCassette, type CassetteFetch } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
 import { TraceRecorder } from "./record";
@@ -24,6 +24,8 @@ import {
   clampText,
   clampTokenCount,
   describeError,
+  isBlank,
+  iterableKind,
   MAX_INT4,
   MAX_LABEL_LENGTH,
   MAX_NAME_LENGTH,
@@ -31,6 +33,7 @@ import {
   safeString,
   serializePayload,
   type Payload,
+  type UnrecordedIterable,
 } from "./serialize";
 import type {
   Reincarn8,
@@ -75,7 +78,14 @@ export interface SpanContext {
   readonly span: RecordingSpan;
 }
 
-type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown };
+/**
+ * How a call ended. `unread`: its caller got the value to iterate, so unless
+ * the value's JSON holds something (isBlank), what the caller read was not
+ * recorded, and the span says so instead of giving a blank output.
+ */
+type Outcome =
+  | { ok: true; value: unknown; unread?: UnrecordedIterable | undefined }
+  | { ok: false; error: unknown };
 
 export interface StartSpanRequest {
   name: unknown;
@@ -95,6 +105,12 @@ export interface StartSpanRequest {
   returnsPromise?: boolean;
   /** Whether the caller can serve a recorded result in a replay (run() and the LLM wrappers can). */
   canServe?: boolean;
+  /**
+   * For run(): ends the span with what the function returned, now or once
+   * the caller has read it. For a caller known to read it in its own way, as
+   * the AI SDK does. Default: endWhenSettled.
+   */
+  endSpan?: (span: RecordingSpan, result: unknown) => void;
   /**
    * When the span started, on config.monotonicNow()'s clock; default now.
    * For spans built after the fact from a message stream (claude-agent.ts).
@@ -174,6 +190,8 @@ export class RecordingSpan {
   private output: { payload: Payload | undefined } | undefined;
   private readonly attributes: Record<string, unknown> = {};
   private readonly sdkAttributes: JsonObject = {};
+  /** Attributes that hold content, serialized when they were set. */
+  private readonly contentAttributes = new Map<string, Payload>();
   private model: unknown;
   private provider: unknown;
   private readonly usage: Record<keyof Usage, unknown> = {
@@ -291,6 +309,36 @@ export class RecordingSpan {
   }
 
   /**
+   * For an SDK attribute that holds content (what a prompt or a reply says,
+   * or quotes): recorded as given, its strings not cut, and only with
+   * captureContent. The span's content attributes share one maxPayloadBytes;
+   * one over what is left becomes a truncation marker, and is listed in
+   * reincarn8.truncated_fields by its key. Without captureContent,
+   * `metadata` is recorded in its place, if given.
+   */
+  setContentAttribute(key: string, value: unknown, metadata?: JsonValue): void {
+    const { captureContent, maxPayloadBytes } = this.tracer.config;
+    if (!captureContent) {
+      if (metadata !== undefined) {
+        this.setSdkAttribute(key, metadata);
+      }
+      return;
+    }
+    if (!this.exported && this.recorder === undefined) {
+      return;
+    }
+    this.contentAttributes.delete(key);
+    let used = 0;
+    for (const { value: other } of this.contentAttributes.values()) {
+      used += Buffer.byteLength(JSON.stringify(other), "utf8");
+    }
+    const payload = snapshotPayload(this.tracer, value, key, Math.max(MIN_PAYLOAD_BYTES, maxPayloadBytes - used));
+    if (payload !== undefined) {
+      this.contentAttributes.set(key, payload);
+    }
+  }
+
+  /**
    * Ends the span once; later calls do nothing. Never throws. endMonotonicMs:
    * when it ended, on config.monotonicNow()'s clock (default now).
    */
@@ -335,13 +383,16 @@ export class RecordingSpan {
     }
 
     const truncatedFields: string[] = [];
+    let outputSource = captureContent && this.outputSetByUser ? "set_output" : undefined;
     if (captureContent) {
-      const output =
-        this.output !== undefined
-          ? this.output.payload
-          : outcome.ok
-            ? serializePayload(outcome.value, maxPayloadBytes)
-            : undefined;
+      let output = this.output?.payload;
+      if (this.output === undefined && outcome.ok) {
+        output = serializePayload(outcome.value, maxPayloadBytes);
+        if (outcome.unread !== undefined && (output === undefined || isBlank(output.value))) {
+          output = undefined;
+          outputSource = outcome.unread;
+        }
+      }
       for (const [field, payload] of [
         ["input", this.inputPayload],
         ["output", output],
@@ -396,11 +447,17 @@ export class RecordingSpan {
       attributes = Object.fromEntries(entries.slice(0, MAX_SPAN_ATTRIBUTES));
     }
     Object.assign(attributes, this.sdkAttributes);
+    for (const [key, payload] of this.contentAttributes) {
+      attributes[key] = payload.value;
+      if (payload.truncated) {
+        truncatedFields.push(key);
+      }
+    }
     if (dropped > 0) {
       attributes[DROPPED_ATTRIBUTES_ATTRIBUTE] = dropped;
     }
-    if (captureContent && this.outputSetByUser) {
-      attributes[OUTPUT_SOURCE_ATTRIBUTE] = "set_output";
+    if (outputSource !== undefined) {
+      attributes[OUTPUT_SOURCE_ATTRIBUTE] = outputSource;
     }
     if (truncatedFields.length > 0) {
       attributes[TRUNCATED_FIELDS_ATTRIBUTE] = truncatedFields;
@@ -442,9 +499,14 @@ function cleanSdkValue(value: JsonValue): JsonValue {
  * input when it starts, a setOutput value when it is set. Never throws: a
  * value that cannot be read is reported and recorded as none.
  */
-function snapshotPayload(tracer: Tracer, value: unknown, field: "input" | "output"): Payload | undefined {
+function snapshotPayload(
+  tracer: Tracer,
+  value: unknown,
+  field: string,
+  maxBytes = tracer.config.maxPayloadBytes,
+): Payload | undefined {
   try {
-    return serializePayload(value, tracer.config.maxPayloadBytes);
+    return serializePayload(value, maxBytes);
   } catch (error) {
     tracer.report("internal", `Could not serialize a span ${field}; it is recorded without one`, error);
     return undefined;
@@ -600,18 +662,33 @@ export class Tracer {
       throw error;
     }
 
-    this.endWhenSettled(span, result);
+    if (request.endSpan === undefined) {
+      this.endWhenSettled(span, result, true);
+    } else {
+      try {
+        request.endSpan(span, result);
+      } catch (error) {
+        this.report("internal", "Could not follow a returned result; its span ends now", error);
+        this.endWhenSettled(span, result, true);
+      }
+    }
     return result;
   }
 
-  /** Ends `span` now, or when `result` settles if it is a thenable. */
-  endWhenSettled(span: RecordingSpan, result: unknown): void {
+  /**
+   * Ends `span` now, or when `result` settles if it is a thenable.
+   * `callerReads`: the caller gets the result itself, so one it can iterate
+   * is read there, out of the span's sight, and recorded as unread.
+   */
+  endWhenSettled(span: RecordingSpan, result: unknown, callerReads = false): void {
+    const end = (value: unknown) =>
+      span.end({ ok: true, value, unread: callerReads ? iterableKind(value) : undefined });
     let then: unknown;
     if ((typeof result === "object" && result !== null) || typeof result === "function") {
       then = safeGet(result, "then");
     }
     if (typeof then !== "function") {
-      span.end({ ok: true, value: result });
+      end(result);
       return;
     }
 
@@ -619,7 +696,7 @@ export class Tracer {
       // Our handlers never throw, so the promise then() returns always
       // fulfills: observing adds no unhandled rejection.
       Reflect.apply(then, result, [
-        (value: unknown) => span.end({ ok: true, value }),
+        end,
         (error: unknown) => span.end({ ok: false, error }),
       ]);
     } catch (error) {

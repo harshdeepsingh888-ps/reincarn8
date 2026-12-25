@@ -37,14 +37,14 @@ Reincarn8 records an AI agent's LLM calls and tool calls as a trace, then replay
 
 The same recordings work as regression tests: commit a cassette file, and the test replays it offline, with no API key or network, and fails at the first call that changed.
 
-There are SDKs for TypeScript and Python. They record OpenAI and Anthropic calls and your own tools, directly or through LangGraph (Python), CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md with what each supports.
+There are SDKs for TypeScript and Python. They record OpenAI, Anthropic and Gemini calls and your own tools, directly or through LangGraph (Python), CrewAI, Pydantic AI, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md with what each supports.
 
 Three ways to try it:
 - in your browser, recorded runs, read-only: https://harshdeepsingh888-ps.github.io/reincarn8/
 - offline in two minutes, no server and no key: "Try it offline" in the Python or TypeScript README
 - the full stack with Docker Compose, about 10 minutes, from the README
 
-Install it with npm install @reincarn8/sdk or pip install reincarn8. Not done yet: it's self-hosted only. Models from other providers aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
+Install it with npm install @reincarn8/sdk or pip install reincarn8. Not done yet: it's self-hosted only. Models reached through LiteLLM, and Gemini inside LangChain, aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
 
 MIT licensed: https://github.com/harshdeepsingh888-ps/reincarn8
 
@@ -134,7 +134,7 @@ Try it:
 ### Post 5
 
 ```text
-TypeScript and Python SDKs, OpenAI and Anthropic calls, self-hosted, MIT. npm install @reincarn8/sdk, or pip install reincarn8.
+TypeScript and Python SDKs, OpenAI, Anthropic and Gemini calls, self-hosted, MIT. npm install @reincarn8/sdk, or pip install reincarn8.
 
 A solo student project, and feedback is welcome.
 ```

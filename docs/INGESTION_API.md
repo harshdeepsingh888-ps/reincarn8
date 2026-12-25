@@ -269,10 +269,10 @@ send them with the meaning given here.
 
 | Key | On | Value |
 | --- | --- | --- |
-| `reincarn8.output.source` | Any span | `"set_output"` when the span's output was chosen with `span.setOutput()` rather than being the function's return value. Replay cannot serve such a span |
-| `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes` |
+| `reincarn8.output.source` | Any span | Set when the span's output is not the function's return value, so replay cannot serve the span. `"set_output"`: it was chosen with `span.setOutput()`. `"async_iterable"` or `"iterator"`: the function returned something to iterate, such as a generator (in Python, a generator or an async generator), whose values were not recorded, and the span has no output |
+| `reincarn8.truncated_fields` | Any span | The payload fields (`"input"`, `"output"`) replaced by a truncation marker because they were over the SDK's `maxPayloadBytes`. Also `"reincarn8.genai.response"` and `"reincarn8.genai.chunks"`, the attributes of those names |
 | `reincarn8.dropped_attributes` | Any span | How many of the span's own attributes the SDK left out, past the first 224 it exports |
-| `reincarn8.stream.incomplete` | LLM spans | `true` when the program stopped reading a streamed response before its end |
+| `reincarn8.stream.incomplete` | LLM spans, the Vercel AI SDK's tool spans, and Python spans of a generator | `true` when the program stopped reading a streamed response, or a tool's streamed result, before its end, or a generator before it finished |
 | `reincarn8.replay.source_trace_id` | A replay's root span | The trace it replays (32 hex characters) |
 | `reincarn8.replay.from_span_id` | A replay's root span, unless it is a full replay | The span it replays from (16 hex characters). Absent on a full replay, which has no replay point |
 | `reincarn8.replay.mode` | Every span of a replay | `"cached"` (served from the recording), `"live"` or `"blocked"` (a tool call the replay refused to run) |
@@ -281,6 +281,10 @@ send them with the meaning given here.
 | `reincarn8.replay.blocked_reason` | Blocked spans of a replay | `"after_divergence"` when the call did not run because the replay had already diverged (the call itself may not differ). Absent on a tool kept from running live with a new input |
 | `reincarn8.llm.service_tier` | LLM spans | The service tier the provider says served the call, verbatim: OpenAI `"default"`, `"flex"`, `"priority"`, `"fast"`, `"ultrafast"`, `"scale"`; Anthropic `"standard"`, `"priority"`, `"batch"`. OpenAI's `"priority"` and `"fast"` are the same tier, Fast: priority processing was renamed Fast mode on 2026-07-30, and a Fast call to GPT-5.6 or an earlier model still reports `"priority"`. Never the tier requested, and never `"auto"`, which is a request value |
 | `reincarn8.llm.speed` | LLM spans | The speed mode Anthropic says served the call, verbatim: `"standard"` or `"fast"` |
+| `reincarn8.genai.response` | Gemini LLM spans | The response without its candidates' content, which is the span's output, and without HTTP headers. A replay builds its response from the two |
+| `reincarn8.genai.chunks` | Gemini LLM spans of a streamed call | The chunks of the stream, whole and in order. A replay serves these |
+| `reincarn8.genai.afc` | Gemini LLM spans | `true` when the client could run tools itself during the call (automatic function calling) |
+| `reincarn8.genai.usage_scope` | Gemini LLM spans | `"last_round_trip"`: with automatic function calling, the token counts are the last request's only, so the call's cost is at least the estimate |
 | `gen_ai.usage.cache_read.input_tokens` | LLM spans | Prompt tokens read from the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `gen_ai.usage.cache_creation.input_tokens` | LLM spans | Prompt tokens written to the provider's prompt cache, a non-negative integer. A part of `inputTokens`, not added to it |
 | `anthropic.usage.cache_creation.ephemeral_5m_input_tokens` | LLM spans | The part of `gen_ai.usage.cache_creation.input_tokens` written to a 5-minute cache entry, a non-negative integer |
@@ -331,6 +335,10 @@ than the standard one. Each is present only when the response reports it
 | `openai.usage.cache_creation.ttl_12h_input_tokens` | `usage.input_tokens_details.cache_write_tokens_details.ttl_12h_tokens` (Responses) | Not reported | Not recorded |
 | `reincarn8.llm.service_tier` | `service_tier` of the Chat Completions response (a stream's last chunk that has it) or of the Responses object | `usage.service_tier` | Not recorded |
 | `reincarn8.llm.speed` | Not reported | `usage.speed` | Not recorded |
+
+For Gemini, `wrapGenAI` records `reincarn8.llm.service_tier` from
+`usageMetadata.serviceTier`, or on Vertex AI from the tier that
+`usageMetadata.trafficType` names; the others are not reported.
 
 For an Anthropic stream these come from `message_start` and are updated
 by `message_delta`; a field a later event leaves out, or sends as `null`,
@@ -698,8 +706,26 @@ order, but every span node:
 | `hasOutput` | boolean | `output` was recorded (possibly as `null`) |
 | `payloadBytes` | integer | Approximate size in bytes of the left-out `input`, `output` and `attributes` as JSON text. A hint, for example to warn before loading a huge payload; not an exact length |
 | `replayMode` | string or null | The span's [`reincarn8.replay.mode`](#reserved-attributes) attribute, the one attribute kept, so a replay's served and blocked steps can be told from calls that were made: a string as is, any other value as its JSON text (a JSON `null` is `"null"`). `null` only without one |
+| `unservable` | string or null | Why a replay could not serve this span's recorded result, as a clause: `it returned an iterator, whose values were not recorded`. `null` when it could. See below |
 
 Outline nodes carry `tokensIncludeChildren` and `costIncludesChildren` too.
+
+`unservable` is what the SDKs check before a replay: one that needs the
+recorded result of a span with a reason is refused with `not_replayable`
+([what can be replayed](REPLAY.md#what-can-be-replayed)). So a client can
+say so beforehand, as the viewer's **Replay from here** does.
+
+- Every kind of span can have a reason, but only the calls a replay has to
+  serve get it refused: the `llm`, `tool` and `retrieval` spans before the
+  replay point that are not inside another one it serves.
+- A reason that names an SDK option names it as both SDKs spell it:
+  `its output was cut by maxPayloadBytes / max_payload_bytes`. The other
+  words are the SDKs' own. The text may change; do not parse it.
+- The server does not read the outputs for it. A span whose output is a
+  truncation marker gets its reason from `reincarn8.truncated_fields`, which
+  both SDKs set. A client of your own that sends a marker must list
+  `"output"` there too, or `unservable` is `null` and the SDK still refuses
+  the replay.
 
 The 404 rules are the same as without the parameter.
 

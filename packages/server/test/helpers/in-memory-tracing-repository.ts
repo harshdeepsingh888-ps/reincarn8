@@ -15,6 +15,7 @@ import type {
   TraceId,
   TraceSummary,
 } from "../../src/modules/tracing/types";
+import { REPLAY_ATTRIBUTES } from "../../src/modules/tracing/unservable";
 import type { JsonValue } from "../../src/shared/json";
 
 /**
@@ -193,6 +194,9 @@ function toOutline(span: IngestSpan): StoredSpanOutline {
       (hasInput ? jsonBytes(input) : 0) + (hasOutput ? jsonBytes(output) : 0) + jsonBytes(attributes),
     replayMode: textAttribute(span, "reincarn8.replay.mode"),
     signalFacts: signalFacts(span),
+    replayAttributes: Object.fromEntries(
+      Object.entries(attributes).filter(([key, value]) => REPLAY_ATTRIBUTES.includes(key) && value !== null),
+    ),
   };
 }
 

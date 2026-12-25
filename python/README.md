@@ -1,12 +1,12 @@
 # reincarn8 (Python)
 
 The Python SDK for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8), a **replay-first debugger for
-AI agents**. It records your agent's steps as spans, wraps OpenAI and Anthropic clients, and replays a recorded run
-from any step, without paying again for the steps before it.
+AI agents**. It records your agent's steps as spans, wraps OpenAI, Anthropic and Gemini clients, and replays a recorded
+run from any step, without paying again for the steps before it.
 
 - Python 3.10 or later, zero runtime dependencies.
 - The same wire format, reserved attributes and replay semantics as the TypeScript SDK
-  (`packages/sdk`), down to the bytes of canonical JSON and its hashes.
+  ([`packages/sdk`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/packages/sdk/README.md)), down to the bytes of canonical JSON and its hashes.
 - Nothing the SDK does raises into your code: problems are logged once per kind (logger `reincarn8`).
 
 ## Install
@@ -65,7 +65,7 @@ If PowerShell refuses to run `Activate.ps1`, run `Set-ExecutionPolicy -Scope Cur
 ### The agent
 
 Save this as `agent.py`. Its model is a plain function under `@r8.span(kind="llm")`, standing in for a real model
-call: a cassette serves an OpenAI or Anthropic call the same way.
+call: a cassette serves an OpenAI, Anthropic or Gemini call the same way.
 
 ```python
 from reincarn8 import Reincarn8
@@ -126,16 +126,18 @@ def test_umbrella_agent(reincarn8_cassette):
 
    The span id is your run's. If the change is intended, record again with `pytest --reincarn8-record=all`.
 
-The same works with a real model: wrap your client with `wrap_openai` or `wrap_anthropic` (see
-[LLM wrappers](#llm-wrappers)), record once with your key, and the test replays without it.
+The same works with a real model: wrap your client with `wrap_openai`, `wrap_anthropic` or `wrap_genai` (see
+[LLM wrappers](#llm-wrappers) and [Gemini](#gemini-google-genai)), record once with your key, and the test replays without it.
 [Record and cassette tests](#record-and-cassette-tests) has the rest: outcome checks, async, reports. To send traces
 to the viewer as well, carry on with the quick start.
 
 ## Quick start
 
-This needs a running server and its API key (see the
-[main README](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)), the
-`openai` package (`python -m pip install openai`) and an OpenAI API key.
+This needs a running server and its API key, the `openai` package (`python -m pip install openai`) and an OpenAI
+API key. Today the server runs from a clone of the repository: with Docker in about a minute
+([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker)) or from source
+([the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
+On its first start the server prints an API key once.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
 in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs
@@ -187,6 +189,10 @@ r8.flush()
 
 It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
 
+**Next:** in the viewer, pick a span and press **Replay from here**. It gives you the
+[`r8.replay`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/python/README.md#replay) call to paste, with the IDs filled in, and
+[**Make this a test**](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md#turn-a-failed-run-into-a-test) turns a run into a cassette test.
+
 Without an API key, or with `enabled=False`, the SDK records nothing and only runs your code. With
 `enabled=False`, the `disabled` message comes at the first traced call, and never inside `r8.record`, `r8.replay`
 or `cassette_test`.
@@ -222,7 +228,15 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
   - a decorated function's input is its positional arguments, then its keyword arguments as one object;
   - its output is the return value, unless `span.set_output()` chose another (recorded as
     `reincarn8.output.source = "set_output"`);
-  - inside a decorated function, `r8.current_span()` gives the span handle.
+  - inside a decorated function, `r8.current_span()` gives the span handle;
+  - a function that returns a generator or an async generator (a generator function, or one that returns such an
+    object) is traced while you read it: the span ends when the generator returns, raises (the span's error) or is
+    closed early, by `close()`, `aclose()` or a `break` that lets it go (the span is then marked
+    `reincarn8.stream.incomplete`), and spans its body opens are inside it. Its values are not recorded: the span
+    has no output and, with content captured, `reincarn8.output.source` is `"iterator"` (or `"async_iterable"`, the
+    TypeScript SDK's names), so a replay refuses it with
+    `not_replayable` rather than give your code something it did not read. Return a list to have the call recorded
+    and served.
 - **The span handle** (`as span`, or `r8.current_span()`) is a `SpanHandle`: `trace_id` and `span_id` (properties; all
   zeros when nothing is recorded), `set_output(output)`, `set_usage(...)`, `set_model(model, provider=None)` and
   `set_attributes(attributes)`. No method raises, and calls after the span ended are ignored.
@@ -245,7 +259,9 @@ Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs o
 `max_queue_size` (default 10,000 spans), `max_queue_bytes` (default 64 MiB), `max_batch_size`, `max_batch_bytes`,
 `flush_interval` (seconds), `logger` (a callable given a
 `Problem(type, message, error)` for each problem inside the SDK; by default each type is logged once, as a warning,
-to the `reincarn8` logger), `transport`.
+to the `reincarn8` logger), `transport` (a callable given `(url, headers, body)`, the body as gzipped or plain
+bytes, which sends the request and returns a `reincarn8.Response(status, headers, body)` with the answer's status,
+headers and text, or raises on a network failure; the default uses `urllib`).
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
 were when it was called. A `set_output` value is serialized when it is set, a return value when the span ends;
 attributes are read when the span ends.
@@ -256,8 +272,9 @@ attributes are read when the span ends.
 from anthropic import Anthropic
 from openai import OpenAI
 
-from reincarn8 import wrap_anthropic, wrap_openai
+from reincarn8 import Reincarn8, wrap_anthropic, wrap_openai
 
+r8 = Reincarn8()
 openai_client = wrap_openai(OpenAI(), reincarn8=r8)           # chat.completions and responses: create, parse, stream
 anthropic_client = wrap_anthropic(Anthropic(), reincarn8=r8)  # messages and beta.messages: create, stream
 ```
@@ -321,6 +338,96 @@ leaves out or sends as `None` keeps its earlier value, as does each key inside `
 replay hands back these counts and details where the response had them, but its own span records no tokens and none of
 these attributes: nothing was spent.
 
+## Gemini (google-genai)
+
+For Google's Gemini models, on the Gemini API or Vertex AI, through a `google.genai.Client` of google-genai (tested
+with google-genai 3.12.0 and made-up replies, not against the live API). `wrap_genai(client, reincarn8=None)` traces
+four methods, and so chats (`client.chats`), which call them:
+
+| Method | Span |
+| --- | --- |
+| `client.models.generate_content`, `client.aio.models.generate_content` | One `llm` span per call |
+| `client.models.generate_content_stream`, `client.aio.models.generate_content_stream` | One `llm` span per call, traced as you read the stream |
+
+```python
+from google import genai
+
+from reincarn8 import wrap_genai
+
+client = wrap_genai(genai.Client(), reincarn8=r8)  # key: GEMINI_API_KEY or GOOGLE_API_KEY; vertexai=True for Vertex AI
+response = client.models.generate_content(model="gemini-2.5-flash", contents="Capital of France?")
+```
+
+The client is patched in place and returned (wrapping it twice records each call once), and you get google-genai's
+own objects back. google-genai is not a dependency of `reincarn8`, and importing `reincarn8` does not import it.
+The spans are those `wrapGenAI` records in TypeScript (both SDKs pass `fixtures/contract/genai-calls.json` and
+`genai-cost.json`), so a cassette recorded in one SDK replays in the other:
+
+| Field | Value |
+| --- | --- |
+| name | `generate_content <model>`, with the model from the request |
+| provider | `gcp.gemini`, or `gcp.vertex_ai` for a client made with `vertexai=True` |
+| model | The response's `modelVersion`, else from the request, without `models/` |
+| input | The request as the API's camelCase JSON, minus `config.http_options`. A config object is dumped with the API's names; a config dict keeps its values as given, with the API's names. A Python function in `tools` is recorded as `{"callableTool": true}`. A pydantic class (or other type) as `response_schema` is recorded as the schema the client sends for it |
+| output | The candidate's content, `{role, parts}`, or the list of them when there are several. For a stream, the merged content: text joined to the text before it, thoughts to thoughts |
+| tokens | From `usage_metadata`. `inputTokens` is `prompt_token_count`, which includes the cached ones, plus `tool_use_prompt_token_count`. `outputTokens` is `candidates_token_count` plus `thoughts_token_count` |
+
+| Attribute | Value |
+| --- | --- |
+| `gen_ai.response.id`, `gen_ai.response.finish_reasons` | `response_id`, and each candidate's `finish_reason` |
+| `gen_ai.usage.cache_read.input_tokens` | `cached_content_token_count` |
+| `reincarn8.llm.service_tier` | `service_tier`, or for Vertex AI the tier its `traffic_type` names (`priority`, `flex`, `offpeak`, `provisioned_throughput`). Left out for `unspecified` and `ON_DEMAND`, the standard tier |
+| `reincarn8.genai.response` | The rest of the response, so that a replay can return all of it: everything but the candidates' content, the HTTP headers and `parsed` |
+| `reincarn8.genai.chunks` | For a stream, its chunks, whole and in order. A replay serves exactly these |
+| `reincarn8.genai.afc`, `reincarn8.genai.usage_scope` | See automatic function calling, below |
+
+`reincarn8.genai.response` and `reincarn8.genai.chunks` share one `max_payload_bytes` between them, apart from the
+output's. A replay refuses to serve a call when one of them was cut ("its output was cut by max_payload_bytes"). With
+`capture_content=False` the chunks are not recorded, and of the response only `usage_metadata`, `model_version`,
+`response_id`, `create_time` and each candidate's `index`, `finish_reason` and `safety_ratings` are.
+
+- **A blocked prompt:** the API answers with `prompt_feedback.block_reason` and no candidates, and the client
+  returns that response. The span ends with the error `PromptBlocked`, "The prompt was blocked: <reason>"; a replay
+  ends it the same way and returns the response.
+- **Errors:** a failed call raises google-genai's `ClientError` or `ServerError`, and so does its replay, by the
+  recorded HTTP status: `code`, `str(error)` and the RPC `status` as recorded, with no response object.
+- **Streams:** the request goes out when you first read the stream (the first `next()`, or the first `__anext__`
+  after the `await`), and the span starts then. A stream you stop early ends its span with what it had read, marked
+  `reincarn8.stream.incomplete`, when it is closed: by `close()` or `aclose()`, or, after a `break`, when Python lets
+  the generator go (at once for a sync one; for an async one, when the event loop finalizes it, at the latest when
+  `asyncio.run` returns). A stream that broke off is replayed with the chunks it had sent, then its error. An
+  automatic continuation (the client asking the API to go on with a long answer) is one span with the merged answer,
+  streamed or not.
+- **Served responses** are google-genai's own `GenerateContentResponse` objects, built as the client builds them: so
+  `parsed` comes back from your `response_schema`, as live.
+
+**Automatic function calling.** Given Python functions as `tools` (or MCP sessions, on `client.aio`), the client runs
+them itself and asks the model again, up to `maximum_remote_calls` times, inside your one call. That call is one span,
+with `reincarn8.genai.afc: true`:
+
+- **Its usage covers the last round trip only.** The client returns no other, and the span says so:
+  `reincarn8.genai.usage_scope: "last_round_trip"`.
+- **The tools are not traced by themselves.** Decorate them with `@r8.span(kind="tool")`: their spans are then
+  children of the call. A served call runs no tool.
+- **In a stream,** the span describes the last round trip too: a round trip ends where the chunks'
+  `automatic_function_calling_history` grows. With `ignore_call_history`, which leaves it out, a round trip ends where
+  the response id changes, and with no response ids either, the round trips' answers are merged into one output. Every
+  chunk after the first round trip carries that whole history, so a long one can exceed `max_payload_bytes`, and the
+  call then cannot be replayed.
+- **`automatic_function_calling_history`:** the client sets it to `[]` on every call where automatic function calling
+  is not off, even when no tool ran. The recording leaves that empty list out, as the API's JSON (and a TypeScript
+  recording) has none; a replay puts it back by the client's own rule, so you get what a live call gives.
+- **Chats run the tools themselves:** `chat.send_message` calls `generate_content` once per round trip, with automatic
+  function calling off, so a chat gives a span per round trip, each with its own usage. Between them the chat runs
+  your functions live, in a replay too, unless they are decorated with `@r8.span(kind="tool")`, whose calls a
+  replay serves.
+- **Across SDKs:** the Python client yields no chunk for the tools' results in a stream, where `@google/genai` does.
+  A Python recording of a streamed call with automatic function calling replays in TypeScript without them; a
+  TypeScript one replays in Python with them left out, as the Python client would. A failed call recorded in Python
+  is a `ClientError` or `ServerError`, which a TypeScript replay throws as its default error of that name, with the
+  recorded status and message; an `ApiError` recorded in TypeScript is raised in Python as a `ClientError` or
+  `ServerError`.
+
 ## Replay
 
 ```python
@@ -329,7 +436,10 @@ result = r8.replay(agent, source_trace_id=trace_id, from_span_id=span_id, live_t
 result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code; the cassette as a dict
 ```
 
-`r8.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`:
+`r8.replay(fn, …)` runs `fn()` again, with the recorded trace standing in for every step before `from_span_id`.
+The ids come from the viewer: **Replay from here** on a span gives this call with its trace and span ids filled in.
+For a cassette, copy a span's id from `python -m reincarn8 inspect <file>` (see [Command line](#command-line)).
+
 
 - **Before the point:** `llm`, `tool` and `retrieval` calls return (or raise) what they did in the recording without
   running. `agent` and `function` spans run again.
@@ -341,9 +451,13 @@ result = await r8.areplay(async_agent, cassette=cassette_dict)  # in async code;
 - **Divergences:** each one carries `region` = `"before"`, `"point"` or `"after"`. Before the point, a divergence
   raises `ReplayDivergenceError` at the call; pass `on_divergence="live"` to let it run live instead.
 
-`ReplayResult` holds `outcome` (what `fn` returned or raised), `divergences`, `calls`
-(`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and `reached_replay_point`.
-`r8.replay` itself raises only `ReplaySetupError`, before `fn` runs.
+`ReplayResult` holds `trace_id` (the replay's own trace), `source_trace_id`, `from_span_id` (`None` for a full
+replay), `outcome`, `divergences`, `calls` (`{"cached", "live", "blocked"}`), `steps`, `inputs_verified` and
+`reached_replay_point` (whether the replay point ran; `None` for a full replay). `outcome` is an
+`Outcome(ok, value, error)`: what `fn` returned (`ok` is true, the value in `value`) or raised (the exception in
+`error`); `outcome.unwrap()` returns the value or raises the error. `r8.replay` itself raises `ReplaySetupError`,
+before `fn` runs, or `TypeError` once `fn` has returned a generator (see
+[Record and cassette tests](#record-and-cassette-tests)).
 
 - **`steps`:** a `ReplayStep(span_id, parent_span_id, source_span_id, name, kind, mode, status, duration_ms)` per span
   of the replay, in the order they started; `mode` is `"cached"` (served, its function not called), `"live"` or
@@ -392,7 +506,8 @@ print(result.stopped_by, [(attempt.name, attempt.status) for attempt in result.a
   `blocked`, `diverged` or `not_reached`), `replay_trace_id`, `error`, `expect_failures`, `blocked_tools`,
   `divergences`, `calls`, `usage` and `duration_ms`.
 - Options: `source_trace_id` or `cassette`, `candidates`, `expect`, `live_tools`, `strategy` (`"linear"`, the
-  default, or `"bisect"`) and `max_attempts` (default 8). It raises only `ReplaySetupError`, before any replay.
+  default, or `"bisect"`) and `max_attempts` (default 8). It raises `ReplaySetupError` before any replay, or
+  `TypeError` at its first replay if `fixed_agent` returns a generator.
 - After each attempt it waits up to 30 seconds for that attempt's replay trace to be sent, so a long run's attempts
   don't push each other's spans out of the queue.
 
@@ -401,7 +516,10 @@ How it picks the candidates and the failure point: [docs/REPLAY.md](https://gith
 ## Record and cassette tests
 
 `r8.record(fn)` runs `fn()` and keeps the trace it starts as a cassette, with or without a server. It returns
-`RecordResult(cassette, trace_id, outcome)`.
+`RecordResult(cassette, trace_id, outcome)`, `outcome` an `Outcome` as in a replay. `await r8.arecord(fn)` does
+the same for an async function. If `fn()` returns a generator, `r8.record`, `arecord`, `replay`, `areplay` and
+`cassette_test` raise `TypeError`: the trace would end before anything read it, so read it inside `fn`, as in
+`r8.record(lambda: list(agent()))`.
 
 ```python
 from reincarn8.testing import cassette_test
@@ -410,7 +528,9 @@ def test_weather_agent():
     run = cassette_test(lambda: agent("Umbrella?"), "tests/cassettes/weather.json", reincarn8=r8)
     assert "umbrella" in run.value.lower()
 
-def test_with_fixture(reincarn8_cassette):  # cassette: tests/cassettes/<file stem>/test_with_fixture.json
+# The fixture's cassette is cassettes/<test file stem>/[<Class>.]<test name>.json beside the test file: here, in
+# tests/test_weather.py, tests/cassettes/test_weather/test_with_fixture.json.
+def test_with_fixture(reincarn8_cassette):
     assert reincarn8_cassette(lambda: agent("Umbrella?")).value
 ```
 
@@ -703,17 +823,19 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
   your own SDK tools, with the tool's input and, as its output, the result the model was shown; the SDK's own
   result for the tool (often richer) is in the `claude_agent.tool_use_result` attribute. A failed tool call (`is_error`) is an error span. A subagent's
   messages nest under the `Agent` tool span that started it; by default the SDK streams only a subagent's tool calls
-  and results, so its `llm` spans hold just those blocks, unless you set `forward_subagent_text=True`. The agent span's output is the result message's `result`,
+  and results, so its `llm` spans hold just those blocks, unless you pass `ClaudeAgentOptions(forward_subagent_text=True)` to the SDK. The agent span's output is the result message's `result`,
   and its status the result's `is_error`.
 - **Cost:** each `llm` span is priced by the server, as any Claude call is, so the trace's cost is an estimate per call.
   The SDK's own figures are on the agent span as attributes: `claude_agent.total_cost_usd`, `claude_agent.num_turns`,
-  `claude_agent.duration_ms`, `claude_agent.session_id` and the per-model `claude_agent.model_usage`. They are not
+  `claude_agent.duration_ms`, `claude_agent.duration_api_ms`, `claude_agent.session_id`,
+  `claude_agent.result_subtype`, `claude_agent.stop_reason` and the per-model `claude_agent.model_usage`. They are not
   added to the trace's cost, which would count the run twice.
 - **Timing is approximate.** The agent loop runs inside the Claude Code CLI, a subprocess, so the times are when each
   message reached your code. An `llm` span starts when the previous message arrived and ends when its last block
   arrived. A `tool` span runs from the tool call to its result.
 - **Close it when you stop early.** `break` leaves an async generator suspended until it is garbage collected; with
-  `aclosing` it closes at once. Spans still open then end with a `ClaudeAgentStreamError`. An exception from the stream
+  `aclosing` it closes at once. Spans still open then end with a `ClaudeAgentStreamError`
+  (`from reincarn8.claude_agent import ClaudeAgentStreamError`). An exception from the stream
   is recorded on them and raised as usual.
 - **Messages are read by their shape.** Reincarn8 does not import or require `claude-agent-sdk`. Messages are recognised
   by class name (`AssistantMessage`, `UserMessage`, `ResultMessage`); others (system, stream events, task progress) pass
@@ -730,14 +852,19 @@ async with aclosing(trace_claude_agent(query(prompt=prompt, options=options), na
 
 Each has a doc of its own, with an example:
 
-- **Google ADK:** `LlmAgent(..., tools=trace_adk_tools([get_weather], reincarn8=r8))`, with
-  `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
+- **Google ADK:** `LlmAgent(model=Gemini(model="gemini-2.5-flash", client=wrap_genai(genai.Client(), reincarn8=r8)),
+  tools=trace_adk_tools([get_weather], reincarn8=r8))` (or `OpenAILlm` / `AnthropicLlm` given a wrapped client),
+  with `rerun=["name"]` for a tool that writes `tool_context.state`. See [docs/ADK.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/ADK.md).
 - **CrewAI:** `wrap_crewai_llm(LLM("openai/gpt-4.1"), reincarn8=r8)` and
   `trace_crewai_tools([GetWeather()], reincarn8=r8)`. See [docs/CREWAI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/CREWAI.md).
 - **Pydantic AI:** `Agent(model, tools=[get_weather], capabilities=[trace_pydantic_ai_tools(reincarn8=r8)])`. See
   [docs/PYDANTIC_AI.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/PYDANTIC_AI.md).
 - **Agno:** `Agent(..., tool_hooks=[agno_tool_hook(reincarn8=r8)])`, and `raise_agno_error(agent.run(...))`, which
   raises `AgnoRunError` when Agno caught an error in the run. See [docs/AGNO.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/AGNO.md).
+
+The tool helpers (`trace_langchain_tools`, `trace_crewai_tools`, `agno_tool_hook`, `trace_pydantic_ai_tools`,
+`trace_llama_index_tools`, `trace_adk_tools`, `trace_agent_framework_tools`) trace a tool that returns a generator as
+`r8.wrap` does (see [Spans](#spans)): its error is recorded, and a replay refuses the call.
 
 Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/INTEGRATIONS.md).
 
@@ -768,32 +895,35 @@ bash:
 ```
 
 - **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
-  `--help` or `-h` after `pull` or `inspect` (before a `--`, after which it is an argument); with no command at all,
-  the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's version,
-  since the command line is part of the SDK (the TypeScript CLI prints its own package's).
+  `--help` or `-h` after any command: `pull`, `inspect` or `doctor` (before a `--`, after which it is an argument);
+  with no command at all, the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's
+  version, since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
   It reads both from the shell, or else from the `.env` in the current folder (only these keys and `PORT`; a value
   set in the shell wins). Without `REINCARN8_BASE_URL`, the server is `http://127.0.0.1:<PORT>`, or port 4000 when
   `PORT` is unset or not a port. It reads single-line `KEY=value` entries, with an optional `export `, quotes and
   `#` comments, exactly as the TypeScript CLI reads them (a quoted value that spans lines keeps its opening quote,
-  and its other lines are skipped). It
-  writes the cassette to
+  and its other lines are skipped). It writes the cassette to
   `.reincarn8/cassettes/<root span name>-<first 8 characters of the trace id>.cassette.json`, or to the file `-o`
-  names. The file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit
-  and to replay with `cassette_test`. It is written whole or not at all: to `.<name>.<pid>.tmp` beside the file,
+  names. The root span's name is made a slug: lowercased, each run of characters other than a-z and 0-9 becomes
+  `-`, and it is cut at 60 characters, so "Weather Agent" gives `weather-agent-<8 characters>.cassette.json`. The
+  file is pretty JSON with LF line endings, byte for byte what the TypeScript CLI writes, ready to commit and to
+  replay with `cassette_test`. It is written whole or not at all: to `.<name>.<pid>.tmp` beside the file,
   then renamed over it, so a failed or interrupted pull (Ctrl-C included) leaves the file that was there. A process
   killed with SIGKILL, which cannot be caught, can leave that `.tmp` file: the old file is intact, and the `.tmp`
   can be deleted.
-- **`inspect`** prints the tree:
+- **`inspect`** prints the tree, here in `examples/python-weather-agent`:
 
   ```text
   $ python -m reincarn8 inspect tests/cassettes/weather.cassette.json
-  Trace 4bf92f3577b34da6a3ce929d0e0e4736  weather-agent  ok  4 spans  1500 ms
-  `- agent  weather-agent  ok
-     |- llm  chat (gpt-4o-mini)  ok  120 in / 30 out tokens
-     |- tool  get_weather  error
-     `- llm  chat (gpt-4o-mini)  ok  160 in / 20 out tokens
+  Trace 8a5c4e782a1eb16ca0673277f96f10f6  weather-agent  ok  4 spans  346 ms
+  `- agent  weather-agent  ok  [82e66c011cc8f37d]
+     |- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  62 in / 18 out tokens  [ed75b1d13ecd34a2]
+     |- tool  get_weather  ok  [16e28fffe0033f2d]
+     `- llm  chat gpt-4o-mini (gpt-4o-mini-2024-07-18)  ok  104 in / 21 out tokens  [7b403d5ec3b71903]
   ```
+
+  Each line ends with the span's id, whole, in brackets: paste it as `from_span_id` to replay from that span.
 
   The drawing stops at 32 levels: a deeper span keeps that indentation and says `[depth N] ` before its kind. A
   cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a
@@ -813,7 +943,7 @@ bash:
   - the SDK's and Python's versions.
 
   It never prints any part of the key. It exits `0` when no check fails (warnings allowed), `1` when one does. Its
-  text is in `fixtures/contract/doctor.json`, for the TypeScript CLI to match. With the server not started:
+  text is in `fixtures/contract/doctor.json`, which the TypeScript CLI's `doctor` prints too. With the server not started:
 
   ```text
   $ python -m reincarn8 doctor
@@ -850,13 +980,15 @@ offline with the pytest plugin. The model is a scripted fake, so it needs no net
 
 ## Development
 
+Any Python from 3.10 on works: CI runs the tests and ruff on 3.10 to 3.14, and the end-to-end job on 3.12.
+
 PowerShell:
 
 ```powershell
-py -3.12 -m venv python/.venv
+py -m venv python/.venv
 python/.venv/Scripts/python.exe -m pip install -e "python[dev]"
 python/.venv/Scripts/python.exe -m pytest python/tests
-python/.venv/Scripts/python.exe -m ruff check python
+cd python; .venv/Scripts/python.exe -m ruff check . ../examples/python-weather-agent ../examples/python-openai-agents; cd ..
 ```
 
 Linux and macOS:
@@ -864,6 +996,7 @@ Linux and macOS:
 ```sh
 python3 -m venv python/.venv && python/.venv/bin/python -m pip install -e "python[dev]"
 python/.venv/bin/python -m pytest python/tests
+(cd python && .venv/bin/python -m ruff check . ../examples/python-weather-agent ../examples/python-openai-agents)
 ```
 
 - **The contract with TypeScript:**

@@ -22,9 +22,9 @@ source (see `tsconfig.json`), so it needs no build first.
 | `test/weather.cassette.test.ts`, `test/cassettes/weather.cassette.json` | The cassette test, and the recorded run it replays |
 | `test/*.test.ts` | The example's other tests. The end-to-end ones need `TEST_DATABASE_URL` and are skipped without it |
 
-`npm run example` and `npm run replay` read `REINCARN8_API_KEY` (and `REINCARN8_BASE_URL`, default
-`http://127.0.0.1:<PORT>`, with the `PORT` the `.env` sets, else 4000) from the repository's `.env`. A variable set in your shell wins. The cassette test and
-`npm run record` need neither a server nor a key.
+`npm run example`, `npm run replay` and `npm run claude-agent` read `REINCARN8_API_KEY` (and `REINCARN8_BASE_URL`,
+default `http://127.0.0.1:<PORT>`, with the `PORT` the `.env` sets, else 4000) from the repository's `.env`. A variable
+set in your shell wins. The cassette test and `npm run record` need neither a server nor a key.
 
 ## Record a run
 

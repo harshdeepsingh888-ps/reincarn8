@@ -539,9 +539,7 @@ async function recordGif(page, { sourceId }) {
 
   await recorder.click(compare);
   await page.getByRole("heading", { level: 1, name: "Compare traces" }).waitFor();
-  await recorder.frame(1300);
-
-  await recorder.click(page.getByRole("button", { name: "Jump to first divergence" }));
+  // The page opens with the first divergence selected.
   await waitForDivergence(page);
   await recorder.frame(2800);
 

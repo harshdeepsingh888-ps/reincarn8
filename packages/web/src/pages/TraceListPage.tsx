@@ -6,6 +6,7 @@ import type { SpanStatus, TraceSummary } from "../api/types";
 import { Cost, UnpricedCalls } from "../components/Cost";
 import { ReplayBadge } from "../components/DiffBadges";
 import { describeError, ErrorState } from "../components/ErrorState";
+import { HAS_SERVER } from "../components/Extras";
 import { GettingStarted } from "../components/GettingStarted";
 import { StatusBadge } from "../components/StatusBadge";
 import { useConnection } from "../connection/ConnectionProvider";
@@ -158,19 +159,21 @@ export function TraceListPage() {
           className="w-56 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm dark:border-gray-700 dark:bg-gray-900"
         />
 
-        <button
-          type="button"
-          aria-pressed={live}
-          onClick={() => setLive((value) => !value)}
-          title="Check for new traces every 3 seconds while this tab is visible"
-          className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 aria-pressed:border-emerald-600 aria-pressed:text-emerald-700 dark:aria-pressed:border-emerald-500 dark:aria-pressed:text-emerald-400"
-        >
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
-          />
-          Live
-        </button>
+        {HAS_SERVER && (
+          <button
+            type="button"
+            aria-pressed={live}
+            onClick={() => setLive((value) => !value)}
+            title="Check for new traces every 3 seconds while this tab is visible"
+            className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 aria-pressed:border-emerald-600 aria-pressed:text-emerald-700 dark:aria-pressed:border-emerald-500 dark:aria-pressed:text-emerald-400"
+          >
+            <span
+              aria-hidden="true"
+              className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
+            />
+            Live
+          </button>
+        )}
       </div>
 
       {live && head.isError && (

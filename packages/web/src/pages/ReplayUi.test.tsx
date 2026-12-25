@@ -1,13 +1,17 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
-import type { TraceOutline, TracePage } from "../api/types";
+import type { SpanOutlineNode, TraceOutline, TracePage } from "../api/types";
+import { resetLanguage } from "../components/LanguageTabs";
+import { docUrl } from "../lib/repo";
 import { connectedStorage, fakeFetch, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 import { at, exampleOutline, outlineSpan, TRACE_ID } from "../test/spans";
 
 const REPLAY_ID = "b".repeat(32);
 const OTHER_REPLAY_ID = "c".repeat(32);
+
+afterEach(() => resetLanguage());
 
 /** The example trace as a replay of TRACE_ID from its failed get_weather. */
 function replayOutline(): TraceOutline {
@@ -185,6 +189,8 @@ describe("Replay from here", () => {
 
     const dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
     expect(dialog).toHaveFocus();
+    // Not inside the panel, whose sticky heading is a layer below the app's header.
+    expect(screen.getByRole("region", { name: "Selected span" })).not.toContainElement(dialog);
     expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
       "1 step (200 tokens, $0.000039) will be served from the recording.",
     );
@@ -192,8 +198,13 @@ describe("Replay from here", () => {
     expect(code.textContent).toContain(`  {\n    sourceTraceId: "${TRACE_ID}",\n    fromSpanId: "a000000000000003",\n  },`);
     expect(code.textContent).toContain("console.log(result.traceId, result.divergences);");
 
-    await user.click(within(dialog).getByRole("button", { name: "Copy replay code" }));
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript replay code" }));
     expect(await navigator.clipboard.readText()).toBe(code.textContent);
+
+    const docs = within(dialog).getByRole("link", { name: "docs/REPLAY.md" });
+    expect(docs).toHaveAttribute("href", docUrl("REPLAY.md"));
+    // In a new tab: this dialog stays open.
+    expect(docs).toHaveAttribute("target", "_blank");
 
     // Tab stays in the dialog; Escape closes it and gives focus back.
     await user.tab();
@@ -203,6 +214,94 @@ describe("Replay from here", () => {
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(open).toHaveFocus();
+  });
+
+  test("has the code in Python too, and the choice holds for other spans and for Make this a test", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+      fetchImpl: server([exampleOutline()]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    let dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(within(dialog).getByRole("tab", { name: "TypeScript" })).toHaveAttribute("aria-selected", "true");
+    expect(dialog).toHaveTextContent("unless you list it in liveTools.");
+    expect(dialog).toHaveTextContent(
+      "It awaits, so run it as a .mts file, or put the part after the import inside an async function.",
+    );
+    await user.click(within(dialog).getByRole("tab", { name: "Python" }));
+    const code = within(within(dialog).getByRole("tabpanel", { name: "Python" })).getByText(/r8\.replay\(/);
+    expect(code.textContent).toBe(
+      [
+        "# Your agent's entry point, and the r8 it is traced with.",
+        "from agent import r8, run_agent",
+        "",
+        "result = r8.replay(",
+        "    run_agent,  # called as the recorded run was",
+        `    source_trace_id="${TRACE_ID}",`,
+        '    from_span_id="a000000000000003",',
+        ")",
+        "print(result.trace_id, result.divergences)",
+      ].join("\n"),
+    );
+    // The option by its Python name; what is served does not depend on the language.
+    expect(dialog).toHaveTextContent("unless you list it in live_tools.");
+    expect(dialog).not.toHaveTextContent("liveTools");
+    expect(dialog).not.toHaveTextContent("It awaits");
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent("1 step (200 tokens, $0.000039)");
+    expect(within(dialog).queryByRole("button", { name: "Copy the TypeScript replay code" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Copy the Python replay code" }));
+    expect(await navigator.clipboard.readText()).toBe(code.textContent);
+    await user.keyboard("{Escape}");
+
+    await user.click(within(screen.getByRole("tree")).getAllByText("get_weather")[1] as HTMLElement);
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(within(dialog).getByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
+    expect(within(dialog).getByText(/r8\.replay\(/).textContent).toContain('from_span_id="a000000000000004"');
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: "Make this a test" }));
+    dialog = await screen.findByRole("dialog", { name: "Make this a test" });
+    expect(await within(dialog).findByRole("tab", { name: "Python" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  test("from the root or the first call nothing is served, and the dialog says so with no zeros", async () => {
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}`, { fetchImpl: server([exampleOutline()]), storage: connectedStorage() });
+    const tree = await screen.findByRole("tree");
+
+    for (const [index, spanId] of ["a000000000000001", "a000000000000002"].entries()) {
+      await user.click(within(tree).getAllByRole("treeitem")[index] as HTMLElement);
+      await user.click(screen.getByRole("button", { name: "Replay from here" }));
+      expect(within(screen.getByRole("dialog")).getByText(/r8\.replay\(/).textContent).toContain(`fromSpanId: "${spanId}"`);
+      expect(screen.getByTestId("replay-served").textContent).toBe(
+        "Nothing before this span can be served, so the whole run is live.",
+      );
+      await user.keyboard("{Escape}");
+    }
+  });
+
+  test("a model call without a cost leaves the cost out; steps that spent nothing show no zeros", async () => {
+    const user = userEvent.setup();
+    const servedLine = async (first: Partial<SpanOutlineNode>) => {
+      const outline = exampleOutline();
+      Object.assign(outline.spans[0]?.children[0] ?? {}, first);
+      const { unmount } = renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+        fetchImpl: server([outline]),
+        storage: connectedStorage(),
+      });
+      await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+      const line = screen.getByTestId("replay-served").textContent;
+      unmount();
+      return line;
+    };
+
+    expect(await servedLine({ costUsd: null })).toBe("1 step (200 tokens) will be served from the recording.");
+    expect(await servedLine({ kind: "tool", costUsd: null, inputTokens: null, outputTokens: null })).toBe(
+      "1 step will be served from the recording.",
+    );
   });
 
   test("a served cost the server estimated shows ≈, with the price date on hover", async () => {
@@ -241,14 +340,94 @@ describe("Replay from here", () => {
 
     await user.click(await screen.findByRole("button", { name: "Replay from here" }));
     expect(screen.getByTestId("replay-served")).toHaveTextContent(
-      // The two get_weather calls recorded no cost: the total is unknown.
-      "3 steps (200 tokens) will be served from the recording.",
+      // The two get_weather calls are tools, which add nothing to the cost.
+      "3 steps (200 tokens, $0.000039) will be served from the recording.",
     );
     await user.click(screen.getByRole("dialog").parentElement as HTMLElement);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  test("is disabled, with the reason, for a span with no sequence", async () => {
+  test("a replay the SDK would refuse says so and why, keeps the code, and moves to the call that cannot be served", async () => {
+    const outline = exampleOutline();
+    const retried = outline.spans[0]?.children.find((span) => span.spanId === "a000000000000004");
+    if (retried === undefined) {
+      throw new Error("fixture has the retried get_weather");
+    }
+    retried.unservable = "it returned an iterator, whose values were not recorded";
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a000000000000005`, {
+      fetchImpl: server([outline]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    let dialog = screen.getByRole("dialog", { name: "Replay from openai.chat.completions.create" });
+    const note = within(dialog).getByRole("note", { name: "Replay refused" });
+    expect(note).toHaveTextContent(
+      "The SDK will refuse this replay. It needs the recorded result of get_weather, but it returned an iterator, whose values were not recorded.",
+    );
+    expect(note).not.toHaveTextContent("It is the first of");
+    // The summary and the code stay: the user may run it all the same.
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
+      "3 steps (200 tokens, $0.000039) would be served from the recording.",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Copy the TypeScript replay code" }));
+    expect(await navigator.clipboard.readText()).toContain('fromSpanId: "a000000000000005"');
+
+    // The other get_weather, which failed first, is not the one: the dialog goes to the span itself.
+    await user.click(within(note).getByRole("button", { name: "Replay from get_weather instead" }));
+    dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
+    expect(dialog).toHaveFocus();
+    expect(router.state.location.search).toBe("?span=a000000000000004");
+    expect(within(dialog).queryByRole("note")).toBeNull();
+    expect(within(dialog).getByTestId("replay-served")).toHaveTextContent(
+      "2 steps (200 tokens, $0.000039) will be served from the recording.",
+    );
+    expect(within(dialog).getByText(/r8\.replay\(/).textContent).toContain('fromSpanId: "a000000000000004"');
+
+    // Its span is selected behind it, and closing gives focus to that span's button.
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveFocus();
+    expect(within(screen.getByRole("tree")).getByRole("treeitem", { selected: true })).toHaveAttribute("id", "span-row-a000000000000004");
+
+    // Closed for good: selecting the first span again opens nothing.
+    await user.click(within(screen.getByRole("tree")).getAllByText("openai.chat.completions.create")[1] as HTMLElement);
+    expect(router.state.location.search).toBe("?span=a000000000000005");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("a dialog left by going to another span does not open again with its span", async () => {
+    const user = userEvent.setup();
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a000000000000003`, {
+      fetchImpl: server([exampleOutline()]),
+      storage: connectedStorage(),
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    expect(screen.getByRole("dialog", { name: "Replay from get_weather" })).toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000005`));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
+    expect(screen.getByRole("button", { name: "Replay from here" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  test("with several calls that cannot be served, the note names the first and counts them", async () => {
+    const outline = exampleOutline();
+    for (const span of outline.spans[0]?.children ?? []) {
+      span.unservable = "it was recorded with captureContent: false / capture_content=False";
+    }
+    const user = userEvent.setup();
+    renderApp(`/traces/${TRACE_ID}?span=a000000000000005`, { fetchImpl: server([outline]), storage: connectedStorage() });
+
+    await user.click(await screen.findByRole("button", { name: "Replay from here" }));
+    expect(screen.getByRole("note", { name: "Replay refused" })).toHaveTextContent(
+      "the recorded result of openai.chat.completions.create, but it was recorded with captureContent: false / capture_content=False. It is the first of 3 such steps.",
+    );
+  });
+
+  test("is disabled, with the reason, on every span of a trace with a span with no sequence", async () => {
     const outline = exampleOutline();
     const legacy = outlineSpan({ spanId: "a0000000000000ff", name: "legacy step", sequence: null });
     const root = outline.spans[0];
@@ -256,10 +435,24 @@ describe("Replay from here", () => {
       throw new Error("fixture has a root");
     }
     root.children.push({ ...legacy, parentSpanId: root.spanId });
-    renderApp(`/traces/${TRACE_ID}?span=a0000000000000ff`, { fetchImpl: server([outline]), storage: connectedStorage() });
+    const { router } = renderApp(`/traces/${TRACE_ID}?span=a0000000000000ff`, {
+      fetchImpl: server([outline]),
+      storage: connectedStorage(),
+    });
 
+    const reason = /^This trace can't be replayed: its span "legacy step" \(a0000000000000ff\) has no sequence number/;
     const button = await screen.findByRole("button", { name: "Replay from here" });
-    expect(button).toBeDisabled();
-    expect(button).toHaveAccessibleDescription(/no sequence number/);
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).toHaveAccessibleDescription(reason);
+    // It can still take focus, so the reason can be read; it opens nothing.
+    button.focus();
+    expect(button).toHaveFocus();
+    await userEvent.setup().click(button);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await act(() => router.navigate(`/traces/${TRACE_ID}?span=a000000000000003`));
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Replay from here" })).toHaveAccessibleDescription(reason);
+    // "Make this a test" says the same, then where to read about tests.
+    expect(screen.getByRole("button", { name: "Make this a test" })).toHaveAccessibleDescription(reason);
   });
 });

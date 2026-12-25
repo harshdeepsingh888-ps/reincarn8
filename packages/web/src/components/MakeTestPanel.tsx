@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { useSpanDetail, useTraceOutline } from "../api/queries";
 import type { TraceOutline } from "../api/types";
@@ -12,38 +12,24 @@ import {
   toolNames,
   type TestFile,
 } from "../lib/make-test";
-import { pythonReplaySnippet, replayPlan, replaySnippet } from "../lib/replay";
-import { CopyButton } from "./CopyButton";
+import { fullReplayRefusal, replayPlan } from "../lib/replay";
+import { CodeBlock, ReplayCode } from "./CodeBlock";
 import { Dialog } from "./Dialog";
-
-type Language = "typescript" | "python";
-
-const LANGUAGES = [
-  { key: "typescript", label: "TypeScript" },
-  { key: "python", label: "Python" },
-] as const;
-
-/** The language last picked, so the failed run's panel and its replay's open on the same tab. */
-let lastLanguage: Language = "typescript";
-
-/** For tests: start the next panel on TypeScript again. */
-export function resetMakeTestLanguage(): void {
-  lastLanguage = "typescript";
-}
+import { DocLink } from "./DocLink";
+import { LANGUAGE_NAMES, LanguageTabs, useLanguage, type Language, type LanguageProps } from "./LanguageTabs";
 
 const buttonClass =
   "rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800";
 
 /**
  * "Make this a test": opens a panel with the command that pulls the trace
- * as a cassette and a test file that replays it offline. A trace the
- * server cannot give as a cassette keeps the button, marked disabled with
- * the reason as its tooltip and description: a disabled button would take
- * no hover or focus, so nobody could read why.
+ * as a cassette and a test file that replays it offline. For a trace no
+ * test can replay, the button is marked disabled but still takes focus and
+ * taps, and is described by the reason, which MakeTestUnavailable shows
+ * with the id `reasonId`.
  */
-export function MakeTestButton({ outline }: { outline: TraceOutline }) {
+export function MakeTestButton({ outline, reasonId }: { outline: TraceOutline; reasonId: string }) {
   const [open, setOpen] = useState(false);
-  const reasonId = useId();
   const availability = useMemo(() => testAvailability(outline), [outline]);
   return (
     <>
@@ -51,41 +37,51 @@ export function MakeTestButton({ outline }: { outline: TraceOutline }) {
         type="button"
         aria-disabled={availability.available ? undefined : true}
         aria-describedby={availability.available ? undefined : reasonId}
-        title={availability.available ? undefined : availability.reason}
         onClick={() => availability.available && setOpen(true)}
         className={buttonClass}
       >
         Make this a test
       </button>
-      {!availability.available && (
-        <span id={reasonId} hidden>
-          {availability.reason}
-        </span>
-      )}
       {open && availability.available && <MakeTestDialog outline={outline} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** Why "Make this a test" is off for this trace, as text next to the button; nothing when it is on. */
+export function MakeTestUnavailable({ outline, id, className = "" }: { outline: TraceOutline; id: string; className?: string }) {
+  const availability = useMemo(() => testAvailability(outline), [outline]);
+  return availability.available ? null : (
+    <p id={id} className={`text-xs text-gray-600 dark:text-gray-400 ${className}`}>
+      {availability.reason}
+      {availability.seeDocs && (
+        <>
+          {" "}
+          See <DocLink file="TESTING.md" />.
+        </>
+      )}
+    </p>
   );
 }
 
 /** The button for a trace whose outline this page has not loaded: the diff page's head. */
 export function MakeTestButtonFor({ traceId }: { traceId: string }) {
   const outline = useTraceOutline(traceId);
+  const reasonId = useId();
   if (!outline.isSuccess) {
     return null;
   }
-  return <MakeTestButton outline={outline.data} />;
+  return (
+    <>
+      <MakeTestButton outline={outline.data} reasonId={reasonId} />
+      <MakeTestUnavailable outline={outline.data} id={reasonId} className="mt-1" />
+    </>
+  );
 }
 
 function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose(): void }) {
-  const { trace } = outline;
-  // One choice for every code block, kept for the next panel this session.
-  const [language, setLanguageState] = useState<Language>(() => lastLanguage);
-  function setLanguage(next: Language) {
-    lastLanguage = next;
-    setLanguageState(next);
-  }
-  if (trace.status === "error") {
-    return <FailedRunDialog outline={outline} onClose={onClose} language={language} onLanguage={setLanguage} />;
+  const { language, onLanguage } = useLanguage();
+  if (outline.trace.status === "error") {
+    return <FailedRunDialog outline={outline} onClose={onClose} language={language} onLanguage={onLanguage} />;
   }
   return (
     <Dialog
@@ -100,45 +96,8 @@ function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose()
         </p>
       }
     >
-      <TestFiles outline={outline} language={language} onLanguage={setLanguage} />
+      <TestFiles outline={outline} language={language} onLanguage={onLanguage} />
     </Dialog>
-  );
-}
-
-interface LanguageProps {
-  language: Language;
-  onLanguage(language: Language): void;
-}
-
-/** TypeScript and Python tabs over `children`, the panel for the chosen language. */
-function LanguageTabs({ language, onLanguage, children }: LanguageProps & { children: ReactNode }) {
-  const tabsId = useId();
-  return (
-    <div>
-      <div role="tablist" aria-label="Language" className="flex gap-1 border-b border-gray-200 dark:border-gray-800">
-        {LANGUAGES.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            id={`${tabsId}-${tab.key}`}
-            aria-selected={language === tab.key}
-            aria-controls={`${tabsId}-panel`}
-            onClick={() => onLanguage(tab.key)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-              language === tab.key
-                ? "border-indigo-600 font-medium text-indigo-700 dark:text-indigo-300"
-                : "border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`${tabsId}-panel`} aria-labelledby={`${tabsId}-${language}`} className="space-y-3 pt-3">
-        {children}
-      </div>
-    </div>
   );
 }
 
@@ -170,8 +129,22 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
 
   const baseUrl = cliBaseUrl(connection?.baseUrl);
   const file = made[language];
+  const refusal = fullReplayRefusal(outline.spans);
   return (
     <LanguageTabs language={language} onLanguage={onLanguage}>
+      {refusal !== null && (
+        <p
+          role="note"
+          aria-label="Replay refused"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
+        >
+          <strong>This test would fail: the SDK will refuse its replay.</strong> It needs the recorded result of{" "}
+          <code>{refusal.span.name}</code>, but {refusal.reason}.
+          {refusal.count > 1 && <> It is the first of {refusal.count.toLocaleString("en-US")} such calls.</>} Record the
+          run again so that every call can be served: see &quot;What can be replayed&quot; in{" "}
+          <DocLink file="REPLAY.md" section="what-can-be-replayed" />.
+        </p>
+      )}
       <p className="text-sm">
         1. Pull the trace, from your project&apos;s folder, with <code>REINCARN8_API_KEY</code>
         {baseUrl !== null ? (
@@ -193,12 +166,12 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
         )}{" "}
         first:
       </p>
-      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} install command`} text={file.install} />
-      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} pull command`} text={file.command} />
+      <CodeBlock label={`${LANGUAGE_NAMES[language]} install command`} text={file.install} />
+      <CodeBlock label={`${LANGUAGE_NAMES[language]} pull command`} text={file.command} />
       <p className="text-sm">
         2. Save this as <code>{file.fileName}</code>, and point it at your agent:
       </p>
-      <CodeBlock label={`${language === "typescript" ? "TypeScript" : "Python"} test file`} text={file.code} />
+      <CodeBlock label={`${LANGUAGE_NAMES[language]} test file`} text={file.code} />
       <RunIt file={file} language={language} />
     </LanguageTabs>
   );
@@ -209,24 +182,8 @@ function RunIt({ file, language }: { file: TestFile; language: Language }) {
     <p className="text-xs text-gray-600 dark:text-gray-400">
       3. Commit the cassette ({file.cassettePath}) with the test. It runs offline wherever your tests run
       {language === "typescript" ? " (node:test, vitest or jest)" : " (pytest)"}; in GitHub Actions, the replay-tests
-      action adds a summary of each replay. See docs/TESTING.md.
+      action adds a summary of each replay. See <DocLink file="TESTING.md" />.
     </p>
-  );
-}
-
-function CodeBlock({ label, text }: { label: string; text: string }) {
-  return (
-    <div className="rounded-md border border-gray-200 dark:border-gray-800">
-      <div className="flex items-center border-b border-gray-200 px-3 py-1 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-        {label}
-        <span className="ml-auto">
-          <CopyButton text={text} label={`Copy the ${label}`} />
-        </span>
-      </div>
-      <pre className="overflow-x-auto p-3 text-xs">
-        <code>{text}</code>
-      </pre>
-    </div>
   );
 }
 
@@ -236,7 +193,7 @@ function CodeBlock({ label, text }: { label: string; text: string }) {
  */
 function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: TraceOutline; onClose(): void } & LanguageProps) {
   const step = failedStep(outline);
-  const plan = step === null ? undefined : replayPlan(outline.spans, step.spanId);
+  const plan = step === null ? undefined : replayPlan(outline, step.spanId);
   return (
     <Dialog
       title="Make this a test"
@@ -249,16 +206,20 @@ function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: 
           {step !== null && plan?.available === true ? (
             <>
               Replay from the first failed step, <code>{step.name}</code>, where your agent runs.{" "}
-              {plan.steps > 0
-                ? "The calls before it are served from this recording; from it on, the run is live and uses your fix."
-                : "Nothing before it can be served, so the whole run is live and uses your fix."}
+              {plan.refusal !== null ? (
+                <>
+                  But the SDK will refuse that replay: it needs the recorded result of{" "}
+                  <code>{plan.refusal.span.name}</code>, and {plan.refusal.reason}. Select{" "}
+                  <code>{plan.refusal.span.name}</code> in the trace and use <strong>Replay from here</strong> there.
+                </>
+              ) : plan.steps > 0 ? (
+                "The calls before it are served from this recording; from it on, the run is live and uses your fix."
+              ) : (
+                "Nothing before it can be served, so the whole run is live and uses your fix."
+              )}
               <div className="mt-2">
                 <LanguageTabs language={language} onLanguage={onLanguage}>
-                  {language === "typescript" ? (
-                    <CodeBlock label="TypeScript replay code" text={replaySnippet(outline.trace.traceId, step.spanId)} />
-                  ) : (
-                    <CodeBlock label="Python replay code" text={pythonReplaySnippet(outline.trace.traceId, step.spanId)} />
-                  )}
+                  <ReplayCode traceId={outline.trace.traceId} spanId={step.spanId} language={language} />
                 </LanguageTabs>
               </div>
             </>

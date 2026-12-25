@@ -402,9 +402,7 @@ def test_the_help_lists_doctor_and_doctor_help_prints_it(tmp_path: Path, monkeyp
     code, out, _ = call(["--help"], {}, FakeServer(), tmp_path, monkeypatch)
     assert code == 0
     assert "  python -m reincarn8 doctor [--allow-insecure]\n" in out
-    assert out == _cli.full_help()
-    head, tail = _cli.HELP.split("Exit codes:")
-    assert out.startswith(head) and out.endswith("Exit codes:" + tail)
+    assert out == _cli.HELP
     assert call(["doctor", "-h"], {}, FakeServer(), tmp_path, monkeypatch)[1] == out
 
 
