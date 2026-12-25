@@ -32,7 +32,8 @@ async function startServer(t: TestContext): Promise<RunningServer> {
   const script = (...args: string[]) =>
     execFileSync(process.execPath, ["--import", "tsx", ...args], { cwd: SERVER_DIR, env, encoding: "utf8" });
   script("src/config/migrate.ts");
-  const apiKey = /^\s*(at_[A-Za-z0-9_-]{20,})\s*$/m.exec(script("src/scripts/create-key.ts", "--project", `mcp-${randomUUID()}`))?.[1];
+  const project = `mcp-${randomUUID()}`;
+  const apiKey = /^\s*(at_[A-Za-z0-9_-]{20,})\s*$/m.exec(script("src/scripts/create-key.ts", "--project", project))?.[1];
   assert.ok(apiKey !== undefined, "keys:create printed no key");
 
   const probe = createServer().listen(0, "127.0.0.1");
@@ -54,6 +55,14 @@ async function startServer(t: TestContext): Promise<RunningServer> {
       server.kill();
       await once(server, "exit");
     }
+    // The project's key, traces and spans go with it. Run from the server's folder, which has pg.
+    const remove = `const { Client } = require("pg"); const client = new Client({ connectionString: process.env.DATABASE_URL });
+      client.connect().then(() => client.query("DELETE FROM projects WHERE name = $1", [process.argv[1]])).then(({ rowCount }) => {
+        console.log(rowCount);
+        return client.end();
+      });`;
+    const removed = execFileSync(process.execPath, ["-e", remove, project], { cwd: SERVER_DIR, env, encoding: "utf8" });
+    assert.equal(removed.trim(), "1", "the test's project was removed");
   });
   const deadline = Date.now() + 30_000;
   while (!output.includes("Reincarn8 listening on")) {

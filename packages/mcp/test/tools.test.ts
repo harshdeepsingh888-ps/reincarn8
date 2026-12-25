@@ -33,6 +33,8 @@ async function connect(t: TestContext, answers: Record<string, Answer> | string)
     typeof answers === "string"
       ? answers
       : createApiClient({ baseUrl: BASE, apiKey: KEY }, async (input, init) => {
+          // Every tool only reads.
+          assert.equal(init.method, "GET");
           const url = input.slice(BASE.length);
           requests.push({ url, authorization: new Headers(init.headers).get("authorization") });
           const { status = 200, body } = answers[url] ?? { status: 404, body: { error: { code: "NOT_FOUND", message: "Trace not found" } } };

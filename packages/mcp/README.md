@@ -10,6 +10,9 @@ It only reads. It never runs your agent, and it changes nothing on the server.
 
 It runs on Node 20 or later, on your machine: the coding agent starts it and talks to it over stdin and stdout.
 
+> **Note:** On Node older than 22.12, npm may print an engine warning for `@hono/node-server`. It is harmless: that package
+> belongs to the MCP SDK's HTTP transport, which this server never loads.
+
 ## Set it up
 
 You need a running Reincarn8 server and an API key of the project your runs are in
