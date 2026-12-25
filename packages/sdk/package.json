@@ -1,6 +1,6 @@
 {
   "name": "@reincarn8/sdk",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TypeScript SDK for Reincarn8, a replay-first debugger for AI agents: tracing, LLM wrappers, replay and cassette tests",
   "keywords": [
     "agents",

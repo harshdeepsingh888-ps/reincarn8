@@ -11,6 +11,14 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Python SDK
+
+#### Added
+
+- A replay run by another client than the one the agent is traced with says so. A warning is logged at the first span another Reincarn8 client opens during a replay; and when the replay diverges (`missing_call` or `replay_point_not_reached`), a new `other_client` divergence comes first, telling you to replay with the agent's own `r8`. A replay that matched stays clean, so two clients can still be used on purpose. A cassette test that records nothing says the same before failing, and writes no cassette. The TypeScript SDK does the same from 0.3.0; the messages are contract fixture cases. (#215)
+
+## [0.3.0] - 2026-12-25
+
 ### Web UI
 
 #### Changed
@@ -34,12 +42,6 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Changed
 
 - The README's comparison and trace screenshots and its demo GIF show the current interface: the comparison's counts with their meaning, and the line that says a failed call was recovered. (#222)
-
-### Python SDK
-
-#### Added
-
-- A replay run by another client than the one the agent is traced with says so. A warning is logged at the first span another Reincarn8 client opens during a replay; and when the replay diverges (`missing_call` or `replay_point_not_reached`), a new `other_client` divergence comes first, telling you to replay with the agent's own `r8`. A replay that matched stays clean, so two clients can still be used on purpose. A cassette test that records nothing says the same before failing, and writes no cassette. The TypeScript SDK does the same (above); the messages are contract fixture cases. (#215)
 
 ## [0.2.0] - 2026-12-25
 

@@ -18,22 +18,6 @@ It runs on Node 20 or later, on your machine: the coding agent starts it and tal
 You need a running Reincarn8 server and an API key of the project your runs are in
 ([quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
 
-<!-- pre-release-note: npm -->
-> **Note:** This package is not published yet, so `npx @reincarn8/mcp` does not work. Until it is, run it from a clone
-> of the repository. Build it once:
->
-> ```bash
-> # in the clone
-> npm install
-> npm run build -w @reincarn8/mcp
-> ```
->
-> Then, wherever this page has the command `npx -y @reincarn8/mcp`, use `node` with the file's full path instead:
->
-> ```bash
-> node /path/to/reincarn8/packages/mcp/bin/reincarn8-mcp.js
-> ```
-
 ### Claude Code
 
 In your agent's project:

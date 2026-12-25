@@ -449,12 +449,12 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 - uploads the reports.
 
 ```yaml
-- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.2.0
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.3.0
   with:
     command: npm test
 ```
 
-`@v0.2.0` is the release the npm packages came from; `@master` follows unreleased changes.
+`@v0.3.0` is the release the npm packages came from; `@master` follows unreleased changes.
 
 ### Turn a failed run into a test
 

@@ -20,7 +20,7 @@ It works for TypeScript tests (`cassetteTest` from `@reincarn8/sdk/testing`) and
 
 The summary step runs `summary.mjs` with the runner's Node.js, so a Python job needs no `setup-node`.
 
-The workflows below pin the action to a release tag, `@v0.2.0`, the release of `@reincarn8/sdk` and
+The workflows below pin the action to a release tag, `@v0.3.0`, the release of `@reincarn8/sdk` and
 `@reincarn8/cli` it shipped with. `@master` follows unreleased changes.
 
 Your project lists the SDK among its dependencies as usual (`@reincarn8/sdk` in `package.json`, `reincarn8` in
@@ -43,7 +43,7 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.2.0
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.3.0
         with:
           command: npm test
 ```
@@ -67,7 +67,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt
 
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.2.0
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.3.0
         with:
           command: python -m pytest -q
 ```
