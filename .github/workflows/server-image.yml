@@ -5,8 +5,8 @@ name: Server image
 #   a push to master   edge, sha-<short commit>
 #   a v* tag           X.Y.Z, X.Y, latest (the tag release.yml publishes to npm)
 # Nothing is published before the image has started from
-# docker-compose.image.yml and passed scripts/self-host-smoke.mjs. A pull
-# request stops there. One-time setup: docs/RELEASING.md.
+# docker-compose.image.yml and passed scripts/self-host-smoke.mjs, and the ARM
+# image has built. A pull request stops there. One-time setup: docs/RELEASING.md.
 
 on:
   pull_request:
@@ -43,7 +43,7 @@ jobs:
   test:
     name: build and start the image
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -61,6 +61,10 @@ jobs:
             }
           '
           node scripts/release-guard.mjs npm
+      # Before the builder starts, so that it can run ARM steps.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -75,6 +79,17 @@ jobs:
         run: node scripts/self-host-smoke.mjs --image
         env:
           REINCARN8_IMAGE_TAG: smoke
+      # Built only: nothing here runs it. The publish job takes its layers from the cache.
+      - name: Build the ARM image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          cache-from: |
+            type=gha,scope=server-image
+            type=gha,scope=server-image-arm64
+          cache-to: type=gha,scope=server-image-arm64,mode=min
 
   publish:
     name: publish to ghcr.io
@@ -130,8 +145,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           annotations: ${{ steps.meta.outputs.annotations }}
-          # The build stage comes from the test job's cache; this adds the final layers of both platforms.
+          # What the test job has just built.
           cache-from: |
             type=gha,scope=server-image
-            type=gha,scope=server-image-publish
-          cache-to: type=gha,scope=server-image-publish,mode=min
+            type=gha,scope=server-image-arm64
