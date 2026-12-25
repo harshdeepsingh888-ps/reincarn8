@@ -71,12 +71,11 @@ example agent has a script for this: see below.)
 
 ## Which replay do I want?
 
-<!-- pre-release-note: npm -->
 | You want to | Use | See |
 | --- | --- | --- |
 | Rerun a recorded run offline, every call served, to check your code around it | A full replay: `r8.replay` without `fromSpanId` | [Full replay](#full-replay) |
 | Fix a step and run the rest live, the steps before it served | A replay from a span: `fromSpanId` | [Try it with the example agent](#try-it-with-the-example-agent), [Concepts](#concepts) |
-| Keep a run as a test that CI replays with no server and no key | A cassette test: pull the trace with the CLI from a clone of Reincarn8, or with `python -m reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
+| Keep a run as a test that CI replays with no server and no key | A cassette test: pull the trace with `npx reincarn8 pull` (from `@reincarn8/cli`, installed in your project) or `python -m reincarn8 pull`, then `cassetteTest` (or Python's cassette tests) | [TESTING.md](TESTING.md#turn-a-failed-run-into-a-test) |
 | Find the step where a failed run went wrong | `r8.findBreak` (`r8.find_break` in Python): replays from one step after another until the fixed agent passes | [Find where it broke](#find-where-it-broke) |
 
 ## Try it with the example agent
