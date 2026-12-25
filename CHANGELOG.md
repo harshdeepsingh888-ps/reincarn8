@@ -196,6 +196,7 @@ If you ran it before the rename:
 
 #### Fixed
 
+- A replay's page no longer moves when the name of the run it replays arrives, by 48 px on a phone. (#217)
 - A link to a run or a comparison in the demo answers 200, not 404. (#214)
 - In the demo, a run's guide and list of replays come with the page, and no longer push its tree down a moment later. A trace's replays are asked for together with it. (#211)
 - "Replay from here" gives the served steps' cost when some of them are tools, which record none; only a model call or a span with tokens leaves it unknown. When nothing would be served it says that the whole run is live, not "0 steps (0 tokens, $0)". (#211)
