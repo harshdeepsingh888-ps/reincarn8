@@ -11,7 +11,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-26
+## [0.2.0] - 2026-12-25
 
 The first release on npm.
 
@@ -431,7 +431,7 @@ If you ran it before the rename:
 - The quick start in `python/README.md` says what it needs: a server and its key, the `openai` package and an OpenAI key. (#40)
 - The TypeScript and Python examples say "Nothing reached the server at <url>. Is it running (npm run dev)? Is REINCARN8_BASE_URL right?" when no span was sent, instead of a link to a trace that does not exist. Without `REINCARN8_BASE_URL` they use the `PORT` from the repository's `.env`. The README quickstart builds the web UI in step 3. (#108)
 
-## [python-v0.1.0] - 2026-12-26
+## [python-v0.1.0] - 2026-12-25
 
 The first release on PyPI.
 
