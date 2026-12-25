@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
+import { DOCS_REF, REPO_URL } from "../src/lib/repo";
 
 /**
  * The demo build (npm run demo:ci: record, build:demo, then this), served by
@@ -23,7 +24,6 @@ const LOOPING_RUN = fixedTraceId(3);
 const FAILED_RUN = fixedTraceId(4);
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist-demo");
 const NEEDS_SERVER = "These steps need your own Reincarn8 server.";
-const REPO = "https://github.com/harshdeepsingh888-ps/reincarn8";
 /** The replay compared with its source; the page adds the row it selects. */
 const REPLAY_DIFF = new RegExp(`/diff\\?base=${EXAMPLE_RUN}&head=${REPLAY}(&|$)`);
 
@@ -156,11 +156,11 @@ test("the first page points to a run to start with, whose guide goes to what its
   const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
   await expect(dialog.getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute(
     "href",
-    `${REPO}#quickstart-the-first-10-minutes`,
+    `${REPO_URL}#quickstart-the-first-10-minutes`,
   );
   await expect(dialog.getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
     "href",
-    `${REPO}/blob/master/docs/REPLAY.md`,
+    `${REPO_URL}/blob/${DOCS_REF}/docs/REPLAY.md`,
   );
   const recorded = dialog.getByTestId("recorded-replay");
   await expect(recorded).toContainText("This replay is already recorded.");

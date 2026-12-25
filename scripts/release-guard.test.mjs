@@ -122,14 +122,12 @@ test("an unknown release is an error, not a pass", () => {
   assert.throws(() => preReleaseNotes(marked, "pip"), /unknown release "pip"/);
 });
 
-test("the repository today has its pre-release notes, so both release guards fail", () => {
+test("the release has removed every pre-release note, so both release guards pass", () => {
   const files = trackedFiles(root);
-  assert.ok(preReleaseNotes(files, "npm").length > 0);
-  assert.ok(preReleaseNotes(files, "pypi").length > 0);
+  assert.deepEqual(preReleaseNotes(files, "npm"), []);
+  assert.deepEqual(preReleaseNotes(files, "pypi"), []);
   for (const release of ["npm", "pypi"]) {
-    assert.throws(
-      () => execFileSync(process.execPath, [GUARD, release, root], { encoding: "utf8", stdio: "pipe" }),
-      (error) => error.status === 1 && error.stdout.includes(`::error file=`),
-    );
+    const out = execFileSync(process.execPath, [GUARD, release, root], { encoding: "utf8", stdio: "pipe" });
+    assert.equal(out.trim(), `No pre-release notes for ${release}.`);
   }
 });
