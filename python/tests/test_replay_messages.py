@@ -25,6 +25,9 @@ def _difference(found: messages.Difference | None) -> list[Any] | None:
 #: The fixture's message names, which the TypeScript suite maps to the same functions.
 BUILDERS: dict[str, Callable[..., Any]] = {
     "quoted": messages.quoted,
+    "other_client": messages.other_client_message,
+    "no_own_span": messages.no_own_span_message,
+    "nothing_recorded": messages.nothing_recorded_message,
     "ordinal": messages.ordinal,
     "describe_span": messages.describe_span,
     "unexpected_trace": messages.unexpected_trace_message,

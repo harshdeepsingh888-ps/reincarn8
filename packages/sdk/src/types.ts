@@ -68,7 +68,9 @@ export type ProblemType =
   | "export_rejected"
   | "unauthorized"
   | "span_too_large"
-  | "export_failed";
+  | "export_failed"
+  /** A replay is running while another Reincarn8 client opens a span: its calls run live, unseen by the replay. */
+  | "other_client";
 
 /**
  * Receives every problem, except that a full queue is reported once each

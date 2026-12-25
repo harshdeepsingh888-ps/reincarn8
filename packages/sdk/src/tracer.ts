@@ -14,6 +14,7 @@ import { ReplaySetupError } from "./replay/errors";
 import { TraceRecorder } from "./record";
 import { findBreak, type FindBreakOptions, type FindBreakResult } from "./replay/find-break";
 import { readReplayOptions } from "./replay/options";
+import { nothingRecordedMessage } from "./replay/messages";
 import { ReplaySession, type SpanReplay } from "./replay/session";
 import type { Cassette, RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
@@ -513,6 +514,14 @@ function snapshotPayload(
   }
 }
 
+/**
+ * The replay running in this async context, whichever client runs it. A
+ * tracer's own replayScope is seen only by that tracer, so this is how
+ * another client's spans are noticed: an agent traced with its module's
+ * client, replayed by a new one, makes all its calls live.
+ */
+const activeReplay = new AsyncLocalStorage<{ tracer: WeakRef<Tracer>; session: ReplaySession }>();
+
 /** The part of a Reincarn8 the LLM wrappers build on. */
 export class Tracer {
   readonly storage = new AsyncLocalStorage<SpanContext>();
@@ -575,6 +584,11 @@ export class Tracer {
    * recording. Never throws.
    */
   startSpan(request: StartSpanRequest): RecordingSpan | undefined {
+    const running = activeReplay.getStore();
+    const replaying = running?.tracer.deref();
+    if (running !== undefined && replaying !== this) {
+      this.noteOtherClient(running.session, request, replaying);
+    }
     if (!this.active) {
       return undefined;
     }
@@ -787,7 +801,7 @@ export class Tracer {
     }
     const cassette = recorder.cassette(new Date(this.config.clock.now()));
     if (cassette === undefined || recorder.traceId === undefined) {
-      throw new ReplaySetupError("invalid_cassette", "r8.record: the function started no trace, so there is nothing to record");
+      throw new ReplaySetupError("invalid_cassette", `r8.record: ${nothingRecordedMessage()}`);
     }
     return { cassette, traceId: recorder.traceId, outcome };
   }
@@ -824,6 +838,29 @@ export class Tracer {
    * before fn runs. With a recorder (cassetteTest), the replay trace is also
    * collected, as r8.record collects one.
    */
+  /**
+   * Tells the replay another client runs that this one opened a root span
+   * outside it, and warns through the replaying client's logger: the one the
+   * user is watching. Never throws.
+   */
+  private noteOtherClient(session: ReplaySession, request: StartSpanRequest, replaying: Tracer | undefined): void {
+    try {
+      if (this.storage.getStore() !== undefined || this.replayScope.getStore() !== undefined) {
+        return;
+      }
+      const name = spanNameText(request.name);
+      if (session.noteOtherClient(request.kind, name)) {
+        (replaying ?? this).report(
+          "other_client",
+          `The ${request.kind} span ${JSON.stringify(name)} was opened by a different Reincarn8 client than the one` +
+            " replaying: it runs live, and this replay serves none of its calls",
+        );
+      }
+    } catch (error) {
+      this.report("internal", "Could not check the span against the replay in progress", error);
+    }
+  }
+
   async replay<T>(options: unknown, fn: unknown, recorder?: TraceRecorder): Promise<ReplayResult<Awaited<T>>> {
     if (this.nested()) {
       throw new ReplaySetupError("nested_replay", "r8.replay cannot run inside another replay or r8.record");
@@ -849,7 +886,11 @@ export class Tracer {
     try {
       // Outside any span of the caller's: the first span fn starts is the
       // replay's root, even when r8.replay is called inside a trace.
-      outcome = { ok: true, value: await this.storage.exit(() => this.replayScope.run(session, run)) };
+      const marker = { tracer: new WeakRef<Tracer>(this), session };
+      outcome = {
+        ok: true,
+        value: await activeReplay.run(marker, () => this.storage.exit(() => this.replayScope.run(session, run))),
+      };
     } catch (error) {
       outcome = { ok: false, error };
     } finally {

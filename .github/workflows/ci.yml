@@ -86,9 +86,22 @@ jobs:
       - run: npm install --global npm@11
       - run: npm ci
       - run: npm run build
-      - run: npm publish --dry-run -w @reincarn8/sdk
-      - run: npm publish --dry-run -w @reincarn8/cli
-      - run: npm publish --dry-run -w @reincarn8/mcp
+      # npm refuses a version it already has, even in a dry run, and between
+      # releases the packages still carry the released version. Such a build is
+      # dry-run under a throwaway pre-release version, which is never published
+      # (npm needs a --tag for a pre-release).
+      - name: Dry-run publishing each package
+        run: |
+          for package in @reincarn8/sdk @reincarn8/cli @reincarn8/mcp; do
+            version=$(node -p "require('./packages/${package#*/}/package.json').version")
+            if npm view "$package@$version" version > /dev/null 2>&1; then
+              echo "$package@$version is already on npm: dry-running this build as $version-ci.$GITHUB_RUN_ID"
+              npm pkg set version="$version-ci.$GITHUB_RUN_ID" -w "$package"
+              npm publish --dry-run --tag ci -w "$package"
+            else
+              npm publish --dry-run -w "$package"
+            fi
+          done
 
   postgres:
     name: full suite on PostgreSQL
