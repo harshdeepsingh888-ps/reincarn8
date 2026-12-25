@@ -174,10 +174,12 @@ describe("makeTest", () => {
 
   test("the command writes the cassette where the test reads it", () => {
     const made = makeTest({ traceId: "ab".repeat(16), name: "Weather Agent", tools: [], output: null });
-    // From a clone of Reincarn8: the packages are not on npm yet.
+    // npx runs @reincarn8/cli's bin only where it is installed, so the install line comes with it.
+    expect(made.typescript.install).toBe("npm install --save-dev @reincarn8/sdk @reincarn8/cli");
     expect(made.typescript.command).toBe(
-      `node <reincarn8>/packages/cli/bin/reincarn8.js pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`,
+      `npx reincarn8 pull ${"ab".repeat(16)} -o test/cassettes/weather-agent-abababab.cassette.json`,
     );
+    expect(made.python.install).toBe("pip install reincarn8");
     expect(made.typescript.code).toContain('cassette: "test/cassettes/weather-agent-abababab.cassette.json",');
     // The pytest fixture reads tests/cassettes/<test file stem>/<test name>.json.
     expect(made.python.command).toBe(

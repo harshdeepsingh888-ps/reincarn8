@@ -4,9 +4,6 @@
 
 # Launch posts
 
-<!-- pre-release-note: npm pypi -->
-The first comment, both Reddit posts and post 5 say the packages aren't on npm or PyPI yet: change that once they are.
-
 Repository: https://github.com/harshdeepsingh888-ps/reincarn8
 
 <!-- demo-link: pages -->
@@ -47,7 +44,7 @@ Three ways to try it:
 - offline in two minutes, no server and no key: "Try it offline" in the Python or TypeScript README
 - the full stack with Docker Compose, about 10 minutes, from the README
 
-Not done yet: the packages aren't on npm or PyPI until the first release, so for now you install from a clone. It's self-hosted only. Models reached through LiteLLM, and Gemini inside LangChain, aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
+Install it with npm install @reincarn8/sdk or pip install reincarn8. Not done yet: it's self-hosted only. Models reached through LiteLLM, and Gemini inside LangChain, aren't recorded yet, and traces that arrive over OpenTelemetry can be viewed but not replayed.
 
 MIT licensed: https://github.com/harshdeepsingh888-ps/reincarn8
 
@@ -69,7 +66,7 @@ Reincarn8 records an agent's LLM and tool calls. When a run fails late, you fix 
 
 For local models: it records calls made through the OpenAI client, so a client pointed at Ollama or another OpenAI-compatible server is recorded. One of the examples runs on Ollama. Chat models it has no wrapper for (LangChain's Ollama class, for one) aren't recorded.
 
-TypeScript and Python, self-hosted, MIT. Not on npm or PyPI yet: you install from a clone.
+TypeScript and Python, self-hosted, MIT: npm install @reincarn8/sdk or pip install reincarn8.
 
 https://github.com/harshdeepsingh888-ps/reincarn8
 
@@ -91,7 +88,7 @@ Beyond LangChain, it records and replays CrewAI, Pydantic AI, LlamaIndex, the Ve
 
 When a run fails at a late step, you fix it and replay from that step. The steps before it are served from the recording: no tokens, no network. The rest runs live, and a viewer shows where the two runs differ. A recording also becomes a test that replays offline in CI and fails at the first call that changed.
 
-It's self-hosted and MIT, and it isn't on npm or PyPI yet: you install from a clone. Traces that arrive over OpenTelemetry can be viewed but not replayed.
+It's self-hosted and MIT: pip install reincarn8, or npm install @reincarn8/sdk. Traces that arrive over OpenTelemetry can be viewed but not replayed.
 
 https://github.com/harshdeepsingh888-ps/reincarn8
 
@@ -137,7 +134,7 @@ Try it:
 ### Post 5
 
 ```text
-TypeScript and Python SDKs, OpenAI, Anthropic and Gemini calls, self-hosted, MIT. Not on npm or PyPI until the first release.
+TypeScript and Python SDKs, OpenAI, Anthropic and Gemini calls, self-hosted, MIT. npm install @reincarn8/sdk, or pip install reincarn8.
 
 A solo student project, and feedback is welcome.
 ```
