@@ -1,7 +1,7 @@
 # Changelog
 
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
-`@reincarn8/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
+`@reincarn8/cli`, `@reincarn8/mcp` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A release moves its entries out of
 Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md) and
@@ -15,6 +15,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Added
 
+- `@reincarn8/mcp`, an MCP server with which a coding agent finds a failed run, reads the step it failed at and gets the script that replays it from there. It only reads. Setup is in [its README](packages/mcp/README.md). (#216)
 - `r8.replay`, `r8.findBreak` and `cassetteTest` say when the agent's calls went through another Reincarn8 client than the replaying one: an `other_client` problem reported to the replaying client's logger at the first such span, and, when the replay diverges, an `other_client` divergence first (a new `ReplayDivergenceKind`). A replay that matched stays clean. A cassette test that fails this way no longer suggests recording again, and an empty recording's error gives the same hint. (#215)
 
 ### Python SDK

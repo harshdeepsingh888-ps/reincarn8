@@ -53,13 +53,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli
+      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli -w @reincarn8/mcp
       - run: node scripts/pack-test.mjs --node "$FLOOR_NODE"
 
-  # The SDK's and the CLI's own tests on the latest Node 20 (it found that
+  # The SDK's, the CLI's and the MCP server's own tests on the latest Node 20 (it found that
   # util.parseEnv reads .env differently between Node 20 releases).
   unit-node20:
-    name: unit (sdk and cli, Node 20)
+    name: unit (sdk, cli and mcp, Node 20)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,8 +68,8 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
-      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli
-      - run: npm test -w @reincarn8/sdk -w @reincarn8/cli
+      - run: npm run build -w @reincarn8/sdk -w @reincarn8/cli -w @reincarn8/mcp
+      - run: npm test -w @reincarn8/sdk -w @reincarn8/cli -w @reincarn8/mcp
 
   # release.yml checks a release on Node 24, while the other jobs here run 20
   # and 22. A failure only Node 24 showed once stopped a release after its tag
@@ -111,7 +111,7 @@ jobs:
       # (npm needs a --tag for a pre-release).
       - name: Dry-run publishing each package
         run: |
-          for package in @reincarn8/sdk @reincarn8/cli; do
+          for package in @reincarn8/sdk @reincarn8/cli @reincarn8/mcp; do
             version=$(node -p "require('./packages/${package#*/}/package.json').version")
             if npm view "$package@$version" version > /dev/null 2>&1; then
               echo "$package@$version is already on npm: dry-running this build as $version-ci.$GITHUB_RUN_ID"

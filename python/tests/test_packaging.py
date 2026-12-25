@@ -27,7 +27,7 @@ def test_sdk_version_matches_pyproject() -> None:
 
 # The READMEs that become a published page: PyPI shows python/README.md (pyproject's readme), npm the packages'.
 # A relative link there resolves against pypi.org or npmjs.com and 404s, so they link to the repository instead.
-PUBLISHED_READMES = ["python/README.md", "packages/sdk/README.md", "packages/cli/README.md"]
+PUBLISHED_READMES = ["python/README.md", "packages/sdk/README.md", "packages/cli/README.md", "packages/mcp/README.md"]
 REPO_URL = re.compile(r"^https://github\.com/harshdeepsingh888-ps/reincarn8/(?:blob|tree)/master/([^#?]+)(?:#(.*))?$")
 _FENCE = re.compile(r"^(```|~~~).*?^\1", re.M | re.S)
 

@@ -1,17 +1,18 @@
 # Releasing
 
-Two packages are published to npm:
+Three packages are published to npm:
 - `@reincarn8/sdk`;
-- `@reincarn8/cli`.
+- `@reincarn8/cli`;
+- `@reincarn8/mcp`.
 
 The server and the web UI ship together as a Docker image, `ghcr.io/harshdeepsingh888-ps/reincarn8-server`, not on npm. [`.github/workflows/server-image.yml`](../.github/workflows/server-image.yml) publishes it for x86-64 and ARM: `edge` and `sha-<commit>` from every push to `master`, and the version, such as `0.2.0` and `0.2`, and `latest` from the same `v*` tag as the packages. The examples ship from this repository only.
 
-A tag `v*` pushed to GitHub publishes both, from [`.github/workflows/release.yml`](../.github/workflows/release.yml), with npm trusted publishing:
+A tag `v*` pushed to GitHub publishes all three, from [`.github/workflows/release.yml`](../.github/workflows/release.yml), with npm trusted publishing:
 - GitHub's OIDC token proves which workflow is publishing, so no npm token is stored anywhere;
 - npm adds a provenance attestation, linking each version to the commit and the workflow run that built it;
 - the publish job runs in the GitHub environment `npm`, so it waits for a required reviewer to approve it after the checks pass.
 
-Every pull request also runs `npm publish --dry-run` for both packages (the `publish-dry-run` job in `ci.yml`).
+Every pull request also runs `npm publish --dry-run` for each package (the `publish-dry-run` job in `ci.yml`).
 
 ## One-time setup (manual)
 
@@ -28,6 +29,8 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    npm pkg set name=@reincarn8/sdk version=0.0.1-bootstrap.0 description="Placeholder before the first release"
    npm publish --access public --tag bootstrap
    npm pkg set name=@reincarn8/cli
+   npm publish --access public --tag bootstrap
+   npm pkg set name=@reincarn8/mcp
    npm publish --access public --tag bootstrap
    ```
 
@@ -80,7 +83,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    - **Deployment branches and tags:** **Selected branches and tags**, with a tag rule `v*`, so only a release tag can use it.
 
    Required reviewers need a public repository, or a GitHub plan that offers them for private ones. Without them, the environment still works, but the publish job starts without waiting.
-5. **Configure the trusted publisher** on both packages, last, and **only when you are ready to push the release tag within 2 days**. npm expires a new trusted publisher that has not published successfully within 2 days. If that happens, delete it and add it again with the same values, then release within 2 days ([npm docs](https://docs.npmjs.com/trusted-publishers)). Once the first publish has worked, it stays.
+5. **Configure the trusted publisher** on every package, last, and **only when you are ready to push the release tag within 2 days**. npm expires a new trusted publisher that has not published successfully within 2 days. If that happens, delete it and add it again with the same values, then release within 2 days ([npm docs](https://docs.npmjs.com/trusted-publishers)). Once the first publish has worked, it stays.
 
    On npmjs.com, open the package, then **Settings → Trusted publishing → GitHub Actions**, and enter:
 
@@ -95,6 +98,29 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    By default a new trusted publisher may only run `npm stage publish`, and the workflow's `npm publish` would be refused. npm does not check these values when you save them: a mistake shows up only when the workflow publishes. A saved publisher cannot be edited, so to correct one, delete it and add it again.
 
    npm then accepts a publish only from that workflow running in that environment. Then, in the same settings, choose **Require two-factor authentication and disallow tokens**. The workflow does not need a token, and nobody else can publish with one.
+
+### Adding `@reincarn8/mcp` to a finished setup
+
+The MCP server came after the SDK and the CLI. If their setup is done, only this is left, before the first release that has `packages/mcp`:
+
+1. **Create the package**, in an empty folder outside the repository:
+
+   ```bash
+   npm login
+   npm init -y
+   npm pkg set name=@reincarn8/mcp version=0.0.1-bootstrap.0 description="Placeholder before the first release"
+   npm publish --access public --tag bootstrap
+   ```
+
+2. **Add its trusted publisher**, within 2 days of pushing the tag. Open <https://www.npmjs.com/package/@reincarn8/mcp>, then **Settings → Trusted publishing → GitHub Actions**, and enter the same values as in step 5 above: `harshdeepsingh888-ps`, the repository's name, `release.yml`, `npm`, and tick **`npm publish`**.
+3. In the same settings, choose **Require two-factor authentication and disallow tokens**.
+4. **After that release**, deprecate the placeholder:
+
+   ```bash
+   npm deprecate @reincarn8/mcp@0.0.1-bootstrap.0 "Placeholder; use a later version"
+   ```
+
+If this is not done when the tag is pushed, the workflow publishes the SDK and the CLI, and fails at the MCP server. Do it then, and choose **Re-run failed jobs**: the two that are published are skipped.
 
 ### The server image on GitHub
 
@@ -116,8 +142,8 @@ The first push to `master` that runs the **Server image** workflow creates the p
 ## Each release
 
 1. **Choose the version.**
-   - Both packages move together.
-   - Set `version` in `packages/sdk/package.json` and `packages/cli/package.json`.
+   - The three packages move together.
+   - Set `version` in `packages/sdk/package.json`, `packages/cli/package.json` and `packages/mcp/package.json`.
    - Set `SDK_VERSION` in `packages/sdk/src/version.ts`; a test checks that it matches.
    - Set the examples' `@reincarn8/sdk` dependency.
    - Then run `npm install` at the root, so that `package-lock.json` follows.
@@ -134,19 +160,21 @@ The first push to `master` that runs the **Server image** workflow creates the p
    npm run test:e2e
    ```
 
-   `test:pack` packs both packages, installs the tarballs in an empty project, and checks:
+   `test:pack` packs the three packages, installs the tarballs in an empty project, and checks:
    - ESM and CommonJS imports of `@reincarn8/sdk` and `@reincarn8/sdk/testing`;
    - the types under `nodenext` and `bundler` resolution;
-   - that the `reincarn8` bin runs.
+   - that the `reincarn8` bin runs;
+   - that the `reincarn8-mcp` bin answers an MCP client.
 
 5. **Look at what will be published:**
 
    ```bash
    npm pack --dry-run -w @reincarn8/sdk
    npm pack --dry-run -w @reincarn8/cli
+   npm pack --dry-run -w @reincarn8/mcp
    ```
 
-   Each tarball holds only `dist/`, `README.md`, `LICENSE` and `package.json`, and the CLI's also `bin/`.
+   Each tarball holds only `dist/`, `README.md`, `LICENSE` and `package.json`, and the CLI's and the MCP server's also `bin/`.
 6. **Merge to `master`**, with the version, the changelog and the READMEs in the pull request.
 7. **Push a tag** on that merge commit. This is what publishes:
 
@@ -155,7 +183,7 @@ The first push to `master` that runs the **Server image** workflow creates the p
    git push origin v0.2.0
    ```
 
-   The Release workflow checks that the tag matches both packages' versions, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk` and `@reincarn8/cli` with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again. If the SDK was published and the CLI was not, choose **Re-run failed jobs** on the same run instead: it skips the package that npm already has. Do not move the tag then, because npm never takes the same version twice.
+   The Release workflow checks that the tag matches every package's version, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk`, `@reincarn8/cli` and `@reincarn8/mcp`, in that order, with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again. If some packages were published and a later one was not, choose **Re-run failed jobs** on the same run instead: it skips those that npm already has. Do not move the tag then, because npm never takes the same version twice.
    The same tag starts the **Server image** workflow, which checks the version and the notes again, starts the image, and publishes it as `0.2.0`, `0.2` and `latest`. It does not wait for the `npm` approval. Before the first release there is no `latest`, so push that tag as soon as step 6 is merged: until its run is done, `docker-compose.image.yml` on `master` names an image that does not exist yet.
 8. **Create a GitHub release** from the tag, with the changelog section as its notes.
 9. **After the first release only**, mark the placeholders deprecated:

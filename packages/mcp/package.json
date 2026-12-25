@@ -1,0 +1,55 @@
+{
+  "name": "@reincarn8/mcp",
+  "version": "0.2.0",
+  "description": "MCP server for Reincarn8: lets a coding agent read recorded traces, find where a run failed and get the replay script",
+  "keywords": [
+    "agents",
+    "llm",
+    "mcp",
+    "model-context-protocol",
+    "tracing",
+    "replay",
+    "debugging",
+    "reincarn8"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harshdeepsingh888-ps/reincarn8.git",
+    "directory": "packages/mcp"
+  },
+  "homepage": "https://github.com/harshdeepsingh888-ps/reincarn8/tree/master/packages/mcp#readme",
+  "bugs": {
+    "url": "https://github.com/harshdeepsingh888-ps/reincarn8/issues"
+  },
+  "bin": {
+    "reincarn8-mcp": "bin/reincarn8-mcp.js"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "tsup && tsx --test test/tools.test.ts test/bin.test.ts test/readme.test.ts test/server.integration.test.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.14",
+    "tsup": "^8.5.1",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
