@@ -4,8 +4,10 @@
 #   docker build -t reincarn8 .
 # Run it with docker-compose.full.yml, or see docs/SELF_HOSTING.md.
 
-# Build: every workspace's dependencies, then the server and the UI.
-FROM node:22-slim AS build
+# Build: every workspace's dependencies, then the server and the UI. Always on
+# the building machine's own platform: what it makes is JavaScript and static
+# files, the same for every platform, so an arm64 image needs no emulated build.
+FROM --platform=$BUILDPLATFORM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/sdk/package.json packages/sdk/

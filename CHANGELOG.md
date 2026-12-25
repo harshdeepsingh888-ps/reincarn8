@@ -64,6 +64,7 @@ If you ran it before the rename:
 
 #### Added
 
+- The server and the viewer are published as a Docker image, `ghcr.io/harshdeepsingh888-ps/reincarn8-server`, for x86-64 and ARM: `edge` from `master`, and each release's version and `latest`. `docker-compose.image.yml` runs it with its database, without a clone (docs/SELF_HOSTING.md). (#213)
 - `GET /v1/traces/:traceId?payloads=false`: each span's `unservable`, why a replay could not serve its recorded result (null when it could), so a client can say beforehand that the SDK would refuse a replay. The rule is the SDKs', checked against the shared `fixtures/contract/unservable.json`; outputs are still not read. (#191)
 - Per-project API keys, created with `npm run keys:create`. Every `/v1` route takes `Authorization: Bearer <key>`. (#1)
 - `POST /v1/spans`: idempotent ingestion of 1–1000 spans per batch, all or nothing. (#1)
