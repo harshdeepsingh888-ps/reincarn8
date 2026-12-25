@@ -18,6 +18,7 @@ import { unpricedCaution } from "../lib/costNotes";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRows } from "../lib/diff-tree";
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
+import { diffPageName, usePageTitle } from "../lib/page-title";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 const STATE_ORDER: DiffState[] = ["changed", "added", "removed", "not_run", "cached", "skipped", "same"];
@@ -28,8 +29,11 @@ export function DiffPage() {
   const [searchParams] = useSearchParams();
   const base = searchParams.get("base") ?? "";
   const head = searchParams.get("head") ?? "";
+  const named = TRACE_ID.test(base) && TRACE_ID.test(head);
+  // With two traces DiffLoader names the page, and its effects run before these.
+  usePageTitle(named ? null : "Compare traces");
 
-  if (!TRACE_ID.test(base) || !TRACE_ID.test(head)) {
+  if (!named) {
     return (
       <div className="mx-auto max-w-xl space-y-4 py-8">
         <h1 className="text-lg font-semibold">Compare two traces</h1>
@@ -48,6 +52,15 @@ export function DiffPage() {
 
 function DiffLoader({ base, head }: { base: string; head: string }) {
   const diff = useDiff(base, head);
+  usePageTitle(
+    diff.data !== undefined
+      ? diffPageName(diff.data.base, diff.data.head)
+      : !diff.isError
+        ? null
+        : isApiError(diff.error, "not_found")
+          ? "Trace not found"
+          : "Could not compare these traces",
+  );
   if (diff.isPending) {
     return (
       <p role="status" className="py-12 text-center text-sm text-gray-500">

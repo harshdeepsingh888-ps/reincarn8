@@ -13,7 +13,7 @@
     "test:e2e": "node scripts/playwright.mjs",
     "screenshots": "node scripts/playwright.mjs --update-screenshots",
     "record:demo": "node --import tsx scripts/record-demo.ts",
-    "build:demo": "vite build --mode demo && node scripts/finish-demo.mjs",
+    "build:demo": "vite build --mode demo && node --import tsx scripts/finish-demo.ts",
     "test:demo": "node scripts/playwright.mjs --config playwright.demo.config.ts",
     "demo:ci": "npm run record:demo && npm run build:demo && npm run test:demo"
   },

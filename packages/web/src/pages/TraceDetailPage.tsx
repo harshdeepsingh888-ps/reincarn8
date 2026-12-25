@@ -17,6 +17,7 @@ import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
+import { tracePageName, usePageTitle } from "../lib/page-title";
 import { replayPlan } from "../lib/replay";
 import { unpricedCallIds } from "../lib/costNotes";
 import { diffPath } from "../lib/traces";
@@ -40,6 +41,15 @@ export function TraceDetailPage() {
   // does not wait for the list. The demo's does: its runs are at hand, and
   // its guide comes with the list, so the page shows whole.
   const replays = useReplays(traceId);
+  usePageTitle(
+    outline.data !== undefined
+      ? tracePageName(outline.data.trace)
+      : !outline.isError
+        ? null
+        : isApiError(outline.error, "not_found")
+          ? "Trace not found"
+          : "Could not load this trace",
+  );
 
   if (outline.isPending || (!HAS_SERVER && replays.isPending)) {
     return (

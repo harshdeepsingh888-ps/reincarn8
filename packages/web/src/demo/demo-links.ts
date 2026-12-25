@@ -15,6 +15,14 @@ export const OWN_SERVER = "your own Reincarn8 server";
 /** What every action that needs a server says in the demo. */
 export const NEEDS_SERVER = `This is a read-only demo of recorded runs: nothing here runs. These steps need ${OWN_SERVER}.`;
 
+/**
+ * The app's address for a page's: GitHub Pages also answers with the page's
+ * file named (/traces/<id>.html, /index.html), which the router does not know.
+ */
+export function withoutHtmlFile(pathname: string): string {
+  return pathname.replace(/\/index\.html$/, "/").replace(/\.html$/, "");
+}
+
 /** A file the demo serves next to its page, under the site's sub-path. */
 export function demoAssetUrl(file: string): string {
   return `${import.meta.env.BASE_URL}${file}`;
