@@ -182,6 +182,8 @@ A `REINCARN8_API_KEY` set in your shell is used instead of the one in `.env`.
 This runs the server and the viewer in Docker, with nothing to build or set up but Docker itself. You
 still need Node.js, as above, to run the example agent.
 
+Only want the server? [Run the published image](docs/SELF_HOSTING.md#without-a-clone-the-published-image), without a clone.
+
 1. Start Reincarn8 and copy its first API key:
 
    ```bash

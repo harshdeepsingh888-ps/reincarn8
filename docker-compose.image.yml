@@ -1,0 +1,54 @@
+# Reincarn8 and its database from the published image, with no clone and no
+# build (docs/SELF_HOSTING.md). In an empty folder:
+#
+#   curl -fsSLO https://raw.githubusercontent.com/harshdeepsingh888-ps/reincarn8/master/docker-compose.image.yml
+#   docker compose -f docker-compose.image.yml up -d --wait
+#   docker compose -f docker-compose.image.yml logs server
+#
+# In Windows PowerShell, type curl.exe instead of curl.
+#
+# The first start prints an API key and a link that opens the UI already
+# connected. Set POSTGRES_PASSWORD (in the shell or an .env file next to this
+# file) before the first start; the database keeps it. REINCARN8_IMAGE_TAG
+# picks another version of the server.
+#
+# The same stack as docker-compose.full.yml, which builds the server from a
+# clone: one replaces the other, with the same database.
+name: reincarn8-selfhost
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-reincarn8}
+      POSTGRES_DB: reincarn8
+    volumes:
+      - reincarn8-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d reincarn8"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  server:
+    # At a release, change edge (the latest master) to latest (the latest release):
+    # pre-release-note: npm
+    image: ghcr.io/harshdeepsingh888-ps/reincarn8-server:${REINCARN8_IMAGE_TAG:-edge}
+    environment:
+      # Percent-encode the password if it has characters such as @ : / ?
+      DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-reincarn8}@postgres:5432/reincarn8
+      MIGRATE_ON_START: "1"
+      PORT: "4000"
+    ports:
+      # Only this machine can reach it; put a reverse proxy with TLS in front
+      # to serve others (docs/SELF_HOSTING.md).
+      - "127.0.0.1:${REINCARN8_PORT:-4000}:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  reincarn8-data:

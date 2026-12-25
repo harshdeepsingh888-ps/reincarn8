@@ -1,0 +1,151 @@
+name: Server image
+
+# Builds the server, with the web UI, from the Dockerfile, and publishes it
+# as ghcr.io/harshdeepsingh888-ps/reincarn8-server:
+#   a push to master   edge, sha-<short commit>
+#   a v* tag           X.Y.Z, X.Y, latest (the tag release.yml publishes to npm)
+# Nothing is published before the image has started from
+# docker-compose.image.yml and passed scripts/self-host-smoke.mjs, and the ARM
+# image has built. A pull request stops there. One-time setup: docs/RELEASING.md.
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.image.yml
+      - package.json
+      - package-lock.json
+      - packages/server/**
+      - packages/web/**
+      - scripts/self-host-smoke.mjs
+      - .github/workflows/server-image.yml
+  push:
+    branches: [master]
+    tags: ["v*"]
+  # From master or a v* tag this publishes again; from another branch it only tests.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its run. A run that publishes is never cut short.
+concurrency:
+  group: server-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/harshdeepsingh888-ps/reincarn8-server
+
+# The docker/* actions are pinned to the commit of the release in the comment:
+# the publish job holds a token that can write packages.
+jobs:
+  test:
+    name: build and start the image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # release.yml refuses the same tags, but in a run of its own, which this one does not wait for.
+      - name: The tag is the version being released
+        if: github.ref_type == 'tag'
+        run: |
+          node -e '
+            const { version } = require("./packages/sdk/package.json");
+            if (process.env.GITHUB_REF_NAME !== `v${version}`) {
+              console.error(`@reincarn8/sdk is at ${version}, but the tag is ${process.env.GITHUB_REF_NAME}`);
+              process.exit(1);
+            }
+          '
+          node scripts/release-guard.mjs npm
+      # Before the builder starts, so that it can run ARM steps.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}:smoke
+          cache-from: type=gha,scope=server-image
+          cache-to: type=gha,scope=server-image,mode=max
+      # The tag exists only on this runner, so Compose uses the image just built.
+      - name: Start docker-compose.image.yml and use it
+        run: node scripts/self-host-smoke.mjs --image
+        env:
+          REINCARN8_IMAGE_TAG: smoke
+      # Built only: nothing here runs it. The publish job takes its layers from the cache.
+      - name: Build the ARM image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: false
+          cache-from: |
+            type=gha,scope=server-image
+            type=gha,scope=server-image-arm64
+          cache-to: type=gha,scope=server-image-arm64,mode=min
+
+  publish:
+    name: publish to ghcr.io
+    needs: test
+    if: >-
+      github.event_name != 'pull_request'
+      && !github.event.repository.fork
+      && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # latest: metadata-action adds it to a version tag, but not to a pre-release such as v1.0.0-rc.1.
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        env:
+          # GitHub reads a multi-platform image's description from its index.
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: index
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=edge,branch=master
+            type=sha,enable=${{ github.ref == 'refs/heads/master' }}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+          labels: |
+            org.opencontainers.image.title=reincarn8-server
+            org.opencontainers.image.description=The Reincarn8 server and trace viewer
+            org.opencontainers.image.source=https://github.com/harshdeepsingh888-ps/reincarn8
+            org.opencontainers.image.licenses=MIT
+          annotations: |
+            org.opencontainers.image.title=reincarn8-server
+            org.opencontainers.image.description=The Reincarn8 server and trace viewer
+            org.opencontainers.image.source=https://github.com/harshdeepsingh888-ps/reincarn8
+            org.opencontainers.image.licenses=MIT
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          # What the test job has just built.
+          cache-from: |
+            type=gha,scope=server-image
+            type=gha,scope=server-image-arm64
