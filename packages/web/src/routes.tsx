@@ -2,6 +2,7 @@ import type { RouteObject } from "react-router";
 
 import { AppLayout } from "./components/AppLayout";
 import { RequireConnection } from "./components/RequireConnection";
+import { LIST_PATH } from "./lib/list-path";
 import { ConnectPage } from "./pages/ConnectPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { lazyPage, RouteErrorPage } from "./pages/RouteErrorPage";
@@ -33,7 +34,7 @@ export const routes: RouteObject[] = [
     ),
     errorElement: <RouteErrorPage />,
     children: [
-      { index: true, element: <TraceListPage /> },
+      { path: LIST_PATH, element: <TraceListPage /> },
       {
         path: "traces/:traceId",
         errorElement: <RouteErrorPage />,

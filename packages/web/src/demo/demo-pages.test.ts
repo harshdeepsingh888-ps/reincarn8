@@ -61,7 +61,9 @@ describe("the demo's pages", () => {
 
   test("an address that names a page's file is the page's", () => {
     expect(withoutHtmlFile(`/reincarn8/traces/${SOURCE}.html`)).toBe(`/reincarn8/traces/${SOURCE}`);
-    expect(withoutHtmlFile("/reincarn8/index.html")).toBe("/reincarn8/");
+    for (const file of ["/reincarn8/traces.html", "/reincarn8/traces/index.html", "/reincarn8/traces/", "/reincarn8/traces"]) {
+      expect(withoutHtmlFile(file), file).toBe("/reincarn8/traces");
+    }
     expect(withoutHtmlFile("/reincarn8/diff")).toBe("/reincarn8/diff");
   });
 });

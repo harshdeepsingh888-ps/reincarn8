@@ -12,6 +12,7 @@ import { DEMO_RUNS } from "./demo-runs";
 // As the demo build does (vite.config.ts); the Dialog's note has its own test in demo-ui.test.tsx.
 vi.mock("../components/Extras", () => import("./DemoExtras"));
 vi.mock("../components/AppLayout", () => import("./DemoAppLayout"));
+vi.mock("../lib/list-path", () => import("./list-path"));
 
 const REPLAY_ID = "b".repeat(32);
 const FAILED_SPAN = "a000000000000003";
@@ -48,9 +49,9 @@ beforeEach(() => {
   resetGuide();
 });
 
-describe("the demo's first page", () => {
+describe("the demo's list of runs", () => {
   test("says what Reincarn8 does, which run to open first and why, and what each other run shows", async () => {
-    open("/");
+    open("/traces");
     const intro = await screen.findByRole("region", { name: "About this demo" });
     expect(intro).toHaveTextContent(
       "Reincarn8 records each step of an AI agent's run, replays it from any step with the steps before it served from the recording, and turns the run into an offline test.",
@@ -76,7 +77,7 @@ describe("the demo's first page", () => {
   });
 
   test("has no Live, and a run's page has no introduction and no Refresh", async () => {
-    const { router } = open("/");
+    const { router } = open("/traces");
     await screen.findByRole("table");
     expect(screen.queryByRole("button", { name: "Live" })).not.toBeInTheDocument();
 
@@ -174,7 +175,7 @@ describe("the guide on the run that was replayed", () => {
     await user.click(within(guide).getByRole("button", { name: "Close the guide" }));
     expect(guide).not.toBeInTheDocument();
 
-    await router.navigate("/");
+    await router.navigate("/traces");
     await screen.findByRole("table");
     await router.navigate(`/traces/${TRACE_ID}`);
     expect(await screen.findByRole("button", { name: /Replays \(1\)/ })).toHaveAttribute("aria-expanded", "false");

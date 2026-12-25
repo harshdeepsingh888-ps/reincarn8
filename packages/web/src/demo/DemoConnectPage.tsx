@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { usePageTitle } from "../lib/page-title";
 import { DemoBanner } from "./DemoBanner";
 import { demoAssetUrl, DEMO_SERVER_URL, NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
+import { LIST_PATH } from "./list-path";
 
 /**
  * The demo's Connect page (swapped in by the demo build): the form as it
@@ -58,7 +59,7 @@ export function ConnectPage() {
           </button>
         </fieldset>
         <p className="mt-6 text-sm">
-          <Link to="/" className="font-semibold text-indigo-700 underline dark:text-indigo-300">
+          <Link to={LIST_PATH} className="font-semibold text-indigo-700 underline dark:text-indigo-300">
             Back to the recorded runs
           </Link>
         </p>

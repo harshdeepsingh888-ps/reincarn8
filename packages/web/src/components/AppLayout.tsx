@@ -3,6 +3,7 @@ import { Link, Outlet } from "react-router";
 
 import { useConnection } from "../connection/ConnectionProvider";
 import { useFocusAfterNavigation } from "../lib/focus";
+import { LIST_PATH } from "../lib/list-path";
 
 export function AppLayout() {
   const { connection, disconnect } = useConnection();
@@ -13,7 +14,7 @@ export function AppLayout() {
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 backdrop-blur dark:border-gray-800 dark:bg-gray-950/95">
         <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-4 px-4">
-          <Link to="/" className="flex items-center gap-2 font-semibold">
+          <Link to={LIST_PATH} className="flex items-center gap-2 font-semibold">
             <img src="/favicon.svg" alt="" className="h-5 w-5" />
             Reincarn8
           </Link>

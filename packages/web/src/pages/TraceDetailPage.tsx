@@ -17,6 +17,7 @@ import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
+import { LIST_PATH } from "../lib/list-path";
 import { tracePageName, usePageTitle } from "../lib/page-title";
 import { replayPlan } from "../lib/replay";
 import { unpricedCallIds } from "../lib/costNotes";
@@ -67,7 +68,7 @@ export function TraceDetailPage() {
           what="This trace"
           onRetry={isApiError(outline.error, "not_found") ? undefined : () => void outline.refetch()}
         />
-        <Link to="/" className="text-sm text-indigo-600 underline dark:text-indigo-400">
+        <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
           Back to all traces
         </Link>
       </div>
@@ -340,7 +341,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     <div className="flex flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link to="/" className="text-sm text-indigo-600 underline dark:text-indigo-400">
+          <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
             ← Traces
           </Link>
           <h1 className="min-w-0 break-words text-lg font-semibold">

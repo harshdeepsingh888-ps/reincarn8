@@ -18,6 +18,7 @@ const DEMO_SWAPS: Record<string, string> = {
   "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
   "components/Dialog.tsx": "demo/DemoDialog.tsx",
   "components/Extras.tsx": "demo/DemoExtras.tsx",
+  "lib/list-path.ts": "demo/list-path.ts",
   "pages/ConnectPage.tsx": "demo/DemoConnectPage.tsx",
 };
 
