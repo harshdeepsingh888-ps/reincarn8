@@ -177,3 +177,16 @@ def test_a_cassette_test_replayed_through_another_client_fails_with_the_fix(tmp_
         cassette_test(agent, path, reincarn8=Reincarn8(enabled=False), record="none")
 
     assert other_client_message("agent", "weather-agent", 1) in str(raised.value)
+    assert "record the cassette again" not in str(raised.value)  # Recording through that client fails too.
+
+
+def test_a_cassette_test_that_diverges_otherwise_keeps_the_rerecord_hint(tmp_path: Path) -> None:
+    r8 = Reincarn8(enabled=False)
+    path = tmp_path / "weather.cassette.json"
+    cassette_test(make_agent(r8), path, reincarn8=r8, record="all")
+
+    with pytest.raises(AssertionError) as raised:
+        cassette_test(lambda: r8.wrap(lambda: None, name="other", kind="tool")(), path, reincarn8=r8, record="none")
+
+    assert "other_client" not in str(raised.value)
+    assert "record the cassette again" in str(raised.value)

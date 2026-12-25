@@ -675,11 +675,12 @@ def _check(
             result,
             [first, *lines],
         ) from thrown
+    # After other_client, recording again would go through the same wrong client: its message says what to do.
+    other_client = any(divergence.kind == "other_client" for divergence in result.divergences)
     raise CassetteMismatch(
         f"the replay did not follow the cassette{'' if cause is None else f' ({cause})'}:\n"
         + _listed(shown)
-        + "\n"
-        + _rerecord_hint(),
+        + ("" if other_client else "\n" + _rerecord_hint()),
         result,
         lines,
     )
