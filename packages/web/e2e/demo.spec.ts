@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
+import { LANDING_PAGE } from "../src/demo/demo-pages";
 import { DOCS_REF, REPO_URL } from "../src/lib/repo";
 
 /**
@@ -22,6 +23,8 @@ const EXAMPLE_RUN = fixedTraceId(1);
 const REPLAY = fixedTraceId(2);
 const LOOPING_RUN = fixedTraceId(3);
 const FAILED_RUN = fixedTraceId(4);
+/** The viewer's list of runs; the demo's first page is the landing page. */
+const LIST = `${DEMO_BASE}traces`;
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "dist-demo");
 const NEEDS_SERVER = "These steps need your own Reincarn8 server.";
 /** The replay compared with its source; the page adds the row it selects. */
@@ -47,7 +50,7 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   const problems = watchProblems(page, baseURL ?? "");
 
   // The list: the five recorded runs, under the banner.
-  await page.goto(DEMO_BASE);
+  await page.goto(LIST);
   await expect(page.getByRole("note", { name: "Demo" })).toContainText("Demo: recorded runs, read-only.");
   await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
   await expect(page.getByText("5 traces, all shown")).toBeVisible();
@@ -89,7 +92,7 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   await expect(page.getByRole("region", { name: "Selected span pair" })).toContainText("Differs in: status, error");
 
   // The cost run: the unpriced call is marked, and the header's count goes to it.
-  await page.goto(DEMO_BASE);
+  await page.goto(LIST);
   await list.locator(`a[href="${DEMO_BASE}traces/${COST_RUN}"]`).click();
   const costTree = page.getByRole("tree", { name: "Spans" });
   // The unpriced call is the run's last span, below the virtualized tree's
@@ -117,12 +120,12 @@ test("the demo: the list, a trace, the diff's first divergence, the cost markers
   expect(problems).toEqual([]);
 });
 
-test("the first page points to a run to start with, whose guide goes to what its replay changed", async ({
+test("the list points to a run to start with, whose guide goes to what its replay changed", async ({
   page,
   baseURL,
 }) => {
   const problems = watchProblems(page, baseURL ?? "");
-  await page.goto(DEMO_BASE);
+  await page.goto(LIST);
   const intro = page.getByRole("region", { name: "About this demo" });
   await expect(intro).toContainText("Reincarn8 records each step of an AI agent's run");
   await expect(intro).toContainText("Start here: weather-agent");
@@ -193,7 +196,7 @@ test("the Failed filter finds the failed run, which jumps to its failure and say
   baseURL,
 }) => {
   const problems = watchProblems(page, baseURL ?? "");
-  await page.goto(DEMO_BASE);
+  await page.goto(LIST);
   await page.getByRole("group", { name: "Filter by status" }).getByRole("button", { name: "Failed" }).click();
   await expect(page.getByText("1 trace, all shown")).toBeVisible();
   await page.getByRole("table").getByRole("link", { name: "demo-failed-booking" }).click();
@@ -244,15 +247,19 @@ test("the cost run can be replayed and made a test", async ({ page }) => {
 });
 
 test("the demo build serves its runs and answers deep links on GitHub Pages", () => {
-  // Pages answers an unknown path with 404.html: the app, which routes it.
-  expect(readFileSync(path.join(DIST, "404.html"), "utf8")).toBe(readFileSync(path.join(DIST, "index.html"), "utf8"));
+  // Pages answers an unknown path with 404.html: the app, which routes it, and not the landing page.
+  const file = (name: string) => readFileSync(path.join(DIST, name), "utf8");
+  expect(file("404.html")).toBe(file("traces.html"));
+  expect(file("traces/index.html")).toBe(file("traces.html"));
+  expect(file("404.html")).toContain('<div id="root"></div>');
   expect(statSync(path.join(DIST, "demo-data.json")).size).toBeLessThan(1024 * 1024);
 });
 
 test("every page a link can name has its own file, with the title the app gives it and a preview", async ({ page, request }) => {
   const site = `https://harshdeepsingh888-ps.github.io${DEMO_BASE}`;
   const pages = [
-    { route: "", title: "Traces · Reincarn8" },
+    { route: "", title: LANDING_PAGE.title },
+    { route: "traces", title: "Traces · Reincarn8" },
     { route: `traces/${EXAMPLE_RUN}`, title: "weather-agent · Reincarn8" },
     { route: `traces/${REPLAY}`, title: "weather-agent (replay) · Reincarn8" },
     { route: "connect", title: "Connect · Reincarn8" },
@@ -268,6 +275,7 @@ test("every page a link can name has its own file, with the title the app gives 
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(page).toHaveTitle(title);
   }
+  expect((await request.get(`${DEMO_BASE}diff?base=${EXAMPLE_RUN}&head=${REPLAY}`)).status()).toBe(200);
   const card = await request.get(`${DEMO_BASE}social-card.png`);
   expect(card.headers()["content-type"]).toBe("image/png");
 });
@@ -280,8 +288,11 @@ test("a link that names a page's file opens the page, at its clean address", asy
   await expect(page).toHaveTitle("Compare weather-agent runs · Reincarn8");
   await expect(page).toHaveURL(REPLAY_DIFF);
   await expect(page).not.toHaveURL(/\.html/);
-  await page.goto(`${DEMO_BASE}index.html`);
-  await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
+  for (const file of ["traces.html", "traces/index.html", "traces/"]) {
+    await page.goto(`${DEMO_BASE}${file}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Traces" })).toBeVisible();
+    await expect(page).toHaveURL(LIST);
+  }
   await expect(page.locator('a[href*=".html"]')).toHaveCount(0);
 });
 
@@ -313,7 +324,7 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
   for (const viewport of WIDTHS) {
     const size = `${viewport.width}×${viewport.height}`;
     await page.setViewportSize(viewport);
-    await page.goto(DEMO_BASE);
+    await page.goto(LIST);
     const names = page.getByRole("table").getByRole("link");
     await expect(names).toHaveCount(5);
     for (const name of await names.all()) {
@@ -352,7 +363,7 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
 
 test("on a phone, the banner's link stays on one line, the only Run your own", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(DEMO_BASE);
+  await page.goto(LIST);
   const oneLine = (element: Element) => {
     const style = getComputedStyle(element);
     return (
@@ -572,4 +583,141 @@ test("at every width, the diff's totals line up under their headers", async ({ p
       });
     }
   }
+});
+
+test.describe("the landing page", () => {
+  /** The theme on <html>, and the page's own background, which follows it. */
+  const theme = (page: Page) =>
+    page.evaluate(() => ({
+      name: document.documentElement.dataset.theme,
+      background: getComputedStyle(document.documentElement).backgroundColor,
+    }));
+  const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
+  const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
+
+  test("its four keys change the story, the cassette and the steps, and nothing it loads leaves the site", async ({
+    page,
+    baseURL,
+  }) => {
+    const problems = watchProblems(page, baseURL ?? "");
+    await page.goto(DEMO_BASE);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your AI agent broke at step 7.Rewind to step 7.");
+    const keys = page.getByRole("group", { name: "Demo controls" });
+    const steps = page.getByRole("list", { name: "The nine steps of the run" }).getByRole("listitem");
+    for (const [key, title, got, step7, step9] of [
+      ["Stop at step 7", "Step 7 searched for the wrong word", "operating systems", "wrong word", "ran"],
+      ["Fix and replay", "One line fixed, replayed from step 7", "databases", "live", "live"],
+      ["Keep as a test", "The good run becomes a test", "databases", "recorded", "recorded"],
+      ["Play the run", "It finished, and saved the wrong quiz", "operating systems", "ran", "ran"],
+    ] as const) {
+      await keys.getByRole("button", { name: key }).click();
+      await expect(keys.getByRole("button", { name: key })).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByRole("heading", { level: 2, name: title })).toBeVisible();
+      await expect(page.getByRole("img", { name: `Got: a quiz on ${got}.` })).toBeVisible();
+      await expect(steps).toHaveCount(9);
+      await expect(steps.nth(6)).toContainText(`Search the notes${step7}`);
+      await expect(steps.nth(8)).toContainText(`Save the quiz${step9}`);
+    }
+
+    // Every picture is there, the closing one once it is near, and every font is the site's own.
+    await page.getByRole("contentinfo").scrollIntoViewIfNeeded();
+    const pictures = () =>
+      page.evaluate(() => Array.from(document.images, (image) => image.complete && image.naturalWidth > 0));
+    await expect.poll(pictures).toEqual([true, true, true]);
+    const fonts = () =>
+      page.evaluate(() => {
+        const loaded: string[] = [];
+        document.fonts.forEach((font) => {
+          if (font.status === "loaded") loaded.push(font.family.replaceAll('"', ""));
+        });
+        return loaded.sort();
+      });
+    await expect.poll(fonts).toEqual(["Anybody", "Kalam", "Martian Mono", "Outfit", "Schibsted Grotesk"]);
+    expect(problems).toEqual([]);
+  });
+
+  test("its viewer link opens the recorded runs, whose logo comes back", async ({ page }) => {
+    await page.goto(DEMO_BASE);
+    await page.getByRole("link", { name: "Viewer demo" }).click();
+    await expect(page).toHaveURL(LIST);
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
+    await page.getByRole("banner").getByRole("link", { name: "Reincarn8", exact: true }).click();
+    await expect(page).toHaveURL(DEMO_BASE);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
+  });
+
+  test("its theme button works, and the choice survives a reload", async ({ page }) => {
+    await page.goto(DEMO_BASE);
+    expect(await theme(page)).toEqual(LIGHT);
+    await page.getByRole("button", { name: "Switch to dark mode" }).click();
+    await expect.poll(() => theme(page)).toEqual(DARK);
+    await page.reload();
+    expect(await theme(page)).toEqual(DARK);
+    await page.getByRole("button", { name: "Switch to light mode" }).click();
+    await page.reload();
+    expect(await theme(page)).toEqual(LIGHT);
+  });
+
+  test("on a phone, the menu opens, goes to a section and closes", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(DEMO_BASE);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await expect(nav.getByRole("link", { name: "Install" })).toHaveCount(0);
+    await nav.getByRole("button", { name: "Menu" }).click();
+    await nav.getByRole("link", { name: "Install" }).click();
+    await expect(nav.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "false");
+    await expect(nav.getByRole("link", { name: "Install" })).toHaveCount(0);
+    // The section's title ends up below the header, which stays on top, and in the upper half of the screen.
+    const heading = page.getByRole("heading", { level: 2, name: "Put it in your own agent" });
+    const headerBottom = async () => (await page.getByRole("banner").boundingBox())?.height ?? 0;
+    await expect
+      .poll(async () => {
+        const top = await heading.evaluate((element) => element.getBoundingClientRect().top);
+        return top >= (await headerBottom()) && top < 422;
+      })
+      .toBe(true);
+  });
+
+  test("at every width, in both themes and at every key, nothing scrolls sideways", async ({ page }) => {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [320, 360, 390, 820, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(DEMO_BASE);
+        for (const key of ["Play the run", "Stop at step 7", "Fix and replay", "Keep as a test"]) {
+          await page.getByRole("button", { name: key }).click();
+          const widths = await page.evaluate(() => ({
+            page: document.documentElement.scrollWidth,
+            viewport: document.documentElement.clientWidth,
+          }));
+          expect(widths.page, `${key} at ${width}, ${colorScheme}`).toBeLessThanOrEqual(widths.viewport);
+        }
+      }
+    }
+  });
+
+  test.describe("for a visitor whose system is dark", () => {
+    test.use({ colorScheme: "dark" });
+
+    test("is dark on the first visit", async ({ page }) => {
+      await page.goto(DEMO_BASE);
+      expect(await theme(page)).toEqual(DARK);
+      await expect(page.getByRole("button", { name: "Switch to light mode" })).toBeVisible();
+    });
+  });
+
+  test.describe("with JavaScript off", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("has its text and its links, and none of the buttons that need it", async ({ page }) => {
+      await page.goto(DEMO_BASE);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      for (const name of ["It finished, and saved the wrong quiz", "Put it in your own agent", "Get it if"]) {
+        await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+      }
+      await expect(page.getByRole("button")).toHaveCount(0);
+      await page.getByRole("link", { name: "Viewer demo" }).click();
+      await expect(page).toHaveURL(LIST);
+    });
+  });
 });
