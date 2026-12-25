@@ -160,7 +160,7 @@ If you ran it before the rename:
 
 #### Added
 
-- A shared link to the demo has a preview, with a title, a description and a picture for each recorded run. (#214)
+- A shared link to the demo has a preview: a picture, and a title and description for each recorded run. (#214)
 - The browser tab has the page's name: the trace's, with "(replay)" for a replay, or what is compared. (#214)
 - On a replay's page, the steps served from the recording are marked "served", in the tree and in the span's panel. (#211)
 - "Replay from here" gives its code in Python too, in the same tabs as "Make this a test", and the language picked in one opens in the other. (#210)
