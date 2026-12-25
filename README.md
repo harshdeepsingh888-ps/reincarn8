@@ -287,7 +287,8 @@ step 4. The server URL defaults to the page's own address.
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red. A failed call the run recovered from (retried, or followed by more
-  work) is amber and labelled **↻ recovered**. In a failed run, **Jump to
+  work) is amber and labelled **↻ recovered**. On a replay, a step that came
+  from the recording is labelled **served**. In a failed run, **Jump to
   failure** goes to where it failed, past the calls it recovered from; in a
   run that finished, **Jump to first failed span** goes to the earliest failed
   span. A **Signals**
@@ -369,24 +370,27 @@ In your own code, wrap the agent's entry point in `r8.replay`. Every span in
 the viewer has **Replay from here**, which gives you this snippet with the
 IDs filled in (the viewer doesn't run it: paste it into your code, with your
 entry point in place of `runAgent()`), or copy a span's ID from
-`npx reincarn8 inspect <file>`. It awaits, so put it inside an async
-function (or a `.mts` file, where top-level `await` works):
+`npx reincarn8 inspect <file>`. It awaits, so run it as a `.mts` file, or
+put the part after the import inside an async function:
 
 ```ts
-const r8 = createReincarn8(); // reads REINCARN8_API_KEY
+// Your agent's entry point, and the r8 it is traced with.
+import { r8, runAgent } from "./agent";
+
 const result = await r8.replay(
   {
     sourceTraceId: "<trace id>",
     fromSpanId: "<span id>",
   },
-  // TODO: your agent's entry point, called as the recorded run was.
-  () => runAgent(),
+  () => runAgent(), // called as the recorded run was
 );
+await r8.flush();
+
 console.log(result.traceId, result.divergences);
 ```
 
-A short script that exits right after should `await r8.flush()` first, so
-the replay's spans are sent.
+Replay with the same `r8` your agent is traced with: a replay only serves
+the spans its own client opens.
 
 Wrap anything with side effects (email, payments, writes) as kind `"tool"`:
 tools are served before the replay point, and after it a tool call with a

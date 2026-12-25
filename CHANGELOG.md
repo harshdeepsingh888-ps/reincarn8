@@ -159,6 +159,8 @@ If you ran it before the rename:
 
 #### Added
 
+- On a replay's page, the steps served from the recording are marked "served", in the tree and in the span's panel. (#211)
+- "Replay from here" gives its code in Python too, in the same tabs as "Make this a test", and the language picked in one opens in the other. (#210)
 - The demo guides a first visit: its first page says what Reincarn8 does and which run to open first, that run has a guide of three steps, and the replay dialog links to the replay the demo has recorded and to the comparison. It has no Live or Refresh, since nothing new comes in. (#207)
 - The demo has two more runs: one that fails (`demo-failed-booking`: a tool times out three times and the agent gives up) and one that loops (`demo-looping-agent`: the same search five times, flagged as a repeated tool call). `demo-research-agent` can now be replayed and made a test. The runs it had keep their links. (#203)
 - "Replay from here" says when the SDK would refuse the replay: it names the first call that cannot be served and why, and offers to replay from that call instead. "Make this a test" says so too, for the replay of a failed run (#191) and for the test of one that succeeded (#194).
@@ -179,6 +181,8 @@ If you ran it before the rename:
 
 #### Changed
 
+- The span panel says in words when a failed call was recovered: a phone has no hover for the badge's title. (#211)
+- The replay code in "Replay from here" and "Make this a test" is a whole script, the one `docs/REPLAY.md` starts with: it imports the agent and the `r8` the agent is traced with, and in TypeScript it flushes at the end, so that a short script sends the replay. (#210)
 - `docs/REPLAY.md` and `docs/TESTING.md` in the "Replay from here" and "Make this a test" dialogs, and beside a "Make this a test" that is off, are links to those pages. (#207)
 - The diff of a replay that stopped shows the spans it never ran as one row, "The run stopped here: the recording's N later spans were not run", opened to list them greyed; its first and last are named as the SDKs name calls (`the 3rd llm "chat" call`). A full replay that stopped says so on the diff page ("stopped early: N recorded spans were not run"), and the trace page's full-replay banner now reads "its calls are served from the recording". The page opens on the first divergence when no row is in the URL (or on where the run stopped, when that is the only difference), and a row whose input differs shows the input diff first. (#143)
 - Costs are shown down to $0.00000001 (the floor was $0.000001). (#17)
@@ -189,6 +193,9 @@ If you ran it before the rename:
 
 #### Fixed
 
+- In the demo, a run's guide and list of replays come with the page, and no longer push its tree down a moment later. A trace's replays are asked for together with it. (#211)
+- "Replay from here" gives the served steps' cost when some of them are tools, which record none; only a model call or a span with tokens leaves it unknown. When nothing would be served it says that the whole run is live, not "0 steps (0 tokens, $0)". (#211)
+- On a phone, the app's header no longer covers the title and the close button of a "Replay from here" dialog. (#210)
 - On a phone or any window narrower than 64rem, selecting a span or a diff row scrolls to its details, which are below the tree there; "Back to the tree" returns to the row. Before, nothing on the screen changed. "Jump to first divergence" now brings its row on screen at every width, though it is selected on arrival, and "Replay from here" and "Make this a test" say why they are off in text next to the button, which can be focused. (#201)
 - **Make this a test** points to docs/TESTING.md after the reason when it is off, and the guide says when that is. (#198)
 - **Replay from here** is off, with the reason, on every span of a trace that can't be replayed at all: one where some span has no sequence number, or where two have the same one. Before, it was offered from any other span, and the SDK then refused the replay. **Make this a test** follows the same rule and shows the same reason; it did not notice a repeated number. (#196)
@@ -466,6 +473,8 @@ If you ran it before the rename:
 #### Fixed
 
 - `packages/sdk/README.md` and `python/README.md` (the npm and PyPI pages): the quick starts say the server runs from a clone of the repository today, with Docker or from source, and end with where to go next (Replay from here, `r8.replay`, Make this a test); the SDK page names Gemini in Try it offline and the Node.js versions the server needs; the Python page links the TypeScript SDK. (#212)
+
+- `docs/REPLAY.md` and the root `README.md`: the first replay snippets use the agent's own `r8`. With a new one, as they had it, a replay serves nothing and runs the whole agent live, its side effects included. (#210)
 
 - Root `README.md`: Try it and the Quickstart point to the 60-second Docker path; the opening names Gemini; the cassette-test and replay snippets are self-contained; the generated Python test's `compare_output=True` is mentioned beside TypeScript's; and `REINCARN8_API_KEY` is said to be read by the SDKs, the CLI and the examples' scripts. (#209)
 

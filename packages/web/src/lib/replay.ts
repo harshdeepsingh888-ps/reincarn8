@@ -1,4 +1,5 @@
 import type { SpanOutlineNode, TraceOutline } from "../api/types";
+import { unpricedCallIds } from "./costNotes";
 
 /**
  * What r8.replay would do from a span, as far as the outline tells: the
@@ -23,6 +24,11 @@ import type { SpanOutlineNode, TraceOutline } from "../api/types";
  */
 
 export const SERVED_KINDS: ReadonlySet<string> = new Set(["llm", "tool", "retrieval"]);
+
+/** Whether a span of a replay was served from the recording: the call did not run. */
+export function isServed(span: Pick<SpanOutlineNode, "replayMode">): boolean {
+  return span.replayMode === "cached";
+}
 
 /** Why the SDK would refuse the replay, with not_replayable. */
 export interface ReplayRefusal {
@@ -142,9 +148,9 @@ export type ReplayPlan =
       inputTokens: number;
       outputTokens: number;
       /**
-       * Their recorded cost; null unless every one of them recorded a cost
-       * (a tool or an unpriced model records none), so a partial sum is
-       * never shown as the total.
+       * Their recorded cost; null when one that spent tokens has none (an
+       * unpriced model), so a partial sum is never shown as the total. A
+       * step that spends none, such as a tool, adds nothing to it.
        */
       costUsd: number | null;
       /** Some of that cost is the server's estimate, not a reported one. */
@@ -181,15 +187,16 @@ export function replayPlan(trace: Pick<TraceOutline, "spans" | "orphans">, spanI
     steps: served.length,
     inputTokens: 0,
     outputTokens: 0,
-    costUsd: 0 as number | null,
+    costUsd: 0,
     costEstimated: false,
     refusal: refusalOf(served),
   };
   for (const span of served) {
     addUsage(plan, span);
   }
-  plan.costUsd = plan.costUsd === null ? null : Math.round(plan.costUsd * 1e8) / 1e8;
-  return plan;
+  // One of them without its cost makes the total unknown.
+  const unpriced = unpricedCallIds(served, [], spendsWithoutCost).size > 0;
+  return { ...plan, costUsd: unpriced ? null : Math.round(plan.costUsd * 1e8) / 1e8 };
 }
 
 /** The spans from `root` down to the span with `spanId`, or null if it is not under `root`. */
@@ -207,8 +214,13 @@ function pathTo(root: SpanOutlineNode, spanId: string): SpanOutlineNode[] | null
   return null;
 }
 
+/** A model call, or any span that reports tokens, that has no cost. */
+function spendsWithoutCost(span: SpanOutlineNode): boolean {
+  return span.costUsd === null && (span.kind === "llm" || span.inputTokens !== null || span.outputTokens !== null);
+}
+
 function addUsage(
-  plan: { inputTokens: number; outputTokens: number; costUsd: number | null; costEstimated: boolean },
+  plan: { inputTokens: number; outputTokens: number; costUsd: number; costEstimated: boolean },
   top: SpanOutlineNode,
 ): void {
   const stack = [top];
@@ -221,8 +233,7 @@ function addUsage(
       plan.outputTokens += span.outputTokens ?? 0;
     }
     if (span.costIncludesChildren !== true) {
-      // One span without a cost makes the total unknown.
-      plan.costUsd = plan.costUsd === null || span.costUsd === null ? null : plan.costUsd + span.costUsd;
+      plan.costUsd += span.costUsd ?? 0;
       plan.costEstimated ||= span.costSource === "estimated";
     }
     stack.push(...span.children);
@@ -230,34 +241,45 @@ function addUsage(
 }
 
 /**
- * The code to paste into the user's program, ids filled in. One option
- * per line, so the dialog shows every line whole, with no scrolling. It
- * parses as pasted; runAgent stands for the user's entry point, as in the
- * Python snippet and the cassette test (make-test.ts).
+ * A script that replays the trace, ids filled in: the first block of
+ * docs/REPLAY.md, as replay.test.ts checks. runAgent stands for the user's
+ * entry point. One option per line, so the dialog shows every line whole,
+ * with no scrolling.
+ *
+ * r8 is imported from the agent, not made here: a replay reaches only the
+ * spans of its own Reincarn8. With another one nothing is served, and the
+ * whole agent runs live, its side effects included.
  */
 export function replaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
+    "// Your agent's entry point, and the r8 it is traced with.",
+    'import { r8, runAgent } from "./agent";',
+    "",
     "const result = await r8.replay(",
     "  {",
     `    sourceTraceId: ${JSON.stringify(sourceTraceId)},`,
     `    fromSpanId: ${JSON.stringify(fromSpanId)},`,
     "  },",
-    "  // TODO: your agent's entry point, called as the recorded run was.",
-    "  () => runAgent(),",
+    "  () => runAgent(), // called as the recorded run was",
     ");",
+    "await r8.flush();",
+    "",
     "console.log(result.traceId, result.divergences);",
   ].join("\n");
 }
 
 /**
- * The same replay for the Python SDK (python/README.md): r8.replay takes
- * the function first, then the ids as keyword arguments.
+ * The same script for the Python SDK, whose r8.replay takes the function
+ * first, then the ids as keyword arguments. No flush: the SDK sends what is
+ * queued when the process exits.
  */
 export function pythonReplaySnippet(sourceTraceId: string, fromSpanId: string): string {
   return [
-    "# TODO: your agent's entry point, called as the recorded run was.",
+    "# Your agent's entry point, and the r8 it is traced with.",
+    "from agent import r8, run_agent",
+    "",
     "result = r8.replay(",
-    "    run_agent,",
+    "    run_agent,  # called as the recorded run was",
     `    source_trace_id=${JSON.stringify(sourceTraceId)},`,
     `    from_span_id=${JSON.stringify(fromSpanId)},`,
     ")",

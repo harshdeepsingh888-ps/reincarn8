@@ -48,14 +48,20 @@ test("connect, open the example trace, and find why get_weather failed", async (
   await expect(page).toHaveURL(/\?span=[0-9a-f]{16}$/);
   await page.screenshot({ path: screenshotPath(testInfo, "trace-detail.png") });
 
-  // The replay snippet fits its box at this width: nothing hidden behind a
-  // horizontal scroll.
+  // The replay snippet fits its box at this width, in both languages:
+  // nothing hidden behind a horizontal scroll.
   await panel.getByRole("button", { name: "Replay from here" }).click();
   const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
   const snippet = dialog.locator("pre");
-  await expect(snippet).toContainText("fromSpanId:");
-  const overflow = await snippet.evaluate((element) => element.scrollWidth - element.clientWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  for (const [language, spanOption] of [
+    ["TypeScript", "fromSpanId:"],
+    ["Python", "from_span_id="],
+  ] as const) {
+    await dialog.getByRole("tab", { name: language }).click();
+    await expect(snippet).toContainText(spanOption);
+    const overflow = await snippet.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow, language).toBeLessThanOrEqual(0);
+  }
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 

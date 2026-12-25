@@ -3,7 +3,7 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import { useSpanDetail } from "../api/queries";
 import type { JsonValue, SpanDetail, SpanOutlineNode } from "../api/types";
 import { formatBytes, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
-import type { ReplayPlan } from "../lib/replay";
+import { isServed, type ReplayPlan } from "../lib/replay";
 import { docUrl } from "../lib/repo";
 import { FORMAT_LABELS, parseTranscript } from "../lib/transcript";
 import { CopyButton } from "./CopyButton";
@@ -14,7 +14,8 @@ import { JsonTree } from "./JsonTree";
 import { KindIcon } from "./KindIcon";
 import { LongText } from "./LongText";
 import { ReplayDialog } from "./ReplayDialog";
-import { RecoveredBadge } from "./RecoveredBadge";
+import { RECOVERED_NOTE, RecoveredBadge } from "./RecoveredBadge";
+import { ServedBadge } from "./ServedBadge";
 import { StatusBadge } from "./StatusBadge";
 import { TotalMark } from "./TotalMark";
 import { TranscriptView } from "./TranscriptView";
@@ -293,8 +294,10 @@ function ReplayFromHere({ traceId, span, replay }: { traceId: string; span: Span
  * shows at once; input, output and attributes are fetched for this span
  * only.
  */
-export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPanelProps) {
+export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = false }: SpanPanelProps) {
   const detail = useSpanDetail(traceId, span.spanId);
+  const recovered = recoveredFrom && span.status === "error";
+  const served = isServed(span);
 
   return (
     <div className="px-4 pb-6">
@@ -304,11 +307,16 @@ export function SpanPanel({ traceId, span, replay, recovered = false }: SpanPane
           <span className="min-w-0 break-words">{span.name}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             <StatusBadge status={span.status} />
-            {recovered && span.status === "error" && <RecoveredBadge />}
+            {recovered && <RecoveredBadge />}
+            {served && <ServedBadge />}
           </span>
         </h2>
         {replay !== undefined && <ReplayFromHere traceId={traceId} span={span} replay={replay} />}
       </div>
+      {recovered && <p className="mb-2 text-sm text-amber-800 dark:text-amber-300">{RECOVERED_NOTE}</p>}
+      {served && (
+        <p className="mb-2 text-sm text-sky-800 dark:text-sky-300">Served from the recording: this step did not run.</p>
+      )}
 
       <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
         <Fact label="Kind">{span.kind}</Fact>

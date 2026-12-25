@@ -1,8 +1,11 @@
+import ts from "typescript";
 import { describe, expect, test } from "vitest";
 
+import replayDocs from "../../../../docs/REPLAY.md?raw";
+import readme from "../../../../README.md?raw";
 import type { SpanOutlineNode } from "../api/types";
 import { exampleOutline, outlineSpan } from "../test/spans";
-import { fullReplayRefusal, notReplayable, replayPlan, replaySnippet } from "./replay";
+import { fullReplayRefusal, notReplayable, pythonReplaySnippet, replayPlan, replaySnippet } from "./replay";
 
 /** The plan for a trace with these roots and no orphans. */
 const planOf = (spans: SpanOutlineNode[], spanId: string) => replayPlan({ spans, orphans: [] }, spanId);
@@ -48,7 +51,7 @@ describe("replayPlan", () => {
 
     // From "tool" inside "act": chat (in a function that reruns), and search
     // with the embed under it, are served. "act" is an ancestor and runs.
-    // Only search recorded a cost, so the total is unknown.
+    // The two model calls recorded no cost, so the total is unknown.
     expect(planOf(spans, "b000000000000007")).toEqual({
       available: true,
       steps: 2,
@@ -97,7 +100,49 @@ describe("replayPlan", () => {
     });
   });
 
-  test("the cost is the sum only when every served span recorded one", () => {
+  test("a served step that spends no tokens adds nothing to the cost; one that does, without a cost, makes it unknown", () => {
+    const spans = [
+      outlineSpan({ spanId: "c000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "c000000000000002", name: "lookup", kind: "tool", sequence: 2 }, [
+          outlineSpan({ spanId: "c000000000000003", name: "parse", kind: "function", sequence: 3 }),
+        ]),
+        outlineSpan({ spanId: "c000000000000004", name: "chat", kind: "llm", sequence: 4, inputTokens: 80, costUsd: 0.25 }),
+        outlineSpan({ spanId: "c000000000000005", name: "search", kind: "retrieval", sequence: 5 }),
+        // A total over the priced call below it: that call's cost is the cost.
+        outlineSpan(
+          { spanId: "c000000000000006", name: "invoke", kind: "llm", sequence: 6, inputTokens: 20, tokensIncludeChildren: true },
+          [outlineSpan({ spanId: "c000000000000007", name: "chat", kind: "llm", sequence: 7, inputTokens: 20, costUsd: 0.5 })],
+        ),
+        outlineSpan({ spanId: "c000000000000008", name: "embed", kind: "tool", sequence: 8, inputTokens: 5 }),
+        outlineSpan({ spanId: "c000000000000009", name: "last", kind: "tool", sequence: 9 }),
+      ]),
+    ];
+
+    expect(planOf(spans, "c000000000000004")).toMatchObject({ steps: 1, inputTokens: 0, costUsd: 0 });
+    expect(planOf(spans, "c000000000000006")).toMatchObject({ steps: 3, inputTokens: 80, costUsd: 0.25 });
+    expect(planOf(spans, "c000000000000008")).toMatchObject({ steps: 4, inputTokens: 100, costUsd: 0.75 });
+    // "embed" is a tool, but it reports tokens, and nobody knows their cost.
+    expect(planOf(spans, "c000000000000009")).toMatchObject({ steps: 5, inputTokens: 105, costUsd: null });
+  });
+
+  test("a model span with no usage of its own is covered by the priced call below it, as in the trace's unpriced count", () => {
+    const invoke = (below: Partial<SpanOutlineNode>) => [
+      outlineSpan({ spanId: "f000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
+        outlineSpan({ spanId: "f000000000000002", name: "invoke", kind: "llm", sequence: 2 }, [
+          outlineSpan({ spanId: "f000000000000003", name: "attempt", kind: "function", sequence: 3 }, [
+            outlineSpan({ name: "chat", kind: "llm", spanId: "f000000000000004", sequence: 4, inputTokens: 20, ...below }),
+          ]),
+        ]),
+        outlineSpan({ spanId: "f000000000000005", name: "last", kind: "tool", sequence: 5 }),
+      ]),
+    ];
+
+    expect(planOf(invoke({ costUsd: 0.5 }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: 0.5 });
+    // The call below is the one without a cost.
+    expect(planOf(invoke({ costUsd: null }), "f000000000000005")).toMatchObject({ steps: 1, inputTokens: 20, costUsd: null });
+  });
+
+  test("the cost is the sum only when every served model call recorded one", () => {
     const spans = [
       outlineSpan({ spanId: "d000000000000001", name: "agent", kind: "agent", sequence: 1 }, [
         outlineSpan({ spanId: "d000000000000002", name: "chat", kind: "llm", sequence: 2, costUsd: 0.25 }),
@@ -306,24 +351,42 @@ describe("replayPlan", () => {
   });
 });
 
-test("replaySnippet fills in the ids as string literals", () => {
-  expect(replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003")).toBe(
-    [
-      "const result = await r8.replay(",
-      "  {",
-      '    sourceTraceId: "0af7651916cd43dd8448eb211c80319c",',
-      '    fromSpanId: "a000000000000003",',
-      "  },",
-      "  // TODO: your agent's entry point, called as the recorded run was.",
-      "  () => runAgent(),",
-      ");",
-      "console.log(result.traceId, result.divergences);",
-    ].join("\n"),
-  );
-});
+describe("the replay code", () => {
+  /** The first code block of a language in a Markdown text. */
+  const firstBlock = (markdown: string, language: string) =>
+    new RegExp(`^\`\`\`${language}\n(.*?)\n\`\`\`$`, "ms").exec(markdown.replace(/\r\n/g, "\n"))?.[1];
 
-test("replaySnippet parses as pasted", () => {
-  const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
-  // Compiled, not run: inside an async function, as the user's program would have it.
-  expect(() => new Function("r8", "runAgent", `return (async () => {\n${snippet}\n})`)).not.toThrow();
+  test("is what docs/REPLAY.md starts with, in both languages", () => {
+    // The docs' example ids.
+    const ids = ["4bf92f3577b34da6a3ce929d0e0e4736", "a1b2c3d4e5f60718"] as const;
+
+    expect(replaySnippet(...ids)).toBe(firstBlock(replayDocs, "ts"));
+    expect(pythonReplaySnippet(...ids)).toBe(firstBlock(replayDocs, "python"));
+  });
+
+  test("is what the README's replay section gives", () => {
+    const section = readme.slice(readme.indexOf("In your own code, wrap the agent's entry point in `r8.replay`"));
+
+    expect(replaySnippet("<trace id>", "<span id>")).toBe(firstBlock(section, "ts"));
+  });
+
+  test("replays with the agent's own r8: another one would serve nothing, and run the whole agent live", () => {
+    const typescript = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+    const python = pythonReplaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+
+    expect(typescript).toContain('import { r8, runAgent } from "./agent";');
+    expect(python).toContain("from agent import r8, run_agent");
+    expect(typescript + python).not.toContain("Reincarn8(");
+  });
+
+  test("parses as pasted, in a file where top-level await works", () => {
+    const snippet = replaySnippet("0af7651916cd43dd8448eb211c80319c", "a000000000000003");
+    const { diagnostics } = ts.transpileModule(snippet, {
+      fileName: "replay.mts",
+      reportDiagnostics: true,
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+
+    expect(diagnostics?.map((each) => ts.flattenDiagnosticMessageText(each.messageText, "\n"))).toEqual([]);
+  });
 });
