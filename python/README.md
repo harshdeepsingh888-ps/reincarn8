@@ -473,8 +473,9 @@ before `fn` runs, or `TypeError` once `fn` has returned a generator (see
   of the replay, in the order they started; `mode` is `"cached"` (served, its function not called), `"live"` or
   `"blocked"` (a tool blocked for a new input, or a call stopped at a divergence).
 - **`divergences`:** a `Divergence(kind, name, span_kind, region, message, span_id, source_span_id, path, recorded,
-  replayed)` each; `kind` is `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call`
-  or `replay_point_not_reached`. An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
+  replayed)` each; `kind` is `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`, `missing_call`,
+  `replay_point_not_reached` or `other_client` (first, when a diverged replay's calls went through another
+  Reincarn8 client: replay with the agent's own `r8`). An `input_mismatch` says which call (`The 3rd llm "chat" call (step 5 of 200, ...)`)
   and where the inputs first differ; `path`, `recorded` and `replayed` hold that, and are `None` otherwise. A
   wrapped function's input is its list of arguments, so the path starts at the argument's index.
   [docs/REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md) explains each kind and the message, with the same fields in camel case as the
