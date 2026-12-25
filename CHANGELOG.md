@@ -184,6 +184,8 @@ If you ran it before the rename:
 
 #### Changed
 
+- On a comparison, the status, path, arguments and wording counts say what they mean, and "Hide wording-only changes" shows only when there are any. (#218)
+- After a link to another page, the keyboard's focus is on that page. The arrow keys switch between TypeScript and Python in the code dialogs. (#218)
 - The span panel says in words when a failed call was recovered: a phone has no hover for the badge's title. (#211)
 - The replay code in "Replay from here" and "Make this a test" is a whole script, the one `docs/REPLAY.md` starts with: it imports the agent and the `r8` the agent is traced with, and in TypeScript it flushes at the end, so that a short script sends the replay. (#210)
 - `docs/REPLAY.md` and `docs/TESTING.md` in the "Replay from here" and "Make this a test" dialogs, and beside a "Make this a test" that is off, are links to those pages. (#207)
