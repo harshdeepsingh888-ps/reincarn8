@@ -1,63 +1,18 @@
 /*
  * The landing page's stylesheet: plain CSS, no Tailwind, nothing of the
  * viewer's. landing.html sets data-theme on <html> before the first paint
- * (theme.ts); with JavaScript off there is none, and the page is light.
+ * (public/theme.js); with JavaScript off there is none, and the page is light.
  */
 
-/* The Latin part of each font, as Google Fonts serves it; their licence is in fonts/OFL.txt. */
-@font-face {
-  font-family: Anybody;
-  font-style: normal;
-  font-weight: 700 800;
-  font-stretch: 75% 100%;
-  font-display: swap;
-  src: url("./fonts/anybody.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
-    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+@import "../../look/fonts.css";
 
+/* The notes' handwriting, which only this page uses. */
 @font-face {
   font-family: Kalam;
   font-style: normal;
   font-weight: 700;
   font-display: swap;
   src: url("./fonts/kalam-700.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
-    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: "Martian Mono";
-  font-style: normal;
-  font-weight: 400 600;
-  font-stretch: 75% 100%;
-  font-display: swap;
-  src: url("./fonts/martian-mono.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
-    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: Outfit;
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: url("./fonts/outfit-600.woff2") format("woff2");
-  unicode-range:
-    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
-    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-/* One variable file, which the page uses at 400 and 600. */
-@font-face {
-  font-family: "Schibsted Grotesk";
-  font-style: normal;
-  font-weight: 400 600;
-  font-display: swap;
-  src: url("./fonts/schibsted-grotesk.woff2") format("woff2");
   unicode-range:
     U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
     U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;

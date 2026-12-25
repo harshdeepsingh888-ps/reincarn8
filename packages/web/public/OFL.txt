@@ -1,4 +1,5 @@
-The fonts of the demo's landing page: the Latin part of each, as Google Fonts serves it.
+The fonts of the viewer and of the demo's landing page (Kalam is only on the
+landing page): the Latin part of each, as Google Fonts serves it.
 
 anybody.woff2: Anybody
 Copyright 2020 The Anybody Project Authors (https://github.com/Etcetera-Type-Co/Anybody)

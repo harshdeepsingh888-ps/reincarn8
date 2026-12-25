@@ -298,13 +298,16 @@ test("a link that names a page's file opens the page, at its clean address", asy
 
 test("the demo's stylesheet is index.css over every source, src/demo included", () => {
   const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
-  const base = (file: string) => {
-    const css = readFileSync(path.join(src, file), "utf8").replace(/\r\n/g, "\n");
-    return css.slice(css.indexOf("@layer base"));
-  };
-  expect(base("demo/demo.css")).toBe(base("index.css"));
-  expect(readFileSync(path.join(src, "index.css"), "utf8")).toContain('@source not "./demo";');
-  expect(readFileSync(path.join(src, "demo", "demo.css"), "utf8")).not.toContain("@source not");
+  /** The file's rules, with the paths of the files it imports from src/. */
+  const rules = (file: string) =>
+    readFileSync(path.join(src, file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/"(\.\.?\/[^"]+)"/g, (_, name: string) => `"${path.posix.join(path.posix.dirname(file), name)}"`)
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== "");
+  const shared = ['@import "tailwindcss";', '@import "look/look.css";'];
+  expect(rules("demo/demo.css")).toEqual(shared);
+  expect(rules("index.css")).toEqual([...shared, '@source not "demo";']);
 });
 
 /** Phones upright and on their side, tablets, small and large laptop windows. */

@@ -1,0 +1,155 @@
+/*
+ * The viewer's look, for the product (index.css) and the demo (demo/demo.css)
+ * alike: the colours, fonts and keys of the demo's landing page
+ * (demo/landing/landing.css). public/theme.js sets data-theme on <html>
+ * before the first paint, and `dark:` follows it.
+ */
+@import "./fonts.css";
+
+@custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
+
+@theme {
+  --color-gray-50: #f7f4fd;
+  --color-gray-100: #efe9fa;
+  --color-gray-200: #ddd4f0;
+  --color-gray-300: #cfc6e6;
+  --color-gray-400: #b3a5d6;
+  --color-gray-500: #6a5d90;
+  --color-gray-600: #574b7a;
+  --color-gray-700: #43307a;
+  --color-gray-800: #33205f;
+  --color-gray-900: #1d1140;
+  --color-gray-950: #160a2c;
+
+  --color-indigo-50: #f3eefd;
+  --color-indigo-100: #e4dcf5;
+  --color-indigo-200: #cdbdf0;
+  --color-indigo-300: #c0a8fb;
+  --color-indigo-400: #ab8bf5;
+  --color-indigo-500: #8463de;
+  --color-indigo-600: #5b2baa;
+  --color-indigo-700: #48208a;
+  --color-indigo-800: #38196d;
+  --color-indigo-900: #2c1870;
+  --color-indigo-950: #251050;
+
+  --color-amber-50: #fff6e6;
+  --color-amber-100: #ffe8c2;
+  --color-amber-200: #ffd48f;
+  --color-amber-300: #fdc06a;
+  --color-amber-400: #fdb14f;
+  --color-amber-500: #f59b2c;
+  --color-amber-600: #d98420;
+  --color-amber-700: #8f4d00;
+  --color-amber-800: #793f00;
+  --color-amber-900: #5e3000;
+  --color-amber-950: #3a1c0c;
+
+  --color-red-50: #fff1ef;
+  --color-red-100: #ffe0dc;
+  --color-red-200: #ffc4bc;
+  --color-red-300: #ff9c88;
+  --color-red-400: #ff8672;
+  --color-red-500: #f7564f;
+  --color-red-600: #c9264f;
+  --color-red-700: #b01b4c;
+  --color-red-800: #94143f;
+  --color-red-900: #6e0f31;
+  --color-red-950: #460c2b;
+
+  --color-sky-50: #eafafd;
+  --color-sky-100: #d0f3fa;
+  --color-sky-200: #a5e8f4;
+  --color-sky-300: #85def0;
+  --color-sky-400: #66d3e8;
+  --color-sky-500: #2fb4cf;
+  --color-sky-600: #0f8ba6;
+  --color-sky-700: #0b6b82;
+  --color-sky-800: #0a5568;
+  --color-sky-900: #0b4252;
+  --color-sky-950: #0b2f45;
+
+  --color-ink: #1d1140;
+  --color-paper: #f7f3ff;
+  --color-go: #fdb14f;
+  --color-coral: #ff7358;
+  --color-cyan: #66d3e8;
+  /* The timeline's tape, and a selected row's piece of it; lighter on a dark page (below). */
+  --color-tape: #1d1140;
+  --color-tape-selected: #43307a;
+
+  --radius: 2px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+
+  --font-sans: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-title: Anybody, "Arial Narrow", sans-serif;
+  --font-wordmark: Outfit, system-ui, sans-serif;
+}
+
+@layer base {
+  :root {
+    /* Around what has the keyboard's focus. */
+    --ring: var(--color-indigo-600);
+    --key: #e4dcf5;
+    --key-edge: #bdb0de;
+    --key-ink: var(--color-ink);
+  }
+
+  html {
+    /* The trace list keeps its own scroll position when Live adds rows. */
+    overflow-anchor: none;
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --color-tape: #2c1870;
+    --color-tape-selected: #4a2a9e;
+    --ring: var(--color-indigo-400);
+    --key: #33205f;
+    --key-edge: #1f1140;
+    --key-ink: var(--color-paper);
+  }
+
+  body {
+    @apply bg-white text-gray-900 antialiased dark:bg-gray-950 dark:text-gray-100;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  /* The title font is for 18px and up: a smaller heading, and what is in a heading but not of its words, say font-sans font-stretch-normal. */
+  h1,
+  h2 {
+    font-family: var(--font-title);
+    font-stretch: 78%;
+    font-weight: 800;
+    line-height: 1.15;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono);
+    font-stretch: 75%;
+  }
+
+  /* Browsers set these in tabular figures, where Schibsted Grotesk's "." is as wide as a digit: "1 ." */
+  li::marker {
+    font-variant-numeric: normal;
+  }
+}
+
+@layer components {
+  /* What only one theme shows. */
+  html:not([data-theme="dark"]) .if-dark,
+  html[data-theme="dark"] .if-light {
+    display: none;
+  }
+}

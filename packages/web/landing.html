@@ -3,24 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <script>
-      // The page's theme, before the first paint: the visitor's choice (src/demo/landing/theme.ts), or the system's.
-      (function () {
-        var theme = null;
-        try {
-          theme = localStorage.getItem("reincarn8-theme");
-        } catch (error) {
-          // The browser refuses storage.
-        }
-        if (theme !== "light" && theme !== "dark") {
-          theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        }
-        document.documentElement.dataset.theme = theme;
-      })();
-    </script>
-    <link rel="icon" type="image/png" sizes="180x180" href="/src/demo/landing/icon-180.png" />
-    <link rel="preload" as="font" type="font/woff2" href="/src/demo/landing/fonts/anybody.woff2" crossorigin />
-    <link rel="preload" as="font" type="font/woff2" href="/src/demo/landing/fonts/schibsted-grotesk.woff2" crossorigin />
+    <script src="/theme.js"></script>
+    <link rel="icon" type="image/png" sizes="180x180" href="/icon-180.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/src/look/fonts/anybody.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/src/look/fonts/schibsted-grotesk.woff2" crossorigin />
     <title>Reincarn8</title>
   </head>
   <body>
