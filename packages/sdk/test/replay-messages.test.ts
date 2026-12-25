@@ -57,6 +57,9 @@ function differenceArray(found: messages.Difference | null): unknown {
 const BUILDERS: Record<string, (args: unknown[]) => unknown> = {
   quoted: ([name]) => messages.quoted(text(name)),
   ordinal: ([n]) => messages.ordinal(count(n)),
+  other_client: ([kind, name, more]) => messages.otherClientMessage(text(kind), text(name), count(more)),
+  no_own_span: () => messages.noOwnSpanMessage(),
+  nothing_recorded: () => messages.nothingRecordedMessage(),
   describe_span: ([kind, name, spanId]) => messages.describeSpan(text(kind), text(name), text(spanId)),
   unexpected_trace: ([name]) => messages.unexpectedTraceMessage(text(name)),
   name_mismatch: ([replayName, recordedName]) => messages.rootNameMismatchMessage(text(replayName), text(recordedName)),
