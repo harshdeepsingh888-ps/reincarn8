@@ -4,7 +4,7 @@ Reincarn8 runs as one container, holding both the API and the web UI, next to a 
 
 | | Image or file |
 | --- | --- |
-| Server image | Built from the [`Dockerfile`](../Dockerfile) |
+| Server image | `ghcr.io/harshdeepsingh888-ps/reincarn8-server`, for x86-64 and ARM, or built from the [`Dockerfile`](../Dockerfile) |
 | Base | `node:22-slim` |
 | User | `node` (non-root) |
 | Port | 4000 |
@@ -13,8 +13,8 @@ Reincarn8 runs as one container, holding both the API and the web UI, next to a 
 
 ## Quick start
 
-You need Docker with Compose v2. Run these from a checkout of this repository. Without Docker, see
-[Without Docker](#without-docker).
+You need Docker with Compose v2. Run these from a checkout of this repository. To run the published image instead, see
+[Without a clone](#without-a-clone-the-published-image); without Docker, see [Without Docker](#without-docker).
 
 1. Choose a database password before the first start. The database keeps it.
 
@@ -68,6 +68,51 @@ What happens on start:
 6. checks that `GET /` serves the web UI;
 7. revokes the key with `keys:revoke`, and checks that it then gets a 401;
 8. removes the stack and its volume.
+
+## Without a clone: the published image
+
+You need Docker with Compose v2, and one file, [`docker-compose.image.yml`](../docker-compose.image.yml). It runs the
+same stack as above, with the server's image from GitHub's container registry instead of a build.
+
+1. In an empty folder, download the file:
+
+   ```bash
+   # bash
+   curl -fsSLO https://raw.githubusercontent.com/harshdeepsingh888-ps/reincarn8/master/docker-compose.image.yml
+   ```
+
+   ```powershell
+   # Windows PowerShell, where curl is another command
+   curl.exe -fsSLO https://raw.githubusercontent.com/harshdeepsingh888-ps/reincarn8/master/docker-compose.image.yml
+   ```
+
+2. Choose a database password, as in step 1 of the [quick start](#quick-start), then start the stack:
+
+   ```bash
+   docker compose -f docker-compose.image.yml up -d --wait
+   ```
+
+3. Copy the first API key from the server's log:
+
+   ```bash
+   docker compose -f docker-compose.image.yml logs server
+   ```
+
+Everything else on this page works the same: in its `docker compose` commands, use `docker-compose.image.yml` in place
+of `docker-compose.full.yml`. Both files name the same stack and database, so you can move from one to the other and
+keep your runs.
+
+`REINCARN8_IMAGE_TAG`, in the shell or an `.env` file next to the compose file, picks the version:
+
+| Tag | What it is |
+| --- | --- |
+| `edge` | The latest commit on `master` |
+| `sha-<commit>` | One commit on `master`, by the first 7 characters of its hash |
+| `latest` | The latest release |
+| `0.2.0`, `0.2` | One release, or the latest one of its line |
+
+<!-- pre-release-note: npm -->
+> **No release yet.** Until the first one, only `edge` and the `sha-` tags exist, and the file uses `edge`.
 
 ## Without Docker
 
@@ -214,6 +259,13 @@ What deletion means for the rest of Reincarn8:
    ```bash
    docker compose -f docker-compose.full.yml logs server
    ```
+
+With the published image, there is nothing to rebuild. In step 2, download the new image and start it:
+
+```bash
+docker compose -f docker-compose.image.yml pull
+docker compose -f docker-compose.image.yml up -d --wait
+```
 
 Without Docker, in the clone: back up, stop the server, then run `git pull`, `npm install` and
 `npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (in PowerShell,

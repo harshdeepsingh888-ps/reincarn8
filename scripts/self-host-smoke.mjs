@@ -6,6 +6,7 @@
 //
 //   node scripts/self-host-smoke.mjs          (REINCARN8_PORT picks the host port, default 4000)
 //   node scripts/self-host-smoke.mjs --keep   (leave the stack running)
+//   node scripts/self-host-smoke.mjs --image  (docker-compose.image.yml: the image REINCARN8_IMAGE_TAG names, not a build)
 //
 // The API key is never printed.
 import { execFileSync } from "node:child_process";
@@ -14,7 +15,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const COMPOSE = ["compose", "-f", path.join(ROOT, "docker-compose.full.yml")];
+const image = process.argv.includes("--image");
+const COMPOSE = ["compose", "-f", path.join(ROOT, image ? "docker-compose.image.yml" : "docker-compose.full.yml")];
 const BASE_URL = `http://127.0.0.1:${process.env.REINCARN8_PORT || "4000"}`;
 const keep = process.argv.includes("--keep");
 
@@ -34,8 +36,9 @@ function expect(condition, message) {
 
 let failed = false;
 try {
-  console.log("- docker compose up --build --wait");
-  docker(["up", "-d", "--build", "--wait"]);
+  const up = ["up", "-d", ...(image ? [] : ["--build"]), "--wait"];
+  console.log(`- docker compose ${up.join(" ")}`);
+  docker(up);
 
   const health = await http("/healthz");
   expect(health.status === 200 && health.body?.status === "ok", `/healthz answered ${health.status} ${JSON.stringify(health.body)}`);

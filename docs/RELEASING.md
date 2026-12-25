@@ -4,7 +4,7 @@ Two packages are published to npm:
 - `@reincarn8/sdk`;
 - `@reincarn8/cli`.
 
-The server, the web UI and the examples are private and ship from this repository only.
+The server and the web UI ship together as a Docker image, `ghcr.io/harshdeepsingh888-ps/reincarn8-server`, not on npm. [`.github/workflows/server-image.yml`](../.github/workflows/server-image.yml) publishes it for x86-64 and ARM: `edge` and `sha-<commit>` from every push to `master`, and the version, such as `0.2.0` and `0.2`, and `latest` from the same `v*` tag as the packages. The examples ship from this repository only.
 
 A tag `v*` pushed to GitHub publishes both, from [`.github/workflows/release.yml`](../.github/workflows/release.yml), with npm trusted publishing:
 - GitHub's OIDC token proves which workflow is publishing, so no npm token is stored anywhere;
@@ -96,6 +96,23 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
 
    npm then accepts a publish only from that workflow running in that environment. Then, in the same settings, choose **Require two-factor authentication and disallow tokens**. The workflow does not need a token, and nobody else can publish with one.
 
+### The server image on GitHub
+
+The first push to `master` that runs the **Server image** workflow creates the package on GitHub. It may start as **private**, and then nobody else can download it. Nothing in the workflow can change that. Once, after that run is green:
+
+1. On GitHub, open your profile, then the **Packages** tab, then **reincarn8-server**. Or go straight to <https://github.com/users/harshdeepsingh888-ps/packages/container/package/reincarn8-server>.
+2. If a **Private** label is beside its name, choose **Package settings**, on the right.
+3. At the bottom, under **Danger Zone**, choose **Change visibility**.
+4. Choose **Public**, type `reincarn8-server` to confirm, and choose **I understand the consequences, change package visibility**. GitHub does not let a public package become private again.
+5. Check it as a stranger would, with no login:
+
+   ```bash
+   docker logout ghcr.io
+   docker manifest inspect ghcr.io/harshdeepsingh888-ps/reincarn8-server:edge
+   ```
+
+   It lists `amd64` and `arm64`. `denied` or `unauthorized` means that the package is still private.
+
 ## Each release
 
 1. **Choose the version.**
@@ -105,7 +122,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    - Set the examples' `@reincarn8/sdk` dependency.
    - Then run `npm install` at the root, so that `package-lock.json` follows.
 2. **Update the changelog.** In `CHANGELOG.md`, move the TypeScript SDK entries (and anything else this release ships) from `## [Unreleased]` into a new `## [<version>] - <YYYY-MM-DD>` section below it, as [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) does.
-3. **Remove the pre-release notes.** Every note that holds only until the packages are on npm has a `pre-release-note` marker naming `npm` on the line before it. Run `node scripts/release-guard.mjs npm`, remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for npm." The Release workflow runs the same check and stops while any note is left.
+3. **Remove the pre-release notes.** Every note that holds only until the packages are on npm has a `pre-release-note` marker naming `npm` on the line before it. Run `node scripts/release-guard.mjs npm`, remove every note it lists together with its marker, and run it again until it prints "No pre-release notes for npm." In `docker-compose.image.yml`, keep the line under the marker and change its `edge` to `latest`. The Release workflow runs the same check and stops while any note is left.
 4. **Check everything** on a clean checkout of `master`, with a disposable PostgreSQL database in `TEST_DATABASE_URL`:
 
    ```bash
@@ -139,6 +156,7 @@ These steps are yours to do once, on npmjs.com and on your machine. Nothing in t
    ```
 
    The Release workflow checks that the tag matches both packages' versions, and runs the typecheck, build, tests and pack test. Then its publish job waits in the `npm` environment: open the run under the repository's **Actions** tab, choose **Review deployments**, and approve it. It then publishes `@reincarn8/sdk` and `@reincarn8/cli` with provenance. To stop a release, reject it there instead. If it fails before publishing, fix the problem, delete the tag (`git push origin :refs/tags/v0.2.0` and `git tag -d v0.2.0`), and tag again. If the SDK was published and the CLI was not, choose **Re-run failed jobs** on the same run instead: it skips the package that npm already has. Do not move the tag then, because npm never takes the same version twice.
+   The same tag starts the **Server image** workflow, which checks the version and the notes again, starts the image, and publishes it as `0.2.0`, `0.2` and `latest`. It does not wait for the `npm` approval. Before the first release there is no `latest`, so push that tag as soon as step 6 is merged: until its run is done, `docker-compose.image.yml` on `master` names an image that does not exist yet.
 8. **Create a GitHub release** from the tag, with the changelog section as its notes.
 9. **After the first release only**, mark the placeholders deprecated:
 
@@ -153,4 +171,4 @@ None of these happen on their own:
 - Nothing bumps versions, writes the changelog or creates tags.
 - Nothing creates GitHub releases.
 - Nothing deprecates or unpublishes a bad release. Use `npm deprecate`; unpublishing is limited by npm's policy.
-- The server and the web UI get no Docker image or other artifact.
+- Nothing removes old server images: every push to `master` adds a `sha-<commit>` tag.
