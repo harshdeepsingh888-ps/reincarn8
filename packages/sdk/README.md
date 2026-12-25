@@ -588,7 +588,9 @@ Without `fromSpanId`, the whole run is replayed: every recorded `llm`,
   `SpanStatus`, `"ok"` or `"error"`, or `null`) and `durationMs`.
 - **`divergences`:** `ReplayDivergence`s: `kind` (a `ReplayDivergenceKind`:
   `input_mismatch`, `unexpected_call`, `name_mismatch`, `unexpected_trace`,
-  `missing_call` or `replay_point_not_reached`), `region` (a
+  `missing_call`, `replay_point_not_reached` or `other_client`: first, when
+  a diverged replay's calls went through another Reincarn8 client, so
+  replay with the agent's own `r8`), `region` (a
   `ReplayDivergenceRegion`: `"before"`, `"point"` or `"after"`), `name`,
   `spanKind`, `spanId?`, `sourceSpanId?` and `message`. An
   `input_mismatch` whose inputs can both be shown also has `path?` (the JSON
@@ -1031,6 +1033,7 @@ Problems go to `logger`, never to your code. Each has one of these types (`Probl
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |
 | `export_failed` | A batch could not be sent after all retries; the rest of that send was dropped without being tried |
+| `other_client` | During a replay, another Reincarn8 client opened a span: its calls run live, unseen by the replay. Reported to the replaying client's logger, at the first such span of each replay |
 | `internal` | A bug in the SDK. Your code was not affected |
 
 ## Development

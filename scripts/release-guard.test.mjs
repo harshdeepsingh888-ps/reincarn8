@@ -122,12 +122,19 @@ test("an unknown release is an error, not a pass", () => {
   assert.throws(() => preReleaseNotes(marked, "pip"), /unknown release "pip"/);
 });
 
-test("the release has removed every pre-release note, so both release guards pass", () => {
+/** What may still say that it is not published: @reincarn8/mcp is not in a release yet. */
+const NOT_PUBLISHED = { npm: ["packages/mcp/README.md"], pypi: [] };
+
+test("only what is not published yet has a pre-release note, and the guard stops the release until it is gone", () => {
   const files = trackedFiles(root);
-  assert.deepEqual(preReleaseNotes(files, "npm"), []);
-  assert.deepEqual(preReleaseNotes(files, "pypi"), []);
   for (const release of ["npm", "pypi"]) {
-    const out = execFileSync(process.execPath, [GUARD, release, root], { encoding: "utf8", stdio: "pipe" });
-    assert.equal(out.trim(), `No pre-release notes for ${release}.`);
+    const notes = preReleaseNotes(files, release);
+    assert.deepEqual(notes.filter(({ path }) => !NOT_PUBLISHED[release].includes(path)), []);
+    const guard = () => execFileSync(process.execPath, [GUARD, release, root], { encoding: "utf8", stdio: "pipe" });
+    if (notes.length === 0) {
+      assert.equal(guard().trim(), `No pre-release notes for ${release}.`);
+    } else {
+      assert.throws(guard, (error) => error.status === 1 && error.stdout.includes(`::error file=${notes[0].path},line=${notes[0].line}::`));
+    }
   }
 });

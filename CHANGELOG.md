@@ -1,7 +1,7 @@
 # Changelog
 
 User-visible changes to every part of this repository: the server, the web UI, the TypeScript SDK (with
-`@reincarn8/cli` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
+`@reincarn8/cli`, `@reincarn8/mcp` and the `replay-tests` GitHub Action), the Python SDK, and the examples and docs.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A release moves its entries out of
 Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md) and
@@ -17,6 +17,23 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - On a comparison, the status, path, arguments and wording counts say what they mean, and "Hide wording-only changes" shows only when there are any. (#218)
 - After a link to another page, the keyboard's focus is on that page. The arrow keys switch between TypeScript and Python in the code dialogs. (#218)
+
+#### Fixed
+
+- A replay's page no longer moves when the name of the run it replays arrives, by 48 px on a phone. (#217)
+
+### TypeScript SDK, CLI and GitHub Action
+
+#### Added
+
+- `@reincarn8/mcp`, an MCP server with which a coding agent finds a failed run, reads the step it failed at and gets the script that replays it from there. It only reads. Setup is in [its README](packages/mcp/README.md). (#216)
+- `r8.replay`, `r8.findBreak` and `cassetteTest` say when the agent's calls went through another Reincarn8 client than the replaying one: an `other_client` problem reported to the replaying client's logger at the first such span, and, when the replay diverges, an `other_client` divergence first (a new `ReplayDivergenceKind`). A replay that matched stays clean. A cassette test that fails this way no longer suggests recording again, and an empty recording's error gives the same hint. (#215)
+
+### Python SDK
+
+#### Added
+
+- A replay run by another client than the one the agent is traced with says so. A warning is logged at the first span another Reincarn8 client opens during a replay; and when the replay diverges (`missing_call` or `replay_point_not_reached`), a new `other_client` divergence comes first, telling you to replay with the agent's own `r8`. A replay that matched stays clean, so two clients can still be used on purpose. A cassette test that records nothing says the same before failing, and writes no cassette. The TypeScript SDK does the same (above); the messages are contract fixture cases. (#215)
 
 ## [0.2.0] - 2026-12-25
 

@@ -454,9 +454,10 @@ test("a root with another name, a second trace and an unreached replay point are
   const nothing = await at.replay({ cassette: source.cassette, fromSpanId: source.failed.spanId }, () => 42);
   assert.deepEqual(nothing.outcome, { ok: true, value: 42 });
   assert.equal(nothing.traceId, ZERO_TRACE_ID);
+  // A function that opens no span with the replaying client gets the other_client hint first.
   assert.deepEqual(
     nothing.divergences.map((divergence) => divergence.kind),
-    ["missing_call", "replay_point_not_reached"],
+    ["other_client", "missing_call", "replay_point_not_reached"],
   );
 });
 

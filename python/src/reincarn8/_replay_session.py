@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import builtins
 import copy
+import logging
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -35,8 +36,10 @@ from ._replay_messages import (
     first_difference,
     input_mismatch_message,
     missing_call_message,
+    no_own_span_message,
     no_span_to_replay_from_message,
     not_run_message,
+    other_client_message,
     point_not_reached_message,
     quoted,
     root_name_mismatch_message,
@@ -70,7 +73,8 @@ ABSENT = "absent"
 class Divergence:
     """Where the replay did not follow the recording."""
 
-    #: input_mismatch, unexpected_call, name_mismatch, unexpected_trace, missing_call or replay_point_not_reached.
+    #: input_mismatch, unexpected_call, name_mismatch, unexpected_trace, missing_call, replay_point_not_reached or
+    #: other_client.
     kind: str
     #: The span's name: the call that diverged, or the recorded one that is missing.
     name: str
@@ -461,6 +465,10 @@ class ReplaySession:
         self.replay_trace_id: str | None = None
         self.point_started = False
         self.finished = False
+        #: Root spans another Reincarn8 client opened while this replay ran (see Tracer.start_span): the first
+        #: one's kind and name, and how many.
+        self.other_client_span: tuple[str, str] | None = None
+        self.other_client_spans = 0
         #: The divergence that raised, once one has: every later model, tool or retrieval call of the replay then
         #: raises too (see attach).
         self.diverged: Divergence | None = None
@@ -603,6 +611,37 @@ class ReplaySession:
             message=unexpected_trace_message(name),
         ))
         return False
+
+    def note_other_client(self, kind: str, name: str) -> None:
+        """A root span opened by another Reincarn8 client while this replay runs. Warned about once, at the first:
+        an agent traced with its own client makes its calls live, unseen by this replay. Two clients can be meant,
+        so it becomes a divergence only if the replay diverges too (see finish)."""
+        if self.finished:
+            return
+        self.other_client_spans += 1
+        if self.other_client_span is None:
+            self.other_client_span = (kind, name)
+            logging.getLogger("reincarn8").warning(
+                "The %s span %s was opened by a different Reincarn8 client than the one replaying: it runs live, and"
+                " this replay serves none of its calls",
+                kind, quoted(name),
+            )
+
+    def _other_client(self) -> Divergence | None:
+        """Why a diverged replay served nothing, when its calls went to another client, or seem to have."""
+        if not any(d.kind in ("missing_call", "replay_point_not_reached") for d in self.divergences):
+            return None
+        if self.other_client_span is not None:
+            kind, name = self.other_client_span
+            message = other_client_message(kind, name, self.other_client_spans - 1)
+            return Divergence(kind="other_client", name=name, span_kind=kind, region="before", message=message)
+        if not self.root_claimed and self.nodes:
+            root = self.root.span
+            return Divergence(
+                kind="other_client", name=root["name"], span_kind=root["kind"], region="before",
+                source_span_id=root["spanId"], message=no_own_span_message(),
+            )
+        return None
 
     def _add_divergence(self, divergence: Divergence) -> None:
         if not self.finished:
@@ -804,6 +843,9 @@ class ReplaySession:
                     source_span_id=point["spanId"],
                     message=point_not_reached_message(point["kind"], point["name"], point["spanId"]),
                 ))
+            other = self._other_client()
+            if other is not None:
+                self.divergences.insert(0, other)  # First: it says why the rest happened.
             self.finished = True
         calls = {"cached": 0, "live": 0, "blocked": 0}
         for step in self.steps:
