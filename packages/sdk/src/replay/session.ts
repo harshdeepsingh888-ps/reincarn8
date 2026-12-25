@@ -22,8 +22,10 @@ import {
   firstDifference,
   inputMismatchMessage,
   missingCallMessage,
+  noOwnSpanMessage,
   noSpanToReplayFromMessage,
   notRunMessage,
+  otherClientMessage,
   pointNotReachedMessage,
   rootNameMismatchMessage,
   unexpectedCallMessage,
@@ -282,6 +284,12 @@ export class ReplaySession {
   private inputsVerified: boolean;
   private finished = false;
   /**
+   * Root spans another Reincarn8 client opened while this replay ran (see
+   * Tracer.startSpan): the first one's kind and name, and how many.
+   */
+  private otherClientSpan: { kind: SpanKind; name: string } | undefined;
+  private otherClientSpans = 0;
+  /**
    * The divergence that threw, once one has: every later model, tool or
    * retrieval call of the replay then throws too (see attach).
    */
@@ -517,6 +525,49 @@ export class ReplaySession {
    * replayed function. False if it is already claimed; that trace is then
    * recorded as a normal one, and noted as a divergence.
    */
+  /**
+   * A root span opened by another Reincarn8 client while this replay runs:
+   * an agent traced with its own client makes its calls live, unseen by this
+   * replay. True for the first, which the tracer warns about. Two clients
+   * can be meant, so it becomes a divergence only if the replay diverges too
+   * (see finish).
+   */
+  noteOtherClient(kind: SpanKind, name: string): boolean {
+    if (this.finished) {
+      return false;
+    }
+    this.otherClientSpans += 1;
+    if (this.otherClientSpan !== undefined) {
+      return false;
+    }
+    this.otherClientSpan = { kind, name };
+    return true;
+  }
+
+  /** Why a diverged replay served nothing, when its calls went to another client, or seem to have. */
+  private otherClient(): ReplayDivergence | undefined {
+    if (!this.divergences.some((d) => d.kind === "missing_call" || d.kind === "replay_point_not_reached")) {
+      return undefined;
+    }
+    const first = this.otherClientSpan;
+    if (first !== undefined) {
+      const message = otherClientMessage(first.kind, first.name, this.otherClientSpans - 1);
+      return { kind: "other_client", region: "before", name: first.name, spanKind: first.kind, message };
+    }
+    const root = this.nodes.find((node) => node.parent === undefined);
+    if (!this.rootClaimed && root !== undefined) {
+      return {
+        kind: "other_client",
+        region: "before",
+        name: root.span.name,
+        spanKind: root.span.kind,
+        sourceSpanId: root.span.spanId,
+        message: noOwnSpanMessage(),
+      };
+    }
+    return undefined;
+  }
+
   claimRoot(name: string, traceId: string | undefined): boolean {
     if (!this.rootClaimed) {
       this.rootClaimed = true;
@@ -837,6 +888,10 @@ export class ReplaySession {
           sourceSpanId: point.span.spanId,
           message: pointNotReachedMessage(point.span.kind, point.span.name, point.span.spanId),
         });
+      }
+      const other = this.otherClient();
+      if (other !== undefined) {
+        this.divergences.unshift(other); // First: it says why the rest happened.
       }
       this.finished = true;
     }
