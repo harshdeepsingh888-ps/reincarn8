@@ -44,6 +44,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 - **Test:** replay a recorded run offline as a regression test, in CI too, with
   [`@reincarn8/sdk/testing`](docs/TESTING.md), the [`reincarn8` CLI](packages/cli/README.md) and a
   [GitHub Action](actions/replay-tests/action.yml).
+- **Ask your coding agent:** the [MCP server](packages/mcp/README.md) lets it find a failed run, read the failed step and get the replay script.
 
 ## Quickstart: the first 10 minutes
 
@@ -784,6 +785,7 @@ it delegates to the right package.
 | `packages/sdk/` | The TypeScript SDK, `@reincarn8/sdk` |
 | `packages/web/` | The trace viewer, `@reincarn8/web` (React, Vite) |
 | `packages/cli/` | The `reincarn8` command line, `@reincarn8/cli` |
+| `packages/mcp/` | The MCP server that lets a coding agent read traces, `@reincarn8/mcp` |
 | `python/` | The Python SDK, with its pytest plugin for cassette tests |
 | `examples/basic-agent/` | An example agent traced with the SDK, a script that replays it, and its cassette test; also a recorded Claude Agent SDK run to view with no CLI or key (`npm run claude-agent -w examples/basic-agent`) |
 | `examples/study-agent/` | A Vercel AI SDK agent on a local model, with cassette and replay tests |

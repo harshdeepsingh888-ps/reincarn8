@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// The packages as npm would publish them: packs @reincarn8/sdk and
-// @reincarn8/cli (built first: npm run build), installs both tarballs in
-// an empty temp project, and checks
+// The packages as npm would publish them: packs @reincarn8/sdk,
+// @reincarn8/cli and @reincarn8/mcp (built first: npm run build), installs
+// the tarballs in an empty temp project, and checks
 // - the SDK and @reincarn8/sdk/testing import from ESM and require from CJS,
 //   and share one tracer (cassetteTest accepts a Reincarn8 the main entry made);
 // - the types resolve under TypeScript's nodenext and bundler resolution;
 // - the reincarn8 bin runs: --help, --version, inspect on a cassette and
-//   pull from a stub server.
+//   pull from a stub server;
+// - the reincarn8-mcp bin serves an MCP client: its tools, and a call to a
+//   stub server.
 //
 //   node scripts/pack-test.mjs [--node <path to another node>]
 //
@@ -62,7 +64,7 @@ try {
   console.log(`Running the packages with Node ${run(NODE, ["--version"]).trim()}`);
   const tarballs = [];
   await step("npm pack", () => {
-    for (const pkg of ["packages/sdk", "packages/cli"]) {
+    for (const pkg of ["packages/sdk", "packages/cli", "packages/mcp"]) {
       const [packed] = JSON.parse(run("npm", ["pack", "--json", "--pack-destination", dir], path.join(ROOT, pkg)));
       const files = packed.files.map((file) => file.path);
       for (const required of ["LICENSE", "README.md", "package.json"]) {
@@ -181,6 +183,51 @@ try {
       const written = readFileSync(path.join(dir, "pulled.cassette.json"), "utf8");
       if (written !== `${JSON.stringify(first.cassette, null, 2)}\n`) throw new Error("pull wrote other bytes");
       return pulled.stdout.trim();
+    } finally {
+      server.close();
+    }
+  });
+  await step("reincarn8-mcp --version, then an MCP client's calls over stdio", async () => {
+    const { version } = JSON.parse(readFileSync(path.join(ROOT, "packages", "mcp", "package.json"), "utf8"));
+    const printed = run("npx", ["--no-install", "reincarn8-mcp", "--version"]).trim();
+    if (printed !== version) throw new Error(`--version printed ${printed}, not ${version}`);
+    const server = createServer((request, response) => {
+      const ok = request.headers.authorization === "Bearer at_pack" && request.url === "/v1/traces?limit=20";
+      response.writeHead(ok ? 200 : 404, { "content-type": "application/json" });
+      response.end(JSON.stringify(ok ? { traces: [], nextCursor: null } : { error: { code: "NOT_FOUND", message: "no" } }));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      // The installed MCP SDK's own client, run with NODE too: it starts the server with its own Node.
+      writeFileSync(
+        path.join(dir, "mcp.mjs"),
+        [
+          'import path from "node:path";',
+          'import { Client } from "@modelcontextprotocol/sdk/client/index.js";',
+          'import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";',
+          'const client = new Client({ name: "pack-test", version: "0.0.0" });',
+          "await client.connect(new StdioClientTransport({",
+          "  command: process.execPath,",
+          '  args: [path.resolve("node_modules/@reincarn8/mcp/bin/reincarn8-mcp.js")],',
+          "  env: { REINCARN8_API_KEY: 'at_pack', REINCARN8_BASE_URL: process.argv[2] },",
+          "}));",
+          "const { tools } = await client.listTools();",
+          'const { content } = await client.callTool({ name: "list_traces", arguments: {} });',
+          'console.log(tools.map((tool) => tool.name).join(", ") + "; " + content[0].text);',
+          "await client.close();",
+          "",
+        ].join("\n"),
+      );
+      const said = await new Promise((resolve, reject) => {
+        const child = spawn(NODE, ["mcp.mjs", `http://127.0.0.1:${server.address().port}`], { cwd: dir, stdio: ["ignore", "pipe", "inherit"] });
+        let stdout = "";
+        child.stdout.on("data", (chunk) => (stdout += chunk));
+        child.on("error", reject);
+        child.on("close", (code) => (code === 0 ? resolve(stdout.trim()) : reject(new Error(`the MCP client exited ${code}`))));
+      });
+      const expected = "list_traces, get_trace, get_span, find_failure, replay_snippet; No runs are recorded in this project.";
+      if (said !== expected) throw new Error(`the MCP server answered: ${said}`);
+      return `${printed}: ${said}`;
     } finally {
       server.close();
     }
