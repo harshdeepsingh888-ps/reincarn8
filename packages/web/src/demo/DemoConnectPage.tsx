@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Link } from "react-router";
 
+import { usePageTitle } from "../lib/page-title";
 import { DemoBanner } from "./DemoBanner";
 import { demoAssetUrl, DEMO_SERVER_URL, NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
 
@@ -9,6 +10,7 @@ import { demoAssetUrl, DEMO_SERVER_URL, NEEDS_SERVER, QUICK_START_URL } from "./
  * looks, turned off, since the demo has no server to connect to.
  */
 export function ConnectPage() {
+  usePageTitle("Connect");
   const urlId = useId();
   const keyId = useId();
   return (

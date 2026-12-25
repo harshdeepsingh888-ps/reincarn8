@@ -1,6 +1,8 @@
 import type { ComponentType } from "react";
 import { Link, useRouteError } from "react-router";
 
+import { usePageTitle } from "../lib/page-title";
+
 /**
  * The message browsers give a dynamic import that fails: Chrome's "Failed
  * to fetch dynamically imported module", Safari's "Importing a module
@@ -54,6 +56,7 @@ export async function lazyPage<M>(
 export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
   const routeError = useRouteError();
   const error = given === undefined ? routeError : given;
+  usePageTitle(isChunkLoadError(error) ? "Reload the page" : "Something went wrong");
   if (isChunkLoadError(error)) {
     return (
       <div role="alert" className="py-16 text-center">
