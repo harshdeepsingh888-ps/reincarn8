@@ -1770,6 +1770,38 @@
         "{\"a\":1,\"b\":3}"
       ],
       "expected": "the output differs (- expected, + returned)\n    \"a\": 1,\n-   \"b\": 2\n+   \"b\": 3\n  }"
+    },
+    {
+      "name": "other_client: one span",
+      "message": "other_client",
+      "args": [
+        "tool",
+        "get_weather",
+        0
+      ],
+      "expected": "The tool span \"get_weather\" was opened by a different Reincarn8 client than the one replaying, so it ran live and nothing was served. Replay with the client your agent is traced with (import the agent's own r8) instead of creating a new client."
+    },
+    {
+      "name": "other_client: and more",
+      "message": "other_client",
+      "args": [
+        "agent",
+        "weather-agent",
+        2
+      ],
+      "expected": "The agent span \"weather-agent\" and 2 more were opened by a different Reincarn8 client than the one replaying, so they ran live and nothing was served. Replay with the client your agent is traced with (import the agent's own r8) instead of creating a new client."
+    },
+    {
+      "name": "no_own_span",
+      "message": "no_own_span",
+      "args": [],
+      "expected": "The replay's function opened no span with the replaying client, so nothing was served. If your agent is traced with another Reincarn8 client, replay with that one (import the agent's own r8)."
+    },
+    {
+      "name": "nothing_recorded",
+      "message": "nothing_recorded",
+      "args": [],
+      "expected": "the function started no trace, so there is nothing to record. If your agent is traced with another Reincarn8 client, record with that one (import the agent's own r8)."
     }
 ]
 }

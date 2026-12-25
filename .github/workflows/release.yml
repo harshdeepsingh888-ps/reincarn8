@@ -1,7 +1,7 @@
 name: Release
 
-# Publishes @reincarn8/sdk and @reincarn8/cli to npm when a v* tag is
-# pushed, with npm trusted publishing: GitHub's OIDC token proves which
+# Publishes @reincarn8/sdk, @reincarn8/cli and @reincarn8/mcp to npm when a
+# v* tag is pushed, with npm trusted publishing: GitHub's OIDC token proves which
 # workflow is publishing, so no npm token is stored anywhere, and npm adds
 # a provenance attestation. The trusted publisher configured on npmjs.com
 # names this file and the npm environment, so keep both names. The
@@ -30,11 +30,11 @@ jobs:
         with:
           node-version: 24
       - run: npm install --global npm@11
-      - name: The tag matches both packages' versions
+      - name: The tag matches every package's version
         run: |
           node -e '
             const tag = process.env.GITHUB_REF_NAME;
-            for (const dir of ["sdk", "cli"]) {
+            for (const dir of ["sdk", "cli", "mcp"]) {
               const { name, version } = require(`./packages/${dir}/package.json`);
               if (tag !== `v${version}`) {
                 console.error(`${name} is at ${version}, but the tag is ${tag}`);
@@ -76,12 +76,12 @@ jobs:
       - run: npm --version
       - run: npm ci
       - run: npm run build
-      # npm never takes a version twice. When one package was published and the
-      # other failed, a re-run skips the first, if npm has exactly this build of it.
+      # npm never takes a version twice. When one package was published and a
+      # later one failed, a re-run skips the first, if npm has exactly this build of it.
       # --provenance only states the default: trusted publishing adds it anyway.
-      - name: Publish the SDK, then the CLI
+      - name: Publish the SDK, then the CLI, then the MCP server
         run: |
-          for package in @reincarn8/sdk @reincarn8/cli; do
+          for package in @reincarn8/sdk @reincarn8/cli @reincarn8/mcp; do
             version=$(node -p "require('./packages/${package#*/}/package.json').version")
             published=$(npm view "$package@$version" dist.integrity 2>/dev/null || true)
             if [ -n "$published" ]; then

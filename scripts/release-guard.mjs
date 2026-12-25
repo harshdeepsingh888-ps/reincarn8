@@ -10,8 +10,8 @@
 //   // pre-release-note: npm pypi           in TypeScript and JavaScript
 //   {/* pre-release-note: npm pypi */}      in JSX
 //
-// npm is @reincarn8/sdk and @reincarn8/cli (release.yml), pypi the Python SDK
-// (release-python.yml). A release removes its notes with their markers.
+// npm is @reincarn8/sdk, @reincarn8/cli and @reincarn8/mcp (release.yml), pypi
+// the Python SDK (release-python.yml). A release removes its notes with their markers.
 //
 //   node scripts/release-guard.mjs <npm|pypi> [repository root]
 //

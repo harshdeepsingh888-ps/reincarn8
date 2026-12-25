@@ -75,7 +75,14 @@ export type ReplayDivergenceKind =
   /** A recorded call the replay never made. */
   | "missing_call"
   /** The replay ended without reaching the span it was to replay from. */
-  | "replay_point_not_reached";
+  | "replay_point_not_reached"
+  /**
+   * Listed first, when the replay diverged (missing_call or
+   * replay_point_not_reached) and another Reincarn8 client opened spans
+   * while it ran, or the function opened none with the replaying client:
+   * replay with the client the agent is traced with.
+   */
+  | "other_client";
 
 /**
  * Where a divergence happened, against the replay point:
