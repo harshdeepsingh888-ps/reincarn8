@@ -23,7 +23,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 ## Try it
 
 <!-- demo-link: pages -->
-- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/), recorded runs, read-only.
+- **In your browser, nothing to install:** [the demo](https://harshdeepsingh888-ps.github.io/reincarn8/traces), recorded runs, read-only.
 - **Offline in two minutes, no server and no key:** [Python](python/README.md#try-it-offline) or [TypeScript](packages/sdk/README.md#try-it-offline).
 - **With Docker, in about a minute:** [one command, then the example, the replay and the diff](#or-the-60-second-path-with-docker).
 - **The full stack in 10 minutes:** [the quickstart](#quickstart-the-first-10-minutes).

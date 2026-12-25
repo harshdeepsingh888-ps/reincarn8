@@ -11,6 +11,7 @@ const apiTarget = process.env.REINCARN8_DEV_API_URL ?? "http://127.0.0.1:4000";
 
 const SRC = fileURLToPath(new URL("./src/", import.meta.url));
 const DEMO_DIR = path.join(SRC, "demo");
+const DEMO_HTML = ["index.html", "landing.html"].map((file) => fileURLToPath(new URL(file, import.meta.url)));
 
 /** The modules the demo build replaces, and with what (all under src/). */
 const DEMO_SWAPS: Record<string, string> = {
@@ -18,6 +19,7 @@ const DEMO_SWAPS: Record<string, string> = {
   "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
   "components/Dialog.tsx": "demo/DemoDialog.tsx",
   "components/Extras.tsx": "demo/DemoExtras.tsx",
+  "lib/list-path.ts": "demo/list-path.ts",
   "pages/ConnectPage.tsx": "demo/DemoConnectPage.tsx",
 };
 
@@ -27,6 +29,8 @@ const DEMO_SWAPS: Record<string, string> = {
  * (which may still import the originals), so the normal build bundles
  * nothing of the demo's: where the demo adds to a page, the page has a
  * component of components/Extras.tsx, which is empty outside the demo.
+ * It also builds landing.html, the demo site's first page, which has its own
+ * script and stylesheet; scripts/finish-demo.ts puts the pages in place.
  */
 function demoSwaps(): Plugin {
   const swaps = new Map(
@@ -68,9 +72,12 @@ export default defineConfig(({ mode }) => {
       // Every asset is a file: the server's Content-Security-Policy allows
       // only same-origin resources, so no data: URIs.
       assetsInlineLimit: 0,
+      ...(demo ? { rollupOptions: { input: DEMO_HTML } } : {}),
     },
     test: {
       environment: "jsdom",
+      // Every other stylesheet is empty in a test: Landing.test.tsx needs this one, which chooses what each theme shows.
+      css: { include: [/landing\.css/] },
       setupFiles: ["./src/test/setup.ts"],
       include: ["src/**/*.test.{ts,tsx}"],
       exclude: ["e2e/**", "node_modules/**", "dist/**"],

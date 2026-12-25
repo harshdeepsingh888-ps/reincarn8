@@ -3,9 +3,11 @@ import { describe, expect, test } from "vitest";
 import otlp from "../../../../docs/OTLP.md?raw";
 import replay from "../../../../docs/REPLAY.md?raw";
 import testing from "../../../../docs/TESTING.md?raw";
+import pythonReadme from "../../../../python/README.md?raw";
 import readme from "../../../../README.md?raw";
 import { CAPTURING_CONTENT_DOCS } from "../components/SpanPanel";
 import { QUICK_START_URL } from "../demo/demo-links";
+import { EXAMPLE_URL } from "../demo/landing/Landing";
 import { docUrl, DOCS_REF, REPO_URL } from "./repo";
 
 /** The anchor GitHub gives each heading of a Markdown page. */
@@ -24,6 +26,7 @@ function anchors(markdown: string): string[] {
 describe("the viewer's links to the docs", () => {
   test.each([
     { url: QUICK_START_URL, page: REPO_URL, markdown: readme },
+    { url: EXAMPLE_URL, page: `${REPO_URL}/blob/${DOCS_REF}/python/README.md`, markdown: pythonReadme },
     { url: CAPTURING_CONTENT_DOCS, page: `${REPO_URL}/blob/${DOCS_REF}/docs/OTLP.md`, markdown: otlp },
     {
       url: docUrl("REPLAY.md", "what-can-be-replayed"),

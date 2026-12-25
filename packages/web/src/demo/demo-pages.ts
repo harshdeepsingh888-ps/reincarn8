@@ -7,8 +7,9 @@ import type { DemoData } from "./demo-data";
  * The demo's pages as files (scripts/finish-demo.ts writes them). GitHub
  * Pages answers /traces/<id> with traces/<id>.html, so a deep link gets a
  * 200 and its own title and preview; with 404.html alone it got the app, but
- * a 404. Every file is the built index.html with another head: the app
- * routes itself by the address.
+ * a 404. Each file but the first page's is the built index.html with another
+ * head: the app routes itself by the address. The first page is the landing
+ * page (src/demo/landing/), which is not part of the app.
  */
 
 /** Where the demo is served; previews need whole addresses. */
@@ -46,17 +47,31 @@ function describeRun(trace: TraceSummary, isGuided: boolean): string {
   return about === undefined ? "A recorded run of an AI agent, step by step." : about.charAt(0).toUpperCase() + about.slice(1);
 }
 
-/** Every page of the demo that a link can name. */
+/** The demo site's first page. */
+export const LANDING_PAGE: DemoPage = {
+  route: "",
+  file: "index.html",
+  title: "Reincarn8: rewind your AI agent to the step that broke",
+  headline: "Your AI agent broke at step 7. Rewind to step 7.",
+  description:
+    "Reincarn8 records every LLM call and tool call your agent makes. Fix your code, press replay, and the steps before the bug come from the recording.",
+};
+
+/**
+ * Every page of the demo's viewer that a link can name. The list has two
+ * files, since there is a folder traces/ too: Pages may answer with either.
+ */
 export function demoPages(data: Pick<DemoData, "traces">): DemoPage[] {
   const replayed = new Set(data.traces.flatMap((trace) => (trace.replayOf === null ? [] : [trace.replayOf.traceId])));
+  const list = {
+    route: "traces",
+    title: pageTitle("Traces"),
+    headline: "Reincarn8 demo: replay an AI agent's run from the step that failed",
+    description: WHAT_IT_DOES,
+  };
   return [
-    {
-      route: "",
-      file: "index.html",
-      title: pageTitle("Traces"),
-      headline: "Reincarn8 demo: replay an AI agent's run from the step that failed",
-      description: WHAT_IT_DOES,
-    },
+    { ...list, file: "traces.html" },
+    { ...list, file: "traces/index.html" },
     ...data.traces.map((trace) => ({
       route: `traces/${trace.traceId}`,
       file: `traces/${trace.traceId}.html`,
@@ -85,7 +100,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** The built index.html with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
+/** The built index.html (or landing.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
 export function renderDemoPage(html: string, page: DemoPage, base: string): string {
   const site = `${DEMO_ORIGIN}${base}`;
   const meta = (attribute: "name" | "property", key: string, content: string | number) =>
@@ -107,7 +122,7 @@ export function renderDemoPage(html: string, page: DemoPage, base: string): stri
   ].join("\n    ");
   const parts = html.split(/<title>[^<]*<\/title>/);
   if (parts.length !== 2) {
-    throw new Error("index.html must have exactly one <title>");
+    throw new Error("the built page must have exactly one <title>");
   }
   return parts.join(head);
 }

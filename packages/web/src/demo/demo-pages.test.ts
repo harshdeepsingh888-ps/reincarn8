@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 
 import indexHtml from "../../index.html?raw";
+import landingHtml from "../../landing.html?raw";
 import { traceSummary } from "../test/helpers";
 import { OTHER_RUNS } from "./demo-about";
 import { withoutHtmlFile } from "./demo-links";
-import { demoPages, renderDemoPage, type DemoPage } from "./demo-pages";
+import { demoPages, LANDING_PAGE, renderDemoPage, type DemoPage } from "./demo-pages";
+import { prerenderLanding } from "./landing/prerender";
 
 const SOURCE = "a".repeat(32);
 const REPLAY = "b".repeat(32);
@@ -21,13 +23,30 @@ const pages = demoPages({
 const at = (route: string) => pages.find((page) => page.route === route) as DemoPage;
 
 describe("the demo's pages", () => {
-  test("every run, the comparison and the connect page have a file, which GitHub Pages serves at the address without .html", () => {
+  test("the list, every run, the comparison and the connect page have a file, which GitHub Pages serves at the address without .html", () => {
     expect(pages.map((page) => [page.route, page.file])).toEqual([
-      ["", "index.html"],
+      // Two files: Pages may answer /traces with the file or with the folder.
+      ["traces", "traces.html"],
+      ["traces", "traces/index.html"],
       ...[REPLAY, SOURCE, OTHER, NEW].map((id) => [`traces/${id}`, `traces/${id}.html`]),
       ["diff", "diff.html"],
       ["connect", "connect.html"],
     ]);
+  });
+
+  test("the landing page is the site's first page, with a head of its own", () => {
+    expect([LANDING_PAGE.route, LANDING_PAGE.file]).toEqual(["", "index.html"]);
+    expect(pages.map((page) => page.title)).not.toContain(LANDING_PAGE.title);
+    const html = renderDemoPage(prerenderLanding(landingHtml, "/reincarn8/"), LANDING_PAGE, "/reincarn8/");
+    const page = new DOMParser().parseFromString(html, "text/html");
+    expect(page.title).toBe(LANDING_PAGE.title);
+    expect(page.querySelector('link[rel="canonical"]')?.getAttribute("href")).toBe(
+      "https://harshdeepsingh888-ps.github.io/reincarn8/",
+    );
+    expect(page.querySelector('meta[property="og:image"]')?.getAttribute("content")).toBe(
+      "https://harshdeepsingh888-ps.github.io/reincarn8/social-card.png",
+    );
+    expect(page.querySelectorAll("h1")).toHaveLength(1);
   });
 
   test("a run's page says what it shows, in the intro's words where it has some", () => {
@@ -61,7 +80,9 @@ describe("the demo's pages", () => {
 
   test("an address that names a page's file is the page's", () => {
     expect(withoutHtmlFile(`/reincarn8/traces/${SOURCE}.html`)).toBe(`/reincarn8/traces/${SOURCE}`);
-    expect(withoutHtmlFile("/reincarn8/index.html")).toBe("/reincarn8/");
+    for (const file of ["/reincarn8/traces.html", "/reincarn8/traces/index.html", "/reincarn8/traces/", "/reincarn8/traces"]) {
+      expect(withoutHtmlFile(file), file).toBe("/reincarn8/traces");
+    }
     expect(withoutHtmlFile("/reincarn8/diff")).toBe("/reincarn8/diff");
   });
 });

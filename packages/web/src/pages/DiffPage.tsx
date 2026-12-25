@@ -18,6 +18,7 @@ import { unpricedCaution } from "../lib/costNotes";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRows } from "../lib/diff-tree";
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
+import { LIST_PATH } from "../lib/list-path";
 import { diffPageName, usePageTitle } from "../lib/page-title";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
@@ -41,7 +42,7 @@ export function DiffPage() {
           This page needs two trace IDs, as <code>/diff?base=…&amp;head=…</code>: each 32 lowercase hex characters.
           Open it from a replay&apos;s &quot;Compare with source&quot; link, or from the replays listed on a trace.
         </p>
-        <Link to="/" className={`text-sm ${linkClass}`}>
+        <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
           Back to all traces
         </Link>
       </div>
@@ -78,7 +79,7 @@ function DiffLoader({ base, head }: { base: string; head: string }) {
           what="One of these traces"
           onRetry={notFound ? undefined : () => void diff.refetch()}
         />
-        <Link to="/" className={`text-sm ${linkClass}`}>
+        <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
           Back to all traces
         </Link>
       </div>
@@ -386,7 +387,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
     <div className="flex flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link to="/" className={`text-sm ${linkClass}`}>
+          <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
             ← Traces
           </Link>
           <h1 className="text-lg font-semibold">Compare traces</h1>

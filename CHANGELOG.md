@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Web UI
+
+#### Changed
+
+- The demo site opens on a landing page: what Reincarn8 does, shown on one example run, how to add it to an agent, and what it is not for. The recorded runs are at `/traces`; links to a run, a comparison or the connect page work as before. (#225)
+
 ### Examples and docs
 
 #### Changed

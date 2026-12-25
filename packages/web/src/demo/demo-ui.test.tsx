@@ -5,12 +5,14 @@ import { describe, expect, it, vi } from "vitest";
 import * as RealAppLayout from "../components/AppLayout";
 import * as RealDialog from "../components/Dialog";
 import * as RealExtras from "../components/Extras";
+import * as RealListPath from "../lib/list-path";
 import * as RealConnectPage from "../pages/ConnectPage";
 import * as DemoAppLayout from "./DemoAppLayout";
 import * as DemoConnectPage from "./DemoConnectPage";
 import * as DemoDialog from "./DemoDialog";
 import * as DemoExtras from "./DemoExtras";
 import { NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
+import * as DemoListPath from "./list-path";
 
 describe("the demo build's swapped modules", () => {
   it("export what the modules they replace export, so every import still resolves", () => {
@@ -19,8 +21,14 @@ describe("the demo build's swapped modules", () => {
     expect(names(DemoAppLayout)).toEqual(names(RealAppLayout));
     expect(names(DemoDialog)).toEqual(names(RealDialog));
     expect(names(DemoConnectPage)).toEqual(names(RealConnectPage).filter((name) => name !== "describeConnectError"));
+    expect(names(DemoListPath)).toEqual(names(RealListPath));
     // resetGuide is for tests.
     expect(names(DemoExtras).filter((name) => name !== "resetGuide")).toEqual(names(RealExtras));
+  });
+
+  it("the list is at / in the viewer, and at /traces in the demo, after the landing page", () => {
+    expect(RealListPath.LIST_PATH).toBe("/");
+    expect(DemoListPath.LIST_PATH).toBe("/traces");
   });
 
   it("the layout says once that this is a demo and where to run your own, and has nothing to disconnect", () => {
@@ -41,6 +49,8 @@ describe("the demo build's swapped modules", () => {
     expect(screen.getAllByText(/Demo: recorded runs/)).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: /Run your own/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+    // The landing page, at the site's base, which is "/" here.
+    expect(screen.getByRole("link", { name: "Reincarn8" })).toHaveAttribute("href", "/");
     expect(screen.getByText("a run")).toBeInTheDocument();
   });
 
@@ -61,7 +71,7 @@ describe("the demo build's swapped modules", () => {
     const router = createMemoryRouter(
       [
         { path: "/connect", element: <DemoConnectPage.ConnectPage /> },
-        { path: "/", element: <p>the list</p> },
+        { path: "/traces", element: <p>the list</p> },
       ],
       { initialEntries: ["/connect"] },
     );
@@ -73,6 +83,6 @@ describe("the demo build's swapped modules", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled();
     expect(screen.getByLabelText("Server URL")).toBeDisabled();
     expect(screen.getByLabelText("API key")).toBeDisabled();
-    expect(screen.getByRole("link", { name: "Back to the recorded runs" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Back to the recorded runs" })).toHaveAttribute("href", "/traces");
   });
 });

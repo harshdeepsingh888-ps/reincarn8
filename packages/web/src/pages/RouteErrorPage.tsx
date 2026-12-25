@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import { Link, useRouteError } from "react-router";
 
+import { LIST_PATH } from "../lib/list-path";
 import { usePageTitle } from "../lib/page-title";
 
 /**
@@ -78,7 +79,7 @@ export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
     <div role="alert" className="py-16 text-center">
       <h1 className="text-xl font-semibold">Something went wrong</h1>
       <p className="mt-2 break-words text-sm text-gray-600 dark:text-gray-400">{messageOf(error)}</p>
-      <Link to="/" className="mt-4 inline-block text-indigo-600 underline dark:text-indigo-400">
+      <Link to={LIST_PATH} className="mt-4 inline-block text-indigo-600 underline dark:text-indigo-400">
         Back to traces
       </Link>
     </div>
