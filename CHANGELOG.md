@@ -188,6 +188,8 @@ If you ran it before the rename:
 
 #### Changed
 
+- The viewer's links to the docs point at the `v0.2.0` tag (`DOCS_REF` in `src/lib/repo.ts`), so they describe this release. (#161)
+
 - **Make this a test** installs the packages from npm and PyPI: the TypeScript tab shows `npm install --save-dev @reincarn8/sdk @reincarn8/cli` and pulls with `npx reincarn8 pull <traceId> -o <file>`, and the Python tab shows `pip install reincarn8` before `python -m reincarn8 pull`. Before, the dialog said the packages were not on npm or PyPI yet and ran the CLI from a clone of Reincarn8. (#161)
 - The span panel says in words when a failed call was recovered: a phone has no hover for the badge's title. (#211)
 - The replay code in "Replay from here" and "Make this a test" is a whole script, the one `docs/REPLAY.md` starts with: it imports the agent and the `r8` the agent is traced with, and in TypeScript it flushes at the end, so that a short script sends the replay. (#210)
@@ -366,6 +368,8 @@ If you ran it before the rename:
 - How to price Google ADK's LiteLLM calls, which ADK labels `gcp.gemini` whatever the model: a prices file row under `gemini` (ADK.md, with a test of the recipe). (#129)
 
 #### Changed
+
+- `docker-compose.image.yml` runs the `latest` image, the latest release, instead of `edge`; the package READMEs' quick starts name the published image beside a clone. (#161)
 
 - The README's three screenshots and its demo GIF show the current interface, in the Inter font. The GIF ends on the Compare page, which opens on the first divergence; the README's quickstart and the video script say so instead of asking for a click on "Jump to first divergence". (#184)
 
