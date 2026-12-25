@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { REPO_URL } from "../../lib/repo";
+import { docUrl, DOCS_REF, REPO_URL } from "../../lib/repo";
 import { Cassette } from "./Cassette";
 import { CopyKey } from "./CopyKey";
 import { Knot } from "./Knot";
@@ -10,6 +10,9 @@ import { flipTheme } from "./theme";
 const PIP_INSTALL = "pip install reincarn8";
 const MCP_ADD =
   "claude mcp add --env REINCARN8_API_KEY=at_your_key --transport stdio reincarn8 -- npx -y @reincarn8/mcp";
+
+/** The two-minute example, in the released Python README. */
+export const EXAMPLE_URL = `${REPO_URL}/blob/${DOCS_REF}/python/README.md#try-it-offline`;
 
 /** The page's pictures, which finish-demo.ts puts next to it. */
 export const MARK_SMALL = "mark-216.webp";
@@ -518,7 +521,7 @@ function Footer({ base, mark }: { base: string; mark: string }) {
             <h2>Try it before you set anything up</h2>
             <p>The example needs no server and no API key, and takes about two minutes.</p>
             <div className="start">
-              <a className="key go" href={`${REPO_URL}/blob/master/python/README.md#try-it-offline`}>
+              <a className="key go" href={EXAMPLE_URL}>
                 Open the two-minute example
               </a>
               <div className="cmd">
@@ -535,10 +538,10 @@ function Footer({ base, mark }: { base: string; mark: string }) {
             Open source under the MIT licence. The quiz agent on this page and its numbers are an example.
           </p>
           <nav aria-label="Documentation">
-            <a className="nav" href={`${REPO_URL}/blob/master/docs/REPLAY.md`}>
+            <a className="nav" href={docUrl("REPLAY.md")}>
               How replay works
             </a>
-            <a className="nav" href={`${REPO_URL}/blob/master/docs/TESTING.md`}>
+            <a className="nav" href={docUrl("TESTING.md")}>
               Runs as tests
             </a>
             <a className="nav" href={`${base}traces`}>

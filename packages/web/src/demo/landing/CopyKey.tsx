@@ -38,7 +38,10 @@ interface CopyKeyProps {
   className?: string;
 }
 
-/** A button that copies a command, and says for a moment whether it did. */
+/**
+ * A button that copies a command, and says for a moment whether it did. Its
+ * name stays what it copies, so a status next to it tells screen readers.
+ */
 export function CopyKey({ text, label, children, className = "" }: CopyKeyProps) {
   const [copied, setCopied] = useState<{ ok: boolean } | null>(null);
 
@@ -48,14 +51,20 @@ export function CopyKey({ text, label, children, className = "" }: CopyKeyProps)
     return () => clearTimeout(timer);
   }, [copied]);
 
+  const result = copied === null ? null : copied.ok ? "Copied" : "Not copied";
   return (
-    <button
-      type="button"
-      className={`key needs-js ${className}`.trim()}
-      onClick={() => void copyText(text).then((ok) => setCopied({ ok }))}
-      aria-label={label}
-    >
-      {copied === null ? children : copied.ok ? "Copied" : "Not copied"}
-    </button>
+    <>
+      <button
+        type="button"
+        className={`key needs-js ${className}`.trim()}
+        onClick={() => void copyText(text).then((ok) => setCopied({ ok }))}
+        aria-label={label}
+      >
+        {result ?? children}
+      </button>
+      <span className="unseen" role="status">
+        {result}
+      </span>
+    </>
   );
 }

@@ -186,6 +186,13 @@ describe("the phone's menu", () => {
   });
 });
 
+/** What a copy key's status, next to it, tells screen readers. */
+const announced = (key: HTMLElement) => {
+  const status = key.nextElementSibling as HTMLElement;
+  expect(status).toHaveAttribute("role", "status");
+  return status.textContent;
+};
+
 describe("the copy keys", () => {
   test("copy their command and say so for a moment", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -194,13 +201,18 @@ describe("the copy keys", () => {
       load();
       const key = screen.getByRole("button", { name: "Copy the Claude Code command" });
       expect(key).toHaveTextContent("Copy the command");
+      expect(announced(key)).toBe("");
       await user.click(key);
       expect(await window.navigator.clipboard.readText()).toBe(
         "claude mcp add --env REINCARN8_API_KEY=at_your_key --transport stdio reincarn8 -- npx -y @reincarn8/mcp",
       );
       expect(key).toHaveTextContent("Copied");
+      // Announced from outside the button, whose name does not change.
+      expect(announced(key)).toBe("Copied");
+      expect(key).toHaveAccessibleName("Copy the Claude Code command");
       await act(() => vi.advanceTimersByTimeAsync(2000));
       expect(key).toHaveTextContent("Copy the command");
+      expect(announced(key)).toBe("");
       // What the page shows is what it copies.
       expect(key.parentElement?.querySelector("pre")?.textContent).toBe(await window.navigator.clipboard.readText());
     } finally {
@@ -216,6 +228,7 @@ describe("the copy keys", () => {
     const [key] = screen.getAllByRole("button", { name: "Copy the install command" });
     await user.click(key as HTMLElement);
     expect(await within(key as HTMLElement).findByText("Not copied")).toBeInTheDocument();
+    expect(announced(key as HTMLElement)).toBe("Not copied");
     expect(document.querySelector("textarea")).toBeNull();
     expect(errors).not.toHaveBeenCalled();
   });
