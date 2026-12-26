@@ -25,7 +25,7 @@ test("the theme is there before the page is, under the server's policy, and a ch
     page.evaluate(() => ({
       atFirst: (window as unknown as { themeAtFirst: string }).themeAtFirst,
       now: document.documentElement.dataset.theme,
-      background: getComputedStyle(document.documentElement).backgroundColor,
+      background: getComputedStyle(document.body).backgroundColor,
     }));
 
   // No choice yet: the system's setting.

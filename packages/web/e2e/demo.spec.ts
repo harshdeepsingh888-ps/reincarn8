@@ -590,12 +590,15 @@ test("at every width, the diff's totals line up under their headers", async ({ p
   }
 });
 
-/** The theme on <html>, and the page's own background, which follows it. The same in the viewer and on the landing page. */
+/** The theme on <html>, and the page's background, which follows it: the landing page's is on <html>, the viewer's on <body>. */
 const theme = (page: Page) =>
-  page.evaluate(() => ({
-    name: document.documentElement.dataset.theme,
-    background: getComputedStyle(document.documentElement).backgroundColor,
-  }));
+  page.evaluate(() => {
+    const [html, body] = [document.documentElement, document.body].map((element) => getComputedStyle(element).backgroundColor);
+    return {
+      name: document.documentElement.dataset.theme,
+      background: html === "rgba(0, 0, 0, 0)" ? body : html,
+    };
+  });
 const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
 const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
 
