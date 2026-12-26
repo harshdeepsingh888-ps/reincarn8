@@ -34,7 +34,9 @@ test("the theme is there before the page is, under the server's policy, and a ch
   expect(response?.headers()["content-security-policy"]).toContain("script-src 'self';");
   expect(await themes()).toEqual({ atFirst: "dark", now: "dark", background: "rgb(22, 10, 44)" });
 
-  // The other one, against the system's setting.
+  // The other one, against the system's setting. The button is in the header, which is there once connected.
+  await page.getByLabel("API key").fill(process.env.E2E_API_KEY ?? "");
+  await page.getByRole("button", { name: "Connect" }).click();
   await page.getByRole("button", { name: "Switch to light mode" }).click();
   await expect.poll(async () => (await themes()).now).toBe("light");
   await page.reload();
