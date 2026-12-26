@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Server
+
+#### Fixed
+
+- Both compose files pass the server's optional settings on: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS` and `REINCARN8_TRUST_PROXY`, set in the shell or in an `.env` file beside the compose file. Before, the container never saw them. (#PR)
+
 ## [0.4.0] - 2026-12-26
 
 ### Server
