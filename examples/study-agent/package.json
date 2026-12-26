@@ -11,7 +11,7 @@
     "test": "tsx --test test/tools.test.ts test/quiz.cassette.test.ts test/replay.test.ts"
   },
   "dependencies": {
-    "@reincarn8/sdk": "0.3.0",
+    "@reincarn8/sdk": "0.4.0",
     "@ai-sdk/openai-compatible": "^3.0.105",
     "ai": "^7.1.5"
   },
