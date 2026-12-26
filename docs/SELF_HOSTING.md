@@ -150,6 +150,10 @@ first API key as above. Run it under a process manager (systemd, pm2, a service)
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
 | `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [Quick start](#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
+| `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [Rate limits](#rate-limits) |
+| `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together. See [Rate limits](#rate-limits) |
+| `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
+| `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 
 `docker-compose.full.yml` reads two more variables:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
@@ -168,9 +172,26 @@ docker compose -f docker-compose.full.yml run --rm server npm run db:migrate
 | Path | Authentication | Answers |
 | --- | --- | --- |
 | `GET /health` | none | Liveness: `200 {"status":"ok"}` while the process runs. It does not touch the database |
-| `GET /healthz` | none | Readiness: `200 {"status":"ok"}` when the database answers within 2 seconds, else `503 {"status":"unavailable"}` |
+| `GET /healthz` | none | Readiness: `200 {"status":"ok"}` when the database answers within 2 seconds, else `503 {"status":"unavailable"}`. Callers share one check a second, so many of them cost the database one query a second |
 
-Neither returns versions, error messages or configuration. The image's `HEALTHCHECK` uses `/healthz`.
+Neither returns versions, error messages or configuration. The image's `HEALTHCHECK` uses `/healthz`. Neither is rate-limited.
+
+## Rate limits
+
+The server limits requests in its own memory, per process:
+
+| What | Limit | Counted per |
+| --- | --- | --- |
+| Requests with a wrong or missing API key | 30 a minute | address |
+| `POST /v1/spans` and `POST /otlp/v1/traces` together | 1,200 a minute (`REINCARN8_INGEST_RATE_LIMIT`) | API key |
+| `GET /v1/diff`, `/cassette`, and a whole trace with its payloads, together | 120 a minute | API key |
+| Every other `GET` under `/v1` | 600 a minute | API key |
+
+Each limit allows a burst of its whole minute, then refills evenly. A request over it gets `429` with `Retry-After`, in the API's error shape, or for OTLP as a `google.rpc.Status` with code 8. The SDKs' exporters wait that long and send again, so a burst loses no spans.
+
+Wrong-key requests from an address that has used up its limit get `429` before the key is looked up in the database. A key that worked in the last 10 minutes still gets through from that address, and is still looked up, so a revoked key stops at once.
+
+Behind a reverse proxy, set `REINCARN8_TRUST_PROXY`, or every client shares the proxy's address and its limits. `REINCARN8_RATE_LIMIT=off` turns all of it off, for a load test say. With several server processes, each counts on its own.
 
 ## Revoking a key
 
@@ -305,9 +326,9 @@ server {
 }
 ```
 
-The server serves the UI and the API from the same origin, so no CORS setup is needed.
+Set `REINCARN8_TRUST_PROXY=1` for one proxy, such as these. Without it, the server sees every request come from the proxy, so every client shares one address and one [wrong-key limit](#rate-limits). Never set it without a proxy in front: a client could then write its own address in `X-Forwarded-For`.
 
-The server has no rate limiting. If others can reach it, limit requests in the reverse proxy.
+The server serves the UI and the API from the same origin, so no CORS setup is needed. Another origin's pages can call the API from a browser only if `REINCARN8_CORS_ORIGINS` lists it.
 
 ## Platforms
 

@@ -3,6 +3,8 @@ import express, { type Express, type RequestHandler } from "express";
 
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { gzipResponses } from "./middleware/gzip-responses";
+import type { RateLimitClock } from "./middleware/rate-limit";
+import { createRequestLimits, type RateLimitSettings } from "./middleware/request-limits";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
@@ -17,9 +19,13 @@ export interface HealthDeps {
   ping(): Promise<void>;
   /** How long to wait for the ping before answering 503. Default 2000 ms. */
   timeoutMs?: number;
+  /** For tests: when a check started, to share it. */
+  clock?: RateLimitClock;
 }
 
 const DEFAULT_HEALTH_TIMEOUT_MS = 2000;
+/** Every /healthz in this long after a check gets that check's answer. */
+export const HEALTH_SHARE_MS = 1000;
 
 /** Whether ping resolved within timeoutMs. Never throws. */
 async function healthy({ ping, timeoutMs = DEFAULT_HEALTH_TIMEOUT_MS }: HealthDeps): Promise<boolean> {
@@ -53,6 +59,23 @@ export interface AppDeps {
    * pages a browser asks for get a page saying how to build it instead.
    */
   ui?: { dir: string; built?: boolean };
+  /**
+   * Rate limits; none when absent (REINCARN8_RATE_LIMIT=off, and tests that
+   * do not exercise them).
+   */
+  rateLimits?: RateLimitSettings;
+  /**
+   * REINCARN8_TRUST_PROXY: how many reverse proxies stand in front of the
+   * server. With 0 or absent, X-Forwarded-For is ignored and a client is
+   * known by its connection's address.
+   */
+  trustProxyHops?: number;
+  /**
+   * REINCARN8_CORS_ORIGINS: the other origins whose pages may call the API
+   * from a browser, or "*" for any. Absent: none, so only the server's own
+   * pages (the UI it serves) can.
+   */
+  corsOrigins?: "*" | readonly string[];
 }
 
 /**
@@ -64,8 +87,16 @@ export function createApp(deps: AppDeps): Express {
   const app = express();
 
   app.disable("x-powered-by");
+  if (deps.trustProxyHops !== undefined && deps.trustProxyHops > 0) {
+    // A hop count, never `true`: with true, Express takes the leftmost
+    // X-Forwarded-For address, which the client writes itself.
+    app.set("trust proxy", deps.trustProxyHops);
+  }
   app.use(securityHeaders);
-  app.use(cors());
+  if (deps.corsOrigins !== undefined) {
+    app.use(cors(deps.corsOrigins === "*" ? undefined : { origin: [...deps.corsOrigins] }));
+  }
+  const limits = deps.rateLimits === undefined ? undefined : createRequestLimits(deps.rateLimits);
 
   // Liveness: the process answers. Touches nothing else.
   app.get("/health", (_request, response) => {
@@ -74,11 +105,20 @@ export function createApp(deps: AppDeps): Express {
 
   // Readiness, for container health checks and load balancers: the
   // database answers too. No authentication, and nothing in the answer
-  // but the status: no versions, no error text.
+  // but the status: no versions, no error text. Not rate-limited, but
+  // callers share one check a second, so a flood of them costs the
+  // database one query a second.
   const health = deps.health;
   if (health !== undefined) {
+    const clock = health.clock ?? { now: () => Date.now() };
+    let shared: { startedMs: number; result: Promise<boolean> } | undefined;
     app.get("/healthz", async (_request, response) => {
-      const ok = await healthy(health);
+      const now = clock.now();
+      if (shared === undefined || now - shared.startedMs >= HEALTH_SHARE_MS || now < shared.startedMs) {
+        // healthy() settles within its timeout, so a hung ping holds no one past it.
+        shared = { startedMs: now, result: healthy(health) };
+      }
+      const ok = await shared.result;
       response
         .status(ok ? 200 : 503)
         .set("Cache-Control", "no-store")
@@ -90,14 +130,15 @@ export function createApp(deps: AppDeps): Express {
     // Authentication runs before any body is parsed, so an anonymous client
     // cannot make the server read a multi-megabyte body. Each /v1 route
     // parses its own body, with its own size limit.
-    const auth = createApiKeyAuth(deps.v1);
+    const auth = createApiKeyAuth(deps.v1, limits?.wrongKey);
     // Before authentication, so that errors carry it too.
     app.use(["/v1", "/otlp"], noStore);
     // Large answers (a trace of thousands of spans is megabytes of JSON) go gzipped to clients that ask.
     app.use("/v1", gzipResponses());
-    app.use("/v1", auth, createTracingRouter(deps.v1));
+    // Per-key limits after authentication and before any body is read.
+    app.use("/v1", ...(limits === undefined ? [auth] : [auth, limits.v1]), createTracingRouter(deps.v1));
     // OpenTelemetry exporters: the same key, validation, limits and storage.
-    app.use("/otlp", createOtlpRouter(auth, deps.v1));
+    app.use("/otlp", createOtlpRouter(auth, deps.v1, limits?.ingest));
   }
 
   if (deps.ui !== undefined) {
