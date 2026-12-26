@@ -68,7 +68,7 @@ export function TraceDetailPage() {
           what="This trace"
           onRetry={isApiError(outline.error, "not_found") ? undefined : () => void outline.refetch()}
         />
-        <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
+        <Link to={LIST_PATH} className="key">
           Back to all traces
         </Link>
       </div>
@@ -341,7 +341,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
+          <Link to={LIST_PATH} className="key">
             ← Traces
           </Link>
           <h1 className="min-w-0 break-words text-[24px]">
