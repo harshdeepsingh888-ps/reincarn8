@@ -11,18 +11,38 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Server
+
+#### Added
+
+- Rate limits, in the server's own memory: 30 requests a minute with a wrong or missing API key per address, refused before the database lookup; and per API key, 1,200 span exports a minute (`POST /v1/spans` and `POST /otlp/v1/traces` together, `REINCARN8_INGEST_RATE_LIMIT`), 120 diffs, cassettes and whole traces with payloads, and 600 other reads. A request over a limit gets `429` with `Retry-After`, which both SDKs' exporters wait out, so a burst loses no spans. `REINCARN8_RATE_LIMIT=off` turns them off. Behind a reverse proxy, `REINCARN8_TRUST_PROXY` takes a client's address from `X-Forwarded-For`, which otherwise counts for nothing. (#227)
+- `GET /healthz` callers share one database check a second. (#227)
+
+#### Changed
+
+- CORS allows no other origin by default: only the UI the server serves can call the API from a browser. `REINCARN8_CORS_ORIGINS` lists other origins, or `*` allows any, as before. (#227)
+- A query waits at most 10 seconds for a database connection, then the request fails with a 500, instead of waiting forever. (#227)
+- Runtime packages: express 5.3.0 and pg 8.23.1, minor and patch updates. (#230)
+
 ### Web UI
 
 #### Changed
 
 - The demo site opens on a landing page: what Reincarn8 does, shown on one example run, how to add it to an agent, and what it is not for. A button on its first screen opens the recorded runs, which are at `/traces`; links to a run, a comparison or the connect page work as before. (#225, #226)
-- The viewer has the landing page's look: its colours, fonts and buttons, and a timeline that is dark in both themes. A button in the header switches between the light and the dark theme; until you use it, the viewer follows the system's setting. On the demo site the choice holds on the landing page too. (#226)
+- The viewer has the landing page's look: its colours, fonts and buttons, and a timeline that is dark in both themes. The ways back to the list are buttons too. A button in the header switches between the light and the dark theme; until you use it, the viewer follows the system's setting. On the demo site the choice holds on the landing page too. (#226, #231)
+
+### TypeScript SDK, CLI and GitHub Action
+
+#### Fixed
+
+- The GitHub Action passes the report folder to its summary step through the environment, not written into the step's shell script, so a folder name with a quote or `$( )` in it cannot run as a command. (#228)
 
 ### Examples and docs
 
 #### Changed
 
 - The release guides, [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md), hold for any version and list every place a release changes. `node scripts/version-pins.mjs`, run in CI and before publishing, fails when one of them still names another version. (#224)
+- The README's screenshots and its demo GIF show the viewer's new look. (#229)
 
 ## [python-v0.2.0] - 2026-12-25
 

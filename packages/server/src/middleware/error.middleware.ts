@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { ConflictError, NotFoundError, UnauthorizedError, ValidationError } from "../shared/errors";
+import { ConflictError, NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../shared/errors";
 import type { JsonObject } from "../shared/json";
 
 export interface ErrorDescription {
@@ -8,6 +8,8 @@ export interface ErrorDescription {
   code: string;
   message: string;
   details?: readonly JsonObject[];
+  /** For a 429: the Retry-After header's seconds. */
+  retryAfterSeconds?: number;
 }
 
 const INTERNAL_ERROR: ErrorDescription = {
@@ -66,6 +68,10 @@ function describeClientError(error: unknown): ErrorDescription | null {
 
   if (error instanceof ConflictError) {
     return { status: 409, code: error.code, message: error.message, details: error.details };
+  }
+
+  if (error instanceof RateLimitedError) {
+    return { status: 429, code: "RATE_LIMITED", message: error.message, retryAfterSeconds: error.retryAfterSeconds };
   }
 
   if (hasBodyParserType(error, "entity.parse.failed")) {
@@ -136,11 +142,14 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _request, resp
     return;
   }
 
-  const { status, code, message, details } = describeError(error);
+  const { status, code, message, details, retryAfterSeconds } = describeError(error);
 
   if (status === 401) {
     // RFC 6750: tells clients which authentication scheme to retry with.
     response.set("WWW-Authenticate", 'Bearer realm="reincarn8"');
+  }
+  if (retryAfterSeconds !== undefined) {
+    response.set("Retry-After", String(retryAfterSeconds));
   }
 
   response

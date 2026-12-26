@@ -41,7 +41,11 @@ runs:
     - name: Summarize the replays
       if: always()
       shell: bash
-      run: node "$GITHUB_ACTION_PATH/summary.mjs" "${{ steps.paths.outputs.report-dir }}"
+      # Through the environment, never written into the script: a folder name
+      # with a quote or $( ) in it stays a name.
+      env:
+        REINCARN8_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
+      run: node "$GITHUB_ACTION_PATH/summary.mjs" "$REINCARN8_REPORT_DIR"
 
     - name: Upload the reports
       if: always()

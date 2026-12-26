@@ -78,6 +78,8 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    # This job can get an OIDC token that publishes: its actions are pinned to
+    # commits, which cannot move as a tag can. The comment names the version.
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
