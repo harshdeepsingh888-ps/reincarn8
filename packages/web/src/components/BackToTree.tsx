@@ -6,7 +6,7 @@
 export function BackToTree({ onClick }: { onClick(): void }) {
   return (
     <div className="px-4 pt-3 lg:hidden">
-      <button type="button" onClick={onClick} className="py-1 text-sm text-indigo-600 underline dark:text-indigo-400">
+      <button type="button" onClick={onClick} className="key small">
         <span aria-hidden="true">↑ </span>
         Back to the tree
       </button>

@@ -42,7 +42,7 @@ export function DiffPage() {
           This page needs two trace IDs, as <code>/diff?base=…&amp;head=…</code>: each 32 lowercase hex characters.
           Open it from a replay&apos;s &quot;Compare with source&quot; link, or from the replays listed on a trace.
         </p>
-        <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
+        <Link to={LIST_PATH} className="key">
           Back to all traces
         </Link>
       </div>
@@ -79,7 +79,7 @@ function DiffLoader({ base, head }: { base: string; head: string }) {
           what="One of these traces"
           onRetry={notFound ? undefined : () => void diff.refetch()}
         />
-        <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
+        <Link to={LIST_PATH} className="key">
           Back to all traces
         </Link>
       </div>
@@ -387,7 +387,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
     <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
+          <Link to={LIST_PATH} className="key">
             ← Traces
           </Link>
           <h1 className="text-[24px]">Compare traces</h1>
