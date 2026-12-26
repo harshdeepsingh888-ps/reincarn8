@@ -2,7 +2,13 @@
 
 ## Supported versions
 
-Nothing has been released yet, so fixes go to the `master` branch only. If you run Reincarn8, keep your checkout up to date.
+Fixes go into the next release, and only the latest release of each is supported:
+
+- `@reincarn8/sdk`, `@reincarn8/cli` and `@reincarn8/mcp` on npm;
+- `reincarn8` on PyPI;
+- the server image `ghcr.io/harshdeepsingh888-ps/reincarn8-server`, its `latest` tag.
+
+If you run the server from a clone, keep it up to date with `master`.
 
 ## Reporting a vulnerability
 
@@ -19,8 +25,8 @@ If the button isn't there, open an issue that only asks for a private way to rep
 
 - The server: the API, sign-in with API keys, and the separation between projects.
 - The web UI, above all anything in a recorded trace that runs as code or leaks the API key.
-- The TypeScript and Python SDKs, the CLI and the GitHub Action.
-- The Dockerfile and `docker-compose.full.yml`.
+- The TypeScript and Python SDKs, the CLI, the MCP server (`@reincarn8/mcp`) and the GitHub Action.
+- The Dockerfile, the published server image, `docker-compose.full.yml` and `docker-compose.image.yml`.
 
 ## Not in scope
 
