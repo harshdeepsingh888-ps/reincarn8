@@ -145,10 +145,10 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
       {row.changes.includes("input") && <PayloadDiff field="input" row={row} base={base} head={head} first />}
       <table className="w-full table-fixed text-sm">
         <colgroup>
-          <col className="w-20 sm:w-24" />
+          <col className="w-20 sm:w-22" />
           <col />
           <col />
-          <col className="w-0 sm:w-24" />
+          <col className="w-0 sm:w-22" />
         </colgroup>
         <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
           <tr>
