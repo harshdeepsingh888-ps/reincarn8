@@ -18,8 +18,9 @@ export function AppLayout() {
         <Link to={LIST_PATH} className={logoLinkClass}>
           <Logo />
         </Link>
-        <span className="ml-auto truncate text-xs text-gray-500 dark:text-gray-400" title="Connected server">
-          {connection?.baseUrl}
+        {/* On a phone there is room for its first letters only, so there it is for screen readers alone. */}
+        <span className="relative ml-auto truncate text-xs text-gray-500 dark:text-gray-400" title="Connected server">
+          <span className="max-sm:sr-only">{connection?.baseUrl}</span>
         </span>
         <ThemeButton />
         <button type="button" onClick={() => disconnect()} className="key shrink-0">

@@ -348,7 +348,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             {trace.name ?? <span className="italic text-gray-500 dark:text-gray-400">(unnamed trace)</span>}
           </h1>
           <StatusBadge status={trace.status} />
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <MakeTestButton outline={outline} reasonId={testReasonId} />
             {jump !== null && (
               <button
