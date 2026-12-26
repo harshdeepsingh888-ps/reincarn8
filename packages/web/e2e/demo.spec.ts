@@ -664,7 +664,7 @@ test.describe("the landing page", () => {
     expect(problems).toEqual([]);
   });
 
-  test("its first screen and its viewer link open the recorded runs, whose logo comes back", async ({ page }) => {
+  test("its first screen and its viewer link open the recorded runs, whose logo and Home come back", async ({ page }) => {
     const open = page.locator(".hero").getByRole("link", { name: "Open the demo" });
     // On the first screen of a phone and of a small laptop, without scrolling.
     for (const viewport of [
@@ -676,11 +676,14 @@ test.describe("the landing page", () => {
       await expect(open).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => window.scrollY)).toBe(0);
     }
-    for (const link of [open, page.getByRole("link", { name: "Viewer demo" })]) {
+    for (const [link, back] of [
+      [open, "Reincarn8"],
+      [page.getByRole("link", { name: "Viewer demo" }), "← Home"],
+    ] as const) {
       await link.click();
       await expect(page).toHaveURL(LIST);
       await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
-      await page.getByRole("banner").getByRole("link", { name: "Reincarn8", exact: true }).click();
+      await page.getByRole("banner").getByRole("link", { name: back, exact: true }).click();
       await expect(page).toHaveURL(DEMO_BASE);
       await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
     }
