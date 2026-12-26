@@ -11,7 +11,7 @@ import * as DemoAppLayout from "./DemoAppLayout";
 import * as DemoConnectPage from "./DemoConnectPage";
 import * as DemoDialog from "./DemoDialog";
 import * as DemoExtras from "./DemoExtras";
-import { NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
+import { NEEDS_SERVER, SETUP_URL } from "./demo-links";
 import * as DemoListPath from "./list-path";
 
 describe("the demo build's swapped modules", () => {
@@ -45,7 +45,7 @@ describe("the demo build's swapped modules", () => {
 
     const banner = screen.getByRole("note", { name: "Demo" });
     expect(banner).toHaveTextContent("Demo: recorded runs, read-only. Run your own in 10 minutes →");
-    expect(within(banner).getByRole("link")).toHaveAttribute("href", QUICK_START_URL);
+    expect(within(banner).getByRole("link")).toHaveAttribute("href", SETUP_URL);
     expect(screen.getAllByText(/Demo: recorded runs/)).toHaveLength(1);
     expect(screen.getAllByRole("link", { name: /Run your own/ })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
@@ -63,7 +63,7 @@ describe("the demo build's swapped modules", () => {
     const dialog = screen.getByRole("dialog", { name: "Replay from get_weather" });
     const note = within(dialog).getByRole("note");
     expect(note).toHaveTextContent(NEEDS_SERVER);
-    expect(within(note).getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute("href", QUICK_START_URL);
+    expect(within(note).getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute("href", SETUP_URL);
     expect(within(dialog).getByText('fromSpanId: "b000000000000002"')).toBeInTheDocument();
   });
 

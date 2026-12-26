@@ -1,31 +1,13 @@
 import { useState } from "react";
 
-import { ThemeButton } from "../../components/ThemeButton";
-import { docUrl, DOCS_REF, REPO_URL } from "../../lib/repo";
 import { Cassette } from "./Cassette";
 import { CopyKey } from "./CopyKey";
 import { Knot } from "./Knot";
 import { LABELS, stepsAt, type Part } from "./run";
+import { Footer, Header, MARK_SMALL } from "./Site";
 
-const PIP_INSTALL = "pip install reincarn8";
 const MCP_ADD =
   "claude mcp add --env REINCARN8_API_KEY=at_your_key --transport stdio reincarn8 -- npx -y @reincarn8/mcp";
-
-/** The two-minute example, in the released Python README. */
-export const EXAMPLE_URL = `${REPO_URL}/blob/${DOCS_REF}/python/README.md#try-it-offline`;
-
-/** The page's pictures, next to it: the small one is the viewer's too (public/), and finish-demo.ts brings the large one. */
-const MARK_SMALL = "mark-216.webp";
-export const MARK_LARGE = "mark-600.webp";
-
-/** The header's links. Demo is the viewer with its recorded runs. */
-const links = (base: string) => [
-  { href: `${base}traces`, name: "Demo" },
-  { href: "#install", name: "Install" },
-  { href: "#claude", name: "Claude Code" },
-  { href: "#fit", name: "Is it for you?" },
-  { href: REPO_URL, name: "GitHub" },
-];
 
 const KEYS: ReadonlyArray<{ part: Part; name: string; icon: string | null }> = [
   { part: 0, name: "Play the run", icon: "M3 1 17 9 3 17Z" },
@@ -42,53 +24,6 @@ const REPLAY_CALL = `r8.replay(
     live_tools=["search_notes",
                 "save_quiz"],
 )`;
-
-function Header({ base, mark }: { base: string; mark: string }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  return (
-    <header>
-      <nav className="wrap" aria-label="Main">
-        <div className="bar">
-          <a className="home" href="#top" aria-label="Reincarn8, back to top">
-            <span className="badge">
-              <img src={mark} alt="" width="32" height="32" />
-            </span>
-            <span className="mark">
-              Reincarn<span>8</span>
-            </span>
-          </a>
-          <div className="tools">
-            <div className="links">
-              {links(base).map(({ href, name }) => (
-                <a key={href} className="nav" href={href}>
-                  {name}
-                </a>
-              ))}
-            </div>
-            <ThemeButton />
-            <button
-              type="button"
-              className="key menubtn needs-js"
-              onClick={() => setMenuOpen(!menuOpen)}
-              aria-expanded={menuOpen}
-            >
-              {menuOpen ? "Close" : "Menu"}
-            </button>
-          </div>
-        </div>
-        {menuOpen && (
-          <div className="menu">
-            {links(base).map(({ href, name }) => (
-              <a key={href} className="nav" href={href} onClick={() => setMenuOpen(false)}>
-                {name}
-              </a>
-            ))}
-          </div>
-        )}
-      </nav>
-    </header>
-  );
-}
 
 /** What the run shows at each key, next to the cassette. */
 function Story({ part }: { part: Part }) {
@@ -256,12 +191,9 @@ function Hero({ base, mark }: { base: string; mark: string }) {
               <a className="key go" href={`${base}traces`}>
                 Open the demo
               </a>
-              <div className="cmd">
-                <code>{PIP_INSTALL}</code>
-                <CopyKey text={PIP_INSTALL} label="Copy the install command">
-                  Copy
-                </CopyKey>
-              </div>
+              <a className="key" href={`${base}setup`}>
+                Set it up
+              </a>
             </div>
             <p className="small">Free and open source, for Python and TypeScript.</p>
           </div>
@@ -319,12 +251,15 @@ function Hero({ base, mark }: { base: string; mark: string }) {
   );
 }
 
-function Install() {
+function Install({ base }: { base: string }) {
   return (
     <section className="install" id="install">
       <div className="wrap lead">
         <h2>Put it in your own agent</h2>
-        <p className="side">These samples are Python. The TypeScript SDK does the same three things.</p>
+        <p className="side">
+          Once <a href={`${base}setup`}>your server is running</a>, this is all you add. These samples are Python; the
+          TypeScript SDK does the same three things.
+        </p>
       </div>
 
       <div className="band record">
@@ -487,73 +422,6 @@ function Fit() {
   );
 }
 
-function Footer({ base, mark }: { base: string; mark: string }) {
-  return (
-    <footer>
-      <div className="stripes" aria-hidden="true">
-        <div />
-        <div />
-        <div />
-        <div />
-        <div />
-      </div>
-      <div className="wrap">
-        <div className="end">
-          <img src={mark} alt="" width="600" height="600" loading="lazy" />
-          <div>
-            <h2>Try it before you set anything up</h2>
-            <p>
-              The demo opens recorded runs in your browser. The example runs on your machine in about two minutes, with
-              no server and no API key.
-            </p>
-            <div className="start">
-              <a className="key go" href={`${base}traces`}>
-                Open the demo
-              </a>
-              <a className="key" href={EXAMPLE_URL}>
-                See the two-minute example
-              </a>
-              <div className="cmd">
-                <code>{PIP_INSTALL}</code>
-                <CopyKey text={PIP_INSTALL} label="Copy the install command">
-                  Copy
-                </CopyKey>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="foot">
-          <p>
-            Open source under the MIT licence. The quiz agent on this page and its numbers are an example.
-          </p>
-          <nav aria-label="Documentation">
-            <a className="nav" href={docUrl("REPLAY.md")}>
-              How replay works
-            </a>
-            <a className="nav" href={docUrl("TESTING.md")}>
-              Runs as tests
-            </a>
-            <a className="nav" href={`${base}traces`}>
-              Viewer demo
-            </a>
-          </nav>
-          <nav aria-label="Packages">
-            <a className="nav" href={REPO_URL}>
-              Source on GitHub
-            </a>
-            <a className="nav" href="https://pypi.org/project/reincarn8/">
-              Python on PyPI
-            </a>
-            <a className="nav" href="https://www.npmjs.com/package/@reincarn8/sdk">
-              TypeScript on npm
-            </a>
-          </nav>
-        </div>
-      </div>
-    </footer>
-  );
-}
-
 /**
  * The demo site's first page, before the viewer's recorded runs. finish-demo.ts
  * renders it to a string and main.tsx hydrates that, so it reads nothing of the
@@ -562,12 +430,12 @@ function Footer({ base, mark }: { base: string; mark: string }) {
 export function Landing({ base }: { base: string }) {
   return (
     <div className="r8" id="top">
-      <Header base={base} mark={base + MARK_SMALL} />
+      <Header base={base} page="landing" />
       <Hero base={base} mark={base + MARK_SMALL} />
-      <Install />
+      <Install base={base} />
       <ClaudeCode />
       <Fit />
-      <Footer base={base} mark={base + MARK_LARGE} />
+      <Footer base={base} />
     </div>
   );
 }

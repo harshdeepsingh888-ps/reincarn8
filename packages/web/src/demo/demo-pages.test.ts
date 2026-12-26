@@ -2,11 +2,12 @@ import { describe, expect, test } from "vitest";
 
 import indexHtml from "../../index.html?raw";
 import landingHtml from "../../landing.html?raw";
+import setupHtml from "../../setup.html?raw";
 import { traceSummary } from "../test/helpers";
 import { OTHER_RUNS } from "./demo-about";
 import { withoutHtmlFile } from "./demo-links";
-import { demoPages, LANDING_PAGE, renderDemoPage, type DemoPage } from "./demo-pages";
-import { prerenderLanding } from "./landing/prerender";
+import { demoPages, LANDING_PAGE, renderDemoPage, SETUP_PAGE, type DemoPage } from "./demo-pages";
+import { prerenderLanding, prerenderSetup } from "./landing/prerender";
 
 const SOURCE = "a".repeat(32);
 const REPLAY = "b".repeat(32);
@@ -45,6 +46,17 @@ describe("the demo's pages", () => {
     );
     expect(page.querySelector('meta[property="og:image"]')?.getAttribute("content")).toBe(
       "https://harshdeepsingh888-ps.github.io/reincarn8/social-card.png",
+    );
+    expect(page.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  test("the setup page is served at /setup, with a head of its own", () => {
+    expect([SETUP_PAGE.route, SETUP_PAGE.file]).toEqual(["setup", "setup.html"]);
+    const html = renderDemoPage(prerenderSetup(setupHtml, "/reincarn8/"), SETUP_PAGE, "/reincarn8/");
+    const page = new DOMParser().parseFromString(html, "text/html");
+    expect(page.title).toBe(SETUP_PAGE.title);
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute("content")).toBe(
+      "https://harshdeepsingh888-ps.github.io/reincarn8/setup",
     );
     expect(page.querySelectorAll("h1")).toHaveLength(1);
   });
