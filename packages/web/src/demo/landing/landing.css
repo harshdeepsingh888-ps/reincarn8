@@ -1,6 +1,6 @@
 /*
- * The landing page's stylesheet: plain CSS, no Tailwind, nothing of the
- * viewer's. landing.html sets data-theme on <html> before the first paint
+ * The landing and setup pages' stylesheet: plain CSS, no Tailwind, nothing of
+ * the viewer's. Both pages set data-theme on <html> before the first paint
  * (public/theme.js); with JavaScript off there is none, and the page is light.
  */
 
@@ -863,6 +863,233 @@ header {
   border-bottom: 0;
 }
 
+/* The setup page. */
+.setup a:not(.nav, .key, .home),
+.lead a {
+  color: inherit;
+  font-weight: 600;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.nav[aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 3px;
+  text-underline-offset: 6px;
+}
+
+.setup p code,
+.setup b {
+  font-weight: 600;
+}
+
+.opening {
+  padding-top: clamp(20px, 3vw, 44px);
+}
+
+.opening .intro {
+  align-items: start;
+}
+
+.choice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 18px 0;
+}
+
+.opening .choice {
+  margin-bottom: 0;
+}
+
+/* Without JavaScript there is nothing to choose with, so every choice shows. */
+:root:not([data-theme]) .setup [hidden] {
+  display: block;
+}
+
+.steps {
+  list-style: none;
+  margin-top: clamp(28px, 3.4vw, 48px);
+  margin-bottom: 0;
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 4fr) minmax(0, 7fr);
+  gap: 16px 40px;
+  padding: clamp(28px, 3vw, 42px) 0;
+  border-top: 1px solid var(--line);
+}
+
+.step .big {
+  font-size: clamp(64px, 7vw, 96px);
+  line-height: 0.78;
+  color: var(--eight);
+}
+
+.step h2 {
+  font-size: clamp(26px, 2.4vw, 34px);
+}
+
+.told {
+  margin-top: 12px;
+  font-size: 17px;
+  line-height: 1.55;
+}
+
+.do {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+/* What to type or save, on tape. */
+.code {
+  --ink: #f7f3ff;
+  --key: #46308a;
+  --edge: #2e1c66;
+  background: var(--end);
+  color: var(--ink);
+  border-radius: 4px;
+}
+
+.code .where {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 8px 0 18px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #cdc1ea;
+}
+
+.code .key {
+  min-height: 40px;
+  min-width: 84px;
+  font-size: 14px;
+}
+
+.code pre {
+  padding: 8px 18px 18px;
+}
+
+.code pre:focus-visible,
+.prints:focus-visible {
+  outline: 3px solid #2fb4d0;
+  outline-offset: -3px;
+}
+
+/* A server's answer: not to type, so not on tape. */
+.prints {
+  padding: 2px 0 2px 18px;
+  border-left: 5px solid #66d3e8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.setup .band .wrap {
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) auto;
+  align-items: center;
+}
+
+.later,
+.trouble,
+.offline {
+  padding-top: clamp(48px, 5.6vw, 80px);
+  scroll-margin-top: 40px;
+}
+
+.offline {
+  padding-bottom: clamp(60px, 7vw, 100px);
+}
+
+.later .side {
+  margin-top: 10px;
+  color: var(--soft);
+}
+
+.later dl {
+  margin: 22px 0 0;
+}
+
+.later dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 4px 40px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+
+.later dt {
+  font-size: 17px;
+}
+
+.later dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0;
+}
+
+.later dd code {
+  overflow-wrap: anywhere;
+}
+
+.later dd .key {
+  flex: none;
+  min-height: 40px;
+  min-width: 84px;
+  font-size: 14px;
+}
+
+.cases {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px 40px;
+  margin-top: 24px;
+}
+
+.cases h3 {
+  font: 600 18px/1.35 "Schibsted Grotesk", system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+
+.cases p {
+  margin: 8px 0 14px;
+}
+
+.cases pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.offline .lead {
+  align-items: center;
+}
+
+.offline .choice {
+  margin: 0;
+}
+
+.offline ol {
+  display: grid;
+  gap: 28px;
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: 17px;
+}
+
+.offline li::marker {
+  font-weight: 600;
+}
+
+.offline li > * + * {
+  margin-top: 14px;
+}
+
 /* The end of the page, dark in both themes. */
 footer {
   background: var(--end);
@@ -1051,6 +1278,19 @@ footer .wrap {
     grid-column: 1 / -1;
   }
 
+  .step {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .step .do {
+    grid-column: 1 / -1;
+  }
+
+  .setup .band .wrap,
+  .cases {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .end {
     grid-template-columns: 200px minmax(0, 1fr);
     gap: 40px 48px;
@@ -1083,6 +1323,10 @@ footer .wrap {
 
   .foot > p {
     grid-column: 1 / -1;
+  }
+
+  .later dl > div {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .keys .key {

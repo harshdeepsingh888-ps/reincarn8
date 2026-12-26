@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Mark } from "../components/PageHeader";
 import { usePageTitle } from "../lib/page-title";
 import { DemoBanner } from "./DemoBanner";
-import { DEMO_SERVER_URL, NEEDS_SERVER, QUICK_START_URL } from "./demo-links";
+import { DEMO_SERVER_URL, NEEDS_SERVER, SETUP_URL } from "./demo-links";
 import { LIST_PATH } from "./list-path";
 
 /**
@@ -28,8 +28,8 @@ export function ConnectPage() {
           className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
         >
           {NEEDS_SERVER} To see your own agent&apos;s traces,{" "}
-          <a href={QUICK_START_URL} className="font-semibold underline">
-            start one with the quick start
+          <a href={SETUP_URL} className="font-semibold underline">
+            set one up
           </a>
           , then connect its viewer here with its URL and an API key.
         </p>

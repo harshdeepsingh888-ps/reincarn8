@@ -7,6 +7,9 @@
 #
 # In Windows PowerShell, type curl.exe instead of curl.
 #
+# The site's setup page, https://harshdeepsingh888-ps.github.io/reincarn8/setup,
+# serves this file as docker-compose.yml: there, leave out the -f and its file.
+#
 # The first start prints an API key and a link that opens the UI already
 # connected. Set POSTGRES_PASSWORD (in the shell or an .env file next to this
 # file) before the first start; the database keeps it. REINCARN8_IMAGE_TAG

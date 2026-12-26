@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
-import { LANDING_PAGE } from "../src/demo/demo-pages";
+import { LANDING_PAGE, SETUP_PAGE } from "../src/demo/demo-pages";
 import { DOCS_REF, REPO_URL } from "../src/lib/repo";
 
 /**
@@ -159,7 +159,7 @@ test("the list points to a run to start with, whose guide goes to what its repla
   const dialog = page.getByRole("dialog", { name: "Replay from get_weather" });
   await expect(dialog.getByRole("link", { name: "your own Reincarn8 server" })).toHaveAttribute(
     "href",
-    `${REPO_URL}#quickstart-the-first-10-minutes`,
+    `${DEMO_BASE}setup`,
   );
   await expect(dialog.getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
     "href",
@@ -259,6 +259,7 @@ test("every page a link can name has its own file, with the title the app gives 
   const site = `https://harshdeepsingh888-ps.github.io${DEMO_BASE}`;
   const pages = [
     { route: "", title: LANDING_PAGE.title },
+    { route: "setup", title: SETUP_PAGE.title },
     { route: "traces", title: "Traces · Reincarn8" },
     { route: `traces/${EXAMPLE_RUN}`, title: "weather-agent · Reincarn8" },
     { route: `traces/${REPLAY}`, title: "weather-agent (replay) · Reincarn8" },
@@ -701,13 +702,13 @@ test.describe("the landing page", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(DEMO_BASE);
     const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByRole("link", { name: "Install" })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Claude Code" })).toHaveCount(0);
     await nav.getByRole("button", { name: "Menu" }).click();
-    await nav.getByRole("link", { name: "Install" }).click();
+    await nav.getByRole("link", { name: "Claude Code" }).click();
     await expect(nav.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "false");
-    await expect(nav.getByRole("link", { name: "Install" })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Claude Code" })).toHaveCount(0);
     // The section's title ends up below the header, which stays on top, and in the upper half of the screen.
-    const heading = page.getByRole("heading", { level: 2, name: "Put it in your own agent" });
+    const heading = page.getByRole("heading", { level: 2, name: /^“Why is my last quiz/ });
     const headerBottom = async () => (await page.getByRole("banner").boundingBox())?.height ?? 0;
     await expect
       .poll(async () => {
@@ -757,6 +758,55 @@ test.describe("the landing page", () => {
       await expect(page.getByRole("button")).toHaveCount(0);
       await page.getByRole("link", { name: "Viewer demo" }).click();
       await expect(page).toHaveURL(LIST);
+    });
+  });
+});
+
+test.describe("the setup page", () => {
+  test("is where the site's ways to a server of your own lead, and its first command downloads the compose file", async ({
+    page,
+    request,
+    baseURL,
+  }) => {
+    const problems = watchProblems(page, baseURL ?? "");
+    const heading = page.getByRole("heading", { level: 1, name: "Set it up on your own machine" });
+    await page.goto(DEMO_BASE);
+    await page.locator(".hero").getByRole("link", { name: "Set it up" }).click();
+    await expect(page).toHaveURL(`${DEMO_BASE}setup`);
+    await expect(heading).toBeVisible();
+    await page.goto(LIST);
+    await page.getByRole("note", { name: "Demo" }).getByRole("link").click();
+    await expect(heading).toBeVisible();
+
+    const command = await page.locator("pre:visible", { hasText: "fsSLO" }).textContent();
+    const file = /https:\/\/[^/]+(\S+)/.exec(command ?? "")?.[1] ?? "";
+    const response = await request.get(file);
+    expect(response.status(), file).toBe(200);
+    expect(await response.text()).toBe(readFileSync(path.resolve(DIST, "..", "..", "..", "docker-compose.image.yml"), "utf8"));
+    expect(problems).toEqual([]);
+  });
+
+  test("at every width, for each choice, nothing scrolls the page sideways", async ({ page }) => {
+    for (const width of [320, 390, 820, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${DEMO_BASE}setup`);
+      for (const choice of ["Windows", "macOS or Linux", "TypeScript", "Python"]) {
+        await page.getByRole("button", { name: choice }).first().click();
+        const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        expect(over, `${choice} at ${width}`).toBeLessThanOrEqual(0);
+      }
+    }
+  });
+
+  test.describe("with JavaScript off", () => {
+    test.use({ javaScriptEnabled: false });
+
+    test("shows the commands of both systems and both languages, and no buttons", async ({ page }) => {
+      await page.goto(`${DEMO_BASE}setup`);
+      await expect(page.getByRole("button")).toHaveCount(0);
+      for (const text of ["curl.exe -fsSLO", "curl -fsSLO", "first_run.py", "first-run.mjs"]) {
+        await expect(page.getByText(text).first()).toBeVisible();
+      }
     });
   });
 });

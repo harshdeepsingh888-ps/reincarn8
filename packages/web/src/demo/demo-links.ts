@@ -1,16 +1,15 @@
-import { REPO_URL } from "../lib/repo";
 import { LIST_PATH } from "./list-path";
 
-/** Where "run your own" goes: the README's quick start. */
-export const QUICK_START_URL = `${REPO_URL}#quickstart-the-first-10-minutes`;
+/** Where "run your own" goes: the site's setup page, outside the app. */
+export const SETUP_URL = `${import.meta.env.BASE_URL}setup`;
 
 /**
  * The server the demo's commands name: a server of your own, at the
- * address the quick start gives it. The demo itself never calls it.
+ * address the setup page gives it. The demo itself never calls it.
  */
 export const DEMO_SERVER_URL = "http://localhost:4000";
 
-/** What NeedsServer links to the quick start. */
+/** What NeedsServer links to the setup page. */
 export const OWN_SERVER = "your own Reincarn8 server";
 
 /** What every action that needs a server says in the demo. */

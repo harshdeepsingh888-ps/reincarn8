@@ -9,7 +9,8 @@ import type { DemoData } from "./demo-data";
  * 200 and its own title and preview; with 404.html alone it got the app, but
  * a 404. Each file but the first page's is the built index.html with another
  * head: the app routes itself by the address. The first page is the landing
- * page (src/demo/landing/), which is not part of the app.
+ * page, and /setup the setup page (both in src/demo/landing/): neither is part
+ * of the app.
  */
 
 /** Where the demo is served; previews need whole addresses. */
@@ -57,6 +58,15 @@ export const LANDING_PAGE: DemoPage = {
     "Reincarn8 records every LLM call and tool call your agent makes. Fix your code, press replay, and the steps before the bug come from the recording.",
 };
 
+/** How to run Reincarn8 on your own machine, outside the viewer too. */
+export const SETUP_PAGE: DemoPage = {
+  route: "setup",
+  file: "setup.html",
+  title: "Set up Reincarn8 on your own machine",
+  headline: "Set up Reincarn8 on your own machine",
+  description: "Start the server with Docker, open the viewer and record your first run. It needs no LLM key.",
+};
+
 /**
  * Every page of the demo's viewer that a link can name. The list has two
  * files, since there is a folder traces/ too: Pages may answer with either.
@@ -100,7 +110,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** The built index.html (or landing.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
+/** The built index.html (or landing.html, or setup.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
 export function renderDemoPage(html: string, page: DemoPage, base: string): string {
   const site = `${DEMO_ORIGIN}${base}`;
   const meta = (attribute: "name" | "property", key: string, content: string | number) =>

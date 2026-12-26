@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import indexHtml from "../../index.html?raw";
 import landingHtml from "../../landing.html?raw";
+import setupHtml from "../../setup.html?raw";
 import themeScript from "../../public/theme.js?raw";
 import { systemTheme } from "../test/system-theme";
 import { flipTheme, THEME_KEY } from "./theme";
@@ -24,6 +25,7 @@ afterEach(() => {
 describe.each([
   ["the viewer", indexHtml],
   ["the landing page", landingHtml],
+  ["the setup page", setupHtml],
 ])("%s's page", (_name, html) => {
   test("sets the theme in its head, before the first paint, with no inline script", () => {
     const page = new DOMParser().parseFromString(html, "text/html");

@@ -57,9 +57,13 @@ describe("the page as served", () => {
       expect(found.length, name).toBeGreaterThan(0);
       expect(new Set(found.map((link) => link.getAttribute("href"))), name).toEqual(new Set(["/reincarn8/traces"]));
     }
-    // Every link within the page has its section.
+    // The way to a server of your own: from the header, the first screen, the samples and the end of the page.
+    expect(links.filter((href) => href === "/reincarn8/setup")).toHaveLength(4);
+    expect(links).toContain("/reincarn8/setup#offline");
+    // Every link within the page has its section, and so has the setup page's to the samples.
+    expect(body.querySelector("#install")).not.toBeNull();
     const anchors = links.filter((href) => href.startsWith("#"));
-    expect(new Set(anchors)).toEqual(new Set(["#top", "#install", "#claude", "#fit"]));
+    expect(new Set(anchors)).toEqual(new Set(["#top", "#claude", "#fit"]));
     for (const href of anchors) {
       expect(body.querySelector(href), href).not.toBeNull();
     }
@@ -177,8 +181,8 @@ describe("the phone's menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const links = [...document.querySelectorAll<HTMLElement>(".menu a")];
     const names = links.map((link) => link.textContent);
-    expect(names).toEqual(["Demo", "Install", "Claude Code", "Is it for you?", "GitHub"]);
-    await user.click(links[1] as HTMLElement);
+    expect(names).toEqual(["Demo", "Set it up", "Claude Code", "Is it for you?", "GitHub"]);
+    await user.click(links[2] as HTMLElement);
     expect(document.querySelector(".menu")).toBeNull();
     expect(button).toHaveAttribute("aria-expanded", "false");
   });
@@ -223,7 +227,7 @@ describe("the copy keys", () => {
     const errors = vi.spyOn(console, "error");
     load();
     vi.spyOn(window.navigator.clipboard, "writeText").mockRejectedValue(new DOMException("no", "NotAllowedError"));
-    const [key] = screen.getAllByRole("button", { name: "Copy the install command" });
+    const [key] = screen.getAllByRole("button", { name: "Copy the Claude Code command" });
     await user.click(key as HTMLElement);
     expect(await within(key as HTMLElement).findByText("Not copied")).toBeInTheDocument();
     expect(announced(key as HTMLElement)).toBe("Not copied");
