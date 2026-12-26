@@ -13,6 +13,13 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A UUID as PostgreSQL's gen_random_uuid() writes them: anything else in a query would be a 500. */
+export function isUuid(value: unknown): value is string {
+  return typeof value === "string" && UUID.test(value);
+}
+
 /**
  * `?limit=` for list endpoints. Values outside 1..MAX_LIST_LIMIT are
  * rejected rather than clamped, so a client never silently gets fewer

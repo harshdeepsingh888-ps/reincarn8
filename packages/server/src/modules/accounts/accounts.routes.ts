@@ -2,10 +2,13 @@ import express, { Router, type Request, type Response } from "express";
 
 import { notFoundHandler } from "../../middleware/error.middleware";
 import { sameOriginOnly } from "../../middleware/same-origin";
-import { UnauthorizedError } from "../../shared/errors";
+import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/errors";
+import { isUuid } from "../../shared/validation";
 import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
 import { fields, parseForm } from "./accounts.validation";
+import type { KeysService } from "./keys.service";
+import type { PeopleService } from "./people.service";
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from "./session-cookie";
 import { SignInLimits, type SignInLimitSettings } from "./sign-in-limits";
 
@@ -14,8 +17,18 @@ const MAX_BODY = "10kb";
 
 export interface AccountsRouterDeps {
   accounts: AccountsService;
+  keys: KeysService;
+  people: PeopleService;
   /** The limit on wrong passwords, codes and links. Always on. */
   signInLimits?: SignInLimitSettings;
+}
+
+/** An id from the path, or a 404: what is not a UUID is no id of ours. */
+function idIn(value: unknown, message: string): string {
+  if (!isUuid(value)) {
+    throw new NotFoundError(message);
+  }
+  return value;
 }
 
 /**
@@ -24,7 +37,7 @@ export interface AccountsRouterDeps {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -38,6 +51,12 @@ export function createAccountsRouter({ accounts, signInLimits }: AccountsRouterD
       throw new UnauthorizedError("Sign in first");
     }
     return { user, sessionToken };
+  };
+
+  const requireOwner = async (request: Request): Promise<void> => {
+    if ((await requireUser(request)).user.role !== "owner") {
+      throw new ForbiddenError("Only the owner of this server can do this.");
+    }
   };
 
   /** Signs the browser in. A session it had until now, of this account or another, ends. */
@@ -94,6 +113,11 @@ export function createAccountsRouter({ accounts, signInLimits }: AccountsRouterD
     response.status(204).end();
   });
 
+  router.get("/account", async (request, response) => {
+    const { user, sessionToken } = await requireUser(request);
+    response.json({ user, otherSessions: await accounts.otherSessions(user, sessionToken) });
+  });
+
   router.patch("/account", async (request, response) => {
     const { user } = await requireUser(request);
     const form = parseForm(request.body, { name: fields.name, email: fields.email });
@@ -124,6 +148,71 @@ export function createAccountsRouter({ accounts, signInLimits }: AccountsRouterD
   router.get("/projects", async (request, response) => {
     await requireUser(request);
     response.json({ projects: await accounts.listProjects() });
+  });
+
+  router.get("/projects/:projectId/keys", async (request, response) => {
+    const { user } = await requireUser(request);
+    const projectId = idIn(request.params.projectId, "No project has this id");
+    response.json({ keys: await keys.list(user, projectId) });
+  });
+
+  router.post("/projects/:projectId/keys", async (request, response) => {
+    const { user } = await requireUser(request);
+    const projectId = idIn(request.params.projectId, "No project has this id");
+    const { name } = parseForm(request.body, { name: fields.name });
+    const { key, listed } = await keys.make(user, projectId, name);
+    response.status(201).json({ key, listed });
+  });
+
+  router.delete("/keys/:keyId", async (request, response) => {
+    const { user } = await requireUser(request);
+    await keys.revoke(user, idIn(request.params.keyId, "No key has this id"));
+    response.status(204).end();
+  });
+
+  router.get("/people", async (request, response) => {
+    await requireOwner(request);
+    response.json(await people.list());
+  });
+
+  router.delete("/people/:personId", async (request, response) => {
+    await requireOwner(request);
+    await people.remove(idIn(request.params.personId, "No one here has this id"));
+    response.status(204).end();
+  });
+
+  router.post("/people/:personId/reset-link", async (request, response) => {
+    await requireOwner(request);
+    response.status(201).json(await people.resetLink(idIn(request.params.personId, "No one here has this id")));
+  });
+
+  router.post("/invites", async (request, response) => {
+    await requireOwner(request);
+    response.status(201).json(await people.invite());
+  });
+
+  router.delete("/invites/:inviteId", async (request, response) => {
+    await requireOwner(request);
+    await people.cancelInvite(idIn(request.params.inviteId, "No invite has this id"));
+    response.status(204).end();
+  });
+
+  /** Before the form is shown: who invited, or null when the link no longer works. */
+  router.post("/join/check", async (request, response) => {
+    const { token } = parseForm(request.body, { token: fields.token });
+    response.json({ invitedBy: await people.invitedBy(token) });
+  });
+
+  router.post("/join", async (request, response) => {
+    const form = parseForm(request.body, {
+      token: fields.token,
+      name: fields.name,
+      email: fields.email,
+      password: fields.newPassword,
+    });
+    const signedIn = await limits.attempt(request, undefined, () => people.join(form));
+    await startSession(request, response, signedIn);
+    response.status(201).json({ user: signedIn.user });
   });
 
   // Here, so that no /api path reaches what the app mounts later: CORS, above all.

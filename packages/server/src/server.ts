@@ -9,6 +9,8 @@ import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
 import { createAccountsService } from "./modules/accounts/accounts.service";
+import { createKeysService } from "./modules/accounts/keys.service";
+import { createPeopleService } from "./modules/accounts/people.service";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -166,7 +168,11 @@ function startServer(config: ServerConfig): void {
       pricing: pricing.info,
       ingestMaxBodyBytes,
     },
-    accounts: { accounts: createAccountsService(createAccountsRepository(pool)) },
+    accounts: {
+      accounts: createAccountsService(createAccountsRepository(pool)),
+      keys: createKeysService(pool),
+      people: createPeopleService(pool),
+    },
     ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
     rateLimits: config.rateLimit ? { ingestPerMinute: config.ingestPerMinute } : undefined,

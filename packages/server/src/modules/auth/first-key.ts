@@ -46,7 +46,7 @@ export async function createFirstKeyIfNone(
       if (existing.rows.length > 0) {
         return null;
       }
-      return await createApiKeyForProject(FIRST_KEY_PROJECT, deps);
+      return await createApiKeyForProject(FIRST_KEY_PROJECT, deps, "first key");
     } finally {
       try {
         await client.query("SELECT pg_advisory_unlock($1::bigint)", [FIRST_KEY_ADVISORY_LOCK_KEY]);

@@ -2,6 +2,7 @@ import type { Request, RequestHandler } from "express";
 
 import type { RecentSet, TokenBuckets } from "../../middleware/rate-limit";
 import { NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../../shared/errors";
+import { isUuid } from "../../shared/validation";
 import type { AccountsService } from "../accounts/accounts.service";
 import { sessionTokenOf } from "../accounts/session-cookie";
 import { hashToken, isWellFormedToken } from "../accounts/tokens";
@@ -109,8 +110,6 @@ async function lookUp<Found>(
 /** Which project a signed-in person reads: its id. An API key needs none, for it has one project. */
 export const PROJECT_HEADER = "X-Reincarn8-Project";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 /** What reading with a session needs of the accounts. */
 export type SessionReads = Pick<AccountsService, "findUser" | "projectExists">;
 
@@ -137,7 +136,7 @@ export function createReadAuth(apiKeyAuth: RequestHandler, sessions: SessionRead
       throw new UnauthorizedError("Your session has ended; sign in again");
     }
     const projectId = request.get(PROJECT_HEADER);
-    if (projectId === undefined || !UUID.test(projectId)) {
+    if (!isUuid(projectId)) {
       throw new ValidationError(`Say which project to read: send its id in ${PROJECT_HEADER}`);
     }
     if (!(await sessions.projectExists(projectId))) {

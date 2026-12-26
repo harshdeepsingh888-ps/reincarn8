@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { pool } from "../config/db";
 import { createApiKeyForProject } from "../modules/auth/api-keys.service";
 
-const USAGE = 'Usage: npm run keys:create -- --project "<project name>"';
+const USAGE = 'Usage: npm run keys:create -- --project "<project name>" [--name "<where you use it>"]';
 
 /**
  * Creates the project if needed, issues a key, and prints it. The key is
@@ -13,7 +13,7 @@ const USAGE = 'Usage: npm run keys:create -- --project "<project name>"';
  * again.
  */
 async function main(): Promise<void> {
-  const { values } = parseArgs({ options: { project: { type: "string" } } });
+  const { values } = parseArgs({ options: { project: { type: "string" }, name: { type: "string" } } });
   const projectName = values.project;
 
   if (projectName === undefined || projectName.trim() === "") {
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
   }
 
   try {
-    const issued = await createApiKeyForProject(projectName);
+    const issued = await createApiKeyForProject(projectName, undefined, values.name?.trim() || undefined);
 
     console.log(
       issued.projectCreated
