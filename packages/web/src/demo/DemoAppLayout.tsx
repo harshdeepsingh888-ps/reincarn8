@@ -11,8 +11,8 @@ import { LIST_PATH } from "./list-path";
 /**
  * The demo's AppLayout (the demo build swaps it in, see vite.config.ts): the
  * banner over every page, no server to disconnect from, and over the list
- * of runs what to open first. The logo goes to the landing page, which is not
- * part of this app: a plain link, which loads it.
+ * of runs what to open first. The logo and Home go to the landing page, which is
+ * not part of this app: plain links, which load it.
  */
 export function AppLayout() {
   const { pathname } = useLocation();
@@ -25,7 +25,11 @@ export function AppLayout() {
         <a href={import.meta.env.BASE_URL} className={logoLinkClass}>
           <Logo />
         </a>
-        <div className="ml-auto flex">
+        <div className="ml-auto flex gap-2 sm:gap-3">
+          <a href={import.meta.env.BASE_URL} className="key whitespace-nowrap">
+            {/* The narrowest phones have no room for the arrow. */}
+            <span className="max-[359px]:hidden">← </span>Home
+          </a>
           <ThemeButton />
         </div>
       </PageHeader>

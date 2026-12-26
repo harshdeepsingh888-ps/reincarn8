@@ -22,6 +22,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - The demo site has a setup page: start a server with Docker, open the viewer and record a first run, with the commands for Windows, macOS and Linux, in Python and TypeScript. The site's setup links go there, no longer to GitHub. (#235)
+- The demo site's viewer has a Home button, which goes back to the first page. (#236)
 
 ## [0.4.0] - 2026-12-26
 
