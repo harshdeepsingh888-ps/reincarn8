@@ -31,6 +31,21 @@ export class UnauthorizedError extends Error {
   }
 }
 
+/**
+ * Too many requests: from one address with a wrong or missing API key, or
+ * with one key. HTTP 429, with Retry-After saying when to try again.
+ */
+export class RateLimitedError extends Error {
+  /** Whole seconds, at least 1. */
+  readonly retryAfterSeconds: number;
+
+  constructor(message: string, retryAfterSeconds: number) {
+    super(message);
+    this.name = "RateLimitedError";
+    this.retryAfterSeconds = Math.max(1, Math.ceil(retryAfterSeconds));
+  }
+}
+
 /** The requested resource does not exist. HTTP 404. */
 export class NotFoundError extends Error {
   constructor(message: string) {

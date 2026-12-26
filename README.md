@@ -654,6 +654,10 @@ Every field, limit and status code is in
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [docs/COSTS.md](docs/COSTS.md#your-own-prices) |
 | `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly; `0` or unset keeps everything. `npm run traces:prune` deletes once. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#retention) |
+| `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#rate-limits) |
+| `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together |
+| `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server. Behind a proxy without it, every client shares one address. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#behind-a-reverse-proxy) |
+| `REINCARN8_CORS_ORIGINS` | unset (no other origin) | Other origins whose pages may call the API from a browser, comma-separated, or `*` |
 | `TEST_DATABASE_URL` | unset | Database for the integration and end-to-end tests. They are skipped when this is unset |
 | `REINCARN8_PERF` | unset | With `1`, the timing tests also hold their absolute bounds: the server's 2,000-span diff a 300 ms median instead of 2,000 ms, and the linear-time checks of the SDK and the server their time limits as well as their growth ratio. It also runs the server test that lists 50 traces of 2,000 spans in under 300 ms, skipped otherwise. Use it on a quiet machine |
 | `REINCARN8_API_KEY` | unset | The API key. Read by the SDKs, the CLI and the examples' scripts |

@@ -104,8 +104,10 @@ jobs:
     permissions:
       contents: read
       packages: write
+    # This job can publish the server image: its actions are pinned to
+    # commits, which cannot move as a tag can. The comment names the version.
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
