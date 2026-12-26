@@ -155,11 +155,13 @@ first API key as above. Run it under a process manager (systemd, pm2, a service)
 | `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 
-`docker-compose.full.yml` reads two more variables:
+With Docker Compose, both compose files pass six of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS` and `REINCARN8_TRUST_PROXY`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+
+Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
 - `REINCARN8_PORT`, the host port, default `4000`.
 
-The image never reads an `.env` file; `.dockerignore` keeps `.env` out of the build.
+The image itself never reads an `.env` file. Compose reads the one beside the compose file and passes on only the variables the compose file names; `.dockerignore` keeps `.env` out of the build.
 
 Without `MIGRATE_ON_START`, run the migrations yourself before you start a new version:
 
@@ -241,6 +243,8 @@ Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 day
 - **Never waits on ingestion:** a trace that a batch of spans is being written to at that moment is left for the next sweep.
 - **Logging:** each sweep that deletes something logs one line, for example `Retention: deleted 1,234 traces and 12,340 spans started before 2026-11-15T12:00:00.000Z in 4.1 s.` A sweep that deletes nothing logs nothing.
 - **Validation:** the value is checked at startup like the other settings. A value that is not a whole number of days from 0 to 36500 stops the server with one line.
+
+With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again, so the server restarts with it.
 
 To delete once, without the setting, use the prune command. It runs in the container too:
 

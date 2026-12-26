@@ -34,6 +34,14 @@ services:
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:-reincarn8}@postgres:5432/reincarn8
       MIGRATE_ON_START: "1"
       PORT: "4000"
+      # Optional settings, passed on only if you set them in the shell or in an
+      # .env file beside this one (docs/SELF_HOSTING.md#environment-variables).
+      REINCARN8_CORS_ORIGINS:
+      REINCARN8_ESTIMATE_COSTS:
+      REINCARN8_INGEST_RATE_LIMIT:
+      REINCARN8_RATE_LIMIT:
+      REINCARN8_RETENTION_DAYS:
+      REINCARN8_TRUST_PROXY:
     ports:
       # Only this machine can reach it; put a reverse proxy with TLS in front
       # to serve others (docs/SELF_HOSTING.md).
