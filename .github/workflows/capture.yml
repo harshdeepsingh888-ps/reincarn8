@@ -51,8 +51,9 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
         working-directory: packages/web
-      # The UI is drawn in the system's own font. The runner's looks like
-      # Arial and has no semibold; Inter, from Ubuntu's archive, has one.
+      # The viewer brings its own fonts, but they lack a few symbols it uses,
+      # such as ← ✓ ≈ ↻. Those come from the system; the runner's are uneven,
+      # Inter's match the text.
       - name: use Inter as the system font
         run: |
           sudo apt-get install -y fonts-inter
