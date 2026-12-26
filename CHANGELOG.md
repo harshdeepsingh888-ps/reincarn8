@@ -13,6 +13,10 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ### Server
 
+#### Added
+
+- The server side of signing in. The first visit will make the owner's account, with a code from the server's log; after that a person signs in with an email and a password, and reads every project on the server without an API key. Passwords are stored as scrypt hashes, a session's cookie lasts 30 days, wrong passwords are limited to 10 a minute per address and per account, and only the server's own pages can use the new `/api` routes. `npm run users:reset -- --email <address>` prints a link that sets a new password. The viewer's screens for all of this are not here yet: until they are, it connects with an API key as before. SDKs, the CLI and the MCP server keep using API keys. (#238)
+
 #### Fixed
 
 - Both compose files pass the server's optional settings on: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS` and `REINCARN8_TRUST_PROXY`, set in the shell or in an `.env` file beside the compose file. Before, the container never saw them. If your `.env` already sets one, it takes effect the next time you run `docker compose up` with the new file. Check `REINCARN8_RETENTION_DAYS` first: it deletes older traces for good. (#234)

@@ -32,6 +32,9 @@ interface Limit {
   counts: string;
 }
 
+/** Requests to /api a minute, per address. A page of the viewer makes one or two. */
+export const DEFAULT_ACCOUNTS_PER_MINUTE = 600;
+
 /** The limiters of one app: built once in createApp, so two apps never share counts. */
 export interface RequestLimits {
   wrongKey: WrongKeyLimit;
@@ -39,6 +42,8 @@ export interface RequestLimits {
   ingest: RequestHandler;
   /** For everything else under /v1, after authentication. */
   v1: RequestHandler;
+  /** For everything under /api, before anything is looked up. */
+  accounts: RequestHandler;
 }
 
 /** GET /v1/traces/:traceId, and not one of its sub-paths. */
@@ -61,12 +66,12 @@ export function isHeavyRead(request: Pick<Request, "method" | "path" | "query">)
 function limitBy(choose: (request: Request) => Limit): RequestHandler {
   return (request, _response, next) => {
     const limit = choose(request);
-    // Set by the API-key middleware, which runs first.
-    const key = request.apiKeyHash ?? "";
+    // Set by the authentication, which runs first.
+    const { key, name } = request.caller ?? { key: "", name: "API key" };
     const taken = limit.buckets.take(key);
     if (!taken.ok) {
       throw new RateLimitedError(
-        `This API key sent more than ${limit.buckets.perMinute} ${limit.counts} a minute; retry in ${taken.retryAfterSeconds} s`,
+        `This ${name} sent more than ${limit.buckets.perMinute} ${limit.counts} a minute; retry in ${taken.retryAfterSeconds} s`,
         taken.retryAfterSeconds,
       );
     }
@@ -111,13 +116,25 @@ export function createRequestLimits(settings: RateLimitSettings): RequestLimits 
     buckets: new TokenBuckets(settings.readPerMinute ?? DEFAULT_READ_PER_MINUTE, options),
     counts: "other /v1 requests",
   };
+  // request.ip is the socket's address, or with REINCARN8_TRUST_PROXY the
+  // one the trusted proxies give in X-Forwarded-For.
+  const addressOf = (request: Request) => addressKey(request.ip);
+  const accounts = new TokenBuckets(DEFAULT_ACCOUNTS_PER_MINUTE, options);
   return {
+    accounts: (request, _response, next) => {
+      const taken = accounts.take(addressOf(request));
+      if (!taken.ok) {
+        throw new RateLimitedError(
+          `This address sent more than ${accounts.perMinute} requests a minute; retry in ${taken.retryAfterSeconds} s`,
+          taken.retryAfterSeconds,
+        );
+      }
+      next();
+    },
     wrongKey: {
       failures: new TokenBuckets(settings.wrongKeyPerMinute ?? DEFAULT_WRONG_KEY_PER_MINUTE, options),
       recentKeys: new RecentSet(RECENT_KEY_TTL_MS, options),
-      // request.ip is the socket's address, or with REINCARN8_TRUST_PROXY
-      // the one the trusted proxies give in X-Forwarded-For.
-      addressOf: (request) => addressKey(request.ip),
+      addressOf,
     },
     ingest: limitBy(() => ingest),
     v1: limitBy((request) => {

@@ -5,7 +5,8 @@ import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { gzipResponses } from "./middleware/gzip-responses";
 import type { RateLimitClock } from "./middleware/rate-limit";
 import { createRequestLimits, warnOnceOnForwardedFor, type RateLimitSettings } from "./middleware/request-limits";
-import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
+import { createAccountsRouter, type AccountsRouterDeps } from "./modules/accounts/accounts.routes";
+import { createApiKeyAuth, createReadAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
 import { createUiNotBuiltRouter, createUiRouter, securityHeaders } from "./web/web-ui";
@@ -54,6 +55,8 @@ const noStore: RequestHandler = (_request, response, next) => {
 export interface AppDeps {
   v1?: V1Deps;
   health?: HealthDeps;
+  /** Accounts: the /api routes, and /v1 read with a signed-in person's session. */
+  accounts?: AccountsRouterDeps;
   /**
    * The web UI's build (packages/web/dist), served at /. With built false,
    * pages a browser asks for get a page saying how to build it instead.
@@ -93,12 +96,16 @@ export function createApp(deps: AppDeps): Express {
     app.set("trust proxy", deps.trustProxyHops);
   }
   app.use(securityHeaders);
-  if (deps.corsOrigins !== undefined) {
-    app.use(cors(deps.corsOrigins === "*" ? undefined : { origin: [...deps.corsOrigins] }));
-  }
   const limits = deps.rateLimits === undefined ? undefined : createRequestLimits(deps.rateLimits);
   if (limits !== undefined && !(deps.trustProxyHops !== undefined && deps.trustProxyHops > 0)) {
     app.use(warnOnceOnForwardedFor(deps.rateLimits?.warn));
+  }
+  if (deps.accounts !== undefined) {
+    // Before CORS: another origin's page never reads or changes accounts.
+    app.use("/api", noStore, ...(limits === undefined ? [] : [limits.accounts]), createAccountsRouter(deps.accounts));
+  }
+  if (deps.corsOrigins !== undefined) {
+    app.use(cors(deps.corsOrigins === "*" ? undefined : { origin: [...deps.corsOrigins] }));
   }
 
   // Liveness: the process answers. Touches nothing else.
@@ -134,12 +141,14 @@ export function createApp(deps: AppDeps): Express {
     // cannot make the server read a multi-megabyte body. Each /v1 route
     // parses its own body, with its own size limit.
     const auth = createApiKeyAuth(deps.v1, limits?.wrongKey);
+    // The viewer reads /v1 with a session; exporters send with a key only.
+    const readAuth = deps.accounts === undefined ? auth : createReadAuth(auth, deps.accounts.accounts, limits?.wrongKey);
     // Before authentication, so that errors carry it too.
     app.use(["/v1", "/otlp"], noStore);
     // Large answers (a trace of thousands of spans is megabytes of JSON) go gzipped to clients that ask.
     app.use("/v1", gzipResponses());
-    // Per-key limits after authentication and before any body is read.
-    app.use("/v1", ...(limits === undefined ? [auth] : [auth, limits.v1]), createTracingRouter(deps.v1));
+    // Per-caller limits after authentication and before any body is read.
+    app.use("/v1", ...(limits === undefined ? [readAuth] : [readAuth, limits.v1]), createTracingRouter(deps.v1));
     // OpenTelemetry exporters: the same key, validation, limits and storage.
     app.use("/otlp", createOtlpRouter(auth, deps.v1, limits?.ingest));
   }

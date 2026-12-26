@@ -7,6 +7,8 @@ import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
+import { createAccountsRepository } from "./modules/accounts/accounts.repo";
+import { createAccountsService } from "./modules/accounts/accounts.service";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -164,6 +166,7 @@ function startServer(config: ServerConfig): void {
       pricing: pricing.info,
       ingestMaxBodyBytes,
     },
+    accounts: { accounts: createAccountsService(createAccountsRepository(pool)) },
     ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
     rateLimits: config.rateLimit ? { ingestPerMinute: config.ingestPerMinute } : undefined,
