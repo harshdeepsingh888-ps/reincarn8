@@ -235,7 +235,7 @@ API keys are stored as hashes, so a backup holds no usable key. It does hold eve
 
 Traces keep their full prompts and responses, so the database grows for as long as agents send them. Reincarn8 keeps everything by default.
 
-Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans. With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again so the server restarts with it:
+Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans:
 
 - **When:** the server sweeps a minute after it starts, then every hour.
 - **In batches:** it deletes at most 500 traces per transaction, oldest first, project by project.
@@ -243,6 +243,8 @@ Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 day
 - **Never waits on ingestion:** a trace that a batch of spans is being written to at that moment is left for the next sweep.
 - **Logging:** each sweep that deletes something logs one line, for example `Retention: deleted 1,234 traces and 12,340 spans started before 2026-11-15T12:00:00.000Z in 4.1 s.` A sweep that deletes nothing logs nothing.
 - **Validation:** the value is checked at startup like the other settings. A value that is not a whole number of days from 0 to 36500 stops the server with one line.
+
+With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again, so the server restarts with it.
 
 To delete once, without the setting, use the prune command. It runs in the container too:
 
