@@ -18,8 +18,9 @@ export const EXAMPLE_URL = `${REPO_URL}/blob/${DOCS_REF}/python/README.md#try-it
 const MARK_SMALL = "mark-216.webp";
 export const MARK_LARGE = "mark-600.webp";
 
-const SECTIONS = [
-  { href: "#run", name: "Demo" },
+/** The header's links. Demo is the viewer with its recorded runs. */
+const links = (base: string) => [
+  { href: `${base}traces`, name: "Demo" },
   { href: "#install", name: "Install" },
   { href: "#claude", name: "Claude Code" },
   { href: "#fit", name: "Is it for you?" },
@@ -42,7 +43,7 @@ const REPLAY_CALL = `r8.replay(
                 "save_quiz"],
 )`;
 
-function Header({ mark }: { mark: string }) {
+function Header({ base, mark }: { base: string; mark: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <header>
@@ -58,7 +59,7 @@ function Header({ mark }: { mark: string }) {
           </a>
           <div className="tools">
             <div className="links">
-              {SECTIONS.map(({ href, name }) => (
+              {links(base).map(({ href, name }) => (
                 <a key={href} className="nav" href={href}>
                   {name}
                 </a>
@@ -77,7 +78,7 @@ function Header({ mark }: { mark: string }) {
         </div>
         {menuOpen && (
           <div className="menu">
-            {SECTIONS.map(({ href, name }) => (
+            {links(base).map(({ href, name }) => (
               <a key={href} className="nav" href={href} onClick={() => setMenuOpen(false)}>
                 {name}
               </a>
@@ -236,7 +237,7 @@ function Notes({ part }: { part: Part }) {
 }
 
 /** The headline, then the run on tape: four keys change the cassette, its story, the steps and the notes. */
-function Hero({ mark }: { mark: string }) {
+function Hero({ base, mark }: { base: string; mark: string }) {
   const [part, setPart] = useState<Part>(0);
   return (
     <section className="hero">
@@ -251,11 +252,16 @@ function Hero({ mark }: { mark: string }) {
             before the bug come from the recording, so you don’t wait for them or pay for them twice.
           </p>
           <div>
-            <div className="cmd">
-              <code>{PIP_INSTALL}</code>
-              <CopyKey text={PIP_INSTALL} label="Copy the install command">
-                Copy
-              </CopyKey>
+            <div className="start">
+              <a className="key go" href={`${base}traces`}>
+                Open the demo
+              </a>
+              <div className="cmd">
+                <code>{PIP_INSTALL}</code>
+                <CopyKey text={PIP_INSTALL} label="Copy the install command">
+                  Copy
+                </CopyKey>
+              </div>
             </div>
             <p className="small">Free and open source, for Python and TypeScript.</p>
           </div>
@@ -496,10 +502,16 @@ function Footer({ base, mark }: { base: string; mark: string }) {
           <img src={mark} alt="" width="600" height="600" loading="lazy" />
           <div>
             <h2>Try it before you set anything up</h2>
-            <p>The example needs no server and no API key, and takes about two minutes.</p>
+            <p>
+              The demo opens recorded runs in your browser. The example runs on your machine in about two minutes, with
+              no server and no API key.
+            </p>
             <div className="start">
-              <a className="key go" href={EXAMPLE_URL}>
-                Open the two-minute example
+              <a className="key go" href={`${base}traces`}>
+                Open the demo
+              </a>
+              <a className="key" href={EXAMPLE_URL}>
+                See the two-minute example
               </a>
               <div className="cmd">
                 <code>{PIP_INSTALL}</code>
@@ -550,8 +562,8 @@ function Footer({ base, mark }: { base: string; mark: string }) {
 export function Landing({ base }: { base: string }) {
   return (
     <div className="r8" id="top">
-      <Header mark={base + MARK_SMALL} />
-      <Hero mark={base + MARK_SMALL} />
+      <Header base={base} mark={base + MARK_SMALL} />
+      <Hero base={base} mark={base + MARK_SMALL} />
       <Install />
       <ClaudeCode />
       <Fit />

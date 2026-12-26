@@ -51,10 +51,15 @@ describe("the page as served", () => {
     expect(body.textContent).toContain("Put it in your own agent");
     expect(body.textContent).toContain("Test a real run in CI with no API key");
     const links = [...body.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "");
-    expect(links).toContain("/reincarn8/traces");
+    // The viewer, from the header, the first screen and the end of the page.
+    for (const name of ["Demo", "Open the demo", "Viewer demo"]) {
+      const found = [...body.querySelectorAll("a")].filter((link) => link.textContent === name);
+      expect(found.length, name).toBeGreaterThan(0);
+      expect(new Set(found.map((link) => link.getAttribute("href"))), name).toEqual(new Set(["/reincarn8/traces"]));
+    }
     // Every link within the page has its section.
     const anchors = links.filter((href) => href.startsWith("#"));
-    expect(new Set(anchors)).toEqual(new Set(["#top", "#run", "#install", "#claude", "#fit"]));
+    expect(new Set(anchors)).toEqual(new Set(["#top", "#install", "#claude", "#fit"]));
     for (const href of anchors) {
       expect(body.querySelector(href), href).not.toBeNull();
     }

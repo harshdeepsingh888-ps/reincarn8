@@ -926,7 +926,10 @@ footer .wrap {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 32px;
+  gap: 12px 24px;
+}
+
+.end .start {
   margin-top: 24px;
 }
 
