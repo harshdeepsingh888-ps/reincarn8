@@ -3,6 +3,8 @@ import type { Pool } from "pg";
 import type { ProjectId } from "../tracing/types";
 
 export interface NewApiKey {
+  /** What Settings lists it as. */
+  name?: string;
   keyHash: string;
   keyPrefix: string;
 }
@@ -14,7 +16,7 @@ export interface CreatedApiKey {
 }
 
 export interface ApiKeysRepository {
-  /** The project a key belongs to, or null if the key is unknown or revoked. */
+  /** The project a key belongs to, or null if the key is unknown or revoked. Notes when the key was last used. */
   findProjectIdByKeyHash(keyHash: string): Promise<ProjectId | null>;
   /** Stores a key for `projectName`, creating the project if it does not exist. */
   createApiKey(projectName: string, key: NewApiKey): Promise<CreatedApiKey>;
@@ -24,12 +26,24 @@ export interface ApiKeysRepository {
 export function createApiKeysRepository(pool: Pool): ApiKeysRepository {
   return {
     async findProjectIdByKeyHash(keyHash) {
-      const result = await pool.query<{ project_id: ProjectId }>(
-        `SELECT project_id FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL`,
+      const result = await pool.query<{ id: string; project_id: ProjectId; used_lately: boolean | null }>(
+        `SELECT id, project_id, last_used_at > now() - interval '1 minute' AS used_lately
+         FROM api_keys WHERE key_hash = $1 AND revoked_at IS NULL`,
         [keyHash],
       );
-
-      return result.rows[0]?.project_id ?? null;
+      const row = result.rows[0];
+      if (row === undefined) {
+        return null;
+      }
+      if (row.used_lately !== true) {
+        // Of many requests at once, the first writes and the rest find it done.
+        await pool.query(
+          `UPDATE api_keys SET last_used_at = now()
+           WHERE id = $1 AND (last_used_at IS NULL OR last_used_at <= now() - interval '1 minute')`,
+          [row.id],
+        );
+      }
+      return row.project_id;
     },
 
     async createApiKey(projectName, key) {
@@ -61,8 +75,8 @@ export function createApiKeysRepository(pool: Pool): ApiKeysRepository {
         }
 
         await client.query(
-          `INSERT INTO api_keys (project_id, key_hash, key_prefix) VALUES ($1, $2, $3)`,
-          [projectId, key.keyHash, key.keyPrefix],
+          `INSERT INTO api_keys (project_id, key_hash, key_prefix, name) VALUES ($1, $2, $3, $4)`,
+          [projectId, key.keyHash, key.keyPrefix, key.name ?? null],
         );
         await client.query("COMMIT");
 

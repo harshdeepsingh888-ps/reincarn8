@@ -27,10 +27,11 @@ export interface IssuedApiKey {
   projectCreated: boolean;
 }
 
-/** Issues a new key for `projectName`, creating the project if needed. */
+/** Issues a new key for `projectName`, creating the project if needed. `keyName` is what Settings lists it as. */
 export async function createApiKeyForProject(
   projectName: string,
   deps: ApiKeysServiceDeps = defaultDeps,
+  keyName?: string,
 ): Promise<IssuedApiKey> {
   const name = projectName.trim();
   if (name.length === 0) {
@@ -41,6 +42,7 @@ export async function createApiKeyForProject(
   const created = await deps.repository.createApiKey(name, {
     keyHash: generated.keyHash,
     keyPrefix: generated.keyPrefix,
+    ...(keyName === undefined ? {} : { name: keyName }),
   });
 
   return { key: generated.key, keyPrefix: generated.keyPrefix, ...created };

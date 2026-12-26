@@ -16,6 +16,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - The server side of signing in. The first visit will make the owner's account, with a code from the server's log; after that a person signs in with an email and a password, and reads every project on the server without an API key. Passwords are stored as scrypt hashes, a session's cookie lasts 30 days, wrong passwords are limited to 10 a minute per address and per account, and only the server's own pages can use the new `/api` routes. `npm run users:reset -- --email <address>` prints a link that sets a new password. The viewer's screens for all of this are not here yet: until they are, it connects with an API key as before. SDKs, the CLI and the MCP server keep using API keys. (#238)
+- The server side of Settings: API keys with a name, who made them and when they were last used, made and revoked without a terminal; and people, who join with an invite link that works once, for 7 days. The owner of a server adds and removes people and revokes any key; a member makes and revokes their own. `npm run keys:create` takes `--name`. (#239)
 
 #### Fixed
 

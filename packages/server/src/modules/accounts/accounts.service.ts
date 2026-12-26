@@ -26,6 +26,8 @@ export interface AccountsService {
   signOutEverywhere(user: User): Promise<void>;
   /** The account a session's token belongs to, or null: ended, or never one. */
   findUser(sessionToken: string): Promise<User | null>;
+  /** How many other browsers are signed in to the account, and when one was last used. */
+  otherSessions(user: User, sessionToken: string): Promise<{ count: number; lastUsedAt: Date | null }>;
   updateAccount(user: User, form: { name: string; email: string }): Promise<User>;
   changePassword(user: User, sessionToken: string, form: { currentPassword: string; newPassword: string }): Promise<void>;
   /** Whether a reset link still works. */
@@ -35,28 +37,29 @@ export interface AccountsService {
   projectExists(projectId: ProjectId): Promise<boolean>;
 }
 
-const EMAIL_TAKEN = "Another account has this email.";
+export const EMAIL_TAKEN = "Another account has this email.";
 export const LINK_ENDED = "This link has been used, or it is too old. Ask for a new one.";
 
-function newSession(): { token: string; session: NewSession } {
+export function newSession(): { token: string; session: NewSession } {
   const { token, tokenHash } = createToken();
   return { token, session: { tokenHash, ttlMs: SESSION_TTL_MS } };
 }
 
 /** A password that is the account's own email is the first one anyone would try. */
-function refuseEmailAsPassword(field: string, password: string, email: string): void {
+export function refuseEmailAsPassword(field: string, password: string, email: string): void {
   if (password.trim().toLowerCase() === email) {
     throw fieldError(field, "Use something other than your email.");
   }
 }
 
+/** Whether a link works, before the slow part: a wrong one costs no password hash. */
+export async function linkWorks(repository: Pick<AccountsRepository, "linkWorks">, kind: LinkKind, token: string): Promise<boolean> {
+  return isWellFormedToken(token) && (await repository.linkWorks(kind, hashToken(token)));
+}
+
 export function createAccountsService(repository: AccountsRepository): AccountsService {
   /** Once there is an account there always is: the owner's cannot be removed. */
   let hasUsers = false;
-
-  /** Whether a link works, before the slow part: a wrong one costs no password hash. */
-  const linkWorks = async (kind: LinkKind, token: string) =>
-    isWellFormedToken(token) && (await repository.linkWorks(kind, hashToken(token)));
 
   const setupNeeded = async () => {
     hasUsers ||= await repository.hasUsers();
@@ -72,7 +75,7 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
         throw alreadyOwned();
       }
       const wrongCode = () => fieldError("code", "That isn't the setup code. Copy it again from the server's log.");
-      if (!(await linkWorks("setup", code))) {
+      if (!(await linkWorks(repository, "setup", code))) {
         throw wrongCode();
       }
       refuseEmailAsPassword("password", password, email);
@@ -125,6 +128,8 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
       return isWellFormedToken(sessionToken) ? repository.findUserBySession(hashToken(sessionToken)) : null;
     },
 
+    otherSessions: (user, sessionToken) => repository.otherSessions(user.id, hashToken(sessionToken)),
+
     async updateAccount(user, form) {
       let updated: User | null;
       try {
@@ -151,10 +156,10 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
       }
     },
 
-    resetLinkWorks: (token) => linkWorks("reset", token),
+    resetLinkWorks: (token) => linkWorks(repository, "reset", token),
 
     async resetPassword({ token: linkToken, password }) {
-      if (!(await linkWorks("reset", linkToken))) {
+      if (!(await linkWorks(repository, "reset", linkToken))) {
         throw new NotFoundError(LINK_ENDED);
       }
       const { token, session } = newSession();

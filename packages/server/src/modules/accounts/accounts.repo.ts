@@ -29,17 +29,17 @@ export interface NewUser {
   passwordHash: string;
 }
 
-/** The one-time links a browser opens (migration 013). */
-export type LinkKind = "setup" | "reset";
+/** The one-time links a browser opens (migrations 013 and 014). */
+export type LinkKind = "setup" | "reset" | "invite";
 
 /** Held while the owner's account is made. Beside the locks of migrate.ts and first-key.ts. */
 const SETUP_LOCK = 7_241_984_003;
 
-const USER_COLUMNS = "id, name, email, role";
+export const USER_COLUMNS = "id, name, email, role";
 /** $n is milliseconds from now. */
-const fromNow = (parameter: number) => `now() + $${parameter}::bigint * interval '1 millisecond'`;
+export const fromNow = (parameter: number) => `now() + $${parameter}::bigint * interval '1 millisecond'`;
 
-async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
+export async function inTransaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let brokenConnection: Error | undefined;
   try {
@@ -70,7 +70,7 @@ export function uniqueViolation(error: unknown): string | undefined {
 }
 
 /** Uses up a link: its row, if it is there and in time, is gone when the transaction commits. */
-async function takeLink(client: PoolClient, kind: LinkKind, tokenHash: string): Promise<{ userId: string | null } | null> {
+export async function takeLink(client: PoolClient, kind: LinkKind, tokenHash: string): Promise<{ userId: string | null } | null> {
   const taken = await client.query<{ user_id: string | null }>(
     "DELETE FROM account_links WHERE kind = $1 AND token_hash = $2 AND expires_at > now() RETURNING user_id",
     [kind, tokenHash],
@@ -78,7 +78,7 @@ async function takeLink(client: PoolClient, kind: LinkKind, tokenHash: string): 
   return taken.rows[0] === undefined ? null : { userId: taken.rows[0].user_id };
 }
 
-async function insertSession(client: PoolClient, userId: string, session: NewSession): Promise<void> {
+export async function insertSession(client: PoolClient, userId: string, session: NewSession): Promise<void> {
   await client.query(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, ${fromNow(3)})`, [
     session.tokenHash,
     userId,
@@ -192,10 +192,10 @@ export function createAccountsRepository(pool: Pool) {
       return added.rows[0] ?? null;
     },
 
-    /** The account a session belongs to, or null when it ended. Notes when the account was last seen. */
+    /** The account a session belongs to, or null when it ended. Notes when both were last used. */
     async findUserBySession(tokenHash: string): Promise<User | null> {
-      const result = await pool.query<User & { seen_lately: boolean | null }>(
-        `SELECT u.id, u.name, u.email, u.role, u.last_seen_at > now() - interval '1 minute' AS seen_lately
+      const result = await pool.query<User & { used_lately: boolean }>(
+        `SELECT u.id, u.name, u.email, u.role, s.last_used_at > now() - interval '1 minute' AS used_lately
          FROM sessions AS s JOIN users AS u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [tokenHash],
@@ -204,10 +204,21 @@ export function createAccountsRepository(pool: Pool) {
       if (row === undefined) {
         return null;
       }
-      if (row.seen_lately !== true) {
+      if (!row.used_lately) {
+        await pool.query("UPDATE sessions SET last_used_at = now() WHERE token_hash = $1", [tokenHash]);
         await pool.query("UPDATE users SET last_seen_at = now() WHERE id = $1", [row.id]);
       }
       return { id: row.id, name: row.name, email: row.email, role: row.role };
+    },
+
+    /** The account's sessions besides the one with `tokenHash`. */
+    async otherSessions(userId: string, tokenHash: string): Promise<{ count: number; lastUsedAt: Date | null }> {
+      const result = await pool.query<{ count: number; last_used_at: Date | null }>(
+        `SELECT count(*)::int AS count, max(last_used_at) AS last_used_at
+         FROM sessions WHERE user_id = $1 AND token_hash <> $2 AND expires_at > now()`,
+        [userId, tokenHash],
+      );
+      return { count: result.rows[0]?.count ?? 0, lastUsedAt: result.rows[0]?.last_used_at ?? null };
     },
 
     async deleteSession(tokenHash: string): Promise<void> {

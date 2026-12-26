@@ -6,6 +6,8 @@ import { createApp, type AppDeps, type V1Deps } from "../src/app";
 import type { User } from "../src/modules/accounts/accounts.repo";
 import type { AccountsService } from "../src/modules/accounts/accounts.service";
 import { fields, parseForm } from "../src/modules/accounts/accounts.validation";
+import type { KeysService } from "../src/modules/accounts/keys.service";
+import type { PeopleService } from "../src/modules/accounts/people.service";
 import { hashPassword, verifyAgainstNoAccount, verifyPassword } from "../src/modules/accounts/password";
 import { createToken, hashToken, isWellFormedToken } from "../src/modules/accounts/tokens";
 import { RateLimitedError, UnauthorizedError, ValidationError } from "../src/shared/errors";
@@ -23,6 +25,9 @@ const STOPPED = { now: () => 1_000_000 };
 const unused = async (): Promise<never> => {
   throw new Error("not used by these tests");
 };
+
+/** Keys and people, which only accounts.integration.test.ts uses. */
+const NONE = new Proxy({} as KeysService & PeopleService, { get: () => unused });
 
 interface Harness {
   url: string;
@@ -49,6 +54,7 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     signOut: async () => undefined,
     signOutEverywhere: async () => undefined,
     findUser: async (token) => (token === session ? ASHA : null),
+    otherSessions: unused,
     updateAccount: async (user, form) => ({ ...user, ...form }),
     changePassword: unused,
     resetLinkWorks: async () => false,
@@ -70,7 +76,7 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     getDiff: unused,
     ingestMaxBodyBytes: 100_000,
   } as unknown as V1Deps;
-  const server = createApp({ ...deps, v1, accounts: { accounts, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
+  const server = createApp({ ...deps, v1, accounts: { accounts, keys: NONE, people: NONE, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   t.after(() => {
     server.close();
