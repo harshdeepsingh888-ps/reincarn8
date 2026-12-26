@@ -16,6 +16,7 @@ export function flipTheme(): void {
   try {
     window.localStorage.setItem(THEME_KEY, theme);
   } catch {
-    // The browser refuses storage: the choice lasts until the page is left.
+    // The browser refuses storage: marked, so theme.js lets the choice hold until the page is left.
+    dataset.themeUnsaved = "";
   }
 }

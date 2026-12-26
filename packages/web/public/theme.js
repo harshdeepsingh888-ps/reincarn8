@@ -7,6 +7,10 @@
   var system = matchMedia("(prefers-color-scheme: dark)");
 
   function apply() {
+    // A choice the browser would not keep (flipTheme) holds until the page is left.
+    if (document.documentElement.dataset.themeUnsaved !== undefined) {
+      return;
+    }
     var theme = null;
     try {
       theme = localStorage.getItem("reincarn8-theme");

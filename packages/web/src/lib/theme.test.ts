@@ -9,6 +9,7 @@ import { flipTheme, THEME_KEY } from "./theme";
 /** public/theme.js as a page runs it, in its head. */
 const loadPage = () => {
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.themeUnsaved;
   new Function(themeScript)();
 };
 const theme = () => document.documentElement.dataset.theme;
@@ -16,6 +17,7 @@ const theme = () => document.documentElement.dataset.theme;
 beforeEach(() => window.localStorage.clear());
 afterEach(() => {
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.themeUnsaved;
   document.head.replaceChildren();
 });
 
@@ -54,14 +56,19 @@ describe("the theme before the first paint", () => {
     expect(window.localStorage.getItem(THEME_KEY)).toBe(saved);
   });
 
-  test("is the system's where storage is refused, and the button still changes it", () => {
-    systemTheme(true);
+  test("is the system's where storage is refused, and the button's choice holds until the page is left", () => {
+    const system = systemTheme(true);
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     });
     loadPage();
     expect(theme()).toBe("dark");
     flipTheme();
+    expect(theme()).toBe("light");
+    system.change(false);
+    system.change(true);
+    expect(theme()).toBe("light");
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     expect(theme()).toBe("light");
   });
 });
