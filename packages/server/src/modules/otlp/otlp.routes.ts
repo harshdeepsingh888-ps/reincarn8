@@ -146,11 +146,9 @@ function acceptSpans(wire: readonly WireSpan[]): Accepted {
  * answer is in the request's encoding), authenticated with a
  * Reincarn8 API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
  * Answers an ExportTraceServiceResponse: {} when every span was stored,
- * or partialSuccess with the rejected count and why.
- */
-/**
- * The ingest limit runs after authentication and before the body is read;
- * a 429 answers with Retry-After and google.rpc.Status code 8.
+ * or partialSuccess with the rejected count and why. The ingest limit, if
+ * given, runs after authentication and before the body is read; its 429
+ * comes with Retry-After and google.rpc.Status code 8.
  */
 export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps, ingestLimit?: RequestHandler): Router {
   const router = express.Router();
