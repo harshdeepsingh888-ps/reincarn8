@@ -17,6 +17,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - Both compose files pass the server's optional settings on: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS` and `REINCARN8_TRUST_PROXY`, set in the shell or in an `.env` file beside the compose file. Before, the container never saw them. If your `.env` already sets one, it takes effect the next time you run `docker compose up` with the new file. Check `REINCARN8_RETENTION_DAYS` first: it deletes older traces for good. (#234)
 
+### Web UI
+
+#### Added
+
+- The demo site has a setup page: start a server with Docker, open the viewer and record a first run, with the commands for Windows, macOS and Linux, in Python and TypeScript. The site's setup links go there, no longer to GitHub. (#PR)
+
 ## [0.4.0] - 2026-12-26
 
 ### Server
