@@ -22,6 +22,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - CORS allows no other origin by default: only the UI the server serves can call the API from a browser. `REINCARN8_CORS_ORIGINS` lists other origins, or `*` allows any, as before. (#227)
 - A query waits at most 10 seconds for a database connection, then the request fails with a 500, instead of waiting forever. (#227)
+- Runtime packages: express 5.3.0 and pg 8.23.1, minor and patch updates. (#PR)
 
 ### Web UI
 
