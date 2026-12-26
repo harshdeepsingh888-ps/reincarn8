@@ -60,19 +60,32 @@ export function createApiKeyAuth(deps: ApiKeyAuthDeps, limit?: WrongKeyLimit): R
     const remembered = keyHash !== undefined && limit !== undefined && limit.recentKeys.has(keyHash);
     const address = limit === undefined ? "" : limit.addressOf(request);
 
-    // A token for this attempt, given back below if the key works.
+    // A token for this attempt, given back below if the key works, or if
+    // it could not be looked up. Held during the lookup, so at most the
+    // limit's worth of lookups run at once per address.
+    let charged: string | undefined;
     if (limit !== undefined && !remembered) {
       const taken = limit.failures.take(address);
       if (!taken.ok) {
         throw refused(taken.retryAfterSeconds, limit.failures.perMinute);
       }
+      charged = taken.charged;
     }
 
     if (key === null) {
       throw new UnauthorizedError('Missing API key: send "Authorization: Bearer <api key>"');
     }
 
-    const projectId = await deps.findProjectIdByApiKey(key);
+    let projectId: ProjectId | null;
+    try {
+      projectId = await deps.findProjectIdByApiKey(key);
+    } catch (error) {
+      // The database failed, not the key: it does not count.
+      if (charged !== undefined) {
+        limit?.failures.refund(charged);
+      }
+      throw error;
+    }
     if (projectId === null) {
       if (limit !== undefined && remembered && keyHash !== undefined) {
         // Revoked since it last worked: it counts as a failure from now on.
@@ -83,8 +96,8 @@ export function createApiKeyAuth(deps: ApiKeyAuthDeps, limit?: WrongKeyLimit): R
     }
 
     if (limit !== undefined && keyHash !== undefined) {
-      if (!remembered) {
-        limit.failures.refund(address);
+      if (charged !== undefined) {
+        limit.failures.refund(charged);
       }
       limit.recentKeys.add(keyHash);
     }

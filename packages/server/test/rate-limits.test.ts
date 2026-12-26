@@ -8,7 +8,7 @@ import { createApp, type AppDeps, type V1Deps } from "../src/app";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "../src/config/security-settings";
 import { addressKey, RecentSet, TokenBuckets } from "../src/middleware/rate-limit";
 import { NotFoundError } from "../src/shared/errors";
-import { isHeavyRead } from "../src/middleware/request-limits";
+import { FORWARDED_FOR_WARNING, isHeavyRead } from "../src/middleware/request-limits";
 
 const PROJECT = "3f0f4c9e-6f5d-4d7e-9a51-0f4f6f9f2a10";
 const KEY = `at_${"a".repeat(43)}`;
@@ -121,12 +121,12 @@ test("a bucket passes a burst up to its limit, then one request per refill, and 
   const clock = new FakeClock();
   const buckets = new TokenBuckets(60, { clock });
   for (let i = 0; i < 60; i += 1) {
-    assert.deepEqual(buckets.take("a"), { ok: true });
+    assert.deepEqual(buckets.take("a"), { ok: true, charged: "a" });
   }
   assert.deepEqual(buckets.take("a"), { ok: false, retryAfterSeconds: 1 });
-  assert.deepEqual(buckets.take("b"), { ok: true }, "another key has its own bucket");
+  assert.deepEqual(buckets.take("b"), { ok: true, charged: "b" }, "another key has its own bucket");
   clock.advance(1000);
-  assert.deepEqual(buckets.take("a"), { ok: true });
+  assert.deepEqual(buckets.take("a"), { ok: true, charged: "a" });
   assert.equal(buckets.take("a").ok, false);
 });
 
@@ -140,7 +140,7 @@ test("Retry-After is the wait for the next token: 2 s at 30 a minute, never 0", 
   clock.advance(1900);
   assert.deepEqual(buckets.take("a"), { ok: false, retryAfterSeconds: 1 });
   clock.advance(100);
-  assert.deepEqual(buckets.take("a"), { ok: true });
+  assert.deepEqual(buckets.take("a"), { ok: true, charged: "a" });
 });
 
 test("a full map drops only buckets that are full again; newcomers share one overflow bucket, and limited keys stay limited", () => {
@@ -161,6 +161,19 @@ test("a full map drops only buckets that are full again; newcomers share one ove
   clock.advance(60_000);
   assert.equal(buckets.take("g").ok, true);
   assert.ok(buckets.size <= 4);
+});
+
+test("a refund goes back to the bucket that was charged, the overflow bucket included", () => {
+  const buckets = new TokenBuckets(1, { clock: new FakeClock(), maxEntries: 1 });
+  assert.deepEqual(buckets.take("a"), { ok: true, charged: "a" });
+  const taken = buckets.take("b");
+  assert.equal(taken.ok, true);
+  assert.notEqual(taken.ok && taken.charged, "b", "no room: the overflow bucket paid");
+  if (taken.ok) {
+    buckets.refund(taken.charged);
+  }
+  assert.equal(buckets.take("c").ok, true, "the refunded overflow token is there for the next newcomer");
+  assert.equal(buckets.take("d").ok, false);
 });
 
 test("a refund gives back the token, up to the limit", () => {
@@ -205,6 +218,10 @@ test("the expensive reads: diffs, cassettes and whole traces unless payloads=fal
   assert.equal(read("GET", "/traces"), false);
   assert.equal(read("GET", "/pricing"), false);
   assert.equal(read("POST", "/spans"), false);
+  // Express matches routes regardless of case.
+  assert.equal(read("GET", "/DIFF"), true);
+  assert.equal(read("GET", "/Traces/abc/Cassette"), true);
+  assert.equal(read("GET", "/TRACES/abc"), true);
 });
 
 // --- the settings ----------------------------------------------------------
@@ -293,6 +310,70 @@ test("a valid key never uses up the address's failures, and a key that worked la
   assert.equal((await get(`${h.url}/v1/traces`, OTHER_KEY)).status, 429);
 });
 
+test("a lookup that fails (the database is down) does not count against the address, and the key works once it is back", async (t) => {
+  let down = true;
+  const app = createApp({
+    v1: {
+      findProjectIdByApiKey: async (key: string) => {
+        if (down) {
+          throw new Error("connect ECONNREFUSED");
+        }
+        return key === KEY ? PROJECT : null;
+      },
+      listTraces: async () => ({ traces: [], nextCursor: null }),
+      ingestMaxBodyBytes: 1_000_000,
+    } as unknown as V1Deps,
+    rateLimits: { clock: new FakeClock() },
+  });
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  t.after(() => {
+    server.close();
+    server.closeAllConnections();
+  });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/traces`;
+  const errors = console.error;
+  console.error = () => undefined;
+  try {
+    assert.deepEqual(await repeat(40, () => get(url, KEY)), Array<number>(40).fill(500));
+  } finally {
+    console.error = errors;
+  }
+  down = false;
+  assert.equal((await get(url, KEY)).status, 200);
+});
+
+test("good keys from addresses that found no room give their token back to the shared overflow bucket", async (t) => {
+  const h = await start(t, { rateLimits: { wrongKeyPerMinute: 2, maxEntries: 1 }, trustProxyHops: 1 });
+  // 198.51.100.1 takes the one entry; every other address shares the overflow bucket's 2 tokens.
+  assert.equal((await get(`${h.url}/v1/traces`, WRONG_KEY, { "X-Forwarded-For": "198.51.100.1" })).status, 401);
+  // Each key is new, so none is let past as a recent one.
+  const sequential = [];
+  for (let i = 0; i < 6; i += 1) {
+    const key = `at_${String.fromCharCode(97 + i).repeat(42)}Q`;
+    h.valid.add(key);
+    sequential.push((await get(`${h.url}/v1/traces`, key, { "X-Forwarded-For": `198.51.100.${i + 20}` })).status);
+  }
+  assert.deepEqual(sequential, Array<number>(6).fill(200));
+});
+
+test("a request with X-Forwarded-For and no REINCARN8_TRUST_PROXY logs one warning, without the address", async (t) => {
+  const warnings: string[] = [];
+  const h = await start(t, { rateLimits: { warn: (message) => warnings.push(message) } });
+  await get(`${h.url}/v1/traces`, KEY);
+  assert.deepEqual(warnings, [], "not without the header");
+  await get(`${h.url}/v1/traces`, KEY, { "X-Forwarded-For": "198.51.100.77" });
+  await get(`${h.url}/healthz`, undefined, { "X-Forwarded-For": "198.51.100.78" });
+  assert.deepEqual(warnings, [FORWARDED_FOR_WARNING]);
+  assert.doesNotMatch(warnings[0], /198\.51/);
+  assert.match(warnings[0], /REINCARN8_TRUST_PROXY/);
+
+  const trusted: string[] = [];
+  const behind = await start(t, { rateLimits: { warn: (message) => trusted.push(message) }, trustProxyHops: 1 });
+  await get(`${behind.url}/v1/traces`, KEY, { "X-Forwarded-For": "198.51.100.77" });
+  assert.deepEqual(trusted, [], "not when the proxy is trusted");
+});
+
 test("X-Forwarded-For counts for nothing without REINCARN8_TRUST_PROXY", async (t) => {
   const h = await start(t, { rateLimits: {} });
   let n = 0;
@@ -371,6 +452,26 @@ test("per key: /v1/spans and /otlp/v1/traces share one ingest limit; the 429 say
     body: spansBody(2),
   });
   assert.notEqual(other.status, 429);
+});
+
+test("per key: a path in another letter case takes from the same bucket, as Express routes it the same", async (t) => {
+  const h = await start(t, { rateLimits: { heavyPerMinute: 4, ingestPerMinute: 1, readPerMinute: 100 } });
+  const status = async (path: string, init: RequestInit = {}) => {
+    const response = await fetch(`${h.url}/v1${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
+    });
+    await response.arrayBuffer();
+    return response.status;
+  };
+  const trace = hex(1, 32);
+  assert.notEqual(await status(`/TRACES/${trace}`), 429);
+  assert.notEqual(await status("/Diff?base=a&head=b"), 429);
+  assert.notEqual(await status(`/traces/${trace}/Cassette`), 429);
+  assert.notEqual(await status(`/traces/${trace}`), 429);
+  assert.equal(await status(`/Traces/${trace}`), 429, "all four came from the heavy bucket");
+  assert.equal(await status("/Spans", { method: "POST", body: spansBody(0) }), 200);
+  assert.equal(await status("/SPANS", { method: "POST", body: spansBody(1) }), 429, "both came from the ingest bucket");
 });
 
 test("per key: the expensive reads have their own limit, and the other GETs theirs", async (t) => {

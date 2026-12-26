@@ -326,7 +326,7 @@ server {
 }
 ```
 
-Set `REINCARN8_TRUST_PROXY=1` for one proxy, such as these. Without it, the server sees every request come from the proxy, so every client shares one address and one [wrong-key limit](#rate-limits). Never set it without a proxy in front: a client could then write its own address in `X-Forwarded-For`.
+Set `REINCARN8_TRUST_PROXY=1` for one proxy, such as these. Without it, the server sees every request come from the proxy, so every client shares one address and one [wrong-key limit](#rate-limits). Never set it without a proxy in front: a client could then write its own address in `X-Forwarded-For`. A server without it logs one warning the first time a request brings `X-Forwarded-For`.
 
 The server serves the UI and the API from the same origin, so no CORS setup is needed. Another origin's pages can call the API from a browser only if `REINCARN8_CORS_ORIGINS` lists it.
 

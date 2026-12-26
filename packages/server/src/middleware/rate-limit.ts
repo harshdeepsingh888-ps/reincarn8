@@ -27,7 +27,8 @@ interface Bucket {
   updatedMs: number;
 }
 
-export type TakeResult = { ok: true } | { ok: false; retryAfterSeconds: number };
+/** `charged` is the bucket the token came from: the key's own, or the shared overflow bucket. */
+export type TakeResult = { ok: true; charged: string } | { ok: false; retryAfterSeconds: number };
 
 /** Entries looked at, oldest first, for one that can go when the map is full. */
 const EVICTION_SCAN = 8;
@@ -75,15 +76,19 @@ export class TokenBuckets {
     if (bucket.tokens >= 1) {
       bucket.tokens -= 1;
       this.buckets.set(bucketKey, bucket);
-      return { ok: true };
+      return { ok: true, charged: bucketKey };
     }
     this.buckets.set(bucketKey, bucket);
     return { ok: false, retryAfterSeconds: Math.max(1, Math.ceil((1 - bucket.tokens) / this.perMs / 1000)) };
   }
 
-  /** Gives back a token taken for `key`, as for a request that turned out not to count. */
-  refund(key: string): void {
-    const bucket = this.buckets.get(key);
+  /**
+   * Gives back a token, as for a request that turned out not to count.
+   * `charged` is what take() returned, so a token taken from the overflow
+   * bucket goes back there.
+   */
+  refund(charged: string): void {
+    const bucket = this.buckets.get(charged);
     if (bucket !== undefined) {
       bucket.tokens = Math.min(this.perMinute, bucket.tokens + 1);
     }

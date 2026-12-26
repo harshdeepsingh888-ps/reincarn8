@@ -4,7 +4,7 @@ import express, { type Express, type RequestHandler } from "express";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { gzipResponses } from "./middleware/gzip-responses";
 import type { RateLimitClock } from "./middleware/rate-limit";
-import { createRequestLimits, type RateLimitSettings } from "./middleware/request-limits";
+import { createRequestLimits, warnOnceOnForwardedFor, type RateLimitSettings } from "./middleware/request-limits";
 import { createApiKeyAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
@@ -97,6 +97,9 @@ export function createApp(deps: AppDeps): Express {
     app.use(cors(deps.corsOrigins === "*" ? undefined : { origin: [...deps.corsOrigins] }));
   }
   const limits = deps.rateLimits === undefined ? undefined : createRequestLimits(deps.rateLimits);
+  if (limits !== undefined && !(deps.trustProxyHops !== undefined && deps.trustProxyHops > 0)) {
+    app.use(warnOnceOnForwardedFor(deps.rateLimits?.warn));
+  }
 
   // Liveness: the process answers. Touches nothing else.
   app.get("/health", (_request, response) => {

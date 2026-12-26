@@ -22,6 +22,8 @@ export interface RateLimitSettings {
   clock?: RateLimitClock;
   /** Entries each limiter keeps at most. For tests. */
   maxEntries?: number;
+  /** Where the one X-Forwarded-For warning goes. console.warn by default. */
+  warn?: (message: string) => void;
 }
 
 interface Limit {
@@ -48,7 +50,8 @@ export function isHeavyRead(request: Pick<Request, "method" | "path" | "query">)
   if (request.method !== "GET" && request.method !== "HEAD") {
     return false;
   }
-  const { path } = request;
+  // Express matches routes regardless of case, so /v1/TRACES/:id is the same route.
+  const path = request.path.toLowerCase();
   if (path === "/diff" || path === "/diff/" || CASSETTE.test(path)) {
     return true;
   }
@@ -66,6 +69,29 @@ function limitBy(choose: (request: Request) => Limit): RequestHandler {
         `This API key sent more than ${limit.buckets.perMinute} ${limit.counts} a minute; retry in ${taken.retryAfterSeconds} s`,
         taken.retryAfterSeconds,
       );
+    }
+    next();
+  };
+}
+
+export const FORWARDED_FOR_WARNING =
+  "A request came through a proxy (it has X-Forwarded-For), but REINCARN8_TRUST_PROXY is not set, so the server " +
+  "counts every client behind that proxy as one address, with one wrong-key rate limit for them all. Behind a " +
+  "reverse proxy, set REINCARN8_TRUST_PROXY to the number of proxies in front of the server, such as 1 " +
+  "(docs/SELF_HOSTING.md#behind-a-reverse-proxy). This is logged once.";
+
+/**
+ * Logs FORWARDED_FOR_WARNING the first time a request brings X-Forwarded-For,
+ * for a server with rate limits on and no REINCARN8_TRUST_PROXY: a server
+ * already behind a proxy before the limits came. Neither the address nor the
+ * header's value goes in the log.
+ */
+export function warnOnceOnForwardedFor(warn: (message: string) => void = (message) => console.warn(message)): RequestHandler {
+  let warned = false;
+  return (request, _response, next) => {
+    if (!warned && request.get("x-forwarded-for") !== undefined) {
+      warned = true;
+      warn(FORWARDED_FOR_WARNING);
     }
     next();
   };
@@ -95,7 +121,8 @@ export function createRequestLimits(settings: RateLimitSettings): RequestLimits 
     },
     ingest: limitBy(() => ingest),
     v1: limitBy((request) => {
-      if (request.method === "POST" && (request.path === "/spans" || request.path === "/spans/")) {
+      const path = request.path.toLowerCase();
+      if (request.method === "POST" && (path === "/spans" || path === "/spans/")) {
         return ingest;
       }
       return isHeavyRead(request) ? heavy : read;
