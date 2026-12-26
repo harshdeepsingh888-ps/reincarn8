@@ -50,7 +50,7 @@ function Header({ mark }: { mark: string }) {
         <div className="bar">
           <a className="home" href="#top" aria-label="Reincarn8, back to top">
             <span className="badge">
-              <img src={mark} alt="" width="36" height="36" />
+              <img src={mark} alt="" width="32" height="32" />
             </span>
             <span className="mark">
               Reincarn<span>8</span>
