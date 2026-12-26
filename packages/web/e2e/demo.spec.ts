@@ -361,6 +361,8 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
     const label = `${size}: ${JSON.stringify(widths)}`;
     expect(widths.page, label).toBeLessThanOrEqual(widths.viewport);
     expect(widths.table, label).toBeLessThanOrEqual(widths.tableBox);
+    // As high as --header says (src/look/look.css), which the pages' heights and scroll margins count on.
+    expect((await page.getByRole("banner").boundingBox())?.height, size).toBe(66);
   }
 });
 
@@ -588,16 +590,35 @@ test("at every width, the diff's totals line up under their headers", async ({ p
   }
 });
 
-test.describe("the landing page", () => {
-  /** The theme on <html>, and the page's own background, which follows it. */
-  const theme = (page: Page) =>
-    page.evaluate(() => ({
-      name: document.documentElement.dataset.theme,
-      background: getComputedStyle(document.documentElement).backgroundColor,
-    }));
-  const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
-  const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
+/** The theme on <html>, and the page's own background, which follows it. The same in the viewer and on the landing page. */
+const theme = (page: Page) =>
+  page.evaluate(() => ({
+    name: document.documentElement.dataset.theme,
+    background: getComputedStyle(document.documentElement).backgroundColor,
+  }));
+const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
+const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
 
+test("a theme chosen on the landing page holds in the viewer, and one chosen there holds back on the landing page", async ({
+  page,
+}) => {
+  await page.goto(DEMO_BASE);
+  expect(await theme(page)).toEqual(LIGHT);
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByRole("link", { name: "Viewer demo" }).click();
+  await expect(page).toHaveURL(LIST);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
+  expect(await theme(page)).toEqual(DARK);
+
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect.poll(() => theme(page)).toEqual(LIGHT);
+  // The browser's Back, which may show the page as it was left.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
+  await expect.poll(() => theme(page)).toEqual(LIGHT);
+});
+
+test.describe("the landing page", () => {
   test("its four keys change the story, the cassette and the steps, and nothing it loads leaves the site", async ({
     page,
     baseURL,

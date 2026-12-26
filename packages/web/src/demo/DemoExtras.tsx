@@ -12,7 +12,7 @@ import { findSpan } from "../lib/tree";
 /** The runs are recorded: there is nothing new to load. */
 export const HAS_SERVER: boolean = false;
 
-/** Closed for this visit. In memory, as everything in the demo: it saves nothing. */
+/** Closed for this visit. In memory: the demo saves nothing but a chosen theme. */
 let guideClosed = false;
 
 /** For tests: show the guide again. */

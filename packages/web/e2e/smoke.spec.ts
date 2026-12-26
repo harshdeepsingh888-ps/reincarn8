@@ -4,6 +4,45 @@ import { e2eEnabled, screenshotPath } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the smoke test.");
 
+test("the theme is there before the page is, under the server's policy, and a choice outlives a reload", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(`console: ${message.text()}`);
+  });
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (event) => {
+      console.error(`CSP violation: ${event.violatedDirective} blocked ${event.blockedURI}`);
+    });
+    // The theme when the body appears: nothing is painted before that, and a module script would run after it.
+    const observer = new MutationObserver(() => {
+      if (document.body === null) return;
+      observer.disconnect();
+      Object.assign(window, { themeAtFirst: document.documentElement.dataset.theme ?? "none" });
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+  const themes = () =>
+    page.evaluate(() => ({
+      atFirst: (window as unknown as { themeAtFirst: string }).themeAtFirst,
+      now: document.documentElement.dataset.theme,
+      background: getComputedStyle(document.documentElement).backgroundColor,
+    }));
+
+  // No choice yet: the system's setting.
+  await page.emulateMedia({ colorScheme: "dark" });
+  const response = await page.goto("/connect");
+  expect(response?.headers()["content-security-policy"]).toContain("script-src 'self';");
+  expect(await themes()).toEqual({ atFirst: "dark", now: "dark", background: "rgb(22, 10, 44)" });
+
+  // The other one, against the system's setting.
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect.poll(async () => (await themes()).now).toBe("light");
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Switch to dark mode" })).toBeVisible();
+  expect(await themes()).toEqual({ atFirst: "light", now: "light", background: "rgb(255, 255, 255)" });
+  expect(problems).toEqual([]);
+});
+
 test("connect, open the example trace, and find why get_weather failed", async ({ page }, testInfo) => {
   const apiKey = process.env.E2E_API_KEY ?? "";
   const traceId = process.env.E2E_TRACE_ID ?? "";
