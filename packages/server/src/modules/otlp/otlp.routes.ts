@@ -23,6 +23,7 @@ const MAX_LISTED_REJECTIONS = 10;
 
 /** google.rpc.Status codes, for the OTLP error body. */
 const GRPC_INVALID_ARGUMENT = 3;
+const GRPC_RESOURCE_EXHAUSTED = 8;
 const GRPC_UNAUTHENTICATED = 16;
 const GRPC_INTERNAL = 13;
 
@@ -145,13 +146,17 @@ function acceptSpans(wire: readonly WireSpan[]): Accepted {
  * answer is in the request's encoding), authenticated with a
  * Reincarn8 API key (OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer <key>").
  * Answers an ExportTraceServiceResponse: {} when every span was stored,
- * or partialSuccess with the rejected count and why.
+ * or partialSuccess with the rejected count and why. The ingest limit, if
+ * given, runs after authentication and before the body is read; its 429
+ * comes with Retry-After and google.rpc.Status code 8.
  */
-export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps): Router {
+export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps, ingestLimit?: RequestHandler): Router {
   const router = express.Router();
   router.use(auth);
   router.post(
     "/v1/traces",
+    // Shared with POST /v1/spans; here, so a 429 is a google.rpc.Status too.
+    ...(ingestLimit === undefined ? [] : [ingestLimit]),
     requireOtlpHttp,
     requireSupportedEncoding,
     express.json({ limit: deps.ingestMaxBodyBytes, type: JSON_TYPE }),
@@ -207,8 +212,18 @@ const otlpErrorHandler: ErrorRequestHandler = (error: unknown, request, response
   if (described.status === 401) {
     response.set("WWW-Authenticate", 'Bearer realm="reincarn8"');
   }
+  if ("retryAfterSeconds" in described && described.retryAfterSeconds !== undefined) {
+    // OTLP/HTTP: a 429 with Retry-After is retried after that many seconds.
+    response.set("Retry-After", String(described.retryAfterSeconds));
+  }
   const code =
-    described.status === 401 ? GRPC_UNAUTHENTICATED : described.status >= 500 ? GRPC_INTERNAL : GRPC_INVALID_ARGUMENT;
+    described.status === 401
+      ? GRPC_UNAUTHENTICATED
+      : described.status === 429
+        ? GRPC_RESOURCE_EXHAUSTED
+        : described.status >= 500
+          ? GRPC_INTERNAL
+          : GRPC_INVALID_ARGUMENT;
   if (isProtobuf(request)) {
     sendProtobuf(response, described.status, encodeStatus({ code, message: described.message }));
     return;

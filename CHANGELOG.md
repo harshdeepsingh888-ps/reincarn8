@@ -11,6 +11,18 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Server
+
+#### Added
+
+- Rate limits, in the server's own memory: 30 requests a minute with a wrong or missing API key per address, refused before the database lookup; and per API key, 1,200 span exports a minute (`POST /v1/spans` and `POST /otlp/v1/traces` together, `REINCARN8_INGEST_RATE_LIMIT`), 120 diffs, cassettes and whole traces with payloads, and 600 other reads. A request over a limit gets `429` with `Retry-After`, which both SDKs' exporters wait out, so a burst loses no spans. `REINCARN8_RATE_LIMIT=off` turns them off. Behind a reverse proxy, `REINCARN8_TRUST_PROXY` takes a client's address from `X-Forwarded-For`, which otherwise counts for nothing. (#227)
+- `GET /healthz` callers share one database check a second. (#227)
+
+#### Changed
+
+- CORS allows no other origin by default: only the UI the server serves can call the API from a browser. `REINCARN8_CORS_ORIGINS` lists other origins, or `*` allows any, as before. (#227)
+- A query waits at most 10 seconds for a database connection, then the request fails with a 500, instead of waiting forever. (#227)
+
 ### Web UI
 
 #### Changed

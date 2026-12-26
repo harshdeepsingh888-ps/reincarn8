@@ -6,6 +6,7 @@ import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
+import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -74,13 +75,23 @@ interface ServerConfig {
   retentionDays: number | null;
   /** REINCARN8_FIRST_KEY: make and print a key when the database has none. */
   firstKey: boolean;
+  /** REINCARN8_RATE_LIMIT: on unless off. */
+  rateLimit: boolean;
+  /** REINCARN8_INGEST_RATE_LIMIT: span exports a minute per API key. */
+  ingestPerMinute: number;
+  /** REINCARN8_TRUST_PROXY: reverse proxies in front, 0 for none. */
+  trustProxyHops: number;
+  /** REINCARN8_CORS_ORIGINS: other origins allowed to call the API from a browser. */
+  corsOrigins: "*" | string[] | undefined;
 }
 
 /**
  * Every setting read from the environment, checked before anything else
- * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE and
- * REINCARN8_RETENTION_DAYS and REINCARN8_FIRST_KEY included: a mistake in any of them throws,
- * with a message saying what is wrong.
+ * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
+ * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
+ * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY and
+ * REINCARN8_CORS_ORIGINS included: a mistake in any of them throws, with a
+ * message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
   return {
@@ -90,6 +101,10 @@ function loadConfig(): ServerConfig {
     pricing: loadPricing(process.env),
     retentionDays: parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS),
     firstKey: parseFirstKeySetting(process.env.REINCARN8_FIRST_KEY),
+    rateLimit: parseRateLimitSetting(process.env.REINCARN8_RATE_LIMIT),
+    ingestPerMinute: parseIngestRateLimit(process.env.REINCARN8_INGEST_RATE_LIMIT),
+    trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
+    corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
   };
 }
 
@@ -112,8 +127,12 @@ function issueFirstKey(host: string, port: number, uiServed: boolean): void {
   );
 }
 
-function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, firstKey }: ServerConfig): void {
+function startServer(config: ServerConfig): void {
+  const { host, port, ingestMaxBodyBytes, pricing, retentionDays, firstKey } = config;
   console.log(describePricing(pricing));
+  if (!config.rateLimit) {
+    console.log("Rate limits are off (REINCARN8_RATE_LIMIT=off).");
+  }
   if (retentionDays !== null) {
     console.log(
       `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
@@ -147,6 +166,9 @@ function startServer({ host, port, ingestMaxBodyBytes, pricing, retentionDays, f
     },
     ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
+    rateLimits: config.rateLimit ? { ingestPerMinute: config.ingestPerMinute } : undefined,
+    trustProxyHops: config.trustProxyHops,
+    corsOrigins: config.corsOrigins,
   });
 
   // Express calls this on failure too, with the error.

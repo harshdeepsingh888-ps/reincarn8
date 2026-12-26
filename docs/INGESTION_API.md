@@ -87,6 +87,7 @@ what is in the way.
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than the ingest limit, measured after decompression |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Encoding` other than gzip, deflate or br, or a charset that is not a UTF encoding. Send UTF-8 |
+| 429 | `RATE_LIMITED` | Too many requests: from this address with a wrong or missing key, or with this key. `Retry-After` says how many seconds to wait. See [rate limits](SELF_HOSTING.md#rate-limits) |
 | 500 | `INTERNAL_ERROR` | Server fault. Nothing internal is returned. Safe to retry |
 
 **Retry policy for SDKs:**

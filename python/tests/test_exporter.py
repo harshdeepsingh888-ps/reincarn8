@@ -61,6 +61,38 @@ def test_retries_honour_retry_after_then_succeed() -> None:
     assert exporter.stats().exported_spans == 1
 
 
+def test_a_burst_over_the_servers_rate_limit_loses_no_span() -> None:
+    # The server's ingest limit: a bucket of 3 that refills one a second, and a
+    # 429 with Retry-After for the wait, as Reincarn8 answers it.
+    clock = {"now": 0.0, "tokens": 3.0, "at": 0.0}
+
+    def answer(_n: int) -> Response:
+        clock["tokens"] = min(3.0, clock["tokens"] + (clock["now"] - clock["at"]))
+        clock["at"] = clock["now"]
+        if clock["tokens"] >= 1:
+            clock["tokens"] -= 1
+            return Response(200, {}, "{}")
+        body = '{"error":{"code":"RATE_LIMITED","message":"This API key sent more than 3 span exports ' \
+            '(POST /v1/spans and /otlp/v1/traces together) a minute; retry in 1 s"}}'
+        return Response(429, {"Retry-After": "1"}, body)
+
+    def sleep(seconds: float) -> None:
+        clock["now"] += seconds
+
+    problems = []
+    transport = FakeTransport(answer)
+    exporter = Exporter(config(max_batch_size=1), lambda t, m, e=None: problems.append(m), transport,
+                        sleep=sleep, jitter=lambda: 0.0)
+    for index in range(6):
+        exporter.enqueue(span(str(index)))
+    assert exporter.flush(5)
+    assert problems == []
+    assert exporter.stats().exported_spans == 6
+    assert exporter.stats().dropped_spans == 0
+    assert sum(1 for r in transport.requests if '"name"' in r["text"]) == 9  # 6 sent, 3 of them twice
+    assert clock["now"] == 3.0
+
+
 def test_gives_up_after_three_attempts() -> None:
     problems = []
     transport = FakeTransport(lambda n: Response(500, {}, ""))

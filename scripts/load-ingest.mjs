@@ -2,13 +2,15 @@
 // A burst of SDK-like clients posting span batches to POST /v1/spans, then a
 // check, through the API, that every span landed. Not part of any test run:
 // a measurement to make by hand, against a server with its PostgreSQL.
+// Start that server with REINCARN8_RATE_LIMIT=off: its ingest limit (1,200
+// requests a minute per key) would otherwise answer most of the burst 429.
 //
 // How to run it, from the repository root, on a disposable database:
 //
 //   npm ci && npm run build
 //   npm run db:migrate -w @reincarn8/server          # DATABASE_URL in .env
 //   npm run keys:create -w @reincarn8/server -- --project "load test"
-//   (cd packages/server && NODE_ENV=production node dist/server.js) & echo $! > /tmp/r8.pid
+//   (cd packages/server && NODE_ENV=production REINCARN8_RATE_LIMIT=off node dist/server.js) & echo $! > /tmp/r8.pid
 //   node scripts/load-ingest.mjs --key <the key> --clients 10 \
 //     --server-pid $(cat /tmp/r8.pid) --database-url "$DATABASE_URL"
 //
