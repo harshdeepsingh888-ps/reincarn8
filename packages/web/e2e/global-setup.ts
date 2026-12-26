@@ -43,6 +43,24 @@ async function waitForHealth(timeoutMs: number, output: () => string): Promise<v
   throw new Error(`The server did not start on port ${E2E_PORT}:\n${output()}`);
 }
 
+/**
+ * The link the server prints for the first account, a moment after it is
+ * healthy. Wait for it before running anything with spawnSync, which keeps
+ * this process from reading what the server prints meanwhile.
+ */
+async function waitForSetupLink(timeoutMs: number, output: () => string): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // To the end of its line: a chunk can end in the middle of the code.
+    const link = /(http:\/\/\S+\/create-account#\S+)\s/.exec(output())?.[1];
+    if (link !== undefined) {
+      return link;
+    }
+    await sleep(50);
+  }
+  throw new Error(`The server printed no link to create an account:\n${output()}`);
+}
+
 /** An owner from an earlier run on this database would keep accounts.spec.ts from making one. */
 const DELETE_ACCOUNTS = `
   import pg from "pg";
@@ -125,6 +143,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
 
   try {
     await waitForHealth(30_000, () => output);
+    const setupLink = await waitForSetupLink(10_000, () => output);
 
     const exampleEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: E2E_BASE_URL };
     let traceId = "";
@@ -139,11 +158,6 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
     // A served step shows the time serving took, e.g. "(4 ms, $0)".
     if (replayTraceId === undefined || !/served from recording \(\d+ ms, \$0\)/.test(replay)) {
       throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output}`);
-    }
-
-    const setupLink = /http:\/\/\S+\/create-account#\S+/.exec(output)?.[0];
-    if (setupLink === undefined) {
-      throw new Error(`The server printed no link to create an account:\n${output}`);
     }
 
     process.env.E2E_SETUP_LINK = setupLink;

@@ -28,7 +28,7 @@ describe("the way in, without a key in this browser", () => {
     expect(await heading("Create your account")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/create-account");
     expect(screen.getByRole("textbox", { name: "Setup code" })).toHaveFocus();
-    expect(document.title).toBe("Create your account · Reincarn8");
+    await waitFor(() => expect(document.title).toBe("Create your account · Reincarn8"));
   });
 
   test("a server with accounts opens on signing in, then goes where the visitor was going", async () => {
