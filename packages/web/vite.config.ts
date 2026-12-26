@@ -18,6 +18,7 @@ const DEMO_HTML = ["index.html", "landing.html", "setup.html", "docs.html"].map(
 /** The modules the demo build replaces, and with what (all under src/). */
 const DEMO_SWAPS: Record<string, string> = {
   "main.tsx": "demo/main.tsx",
+  "account-routes.tsx": "demo/account-routes.ts",
   "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
   "components/Dialog.tsx": "demo/DemoDialog.tsx",
   "components/DocLink.tsx": "demo/DemoDocLink.tsx",
@@ -69,6 +70,8 @@ export default defineConfig(({ mode }) => {
       // the server serves the built UI, so no CORS setup is needed.
       proxy: {
         "/v1": { target: apiTarget, changeOrigin: true },
+        // The Host stays the page's: the server takes a form only from its own origin.
+        "/api": { target: apiTarget },
         "/health": { target: apiTarget, changeOrigin: true },
       },
     },

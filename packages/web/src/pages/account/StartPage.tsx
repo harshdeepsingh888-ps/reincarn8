@@ -1,0 +1,193 @@
+import { useState, type ReactNode } from "react";
+import { Link, Navigate } from "react-router";
+
+import type { Project } from "../../api/account";
+import { useFirstRun } from "../../api/queries";
+import { CodePanel } from "../../components/CodePanel";
+import { helpLinkClass } from "../../components/AuthPage";
+import { LANGUAGE_NAMES, LanguageTabs, type Language } from "../../components/LanguageTabs";
+import { FormProblem } from "../../components/TextField";
+import { useConnection } from "../../connection/ConnectionProvider";
+import { LIST_PATH } from "../../lib/list-path";
+import { cliBaseUrl } from "../../lib/make-test";
+import { usePageTitle } from "../../lib/page-title";
+import { SITE_URL } from "../../lib/site";
+
+interface Sample {
+  install: string;
+  code: string;
+  docs: string;
+}
+
+/** The fewest lines that record a run, as each SDK's README has them. Both also trace Anthropic and Gemini clients. */
+export const SAMPLES: Readonly<Record<Language, Sample>> = {
+  python: {
+    install: "pip install reincarn8",
+    code: `from openai import OpenAI
+from reincarn8 import Reincarn8, wrap_openai
+
+r8 = Reincarn8()  # reads REINCARN8_API_KEY
+client = wrap_openai(OpenAI(), reincarn8=r8)
+
+@r8.trace("my-agent")
+def agent(question):
+    ...  # your agent, calling the model with client
+
+agent("Do I need an umbrella today?")`,
+    docs: "docs/python",
+  },
+  typescript: {
+    install: "npm install @reincarn8/sdk",
+    code: `import OpenAI from "openai";
+import { createReincarn8, wrapOpenAI } from "@reincarn8/sdk";
+
+const r8 = createReincarn8(); // reads REINCARN8_API_KEY
+const openai = wrapOpenAI(new OpenAI());
+
+async function main() {
+  await r8.trace("my-agent", async () => {
+    // Your agent, calling the model with openai.
+  });
+  await r8.shutdown(); // sends what is still queued
+}
+
+void main();`,
+    docs: "docs/typescript",
+  },
+};
+
+/** A project with no runs: a key, the lines to add, and the wait for the first one. */
+export function StartPage() {
+  const { access, connection } = useConnection();
+  if (access.state !== "signed-in" || connection === null || !("projectId" in connection)) {
+    // With an API key the empty list says what to do.
+    return <Navigate to={LIST_PATH} replace />;
+  }
+  return <FirstRun key={access.project.id} project={access.project} />;
+}
+
+function FirstRun({ project }: { project: Project }) {
+  usePageTitle("Record your first run");
+  const arrived = useFirstRun();
+  const [language, setLanguage] = useState<Language>("python");
+  const sample = SAMPLES[language];
+  const server = cliBaseUrl(window.location.origin);
+
+  if (arrived) {
+    return <Navigate to={LIST_PATH} replace />;
+  }
+  return (
+    <div className="mx-auto flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-[32px] sm:text-[40px]">Record your first run</h1>
+        <p className="text-gray-600 dark:text-gray-400">Three steps, and this page turns into the list of your runs.</p>
+      </div>
+      <ol className="flex flex-col gap-8">
+        <Step number={1} title="Keep your API key">
+          <KeyStep project={project} />
+        </Step>
+        <Step number={2} title="Add these lines to your agent">
+          <LanguageTabs language={language} onLanguage={setLanguage}>
+            <p className="text-gray-600 dark:text-gray-400">
+              Install the SDK with <code>{sample.install}</code>, and set <code>REINCARN8_API_KEY</code> to your key
+              {server !== null && (
+                <>
+                  {" "}
+                  and <code>REINCARN8_BASE_URL</code> to <code>{server}</code>
+                </>
+              )}
+              .
+            </p>
+            <CodePanel title={LANGUAGE_NAMES[language]} text={sample.code} copy="Copy" copyLabel="Copy the code" />
+          </LanguageTabs>
+          <p className="text-[15px] text-gray-600 dark:text-gray-400">
+            With another client or a framework?{" "}
+            <a href={`${SITE_URL}${sample.docs}`} target="_blank" rel="noreferrer" className={helpLinkClass}>
+              See the docs
+            </a>
+          </p>
+        </Step>
+        <Step number={3} title="Run your agent">
+          <div role="status" className="flex items-center gap-3.5 rounded bg-[#66d3e8] px-4 py-3.5 font-semibold text-ink">
+            <Reel />
+            Waiting for your first run. It shows up here by itself.
+          </div>
+          <div>
+            <Link to={LIST_PATH} className="key">
+              Go to the empty list
+            </Link>
+          </div>
+        </Step>
+      </ol>
+    </div>
+  );
+}
+
+function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {
+  return (
+    <li className="flex gap-3.5 sm:gap-6">
+      <span aria-hidden="true" className="w-[26px] shrink-0 font-title text-[32px] leading-none font-extrabold [font-stretch:78%] sm:w-10 sm:text-[40px]">
+        {number}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+        <h2 className="text-[22px]">{title}</h2>
+        {children}
+      </div>
+    </li>
+  );
+}
+
+function KeyStep({ project }: { project: Project }) {
+  const { newKey, makeKey } = useConnection();
+  const [making, setMaking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  if (newKey?.projectId === project.id) {
+    return (
+      <>
+        <p className="text-gray-600 dark:text-gray-400">
+          Your agent sends its runs with it. It is shown only now; if you lose it, this page makes you another.
+        </p>
+        <CodePanel title="Your API key" text={newKey.key} copy="Copy" copyLabel="Copy your API key" />
+      </>
+    );
+  }
+
+  async function make() {
+    setMaking(true);
+    setProblem(null);
+    try {
+      await makeKey(project.id);
+    } catch {
+      setProblem("Could not make a key. Try again.");
+    } finally {
+      setMaking(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="text-gray-600 dark:text-gray-400">
+        Your agent sends its runs with it. The server shows a key once, when it is made. If you kept one for this
+        project, use that.
+      </p>
+      <FormProblem>{problem}</FormProblem>
+      <div>
+        <button type="button" onClick={() => void make()} disabled={making} className="key go">
+          {making ? "Making…" : "Make a key"}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** A reel that turns while the page waits. */
+function Reel() {
+  return (
+    <svg viewBox="0 0 54 54" width="34" height="34" aria-hidden="true" className="turning shrink-0">
+      <circle cx="27" cy="27" r="27" fill="#1d1140" />
+      <circle cx="27" cy="27" r="17" fill="#66d3e8" />
+      <path d="M27 8v9M27 37v9M8 27h9M37 27h9" stroke="#66d3e8" strokeWidth="5" />
+    </svg>
+  );
+}

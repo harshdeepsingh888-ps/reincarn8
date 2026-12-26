@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Cassette } from "./Cassette";
+import { Cassette } from "../../components/Cassette";
 import { CopyKey } from "./CopyKey";
 import { Knot } from "./Knot";
 import { LABELS, stepsAt, type Part } from "./run";
@@ -174,6 +174,7 @@ function Notes({ part }: { part: Part }) {
 /** The headline, then the run on tape: four keys change the cassette, its story, the steps and the notes. */
 function Hero({ base, mark }: { base: string; mark: string }) {
   const [part, setPart] = useState<Part>(0);
+  const label = LABELS[part];
   return (
     <section className="hero">
       <div className="wrap">
@@ -201,7 +202,16 @@ function Hero({ base, mark }: { base: string; mark: string }) {
 
         <div className="deck" id="run">
           <div>
-            <Cassette label={LABELS[part]} mark={mark} />
+            <Cassette
+              lines={["Quiz agent", "asked: quiz on database normalization", label.got]}
+              wrong={label.wrong}
+              print={["9 steps", label.total]}
+              reels={[label.left, label.right]}
+              spin={label.spin}
+              mark={mark}
+              markAlt="Reincarn8 logo: a phoenix rising out of the number 8"
+              alt={label.alt}
+            />
             <div className="keys needs-js" role="group" aria-label="Demo controls">
               {KEYS.map(({ part: at, name, icon }) => (
                 <button

@@ -1,10 +1,13 @@
 import { useId, useState, type FormEvent } from "react";
-import { Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation } from "react-router";
 
 import { createApiClient, isApiError, normalizeBaseUrl } from "../api/client";
+import { helpLinkClass } from "../components/AuthPage";
 import { Mark } from "../components/PageHeader";
 import { useConnection } from "../connection/ConnectionProvider";
+import { useDestination } from "../lib/destination";
 import { usePageTitle } from "../lib/page-title";
+import { PATHS } from "../lib/paths";
 
 /** Explains a failed connection check in terms of what to fix. */
 /**
@@ -48,16 +51,11 @@ export function describeConnectError(
   return "The connection check failed unexpectedly.";
 }
 
-interface LocationState {
-  from?: unknown;
-}
-
 export function ConnectPage() {
   usePageTitle("Connect");
-  const { connection, connect, notice, lastServerUrl, fetchImpl } = useConnection();
+  const { access, connection, connect, notice, lastServerUrl, fetchImpl } = useConnection();
   const location = useLocation();
-  const from = (location.state as LocationState | null)?.from;
-  const destination = typeof from === "string" && from.startsWith("/") ? from : "/";
+  const destination = useDestination();
 
   const [serverUrl, setServerUrl] = useState(lastServerUrl ?? window.location.origin);
   const [apiKey, setApiKey] = useState("");
@@ -107,12 +105,12 @@ export function ConnectPage() {
         Enter your Reincarn8 server and an API key to see your agent&apos;s traces.
       </p>
 
-      {notice && (
+      {notice?.about === "key" && (
         <p
           role="alert"
           className="mt-6 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-100"
         >
-          {notice}
+          {notice.text}
         </p>
       )}
 
@@ -171,6 +169,14 @@ export function ConnectPage() {
           {checking ? "Checking…" : "Connect"}
         </button>
       </form>
+      {access.state !== "keys-only" && (
+        <p className="mt-6 text-sm text-gray-600 dark:text-gray-400">
+          Have an account on this server?{" "}
+          <Link to={PATHS.signIn} state={location.state} className={helpLinkClass}>
+            Sign in
+          </Link>
+        </p>
+      )}
     </main>
   );
 }

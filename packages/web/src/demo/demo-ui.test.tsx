@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
+import * as RealAccountRoutes from "../account-routes";
 import * as RealAppLayout from "../components/AppLayout";
 import * as RealDialog from "../components/Dialog";
 import * as RealDocLink from "../components/DocLink";
@@ -9,6 +10,7 @@ import * as RealExtras from "../components/Extras";
 import * as RealListPath from "../lib/list-path";
 import * as RealRepo from "../lib/repo";
 import * as RealConnectPage from "../pages/ConnectPage";
+import * as DemoAccountRoutes from "./account-routes";
 import * as DemoAppLayout from "./DemoAppLayout";
 import * as DemoConnectPage from "./DemoConnectPage";
 import * as DemoDialog from "./DemoDialog";
@@ -22,6 +24,7 @@ describe("the demo build's swapped modules", () => {
   it("export what the modules they replace export, so every import still resolves", () => {
     const names = (module: object) => Object.keys(module).sort();
     // ConnectPage's module also exports describeConnectError, which only its own tests import.
+    expect(names(DemoAccountRoutes)).toEqual(names(RealAccountRoutes));
     expect(names(DemoAppLayout)).toEqual(names(RealAppLayout));
     expect(names(DemoDialog)).toEqual(names(RealDialog));
     expect(names(DemoDocLink)).toEqual(names(RealDocLink));

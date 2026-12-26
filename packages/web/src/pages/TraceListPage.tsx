@@ -17,6 +17,7 @@ import {
   formatTokenPair,
 } from "../lib/format";
 import { usePageTitle } from "../lib/page-title";
+import { PATHS } from "../lib/paths";
 import { mergeTraces } from "../lib/traces";
 import { useKeepScrollPosition } from "../lib/use-keep-scroll-position";
 import { useNow } from "../lib/use-now";
@@ -74,9 +75,25 @@ const STATUS_OPTIONS: Array<{ value: SpanStatus | null; label: string; hint: str
   { value: "ok", label: "OK", hint: "Traces whose root span succeeded" },
 ];
 
+/** An empty project: for a person with an account, the page with a key and the code; else what to do with the key they have. */
+function NoRunsYet() {
+  const { connection } = useConnection();
+  if (connection === null || !("projectId" in connection)) {
+    return <GettingStarted baseUrl={connection?.baseUrl ?? window.location.origin} />;
+  }
+  return (
+    <div className="flex flex-col items-center gap-3 py-16 text-center">
+      <h2 className="text-[24px]">No runs here yet</h2>
+      <p className="text-gray-600 dark:text-gray-400">They show up as soon as an agent sends one. Turn on Live to watch them come in.</p>
+      <Link to={PATHS.start} className="key go mt-1">
+        Record your first run
+      </Link>
+    </div>
+  );
+}
+
 export function TraceListPage() {
   usePageTitle("Traces");
-  const { connection } = useConnection();
   const [searchParams, setSearchParams] = useSearchParams();
   const status = parseStatus(searchParams.get("status"));
   const q = searchParams.get("q") ?? "";
@@ -216,7 +233,7 @@ export function TraceListPage() {
               </button>
             </div>
           ) : (
-            <GettingStarted baseUrl={connection?.baseUrl ?? window.location.origin} />
+            <NoRunsYet />
           )
         ) : (
           <>

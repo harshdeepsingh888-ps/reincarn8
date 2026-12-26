@@ -15,6 +15,8 @@ export interface User {
 export interface Project {
   id: ProjectId;
   name: string;
+  /** When its newest run started; null while it has none. */
+  lastRunAt: Date | null;
 }
 
 export interface NewSession {
@@ -289,8 +291,33 @@ export function createAccountsRepository(pool: Pool) {
     },
 
     async listProjects(): Promise<Project[]> {
-      const result = await pool.query<Project>("SELECT id, name FROM projects ORDER BY name");
+      const result = await pool.query<Project>(
+        `SELECT p.id, p.name, newest.started_at AS "lastRunAt"
+         FROM projects p
+         LEFT JOIN LATERAL (SELECT started_at FROM traces WHERE project_id = p.id ORDER BY started_at DESC LIMIT 1) newest ON true
+         ORDER BY p.name`,
+      );
       return result.rows;
+    },
+
+    /** The new project, or null when there is one of that name. */
+    async addProject(name: string): Promise<Project | null> {
+      const result = await pool.query<{ id: ProjectId; name: string }>(
+        "INSERT INTO projects (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING id, name",
+        [name],
+      );
+      return result.rows[0] === undefined ? null : { ...result.rows[0], lastRunAt: null };
+    },
+
+    /** The project a trace is in; the one that stored it last, should two have it. */
+    async findProjectOfTrace(traceId: string): Promise<ProjectId | null> {
+      const result = await pool.query<{ project_id: ProjectId }>(
+        // Through projects: the index on traces starts with the project.
+        `SELECT t.project_id FROM projects p JOIN traces t ON t.project_id = p.id AND t.trace_id = $1
+         ORDER BY t.updated_at DESC LIMIT 1`,
+        [traceId],
+      );
+      return result.rows[0]?.project_id ?? null;
     },
 
     async projectExists(projectId: string): Promise<boolean> {

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { connectWithKey } from "./connect";
 import { e2eEnabled, screenshotPath } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
@@ -74,9 +75,7 @@ for (const colorScheme of ["light", "dark"] as const) {
 
       // The replay's page: Connect first, then back to it.
       await page.goto(`/traces/${replayId}`);
-      await expect(page).toHaveURL(/\/connect$/);
-      await page.getByLabel("API key").fill(apiKey);
-      await page.getByRole("button", { name: "Connect" }).click();
+      await connectWithKey(page, apiKey);
       await expect(page).toHaveURL(new RegExp(`/traces/${replayId}$`));
 
       const banner = page.getByRole("note", { name: "Replay" });

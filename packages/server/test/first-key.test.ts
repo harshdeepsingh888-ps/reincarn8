@@ -13,6 +13,9 @@ import { runMigrations } from "../src/config/migrate";
 import { revokeApiKeys, createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { createApiKeyForProject, findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
 import { generateApiKey } from "../src/modules/auth/api-keys";
+import { createAccountsRepository } from "../src/modules/accounts/accounts.repo";
+import { createAccountsService } from "../src/modules/accounts/accounts.service";
+import { setupLinkMessage } from "../src/modules/accounts/setup-link";
 import {
   browserOrigin,
   createFirstKeyIfNone,
@@ -54,6 +57,13 @@ test("the first-key lines: the key, then the connect link when the UI is served"
   assert.deepEqual(firstKeyMessage(KEY, "::1", 4000, true)[1], `Open the UI already connected: http://[::1]:4000/connect#key=${KEY}`);
   assert.deepEqual(firstKeyMessage(KEY, "127.0.0.1", 4000, false), [
     `Reincarn8: your first API key (shown once, save it now): ${KEY}`,
+  ]);
+});
+
+test("the account's lines: its page, the code in the fragment, and what to do at another address", () => {
+  assert.deepEqual(setupLinkMessage("C0de-_", "0.0.0.0", 4100), [
+    "Create your account on this server: http://localhost:4100/create-account#C0de-_",
+    "(It works once, for 7 days. If you open Reincarn8 at another address, put that address in front of /create-account.)",
   ]);
 });
 
@@ -194,9 +204,10 @@ describe(
       assert.equal(await keyCount(pools[0] as Pool), 1);
     });
 
-    test("the server prints the key and the link once, then nothing on a restart", async (t) => {
+    test("the server prints the key once, and a link that makes the owner's account until there is one", async (t) => {
       const database = await emptyDatabase(t);
-      const first = await runServer(database.url, {}, /Open the UI already connected: \S+/);
+      const printsLink = /Create your account on this server: http:\/\/localhost:\d+\/create-account#([\w-]{43})\r?\n/;
+      const first = await runServer(database.url, {}, printsLink);
       const lines = first.split(/\r?\n/).filter((line) => WHOLE_KEY.test(line));
       assert.equal(lines.length, 2, first);
       const key = /^Reincarn8: your first API key \(shown once, save it now\): (at_[A-Za-z0-9_-]{43})$/.exec(lines[0] ?? "")?.[1];
@@ -204,15 +215,23 @@ describe(
       assert.match(lines[1] ?? "", new RegExp(`^Open the UI already connected: http://localhost:\\d+/connect#key=${key}$`));
       assert.equal(first.split(key).length - 1, 2, "the key is printed in those two lines only");
 
-      const restart = await runServer(database.url);
+      const restart = await runServer(database.url, {}, printsLink);
       assert.doesNotMatch(restart, WHOLE_KEY);
       assert.doesNotMatch(restart, /first API key/);
-      assert.equal(await keyCount(database.pool()), 1);
+      const pool = database.pool();
+      assert.equal(await keyCount(pool), 1);
+
+      // The link of the first start still works; with an account there, no other is printed.
+      const code = printsLink.exec(first)?.[1] ?? "";
+      assert.notEqual(code, printsLink.exec(restart)?.[1]);
+      const service = createAccountsService(createAccountsRepository(pool));
+      await service.createOwner({ code, name: "Asha", email: "asha@example.com", password: "correct horse battery" });
+      assert.doesNotMatch(await runServer(database.url), /Create your account|create-account/);
     });
 
-    test("REINCARN8_FIRST_KEY=off: no key and nothing printed", async (t) => {
+    test("REINCARN8_FIRST_KEY=off: no key and nothing printed of one", async (t) => {
       const database = await emptyDatabase(t);
-      const output = await runServer(database.url, { REINCARN8_FIRST_KEY: "off" });
+      const output = await runServer(database.url, { REINCARN8_FIRST_KEY: "off" }, /Create your account on this server/);
       assert.doesNotMatch(output, WHOLE_KEY);
       assert.doesNotMatch(output, /first API key/);
       assert.equal(await keyCount(database.pool()), 0);

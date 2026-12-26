@@ -9,7 +9,8 @@ import type {
 
 /**
  * What went wrong, in the terms a screen needs to explain it:
- * - unauthorized: the key was rejected (HTTP 401), for example revoked;
+ * - unauthorized: the key was rejected (HTTP 401), for example revoked, or
+ *   the person's session ended;
  * - not_found: HTTP 404;
  * - network: no HTTP response at all (server down, wrong host, CORS);
  * - http: any other non-2xx status;
@@ -38,14 +39,27 @@ export function isApiError(error: unknown, kind?: ApiErrorKind): error is ApiErr
   return error instanceof ApiError && (kind === undefined || error.kind === kind);
 }
 
-export interface Connection {
+interface ServerConnection {
   /** Origin plus optional path prefix, without a trailing slash. */
   baseUrl: string;
+}
+
+/** Reads the project of an API key, from any server that allows it. */
+export interface KeyConnection extends ServerConnection {
   apiKey: string;
 }
 
+/** Reads a project as the person signed in to the server this page is from. Their cookie says who. */
+export interface SessionConnection extends ServerConnection {
+  projectId: string;
+}
+
+export type Connection = KeyConnection | SessionConnection;
+
 export interface ApiClient {
   readonly baseUrl: string;
+  /** What the answers belong to, for the cache: the server, and the project where a person can change it. */
+  readonly scope: string;
   listTraces(params: ListTracesParams, signal?: AbortSignal): Promise<TracePage>;
   getTraceOutline(traceId: string, signal?: AbortSignal): Promise<TraceOutline>;
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
@@ -143,7 +157,8 @@ export function createApiClient(
   connection: Connection,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
 ): ApiClient {
-  const { baseUrl, apiKey } = connection;
+  const { baseUrl } = connection;
+  const signedIn = "projectId" in connection;
 
   async function getJson(path: string, signal: AbortSignal | undefined): Promise<unknown> {
     let response: Response;
@@ -152,8 +167,13 @@ export function createApiClient(
         method: "GET",
         // The key travels in this header only: never in the URL, where it
         // would end up in logs and history.
-        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
-        credentials: "omit",
+        headers: {
+          Accept: "application/json",
+          ...(signedIn
+            ? { "X-Reincarn8-Project": connection.projectId }
+            : { Authorization: `Bearer ${connection.apiKey}` }),
+        },
+        credentials: signedIn ? "same-origin" : "omit",
         cache: "no-store",
         referrerPolicy: "no-referrer",
         signal,
@@ -176,7 +196,7 @@ export function createApiClient(
 
     const message = serverMessage(body);
     if (response.status === 401) {
-      throw new ApiError("unauthorized", "The server rejected the API key.", 401);
+      throw new ApiError("unauthorized", signedIn ? "You were signed out." : "The server rejected the API key.", 401);
     }
     if (response.status === 404) {
       throw new ApiError("not_found", message ?? "Not found.", 404);
@@ -207,6 +227,7 @@ export function createApiClient(
 
   return {
     baseUrl,
+    scope: signedIn ? `${baseUrl} ${connection.projectId}` : baseUrl,
 
     async listTraces({ limit, cursor, status, q, replayOf }, signal) {
       const query = new URLSearchParams();

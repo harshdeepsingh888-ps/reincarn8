@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { connectWithKey } from "./connect";
 import { E2E_BASE_URL, e2eEnabled } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
@@ -161,9 +162,7 @@ test("a span 2,000 levels deep keeps room for its name, on the trace page and th
   );
 
   await page.goto(`/traces/${base}`);
-  await expect(page).toHaveURL(/\/connect$/);
-  await page.getByLabel("API key").fill(apiKey);
-  await page.getByRole("button", { name: "Connect" }).click();
+  await connectWithKey(page, apiKey);
   await expect(page).toHaveURL(new RegExp(`/traces/${base}$`));
 
   for (const viewport of VIEWPORTS) {

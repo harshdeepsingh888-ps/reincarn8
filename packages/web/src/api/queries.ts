@@ -11,19 +11,20 @@ export interface TraceListFilter {
   q: string;
 }
 
-/** Every key starts with the server URL, so two connections never share data. */
+/** Every key starts with the client's scope, its server and project, so two connections never share data. */
 export const queryKeys = {
-  traceList: (baseUrl: string, filter: TraceListFilter) =>
-    ["traces", baseUrl, "list", filter.status, filter.q] as const,
-  traceListHead: (baseUrl: string, filter: TraceListFilter) =>
-    ["traces", baseUrl, "head", filter.status, filter.q] as const,
-  traceOutline: (baseUrl: string, traceId: string) =>
-    ["traces", baseUrl, "outline", traceId] as const,
-  span: (baseUrl: string, traceId: string, spanId: string) =>
-    ["traces", baseUrl, "span", traceId, spanId] as const,
-  replays: (baseUrl: string, traceId: string) => ["traces", baseUrl, "replays", traceId] as const,
-  diff: (baseUrl: string, base: string, head: string) => ["traces", baseUrl, "diff", base, head] as const,
-  pricing: (baseUrl: string) => ["pricing", baseUrl] as const,
+  traceList: (scope: string, filter: TraceListFilter) =>
+    ["traces", scope, "list", filter.status, filter.q] as const,
+  traceListHead: (scope: string, filter: TraceListFilter) =>
+    ["traces", scope, "head", filter.status, filter.q] as const,
+  firstRun: (scope: string) => ["traces", scope, "first"] as const,
+  traceOutline: (scope: string, traceId: string) =>
+    ["traces", scope, "outline", traceId] as const,
+  span: (scope: string, traceId: string, spanId: string) =>
+    ["traces", scope, "span", traceId, spanId] as const,
+  replays: (scope: string, traceId: string) => ["traces", scope, "replays", traceId] as const,
+  diff: (scope: string, base: string, head: string) => ["traces", scope, "diff", base, head] as const,
+  pricing: (scope: string) => ["pricing", scope] as const,
 };
 
 /** At most this many of a trace's replays are listed on its page. */
@@ -33,7 +34,7 @@ export const REPLAYS_PAGE_SIZE = 50;
 export function useTraceList(filter: TraceListFilter) {
   const client = useApiClient();
   return useInfiniteQuery({
-    queryKey: queryKeys.traceList(client.baseUrl, filter),
+    queryKey: queryKeys.traceList(client.scope, filter),
     queryFn: ({ pageParam, signal }) =>
       client.listTraces(
         { limit: TRACE_PAGE_SIZE, cursor: pageParam, status: filter.status, q: filter.q },
@@ -55,7 +56,7 @@ export function useTraceList(filter: TraceListFilter) {
 export function useTraceListHead(filter: TraceListFilter, live: boolean) {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.traceListHead(client.baseUrl, filter),
+    queryKey: queryKeys.traceListHead(client.scope, filter),
     queryFn: ({ signal }) =>
       client.listTraces({ limit: TRACE_PAGE_SIZE, status: filter.status, q: filter.q }, signal),
     enabled: live,
@@ -65,11 +66,23 @@ export function useTraceListHead(filter: TraceListFilter, live: boolean) {
   });
 }
 
+/** Whether the project has a run: asked every few seconds until it does. */
+export function useFirstRun(): boolean {
+  const client = useApiClient();
+  const runs = useQuery({
+    queryKey: queryKeys.firstRun(client.scope),
+    queryFn: ({ signal }) => client.listTraces({ limit: 1 }, signal),
+    refetchInterval: LIVE_POLL_MS,
+    staleTime: 0,
+  });
+  return runs.data !== undefined && runs.data.traces.length > 0;
+}
+
 /** The trace's tree without payloads: what the detail page draws. */
 export function useTraceOutline(traceId: string, { enabled = true }: { enabled?: boolean } = {}) {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.traceOutline(client.baseUrl, traceId),
+    queryKey: queryKeys.traceOutline(client.scope, traceId),
     queryFn: ({ signal }) => client.getTraceOutline(traceId, signal),
     enabled,
   });
@@ -79,7 +92,7 @@ export function useTraceOutline(traceId: string, { enabled = true }: { enabled?:
 export function useReplays(traceId: string) {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.replays(client.baseUrl, traceId),
+    queryKey: queryKeys.replays(client.scope, traceId),
     queryFn: ({ signal }) => client.listTraces({ limit: REPLAYS_PAGE_SIZE, replayOf: traceId }, signal),
   });
 }
@@ -88,7 +101,7 @@ export function useReplays(traceId: string) {
 export function useDiff(base: string, head: string) {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.diff(client.baseUrl, base, head),
+    queryKey: queryKeys.diff(client.scope, base, head),
     queryFn: ({ signal }) => client.getDiff(base, head, signal),
   });
 }
@@ -101,7 +114,7 @@ export function useDiff(base: string, head: string) {
 export function useSpanDetail(traceId: string, spanId: string | null) {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.span(client.baseUrl, traceId, spanId ?? ""),
+    queryKey: queryKeys.span(client.scope, traceId, spanId ?? ""),
     queryFn: ({ signal }) => client.getSpan(traceId, spanId ?? "", signal),
     enabled: spanId !== null,
     staleTime: Number.POSITIVE_INFINITY,
@@ -116,7 +129,7 @@ export function useSpanDetail(traceId: string, spanId: string | null) {
 export function usePricing() {
   const client = useApiClient();
   return useQuery({
-    queryKey: queryKeys.pricing(client.baseUrl),
+    queryKey: queryKeys.pricing(client.scope),
     queryFn: ({ signal }) => client.getPricing(signal),
     staleTime: 5 * 60_000,
     retry: false,

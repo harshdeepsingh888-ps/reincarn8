@@ -8,9 +8,10 @@ import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
-import { createAccountsService } from "./modules/accounts/accounts.service";
+import { createAccountsService, createSetupCode } from "./modules/accounts/accounts.service";
 import { createKeysService } from "./modules/accounts/keys.service";
 import { createPeopleService } from "./modules/accounts/people.service";
+import { setupLinkMessage } from "./modules/accounts/setup-link";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -112,23 +113,45 @@ function loadConfig(): ServerConfig {
   };
 }
 
+function printLines(lines: string[]): void {
+  for (const line of lines) {
+    console.log(line);
+  }
+}
+
 /**
- * Once the server listens: a key for the "default" project if the
- * database has never had one, printed once to stdout. Not awaited, and
- * never fatal: the server runs on with the database down or unmigrated,
+ * Once the server listens, printed to stdout: a key for the "default"
+ * project if the database has never had one, and, while nobody has an
+ * account, the link that makes the owner's, new at each start. Not awaited,
+ * and never fatal: the server runs on with the database down or unmigrated,
  * as before.
  */
-function issueFirstKey(host: string, port: number, uiServed: boolean): void {
-  createFirstKeyIfNone(pool).then(
-    (issued) => {
+async function printFirstSteps(host: string, port: number, { firstKey, uiServed }: { firstKey: boolean; uiServed: boolean }): Promise<void> {
+  if (firstKey) {
+    try {
+      const issued = await createFirstKeyIfNone(pool);
       if (issued !== null) {
-        for (const line of firstKeyMessage(issued.key, host, port, uiServed)) {
-          console.log(line);
-        }
+        printLines(firstKeyMessage(issued.key, host, port, uiServed));
       }
-    },
-    (error: unknown) => console.error(describeFirstKeyError(error)),
-  );
+    } catch (error) {
+      // The account's link would fail for the same reason.
+      console.error(describeFirstKeyError(error));
+      return;
+    }
+  }
+  if (!uiServed) {
+    return;
+  }
+  try {
+    const code = await createSetupCode(createAccountsRepository(pool));
+    if (code !== null) {
+      printLines(setupLinkMessage(code, host, port));
+    }
+  } catch (error) {
+    console.error(
+      `Reincarn8: could not make the link that creates the first account: ${error instanceof Error ? error.message : String(error)}. Restart the server to try again.`,
+    );
+  }
 }
 
 function startServer(config: ServerConfig): void {
@@ -192,9 +215,7 @@ function startServer(config: ServerConfig): void {
     }
     const bound = server.address() as AddressInfo;
     console.log(`Reincarn8 listening on ${describeAddress(bound)} (${ui.built ? "UI and API" : "API only"})`);
-    if (firstKey) {
-      issueFirstKey(host, bound.port, ui.built);
-    }
+    void printFirstSteps(host, bound.port, { firstKey, uiServed: ui.built });
   });
 }
 

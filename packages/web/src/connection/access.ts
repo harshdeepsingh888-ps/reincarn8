@@ -1,0 +1,59 @@
+import { AccountError, type AccountApi, type Project, type User } from "../api/account";
+import { loadProjectId, type KeyValueStorage } from "./storage";
+
+/** Who is signed in to the server this page is from. */
+export type Access =
+  /** Not known yet: the server is asked once a page needs to know. */
+  | { state: "checking" }
+  | { state: "failed"; message: string }
+  /** This server has no accounts, such as Vite's dev server alone: only an API key connects. */
+  | { state: "keys-only" }
+  /** `setupNeeded`: nobody has an account yet, so the first visit makes the owner's. */
+  | { state: "signed-out"; setupNeeded: boolean }
+  | SignedInAccess;
+
+export interface SignedInAccess {
+  state: "signed-in";
+  user: User;
+  /** Every project on the server, by name. At least one. */
+  projects: Project[];
+  /** The one the pages show. */
+  project: Project;
+}
+
+/** The project looked at last in this browser, else the one with the newest run, else the first. */
+export function pickProject(projects: readonly Project[], lastId: string | null): Project | undefined {
+  return (
+    projects.find(({ id }) => id === lastId) ??
+    projects
+      .filter((project) => project.lastRunAt !== null)
+      .sort((a, b) => Date.parse(b.lastRunAt ?? "") - Date.parse(a.lastRunAt ?? ""))[0] ??
+    projects[0]
+  );
+}
+
+export async function signedInAs(user: User, api: AccountApi, storage: KeyValueStorage | null): Promise<SignedInAccess> {
+  const projects = await api.projects();
+  const project = pickProject(projects, loadProjectId(storage));
+  if (project === undefined) {
+    throw new AccountError("This server has no project yet. Restart it, then try again.", null);
+  }
+  return { state: "signed-in", user, projects, project };
+}
+
+/** Asks the server who is signed in. A failed call is an answer too. */
+export async function askAccess(api: AccountApi, storage: KeyValueStorage | null): Promise<Access> {
+  try {
+    const { user, setupNeeded } = await api.session();
+    return user === null ? { state: "signed-out", setupNeeded } : await signedInAs(user, api, storage);
+  } catch (error) {
+    if (!(error instanceof AccountError)) {
+      throw error;
+    }
+    // No such route, or a page where its answer should be.
+    if (error.status === 404 || (error.status === 200 && !error.fromApi)) {
+      return { state: "keys-only" };
+    }
+    return { state: "failed", message: error.message };
+  }
+}

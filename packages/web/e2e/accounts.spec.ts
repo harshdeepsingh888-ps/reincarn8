@@ -1,0 +1,105 @@
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
+import { expect, test, type Page } from "@playwright/test";
+
+import { E2E_BASE_URL, e2eEnabled, REPO_ROOT } from "./environment";
+
+test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
+
+const EMAIL = "asha@example.com";
+const PASSWORD = "a long enough passphrase";
+
+/** What the page logged that it should not have: an error, or something the server's policy blocked. */
+function watch(page: Page): string[] {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    // The browser logs each refused request itself; these tests send some on purpose.
+    if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+      problems.push(`console: ${message.text()}`);
+    }
+  });
+  page.on("pageerror", (error) => problems.push(`page error: ${error.message}`));
+  return problems;
+}
+
+async function signIn(page: Page, password: string): Promise<void> {
+  await page.getByRole("textbox", { name: "Email" }).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+test("the owner's account, a project's first run, signing out and in, and an invite", async ({ page, browser }) => {
+  const problems = watch(page);
+
+  // The link in the server's log makes the owner's account.
+  await page.goto(process.env.E2E_SETUP_LINK ?? "");
+  await page.getByRole("textbox", { name: "Your name" }).fill("Asha Rao");
+  await page.getByRole("textbox", { name: "Email" }).fill(EMAIL);
+  await page.getByLabel("Password", { exact: true }).fill("short");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
+  await expect(page.getByText("Use at least 12 characters.")).toBeVisible();
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.getByRole("button", { name: "Create account" }).click();
+
+  // This server has runs already, so it opens on them. A new project has none.
+  await expect(page.getByRole("heading", { name: "Traces" })).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.map(({ httpOnly, sameSite }) => ({ httpOnly, sameSite }))).toEqual([{ httpOnly: true, sameSite: "Strict" }]);
+  const picker = page.getByRole("combobox", { name: "Project" });
+  await picker.selectOption("New project…");
+  const name = `signed-in-${Date.now()}`;
+  await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill(name);
+  await page.getByRole("button", { name: "Make the project" }).click();
+
+  // Its key records a run, which the page waits for.
+  await expect(page.getByRole("heading", { name: "Record your first run" })).toBeVisible();
+  const apiKey = await page.getByText(/^at_[\w-]{20,}$/).innerText();
+  const example = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
+    cwd: path.join(REPO_ROOT, "examples", "basic-agent"),
+    env: { ...process.env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: E2E_BASE_URL },
+    encoding: "utf8",
+  });
+  const traceId = /Trace ID: ([0-9a-f]{32})/.exec(example.stdout)?.[1];
+  expect(traceId, example.stderr).toBeDefined();
+  await expect(page.locator(`a[href="/traces/${traceId}"]`)).toBeVisible();
+
+  // Out, and a link to the run leads through signing in to the run, whichever project was open last.
+  await page.getByRole("button", { name: "Asha, your account" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await page.evaluate(() => localStorage.clear());
+  await page.goto(`/traces/${traceId}`);
+  await signIn(page, "not the password at all");
+  await expect(page.getByRole("alert")).toHaveText("That email and password don't match an account here.");
+  await signIn(page, PASSWORD);
+  await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
+  await expect(picker.locator("option:checked")).toHaveText(name);
+
+  // Someone else joins with an invite, in a browser of their own.
+  const { token } = await page.evaluate(async () => {
+    const response = await fetch("/api/invites", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    return (await response.json()) as { token: string };
+  });
+  const other = await browser.newContext();
+  const theirs = await other.newPage();
+  const theirProblems = watch(theirs);
+  await theirs.goto(`${E2E_BASE_URL}/join#${token}`);
+  await expect(theirs.getByRole("heading", { name: "Asha invited you" })).toBeVisible();
+  await theirs.getByRole("textbox", { name: "Your name" }).fill("Dev Mehta");
+  await theirs.getByRole("textbox", { name: "Email" }).fill("dev@example.com");
+  await theirs.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await theirs.getByRole("button", { name: "Join" }).click();
+  await expect(theirs.getByRole("heading", { name: "Traces" })).toBeVisible();
+  await theirs.getByRole("button", { name: "Dev, your account" }).click();
+  await expect(theirs.getByText("Member of this server")).toBeVisible();
+  await other.close();
+
+  expect(problems).toEqual([]);
+  expect(theirProblems).toEqual([]);
+});

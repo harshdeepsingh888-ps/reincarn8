@@ -59,7 +59,9 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     changePassword: unused,
     resetLinkWorks: async () => false,
     resetPassword: unused,
-    listProjects: async () => [{ id: PROJECT, name: "default" }],
+    listProjects: async () => [{ id: PROJECT, name: "default", lastRunAt: null }],
+    addProject: unused,
+    findProjectOfTrace: unused,
     projectExists: async (id) => id === PROJECT,
   };
   const v1: V1Deps = {

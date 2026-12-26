@@ -15,7 +15,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Added
 
-- The server side of signing in. The first visit will make the owner's account, with a code from the server's log; after that a person signs in with an email and a password, and reads every project on the server without an API key. Passwords are stored as scrypt hashes, a session's cookie lasts 30 days, wrong passwords are limited to 10 a minute per address and per account, and only the server's own pages can use the new `/api` routes. `npm run users:reset -- --email <address>` prints a link that sets a new password. The viewer's screens for all of this are not here yet: until they are, it connects with an API key as before. SDKs, the CLI and the MCP server keep using API keys. (#238)
+- Accounts. While nobody has one, each start of the server prints a link that makes the owner's, once, for 7 days; after that a person signs in with an email and a password, and reads every project on the server without an API key. Passwords are stored as scrypt hashes, a session's cookie lasts 30 days, wrong passwords are limited to 10 a minute per address and per account, and only the server's own pages can use the new `/api` routes. `npm run users:reset -- --email <address>` prints a link that sets a new password. SDKs, the CLI and the MCP server keep using API keys. (#238, #240)
 - The server side of Settings: API keys with a name, who made them and when they were last used, made and revoked without a terminal; and people, who join with an invite link that works once, for 7 days. The owner of a server adds and removes people and revokes any key; a member makes and revokes their own. `npm run keys:create` takes `--name`. (#239)
 
 #### Fixed
@@ -26,9 +26,14 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Added
 
+- Signing in, with an email and a password and no API key: pages that create the owner's account, sign in, join with an invite, and choose a new password from a reset link. A signed-in person changes project in the header and makes new ones there, and a link to a run opens whichever project it is in. A new server or project opens on "Record your first run": its API key, the lines to add in Python or TypeScript, and the wait for the run, which then shows by itself. (#240)
 - The demo site has a setup page: start a server with Docker, open the viewer and record a first run, with the commands for Windows, macOS and Linux, in Python and TypeScript. The site's setup links go there, no longer to GitHub. (#235)
 - The demo site's viewer has a Home button, which goes back to the first page. (#236)
 - The demo site has the docs, as pages of its own: how replay works, runs as tests, costs, self-hosting, the packages, every integration and the HTTP API. The site and the demo's viewer link there, no longer to GitHub. (#237)
+
+#### Changed
+
+- Without an API key saved in the browser, the viewer opens on creating an account, or on signing in, no longer on Connect. API keys still work there: Connect is linked under both forms, a key saved before keeps working, and so does a `/connect#key=` link. (#240)
 
 ## [0.4.0] - 2026-12-26
 

@@ -43,6 +43,33 @@ async function waitForHealth(timeoutMs: number, output: () => string): Promise<v
   throw new Error(`The server did not start on port ${E2E_PORT}:\n${output()}`);
 }
 
+/**
+ * The link the server prints for the first account, a moment after it is
+ * healthy. Wait for it before running anything with spawnSync, which keeps
+ * this process from reading what the server prints meanwhile.
+ */
+async function waitForSetupLink(timeoutMs: number, output: () => string): Promise<string> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    // To the end of its line: a chunk can end in the middle of the code.
+    const link = /(http:\/\/\S+\/create-account#\S+)\s/.exec(output())?.[1];
+    if (link !== undefined) {
+      return link;
+    }
+    await sleep(50);
+  }
+  throw new Error(`The server printed no link to create an account:\n${output()}`);
+}
+
+/** An owner from an earlier run on this database would keep accounts.spec.ts from making one. */
+const DELETE_ACCOUNTS = `
+  import pg from "pg";
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  await client.query("DELETE FROM users");
+  await client.end();
+`;
+
 function createKey(env: NodeJS.ProcessEnv, project: string): string {
   const created = check("Creating an API key", runTs(SERVER_DIR, "src/scripts/create-key.ts", ["--project", project], env));
   // The key is alone on its line; an earlier line shows only its prefix.
@@ -67,8 +94,8 @@ function runExample(env: NodeJS.ProcessEnv, serverOutput: () => string): string 
 }
 
 /**
- * Builds the UI, migrates the test database, creates a project and key,
- * starts the server on it, and runs the example agent against it. Then,
+ * Builds the UI, migrates the test database, deletes its accounts, creates
+ * a project and key, starts the server on it, and runs the example agent against it. Then,
  * in a project of its own (so the smoke test's list is unchanged), records
  * the example once more and replays it with npm run replay's script. The
  * keys and trace IDs reach the tests through process.env. Returns the
@@ -92,6 +119,11 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   );
   check("Migrating the test database", runTs(SERVER_DIR, "src/config/migrate.ts", [], env));
 
+  check(
+    "Deleting the test database's accounts",
+    spawnSync(process.execPath, ["--input-type=module", "--eval", DELETE_ACCOUNTS], { cwd: SERVER_DIR, env, encoding: "utf8" }),
+  );
+
   const apiKey = createKey(env, `e2e-${Date.now()}`);
   const replayApiKey = createKey(env, `e2e-replay-${Date.now()}`);
 
@@ -111,6 +143,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
 
   try {
     await waitForHealth(30_000, () => output);
+    const setupLink = await waitForSetupLink(10_000, () => output);
 
     const exampleEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: E2E_BASE_URL };
     let traceId = "";
@@ -127,6 +160,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
       throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output}`);
     }
 
+    process.env.E2E_SETUP_LINK = setupLink;
     process.env.E2E_API_KEY = apiKey;
     process.env.E2E_TRACE_ID = traceId;
     process.env.E2E_REPLAY_API_KEY = replayApiKey;

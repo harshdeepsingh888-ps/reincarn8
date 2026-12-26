@@ -1,4 +1,4 @@
-import type { Label } from "./run";
+import { useId } from "react";
 
 /** The five stripes, in order. */
 const STRIPES = ["#FDB14F", "#FF8145", "#F7564F", "#C92A70", "#6A35BD"];
@@ -43,11 +43,31 @@ function Reel({ x, spin }: { x: number; spin: number }) {
   );
 }
 
-/** The recorded run as a tape: its label says what was asked and what came back, and its reels turn with the keys. */
-export function Cassette({ label, mark }: { label: Label; mark: string }) {
+export interface CassetteProps {
+  /** Handwritten on the label: its title, and two lines under it. */
+  lines: readonly [title: string, second: string, third: string];
+  /** The third line in red: what went wrong. */
+  wrong?: boolean;
+  /** Printed under the window: on the left and on the right. */
+  print: readonly [left: string, right: string];
+  /** How full each reel is, as a share of the window's width. */
+  reels?: readonly [left: number, right: number];
+  /** The reels' turn, in degrees. */
+  spin?: number;
+  /** The phoenix's file, and its words where it is not decoration. */
+  mark: string;
+  markAlt?: string;
+  /** The whole picture, for screen readers; without it the cassette is decoration. */
+  alt?: string;
+}
+
+/** A run as a tape, side A in the light and B in the dark. Its stripes come from the top of the page. */
+export function Cassette({ lines, wrong = false, print, reels = [0.86, 0.36], spin = 0, mark, markAlt = "", alt }: CassetteProps) {
+  // A page can have two: the window's outline needs a name of its own.
+  const windowId = useId();
   return (
     <div className="cass">
-      <svg viewBox="0 0 640 408" role="img" aria-label={label.alt}>
+      <svg viewBox="0 0 640 408" {...(alt === undefined ? { "aria-hidden": true } : { role: "img", "aria-label": alt })}>
         <rect className="shell" width="640" height="408" rx="16" />
         <rect
           x="5"
@@ -71,20 +91,20 @@ export function Cassette({ label, mark }: { label: Label; mark: string }) {
           B
         </text>
         <text className="hand" x="148" y="68" fontSize="34" fill="#1D1140">
-          Quiz agent
+          {lines[0]}
         </text>
         <text className="hand sm" x="148" y="104" fontSize="22" fill="#1D1140">
-          asked: quiz on database normalization
+          {lines[1]}
         </text>
-        <text className="hand sm" x="148" y="138" fontSize="22" fill={label.wrong ? "#C01F3F" : "#1D1140"}>
-          {label.got}
+        <text className="hand sm" x="148" y="138" fontSize="22" fill={wrong ? "#C01F3F" : "#1D1140"}>
+          {lines[2]}
         </text>
         <Stripes className="stripe lane" d={(y) => `M-900 ${y}H0`} />
         <Stripes className="stripe" d={(y) => `M-7 ${y}H640`} />
-        <clipPath id="win">
+        <clipPath id={windowId}>
           <rect x="142" y="154" width="356" height="86" rx="43" />
         </clipPath>
-        <g clipPath="url(#win)">
+        <g clipPath={`url(#${windowId})`}>
           <rect x="142" y="154" width="356" height="86" fill="#CFC3EA" />
           <circle
             className="pack"
@@ -92,7 +112,7 @@ export function Cassette({ label, mark }: { label: Label; mark: string }) {
             cy="197"
             r="100"
             fill="#3A1F2E"
-            style={{ transform: `scale(${label.left})` }}
+            style={{ transform: `scale(${reels[0]})` }}
           />
           <circle
             className="pack"
@@ -100,17 +120,17 @@ export function Cassette({ label, mark }: { label: Label; mark: string }) {
             cy="197"
             r="100"
             fill="#3A1F2E"
-            style={{ transform: `scale(${label.right})` }}
+            style={{ transform: `scale(${reels[1]})` }}
           />
         </g>
         <rect x="142" y="154" width="356" height="86" rx="43" fill="none" stroke="#1D1140" strokeWidth="6" />
-        <Reel x={200} spin={label.spin} />
-        <Reel x={440} spin={label.spin} />
+        <Reel x={200} spin={spin} />
+        <Reel x={440} spin={spin} />
         <text className="fine" x="40" y="266">
-          9 steps
+          {print[0]}
         </text>
         <text className="fine" x="600" y="266" textAnchor="end">
-          {label.total}
+          {print[1]}
         </text>
         <g fill="#FFFFFF" fillOpacity=".85">
           <circle cx="212" cy="384" r="9" />
@@ -130,7 +150,7 @@ export function Cassette({ label, mark }: { label: Label; mark: string }) {
       <svg className="bend" viewBox="0 0 640 408" aria-hidden="true">
         <Stripes className="stripe" d={(_, index) => BENDS[index] ?? ""} />
       </svg>
-      <img src={mark} alt="Reincarn8 logo: a phoenix rising out of the number 8" width="216" height="216" />
+      <img src={mark} alt={markAlt} width="216" height="216" />
     </div>
   );
 }

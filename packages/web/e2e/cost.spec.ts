@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
+import { connectWithKey } from "./connect";
 import { E2E_BASE_URL, e2eEnabled } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
@@ -53,9 +54,7 @@ test("an LLM call with no list price is marked in the tree, and the header count
   expect(response.ok).toBe(true);
 
   await page.goto(`/traces/${traceId}`);
-  await expect(page).toHaveURL(/\/connect$/);
-  await page.getByLabel("API key").fill(apiKey);
-  await page.getByRole("button", { name: "Connect" }).click();
+  await connectWithKey(page, apiKey);
   await expect(page).toHaveURL(new RegExp(`/traces/${traceId}$`));
 
   const tree = page.getByRole("tree", { name: "Spans" });
