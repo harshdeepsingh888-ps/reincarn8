@@ -356,7 +356,7 @@ function SpanTreeRow({
         <DepthMarker depth={depth} />
         <KindIcon kind={span.kind} />
         <span
-          className={`truncate ${
+          className={`truncate max-sm:text-[13px] ${
             failed ? "font-semibold text-red-700 dark:text-red-400" : recovered ? "text-amber-800 dark:text-amber-300" : ""
           }`}
           title={span.name}
@@ -364,7 +364,7 @@ function SpanTreeRow({
           {span.name}
         </span>
         {failed && (
-          <span aria-hidden="true" className="shrink-0 text-xs font-bold text-red-600 dark:text-red-400" title="Failed">
+          <span aria-hidden="true" className="shrink-0 text-xs font-bold text-red-700 dark:text-red-400" title="Failed">
             ✕
           </span>
         )}
@@ -390,7 +390,7 @@ function SpanTreeRow({
             no $
           </span>
         )}
-        <span className="ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400">
+        <span className="ml-auto shrink-0 text-xs text-gray-600 dark:text-gray-400">
           {formatDuration(span.durationMs)}
         </span>
       </div>
