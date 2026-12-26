@@ -11,6 +11,8 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Server
 
 #### Added
