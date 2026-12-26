@@ -23,7 +23,7 @@ export class ValidationError extends Error {
   }
 }
 
-/** No credentials, or credentials that do not identify a project. HTTP 401. */
+/** No credentials, or credentials that identify no project or account. HTTP 401. */
 export class UnauthorizedError extends Error {
   constructor(message: string) {
     super(message);
@@ -31,9 +31,17 @@ export class UnauthorizedError extends Error {
   }
 }
 
+/** A request the server understands and will not do for this caller. HTTP 403. */
+export class ForbiddenError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForbiddenError";
+  }
+}
+
 /**
- * Too many requests: from one address with a wrong or missing API key, or
- * with one key. HTTP 429, with Retry-After saying when to try again.
+ * Too many requests: from one address with a wrong or missing API key or
+ * password, or with one key. HTTP 429, with Retry-After saying when to try again.
  */
 export class RateLimitedError extends Error {
   /** Whole seconds, at least 1. */

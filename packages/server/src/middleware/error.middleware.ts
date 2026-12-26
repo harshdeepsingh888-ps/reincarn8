@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { ConflictError, NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../shared/errors";
+import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../shared/errors";
 import type { JsonObject } from "../shared/json";
 
 export interface ErrorDescription {
@@ -60,6 +60,10 @@ function describeClientError(error: unknown): ErrorDescription | null {
 
   if (error instanceof UnauthorizedError) {
     return { status: 401, code: "UNAUTHORIZED", message: error.message };
+  }
+
+  if (error instanceof ForbiddenError) {
+    return { status: 403, code: "FORBIDDEN", message: error.message };
   }
 
   if (error instanceof NotFoundError) {

@@ -1,7 +1,10 @@
 import type { Request, RequestHandler } from "express";
 
 import type { RecentSet, TokenBuckets } from "../../middleware/rate-limit";
-import { RateLimitedError, UnauthorizedError } from "../../shared/errors";
+import { NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../../shared/errors";
+import type { AccountsService } from "../accounts/accounts.service";
+import { sessionTokenOf } from "../accounts/session-cookie";
+import { hashToken, isWellFormedToken } from "../accounts/tokens";
 import type { ProjectId } from "../tracing/types";
 import { hashApiKey, isWellFormedApiKey, parseBearerToken } from "./api-keys";
 
@@ -10,10 +13,10 @@ declare global {
   // Express; the alternative, response.locals, is typed as `any`.
   namespace Express {
     interface Request {
-      /** Set by the API-key middleware on every authenticated request. */
+      /** Set by the authentication below on every request it lets through. */
       projectId?: ProjectId;
-      /** The key's SHA-256, set with projectId: what per-key rate limits count by. */
-      apiKeyHash?: string;
+      /** Set with projectId: whom the per-caller rate limits count, and what a 429 calls them. */
+      caller?: { key: string; name: "API key" | "account" };
     }
   }
 }
@@ -40,12 +43,110 @@ export interface WrongKeyLimit {
   addressOf: (request: Request) => string;
 }
 
-function refused(retryAfterSeconds: number, perMinute: number): RateLimitedError {
-  return new RateLimitedError(
-    `Too many requests with a wrong or missing API key from this address (the limit is ${perMinute} a minute); ` +
-      `retry in ${retryAfterSeconds} s with a valid key`,
-    retryAfterSeconds,
-  );
+/**
+ * Looks up a credential under the limit: what `lookup` finds, or null when
+ * the credential is no good, which counts. `hash` is the credential's, or
+ * undefined for one that is missing or malformed.
+ */
+async function lookUp<Found>(
+  limit: WrongKeyLimit | undefined,
+  request: Request,
+  hash: string | undefined,
+  what: string,
+  lookup: () => Promise<Found | null>,
+): Promise<Found | null> {
+  if (limit === undefined) {
+    return lookup();
+  }
+  const { failures, recentKeys } = limit;
+  const address = limit.addressOf(request);
+  const remembered = hash !== undefined && recentKeys.has(hash);
+
+  // A token for this attempt, given back below if the credential works, or
+  // if it could not be looked up. Held during the lookup, so at most the
+  // limit's worth of lookups run at once per address.
+  let charged: string | undefined;
+  if (!remembered) {
+    const taken = failures.take(address);
+    if (!taken.ok) {
+      throw new RateLimitedError(
+        `Too many requests with ${what} from this address (the limit is ${failures.perMinute} a minute); ` +
+          `retry in ${taken.retryAfterSeconds} s with a valid one`,
+        taken.retryAfterSeconds,
+      );
+    }
+    charged = taken.charged;
+  }
+
+  let found: Found | null;
+  try {
+    found = await lookup();
+  } catch (error) {
+    // The database failed, not the credential: it does not count.
+    if (charged !== undefined) {
+      failures.refund(charged);
+    }
+    throw error;
+  }
+  if (hash === undefined) {
+    return found;
+  }
+  if (found === null) {
+    if (remembered) {
+      // Revoked or ended since it last worked: it counts as a failure from now on.
+      recentKeys.delete(hash);
+      failures.take(address);
+    }
+    return null;
+  }
+  if (charged !== undefined) {
+    failures.refund(charged);
+  }
+  recentKeys.add(hash);
+  return found;
+}
+
+/** Which project a signed-in person reads: its id. An API key needs none, for it has one project. */
+export const PROJECT_HEADER = "X-Reincarn8-Project";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** What reading with a session needs of the accounts. */
+export type SessionReads = Pick<AccountsService, "findUser" | "projectExists">;
+
+/**
+ * Lets the viewer read with a person's session where it has no API key:
+ * a GET with no Authorization header and with the session's cookie, for the
+ * project PROJECT_HEADER names. Everything else goes to `apiKeyAuth`. So a
+ * session never sends spans, and a request with a key is what it was.
+ *
+ * A cookie that is no session counts against the address as a wrong key does.
+ */
+export function createReadAuth(apiKeyAuth: RequestHandler, sessions: SessionReads, limit?: WrongKeyLimit): RequestHandler {
+  return async (request, response, next) => {
+    const token = sessionTokenOf(request);
+    const reads = request.method === "GET" || request.method === "HEAD";
+    if (!reads || request.get("authorization") !== undefined || token === undefined) {
+      await apiKeyAuth(request, response, next);
+      return;
+    }
+
+    const hash = isWellFormedToken(token) ? hashToken(token) : undefined;
+    const user = await lookUp(limit, request, hash, "an ended session", () => sessions.findUser(token));
+    if (user === null) {
+      throw new UnauthorizedError("Your session has ended; sign in again");
+    }
+    const projectId = request.get(PROJECT_HEADER);
+    if (projectId === undefined || !UUID.test(projectId)) {
+      throw new ValidationError(`Say which project to read: send its id in ${PROJECT_HEADER}`);
+    }
+    if (!(await sessions.projectExists(projectId))) {
+      throw new NotFoundError("No project has this id");
+    }
+    request.projectId = projectId;
+    request.caller = { key: `account ${user.id}`, name: "account" };
+    next();
+  };
 }
 
 /**
@@ -57,52 +158,17 @@ export function createApiKeyAuth(deps: ApiKeyAuthDeps, limit?: WrongKeyLimit): R
   return async (request, _response, next) => {
     const key = parseBearerToken(request.get("authorization"));
     const keyHash = key !== null && isWellFormedApiKey(key) ? hashApiKey(key) : undefined;
-    const remembered = keyHash !== undefined && limit !== undefined && limit.recentKeys.has(keyHash);
-    const address = limit === undefined ? "" : limit.addressOf(request);
-
-    // A token for this attempt, given back below if the key works, or if
-    // it could not be looked up. Held during the lookup, so at most the
-    // limit's worth of lookups run at once per address.
-    let charged: string | undefined;
-    if (limit !== undefined && !remembered) {
-      const taken = limit.failures.take(address);
-      if (!taken.ok) {
-        throw refused(taken.retryAfterSeconds, limit.failures.perMinute);
-      }
-      charged = taken.charged;
-    }
-
+    const projectId = await lookUp(limit, request, keyHash, "a wrong or missing API key", async () =>
+      key === null ? null : deps.findProjectIdByApiKey(key),
+    );
     if (key === null) {
       throw new UnauthorizedError('Missing API key: send "Authorization: Bearer <api key>"');
     }
-
-    let projectId: ProjectId | null;
-    try {
-      projectId = await deps.findProjectIdByApiKey(key);
-    } catch (error) {
-      // The database failed, not the key: it does not count.
-      if (charged !== undefined) {
-        limit?.failures.refund(charged);
-      }
-      throw error;
-    }
     if (projectId === null) {
-      if (limit !== undefined && remembered && keyHash !== undefined) {
-        // Revoked since it last worked: it counts as a failure from now on.
-        limit.recentKeys.delete(keyHash);
-        limit.failures.take(address);
-      }
       throw new UnauthorizedError("Invalid or revoked API key");
     }
-
-    if (limit !== undefined && keyHash !== undefined) {
-      if (charged !== undefined) {
-        limit.failures.refund(charged);
-      }
-      limit.recentKeys.add(keyHash);
-    }
     request.projectId = projectId;
-    request.apiKeyHash = keyHash ?? hashApiKey(key);
+    request.caller = { key: keyHash ?? hashApiKey(key), name: "API key" };
     next();
   };
 }
