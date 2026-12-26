@@ -61,7 +61,7 @@ function RefusalNote({ refusal, onReplayFrom }: { refusal: ReplayRefusal } & Pic
       <button
         type="button"
         onClick={() => onReplayFrom(span.spanId)}
-        className="max-w-full break-words rounded-md border border-amber-400 bg-white px-2.5 py-1 text-left font-medium hover:bg-amber-100 dark:border-amber-700 dark:bg-transparent dark:hover:bg-amber-900/50"
+        className="key max-w-full text-left wrap-anywhere"
       >
         Replay from {span.name} instead
       </button>

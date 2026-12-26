@@ -159,7 +159,7 @@ function ReplayBanner({ traceId, replayOf }: { traceId: string; replayOf: Replay
           </p>
           <Link
             to={diffPath(replayOf.traceId, traceId)}
-            className="ml-auto shrink-0 rounded-md bg-sky-700 px-3 py-1 text-sm font-medium text-white hover:bg-sky-800"
+            className="key go ml-auto shrink-0"
           >
             Compare with source
           </Link>
@@ -187,7 +187,7 @@ function ReplayList({ traceId }: { traceId: string }) {
         aria-expanded={open}
         aria-controls={listId}
         onClick={() => setOpen((current) => !current)}
-        className="rounded-md border border-gray-300 px-2.5 py-1 hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
+        className="key"
       >
         <span aria-hidden="true">{open ? "▾ " : "▸ "}</span>
         Replays ({count})
@@ -338,7 +338,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
@@ -354,11 +354,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
               <button
                 type="button"
                 onClick={() => jumpTo(jump.spanId)}
-                className={
-                  jump.alarming
-                    ? "rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
-                    : "rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800"
-                }
+                className={jump.alarming ? "key fail" : "key"}
               >
                 {jump.label}
               </button>
@@ -368,7 +364,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 type="button"
                 onClick={onRefresh}
                 disabled={refreshing}
-                className="rounded-md border border-gray-300 px-3 py-1.5 text-sm hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+                className="key"
               >
                 {refreshing ? "Refreshing…" : "Refresh"}
               </button>
@@ -415,7 +411,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         <section
           ref={treeRef}
           aria-label="Span tree and timeline"
-          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {rows.length === 0 ? (
             <p className="p-4 text-sm text-gray-500">This trace has no spans yet.</p>
@@ -441,8 +437,8 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
         <section
           ref={panelRef}
           aria-label="Selected span"
-          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
-            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          className={`min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-var(--header)-2rem)]"
           }`}
         >
           {selected !== null && <BackToTree onClick={() => backToTree(selected.spanId)} />}

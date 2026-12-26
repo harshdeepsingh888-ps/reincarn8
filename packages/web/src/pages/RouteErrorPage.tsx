@@ -68,7 +68,7 @@ export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-4 rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
+          className="key mt-4"
         >
           Reload
         </button>

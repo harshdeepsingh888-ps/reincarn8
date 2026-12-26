@@ -124,7 +124,7 @@ export function TraceListPage() {
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-xl font-semibold">Traces</h1>
 
-        <div role="group" aria-label="Filter by status" className="flex rounded-md border border-gray-300 dark:border-gray-700">
+        <div role="group" aria-label="Filter by status" className="flex gap-1">
           {STATUS_OPTIONS.map((option) => (
             <button
               key={option.label}
@@ -140,7 +140,7 @@ export function TraceListPage() {
                   }
                 })
               }
-              className="px-3 py-1 text-sm first:rounded-l-md last:rounded-r-md aria-pressed:bg-gray-900 aria-pressed:text-white dark:aria-pressed:bg-gray-100 dark:aria-pressed:text-gray-900"
+              className="key"
             >
               {option.label}
             </button>
@@ -158,7 +158,7 @@ export function TraceListPage() {
           placeholder="Search names…"
           maxLength={200}
           spellCheck={false}
-          className="w-56 rounded-md border border-gray-300 bg-white px-3 py-1 text-sm dark:border-gray-700 dark:bg-gray-900"
+          className="h-9 w-56 rounded-md border border-gray-500 bg-white px-3 text-sm dark:bg-gray-900"
         />
 
         {HAS_SERVER && (
@@ -167,7 +167,7 @@ export function TraceListPage() {
             aria-pressed={live}
             onClick={() => setLive((value) => !value)}
             title="Check for new traces every 3 seconds while this tab is visible"
-            className="flex items-center gap-2 rounded-md border border-gray-300 px-3 py-1 text-sm dark:border-gray-700 aria-pressed:border-emerald-600 aria-pressed:text-emerald-700 dark:aria-pressed:border-emerald-500 dark:aria-pressed:text-emerald-400"
+            className="key"
           >
             <span
               aria-hidden="true"
@@ -230,7 +230,7 @@ export function TraceListPage() {
                   type="button"
                   onClick={() => void list.fetchNextPage()}
                   disabled={list.isFetchingNextPage}
-                  className="rounded-md border border-gray-300 px-4 py-1.5 hover:bg-gray-100 disabled:opacity-60 dark:border-gray-700 dark:hover:bg-gray-800"
+                  className="key"
                 >
                   {list.isFetchingNextPage ? "Loading…" : `Load ${TRACE_PAGE_SIZE} more`}
                 </button>

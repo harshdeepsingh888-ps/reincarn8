@@ -5,12 +5,13 @@ const ROW_SELECTOR = "[data-row-id]";
 /**
  * Keeps the rows the user is looking at in place when rows are added above
  * them (Live inserting new traces at the top). It remembers the first row
- * visible below `topOffset` and, after each change to `rowsKey`, scrolls by
- * however far that row moved. At the very top of the page nothing is
- * adjusted, so new traces simply appear. The page turns off the browser's
- * own scroll anchoring (overflow-anchor: none) so the two never stack.
+ * visible below `topOffset` (the header's height: --header in look/look.css)
+ * and, after each change to `rowsKey`, scrolls by however far that row moved.
+ * At the very top of the page nothing is adjusted, so new traces simply
+ * appear. The page turns off the browser's own scroll anchoring
+ * (overflow-anchor: none) so the two never stack.
  */
-export function useKeepScrollPosition(rowsKey: unknown, topOffset = 48): void {
+export function useKeepScrollPosition(rowsKey: unknown, topOffset = 66): void {
   const anchor = useRef<{ id: string; top: number } | null>(null);
 
   const capture = useRef(() => {

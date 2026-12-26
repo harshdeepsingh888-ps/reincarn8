@@ -91,6 +91,8 @@
 
 @layer base {
   :root {
+    /* The header's bar (h-14) and its tape: what stays over a page as it scrolls (components/PageHeader.tsx). */
+    --header: calc(3.5rem + 10px);
     /* Around what has the keyboard's focus. */
     --ring: var(--color-indigo-600);
     --key: #e4dcf5;
@@ -147,6 +149,114 @@
 }
 
 @layer components {
+  /* The tape under the header. */
+  .stripes {
+    height: 10px;
+    background: linear-gradient(
+      #fdb14f 2px,
+      #ff8145 2px 4px,
+      #f7564f 4px 6px,
+      #c92a70 6px 8px,
+      #6a35bd 8px
+    );
+  }
+
+  /*
+   * The landing page's keys, smaller. `go`: the page's one main step. `fail`: the way to what went wrong.
+   * `small`: beside text, such as Copy.
+   */
+  .key {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 2px 14px 6px;
+    border-radius: 2px 2px 4px 4px;
+    background: var(--key);
+    color: var(--key-ink);
+    box-shadow: inset 0 -4px 0 var(--key-edge);
+    font-family: var(--font-sans);
+    font-stretch: normal;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.2;
+    cursor: pointer;
+  }
+
+  .key.small {
+    min-height: 28px;
+    padding: 1px 10px 4px;
+    box-shadow: inset 0 -3px 0 var(--key-edge);
+    font-size: 13px;
+  }
+
+  .key.go {
+    --key: var(--color-go);
+    --key-edge: #d98420;
+    --key-ink: var(--color-ink);
+  }
+
+  .key.fail {
+    --key: var(--color-coral);
+    --key-edge: #d04a31;
+    --key-ink: var(--color-ink);
+  }
+
+  .key svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    fill: currentColor;
+  }
+
+  .key:is(:disabled, [aria-disabled="true"]) {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .key:not(:disabled, [aria-disabled="true"]) {
+    &:hover {
+      filter: brightness(1.05);
+    }
+
+    &:active,
+    &[aria-pressed="true"] {
+      transform: translateY(3px);
+      box-shadow: none;
+    }
+  }
+
+  .key[aria-pressed="true"] {
+    background: var(--color-ink);
+    color: #fff;
+  }
+
+  html[data-theme="dark"] .key[aria-pressed="true"] {
+    background: var(--color-paper);
+    color: var(--color-ink);
+  }
+
+  .themebtn {
+    flex: none;
+  }
+
+  .themebtn .word {
+    @variant max-sm {
+      display: none;
+    }
+  }
+
+  /* Read out, not shown. */
+  .unseen {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   /* What only one theme shows. */
   html:not([data-theme="dark"]) .if-dark,
   html[data-theme="dark"] .if-light {

@@ -6,10 +6,10 @@ export function DemoBanner() {
     <div
       role="note"
       aria-label="Demo"
-      className="border-b border-indigo-200 bg-indigo-50 px-4 py-1 text-center text-xs text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-100"
+      className="bg-ink px-4 py-1 text-center text-xs text-paper dark:bg-[#25124f]"
     >
       Demo: recorded runs, read-only. {/* One piece: on a phone the line wraps before the link, never inside it. */}
-      <a href={QUICK_START_URL} className="whitespace-nowrap font-semibold underline">
+      <a href={QUICK_START_URL} className="whitespace-nowrap font-semibold text-go underline [--ring:var(--color-go)]">
         Run your own in 10 minutes →
       </a>
     </div>

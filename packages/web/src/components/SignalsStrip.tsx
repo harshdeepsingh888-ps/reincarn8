@@ -50,11 +50,13 @@ export function SignalsStrip({
             title={signal.message}
             disabled={first === undefined}
             onClick={() => first !== undefined && onSelect(first)}
-            className="max-w-full truncate rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-amber-900 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/40"
+            className="key small max-w-full"
           >
-            {label(signal.kind)}
-            {count > 1 && <span className="ml-1 text-amber-700 dark:text-amber-400">×{count}</span>}
-            {name !== undefined && name !== "" && <span className="text-amber-700 dark:text-amber-400"> · {name}</span>}
+            <span className="truncate">
+              {label(signal.kind)}
+              {count > 1 && <span className="ml-1 text-amber-700 dark:text-amber-400">×{count}</span>}
+              {name !== undefined && name !== "" && <span className="text-amber-700 dark:text-amber-400"> · {name}</span>}
+            </span>
           </button>
         );
       })}

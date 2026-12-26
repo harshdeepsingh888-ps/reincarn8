@@ -105,14 +105,14 @@ function Payload({ span, field }: { span: SpanDetail; field: "input" | "output" 
   const showTranscript = transcript !== null && view === "transcript";
   const toggle =
     span.kind === "llm" ? (
-      <div role="group" aria-label={`${title} view`} className="flex rounded border border-gray-300 text-xs dark:border-gray-700">
+      <div role="group" aria-label={`${title} view`} className="flex gap-1">
         <button
           type="button"
           aria-pressed={showTranscript}
           disabled={transcript === null}
           title={transcript === null ? "Not a chat format this viewer recognises" : undefined}
           onClick={() => setView("transcript")}
-          className="px-2 py-0.5 aria-pressed:bg-gray-900 aria-pressed:text-white disabled:opacity-50 dark:aria-pressed:bg-gray-100 dark:aria-pressed:text-gray-900"
+          className="key small"
         >
           Transcript
         </button>
@@ -120,7 +120,7 @@ function Payload({ span, field }: { span: SpanDetail; field: "input" | "output" 
           type="button"
           aria-pressed={!showTranscript}
           onClick={() => setView("json")}
-          className="px-2 py-0.5 aria-pressed:bg-gray-900 aria-pressed:text-white dark:aria-pressed:bg-gray-100 dark:aria-pressed:text-gray-900"
+          className="key small"
         >
           Raw JSON
         </button>
@@ -273,8 +273,11 @@ function ReplayFromHere({ traceId, span, replay }: { traceId: string; span: Span
         aria-disabled={plan.available ? undefined : true}
         aria-describedby={plan.available ? undefined : reasonId}
         onClick={() => plan.available && onOpenChange(true)}
-        className="rounded-md border border-gray-300 px-2.5 py-1 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800"
+        className="key go"
       >
+        <svg viewBox="0 0 18 18" aria-hidden="true">
+          <path d="M9 2V16L0 9ZM18 2V16L9 9Z" />
+        </svg>
         Replay from here
       </button>
       {!plan.available && (

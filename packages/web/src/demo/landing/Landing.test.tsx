@@ -37,6 +37,7 @@ beforeEach(() => {
   document.head.appendChild(sheet);
   window.localStorage.clear();
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.themeUnsaved;
 });
 afterEach(() => {
   sheet.remove();
@@ -106,6 +107,7 @@ describe("the theme", () => {
     expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
 
     delete document.documentElement.dataset.theme;
+    delete document.documentElement.dataset.themeUnsaved;
     new Function(themeScript)();
     expect(theme()).toBe("dark");
     await user.click(screen.getByRole("button", { name: "Switch to light mode" }));

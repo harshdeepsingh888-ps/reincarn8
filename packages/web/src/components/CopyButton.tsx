@@ -31,7 +31,7 @@ export function CopyButton({ text, label }: CopyButtonProps) {
       type="button"
       onClick={copy}
       aria-label={label}
-      className="rounded border border-gray-300 px-1.5 py-0.5 text-xs text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+      className="key small"
     >
       <span aria-live="polite">
         {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy"}

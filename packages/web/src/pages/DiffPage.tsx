@@ -384,7 +384,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
@@ -396,7 +396,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
               <button
                 type="button"
                 onClick={() => goTo(firstDivergence)}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                className="key go"
               >
                 {stoppedOnly ? "Jump to where the run stopped" : "Jump to first divergence"}
               </button>
@@ -428,7 +428,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={treeRef}
           aria-label="Aligned span tree"
-          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {visible.length === 0 ? (
             <p className="p-4 text-sm text-gray-500">Neither trace has spans yet.</p>
@@ -453,8 +453,8 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={panelRef}
           aria-label="Selected span pair"
-          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
-            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          className={`min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-var(--header)-2rem)]"
           }`}
         >
           {selected !== null && <BackToTree onClick={() => goTo(selected.key)} />}
