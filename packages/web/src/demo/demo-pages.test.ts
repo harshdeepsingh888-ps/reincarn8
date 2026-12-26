@@ -1,13 +1,14 @@
 import { describe, expect, test } from "vitest";
 
+import docsHtml from "../../docs.html?raw";
 import indexHtml from "../../index.html?raw";
 import landingHtml from "../../landing.html?raw";
 import setupHtml from "../../setup.html?raw";
 import { traceSummary } from "../test/helpers";
 import { OTHER_RUNS } from "./demo-about";
 import { withoutHtmlFile } from "./demo-links";
-import { demoPages, LANDING_PAGE, renderDemoPage, SETUP_PAGE, type DemoPage } from "./demo-pages";
-import { prerenderLanding, prerenderSetup } from "./landing/prerender";
+import { demoPages, DOCS, DOCS_INDEX, LANDING_PAGE, renderDemoPage, SETUP_PAGE, type DemoPage } from "./demo-pages";
+import { prerenderDoc, prerenderDocsIndex, prerenderLanding, prerenderSetup } from "./landing/prerender";
 
 const SOURCE = "a".repeat(32);
 const REPLAY = "b".repeat(32);
@@ -59,6 +60,39 @@ describe("the demo's pages", () => {
       "https://harshdeepsingh888-ps.github.io/reincarn8/setup",
     );
     expect(page.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  test("the docs are at /docs, a page for each, with a head of its own", () => {
+    expect(DOCS_INDEX.map((page) => [page.route, page.file])).toEqual([
+      ["docs", "docs.html"],
+      ["docs", "docs/index.html"],
+    ]);
+    expect(DOCS.map((page) => [page.route, page.file])).toContainEqual(["docs/replay", "docs/replay.html"]);
+    for (const what of ["route", "title", "description"] as const) {
+      expect(new Set(DOCS.map((page) => page[what])).size, what).toBe(DOCS.length);
+    }
+    const [replay] = DOCS;
+    if (replay === undefined) throw new Error("the site has no docs");
+    const html = renderDemoPage(
+      prerenderDoc(docsHtml, "/reincarn8/", replay.doc, "# Replay\n\nText.\n\n## Limits\n"),
+      replay,
+      "/reincarn8/",
+    );
+    const page = new DOMParser().parseFromString(html, "text/html");
+    expect(page.title).toBe("Replay from any step · Reincarn8 docs");
+    expect(page.querySelector('meta[property="og:url"]')?.getAttribute("content")).toBe(
+      "https://harshdeepsingh888-ps.github.io/reincarn8/docs/replay",
+    );
+    expect([...page.querySelectorAll("h1")].map((heading) => heading.textContent)).toEqual(["Replay"]);
+    // The header alone is in the root that the page's script brings to life (the link preloads its picture).
+    expect([...page.querySelectorAll("#root > :not(link)")].map((child) => child.tagName)).toEqual(["HEADER"]);
+    expect(page.querySelector('nav a[aria-current="page"]')).not.toBeNull();
+  });
+
+  test("the list of docs links every one of them, and the setup page", () => {
+    const page = new DOMParser().parseFromString(prerenderDocsIndex(docsHtml, "/reincarn8/"), "text/html");
+    const links = [...page.querySelectorAll("main a")].map((link) => link.getAttribute("href"));
+    expect(links).toEqual(["/reincarn8/setup", ...DOCS.map((doc) => `/reincarn8/${doc.route}`)]);
   });
 
   test("a run's page says what it shows, in the intro's words where it has some", () => {

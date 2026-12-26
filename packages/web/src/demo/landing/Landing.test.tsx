@@ -181,8 +181,8 @@ describe("the phone's menu", () => {
     expect(button).toHaveAttribute("aria-expanded", "true");
     const links = [...document.querySelectorAll<HTMLElement>(".menu a")];
     const names = links.map((link) => link.textContent);
-    expect(names).toEqual(["Demo", "Set it up", "Claude Code", "Is it for you?", "GitHub"]);
-    await user.click(links[2] as HTMLElement);
+    expect(names).toEqual(["Demo", "Set it up", "Docs", "Claude Code", "Is it for you?", "GitHub"]);
+    await user.click(links[3] as HTMLElement);
     expect(document.querySelector(".menu")).toBeNull();
     expect(button).toHaveAttribute("aria-expanded", "false");
   });

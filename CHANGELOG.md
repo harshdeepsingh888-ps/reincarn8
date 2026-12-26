@@ -23,6 +23,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - The demo site has a setup page: start a server with Docker, open the viewer and record a first run, with the commands for Windows, macOS and Linux, in Python and TypeScript. The site's setup links go there, no longer to GitHub. (#235)
 - The demo site's viewer has a Home button, which goes back to the first page. (#236)
+- The demo site has the docs, as pages of its own: how replay works, runs as tests, costs, self-hosting, the packages, every integration and the HTTP API. The site and the demo's viewer link there, no longer to GitHub. (#237)
 
 ## [0.4.0] - 2026-12-26
 

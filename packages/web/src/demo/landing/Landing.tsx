@@ -312,7 +312,8 @@ pytest`}</pre>
       <div className="works">
         <p className="wrap side">
           <b>Works with</b> the OpenAI, Anthropic and Gemini clients in Python and TypeScript. In Python it also records
-          LangGraph, CrewAI, Pydantic AI and the OpenAI Agents SDK. In TypeScript, the Vercel AI SDK and Mastra.
+          LangGraph, CrewAI, Pydantic AI and the OpenAI Agents SDK. In TypeScript, the Vercel AI SDK and Mastra.{" "}
+          <a href={`${base}docs/integrations`}>All integrations</a>
         </p>
       </div>
     </section>
@@ -435,7 +436,7 @@ export function Landing({ base }: { base: string }) {
       <Install base={base} />
       <ClaudeCode />
       <Fit />
-      <Footer base={base} />
+      <Footer base={base} page="landing" />
     </div>
   );
 }

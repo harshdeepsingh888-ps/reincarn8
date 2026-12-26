@@ -216,13 +216,19 @@ export function Setup({ base }: { base: string }) {
               <a className="key go" href={`${base}#install`}>
                 See the lines to add
               </a>
+              <a className="key" href={`${base}docs/integrations`}>
+                All integrations
+              </a>
             </div>
           </div>
         </section>
 
         <section className="wrap later" id="every-day">
           <h2>Later on</h2>
-          <p className="side">Type these in the folder from step 1. The server also starts again whenever Docker does.</p>
+          <p className="side">
+            Type these in the folder from step 1. The server also starts again whenever Docker does. Backups, settings and
+            HTTPS are in <a href={`${base}docs/self-hosting`}>Self-hosting</a>.
+          </p>
           <dl>
             {EVERY_DAY.map(({ want, command }) => (
               <div key={want}>
@@ -299,7 +305,7 @@ export function Setup({ base }: { base: string }) {
           </ol>
         </section>
       </main>
-      <Footer base={base} />
+      <Footer base={base} page="setup" />
     </div>
   );
 }
