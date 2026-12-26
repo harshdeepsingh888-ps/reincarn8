@@ -148,7 +148,7 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
           <col className="w-20 sm:w-22" />
           <col />
           <col />
-          <col className="w-0 sm:w-22" />
+          <col className="w-0 sm:w-24" />
         </colgroup>
         <thead className="text-left text-xs text-gray-500 dark:text-gray-400">
           <tr>
