@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 // The SDK's source, as the examples run it in this repository: it needs no build first.
 import { createReincarn8 } from "../../sdk/src/index";
+import { connectWithKey } from "./connect";
 import { E2E_BASE_URL, e2eEnabled } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
@@ -23,9 +24,7 @@ test("a replay the SDK would refuse is announced, and moves to the call that can
   await r8.shutdown();
 
   await page.goto(`/traces/${traceId}`);
-  await expect(page).toHaveURL(/\/connect$/);
-  await page.getByLabel("API key").fill(apiKey);
-  await page.getByRole("button", { name: "Connect" }).click();
+  await connectWithKey(page, apiKey);
   await expect(page).toHaveURL(new RegExp(`/traces/${traceId}$`));
 
   await page.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /^answer, llm, / }).click();

@@ -5,6 +5,7 @@
  * before the first paint, and `dark:` follows it.
  */
 @import "./fonts.css";
+@import "./cassette.css";
 
 @custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
 
@@ -165,6 +166,23 @@
     );
   }
 
+  /* A reel, while the page waits for something. */
+  .turning {
+    animation: turning 3s linear infinite;
+  }
+
+  @keyframes turning {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .turning {
+      animation: none;
+    }
+  }
+
   /*
    * The landing page's keys, smaller. `go`: the page's one main step. `fail`: the way to what went wrong.
    * `small`: beside text, such as Copy.
@@ -195,6 +213,13 @@
     font-size: 13px;
   }
 
+  /* The one step of a page that is a form. */
+  .key.big {
+    min-height: 46px;
+    padding: 3px 26px 8px;
+    font-size: 16px;
+  }
+
   .key.go {
     --key: var(--color-go);
     --key-edge: #d98420;
@@ -205,6 +230,13 @@
     --key: var(--color-coral);
     --key-edge: #d04a31;
     --key-ink: var(--color-ink);
+  }
+
+  /* On the dark panel of components/CodePanel.tsx, in both themes. */
+  .on-ink .key {
+    --key: #46308a;
+    --key-edge: #2f1d68;
+    --key-ink: var(--color-paper);
   }
 
   .key svg {

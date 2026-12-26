@@ -1,5 +1,6 @@
 import type { RouteObject } from "react-router";
 
+import { accountRoutes, signedInRoutes } from "./account-routes";
 import { AppLayout } from "./components/AppLayout";
 import { RequireConnection } from "./components/RequireConnection";
 import { LIST_PATH } from "./lib/list-path";
@@ -26,6 +27,7 @@ export const pageImports = {
 
 export const routes: RouteObject[] = [
   { path: "/connect", element: <ConnectPage /> },
+  ...accountRoutes,
   {
     element: (
       <RequireConnection>
@@ -35,6 +37,7 @@ export const routes: RouteObject[] = [
     errorElement: <RouteErrorPage />,
     children: [
       { path: LIST_PATH, element: <TraceListPage /> },
+      ...signedInRoutes,
       {
         path: "traces/:traceId",
         errorElement: <RouteErrorPage />,

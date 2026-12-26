@@ -1,16 +1,19 @@
-import type { Connection } from "../api/client";
+import type { KeyConnection } from "../api/client";
 
 /**
  * The API key is kept in localStorage so a reload does not ask for it
  * again. Anything running in this page could read it, which is why the
  * UI renders every payload as text (no HTML from agent data, ever) and the
- * server sends a strict Content-Security-Policy. Disconnect removes it.
+ * server sends a strict Content-Security-Policy. Disconnect and signing in
+ * remove it.
  *
  * Storage access can throw (privacy modes, disabled storage); the UI then
  * still works for the session, it just does not remember the key.
  */
 export const SERVER_URL_STORAGE_KEY = "reincarn8.serverUrl";
 export const API_KEY_STORAGE_KEY = "reincarn8.apiKey";
+/** The project a signed-in person looked at last, by its id. */
+export const PROJECT_STORAGE_KEY = "reincarn8.project";
 
 export type KeyValueStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
@@ -30,7 +33,7 @@ function read(storage: KeyValueStorage | null, key: string): string | null {
   }
 }
 
-export function loadConnection(storage: KeyValueStorage | null): Connection | null {
+export function loadConnection(storage: KeyValueStorage | null): KeyConnection | null {
   const baseUrl = read(storage, SERVER_URL_STORAGE_KEY);
   const apiKey = read(storage, API_KEY_STORAGE_KEY);
   return baseUrl && apiKey ? { baseUrl, apiKey } : null;
@@ -41,7 +44,7 @@ export function loadServerUrl(storage: KeyValueStorage | null): string | null {
   return read(storage, SERVER_URL_STORAGE_KEY);
 }
 
-export function saveConnection(storage: KeyValueStorage | null, connection: Connection): void {
+export function saveConnection(storage: KeyValueStorage | null, connection: KeyConnection): void {
   try {
     storage?.setItem(SERVER_URL_STORAGE_KEY, connection.baseUrl);
     storage?.setItem(API_KEY_STORAGE_KEY, connection.apiKey);
@@ -56,5 +59,17 @@ export function forgetApiKey(storage: KeyValueStorage | null): void {
     storage?.removeItem(API_KEY_STORAGE_KEY);
   } catch {
     // Nothing to remove.
+  }
+}
+
+export function loadProjectId(storage: KeyValueStorage | null): string | null {
+  return read(storage, PROJECT_STORAGE_KEY);
+}
+
+export function saveProjectId(storage: KeyValueStorage | null, projectId: string): void {
+  try {
+    storage?.setItem(PROJECT_STORAGE_KEY, projectId);
+  } catch {
+    // Not remembered; see above.
   }
 }

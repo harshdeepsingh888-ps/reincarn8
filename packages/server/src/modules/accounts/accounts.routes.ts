@@ -4,6 +4,7 @@ import { notFoundHandler } from "../../middleware/error.middleware";
 import { sameOriginOnly } from "../../middleware/same-origin";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/errors";
 import { isUuid } from "../../shared/validation";
+import { isTraceId } from "../tracing/span-validation";
 import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
 import { fields, parseForm } from "./accounts.validation";
@@ -148,6 +149,23 @@ export function createAccountsRouter({ accounts, keys, people, signInLimits }: A
   router.get("/projects", async (request, response) => {
     await requireUser(request);
     response.json({ projects: await accounts.listProjects() });
+  });
+
+  router.post("/projects", async (request, response) => {
+    await requireUser(request);
+    const { name } = parseForm(request.body, { name: fields.name });
+    response.status(201).json({ project: await accounts.addProject(name) });
+  });
+
+  /** Which project a run is in: a link to one does not say. */
+  router.get("/traces/:traceId", async (request, response) => {
+    await requireUser(request);
+    const { traceId } = request.params;
+    const projectId = isTraceId(traceId) ? await accounts.findProjectOfTrace(traceId) : null;
+    if (projectId === null) {
+      throw new NotFoundError("No project has this trace");
+    }
+    response.json({ projectId });
   });
 
   router.get("/projects/:projectId/keys", async (request, response) => {

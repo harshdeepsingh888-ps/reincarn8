@@ -15,6 +15,7 @@ import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
 import { StatusBadge } from "../components/StatusBadge";
+import { useOtherProject } from "../connection/run-project";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { formatDuration, formatTimestamp, formatTokenPair } from "../lib/format";
 import { LIST_PATH } from "../lib/list-path";
@@ -42,17 +43,18 @@ export function TraceDetailPage() {
   // does not wait for the list. The demo's does: its runs are at hand, and
   // its guide comes with the list, so the page shows whole.
   const replays = useReplays(traceId);
+  const looking = useOtherProject(traceId, isApiError(outline.error, "not_found"));
   usePageTitle(
     outline.data !== undefined
       ? tracePageName(outline.data.trace)
-      : !outline.isError
+      : !outline.isError || looking
         ? null
         : isApiError(outline.error, "not_found")
           ? "Trace not found"
           : "Could not load this trace",
   );
 
-  if (outline.isPending || (!HAS_SERVER && replays.isPending)) {
+  if (outline.isPending || looking || (!HAS_SERVER && replays.isPending)) {
     return (
       <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Loading trace…

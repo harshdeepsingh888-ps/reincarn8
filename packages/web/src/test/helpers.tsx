@@ -59,8 +59,12 @@ export function fakeFetch(handlers: Record<string, Handler>): FetchLike & { call
   const calls: FetchCall[] = [];
   const fetchImpl = async (input: string, init: RequestInit) => {
     const url = new URL(input);
-    calls.push({ url, init });
     const handler = handlers[url.pathname];
+    if (handler === undefined && url.pathname === "/api/session") {
+      // A server without accounts, unless the test says otherwise. Asked by the page itself, so not among its calls.
+      return jsonResponse({ error: { code: "NOT_FOUND", message: "Not found." } }, 404);
+    }
+    calls.push({ url, init });
     if (handler === undefined) {
       return jsonResponse({ error: { code: "TEST", message: `no handler for ${url.pathname}` } }, 599);
     }

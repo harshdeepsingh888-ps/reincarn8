@@ -1,6 +1,6 @@
 import { hydrateRoot } from "react-dom/client";
 
-import { copyText } from "./CopyKey";
+import { copyText } from "../../lib/copy";
 import { Header } from "./Site";
 import "./landing.css";
 

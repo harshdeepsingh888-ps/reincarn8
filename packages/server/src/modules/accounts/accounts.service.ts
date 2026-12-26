@@ -34,6 +34,9 @@ export interface AccountsService {
   resetLinkWorks(token: string): Promise<boolean>;
   resetPassword(form: { token: string; password: string }): Promise<SignedIn>;
   listProjects(): Promise<Project[]>;
+  addProject(name: string): Promise<Project>;
+  /** The project a trace is in, so a link to a run opens whichever project the viewer shows. */
+  findProjectOfTrace(traceId: string): Promise<ProjectId | null>;
   projectExists(projectId: ProjectId): Promise<boolean>;
 }
 
@@ -171,6 +174,16 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
     },
 
     listProjects: () => repository.listProjects(),
+
+    async addProject(name) {
+      const project = await repository.addProject(name);
+      if (project === null) {
+        throw fieldError("name", "There is a project with this name already.");
+      }
+      return project;
+    },
+
+    findProjectOfTrace: (traceId) => repository.findProjectOfTrace(traceId),
     projectExists: (projectId) => repository.projectExists(projectId),
   };
 }

@@ -14,6 +14,7 @@ import { jumpTarget, noDivergenceMessage, useHideWording } from "../lib/divergen
 import { ErrorState } from "../components/ErrorState";
 import { MakeTestButtonFor } from "../components/MakeTestPanel";
 import { StatusBadge } from "../components/StatusBadge";
+import { useOtherProject } from "../connection/run-project";
 import { unpricedCaution } from "../lib/costNotes";
 import { bringIntoView, useDetailsInView } from "../lib/details-in-view";
 import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRows } from "../lib/diff-tree";
@@ -53,16 +54,17 @@ export function DiffPage() {
 
 function DiffLoader({ base, head }: { base: string; head: string }) {
   const diff = useDiff(base, head);
+  const looking = useOtherProject(base, isApiError(diff.error, "not_found"));
   usePageTitle(
     diff.data !== undefined
       ? diffPageName(diff.data.base, diff.data.head)
-      : !diff.isError
+      : !diff.isError || looking
         ? null
         : isApiError(diff.error, "not_found")
           ? "Trace not found"
           : "Could not compare these traces",
   );
-  if (diff.isPending) {
+  if (diff.isPending || looking) {
     return (
       <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Comparing traces…

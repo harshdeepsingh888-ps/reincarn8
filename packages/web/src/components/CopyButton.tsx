@@ -1,12 +1,16 @@
 import { useEffect, useState } from "react";
 
+import { copyText } from "../lib/copy";
+
 interface CopyButtonProps {
   text: string;
   label: string;
+  /** What it says until it is pressed. */
+  children?: string;
 }
 
 /** Copies `text` to the clipboard; says so for a moment, or that it could not. */
-export function CopyButton({ text, label }: CopyButtonProps) {
+export function CopyButton({ text, label, children = "Copy" }: CopyButtonProps) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
   useEffect(() => {
@@ -17,24 +21,15 @@ export function CopyButton({ text, label }: CopyButtonProps) {
     return () => clearTimeout(timer);
   }, [state]);
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState("copied");
-    } catch {
-      setState("failed");
-    }
-  }
-
   return (
     <button
       type="button"
-      onClick={copy}
+      onClick={() => void copyText(text).then((ok) => setState(ok ? "copied" : "failed"))}
       aria-label={label}
       className="key small"
     >
       <span aria-live="polite">
-        {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy"}
+        {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : children}
       </span>
     </button>
   );

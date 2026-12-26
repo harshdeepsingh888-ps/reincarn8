@@ -62,10 +62,9 @@ test("connect, open the example trace, and find why get_weather failed", async (
     });
   });
 
-  // Not connected yet: the app sends us to Connect, with the server URL
-  // defaulting to the page's own origin.
-  await page.goto("/");
-  await expect(page).toHaveURL(/\/connect$/);
+  // With a key and no account: Connect, with the server URL defaulting to
+  // the page's own origin.
+  await page.goto("/connect");
   await expect(page.getByLabel("Server URL")).toHaveValue(new URL(page.url()).origin);
   await page.getByLabel("API key").fill(apiKey);
   await page.getByRole("button", { name: "Connect" }).click();

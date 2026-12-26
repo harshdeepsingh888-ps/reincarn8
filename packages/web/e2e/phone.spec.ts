@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { connectWithKey } from "./connect";
 import { e2eEnabled } from "./environment";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
@@ -11,7 +12,6 @@ test("on a phone, a replay's tree stays where it is when its source's name arriv
   const sourceId = process.env.E2E_REPLAY_SOURCE_ID ?? "";
   const replayId = process.env.E2E_REPLAY_TRACE_ID ?? "";
   await page.goto(`/traces/${replayId}`);
-  await expect(page).toHaveURL(/\/connect$/);
 
   // The source answers late, so the banner first has its ids, which are longer than most names.
   let release = () => {};
@@ -20,8 +20,7 @@ test("on a phone, a replay's tree stays where it is when its source's name arriv
     await released;
     await route.continue();
   });
-  await page.getByLabel("API key").fill(process.env.E2E_REPLAY_API_KEY ?? "");
-  await page.getByRole("button", { name: "Connect" }).click();
+  await connectWithKey(page, process.env.E2E_REPLAY_API_KEY ?? "");
   const banner = page.getByRole("note", { name: "Replay" });
   await expect(banner).toContainText(`Replay of ${sourceId} from `);
   const tree = page.getByRole("tree", { name: "Spans" });
@@ -39,9 +38,7 @@ test("on a phone, a tapped span's details and the first divergence come into vie
   const scrolled = () => page.evaluate(() => window.scrollY);
 
   await page.goto(`/traces/${sourceId}`);
-  await expect(page).toHaveURL(/\/connect$/);
-  await page.getByLabel("API key").fill(process.env.E2E_REPLAY_API_KEY ?? "");
-  await page.getByRole("button", { name: "Connect" }).click();
+  await connectWithKey(page, process.env.E2E_REPLAY_API_KEY ?? "");
   await expect(page).toHaveURL(new RegExp(`/traces/${sourceId}$`));
 
   // Tap a span: its details, off the screen until then, come into view.

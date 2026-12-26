@@ -34,6 +34,20 @@ describe("the API client", () => {
     expect(call?.init.referrerPolicy).toBe("no-referrer");
   });
 
+  test("for a signed-in person, sends the project and the page's cookie, and no key", async () => {
+    const fetchImpl = fakeFetch({ "/v1/traces": () => jsonResponse(PAGE) });
+    const api = createApiClient({ baseUrl: TEST_BASE_URL, projectId: "p1" }, fetchImpl);
+
+    await api.listTraces({ limit: 1 });
+
+    const [call] = fetchImpl.calls;
+    expect(new Headers(call?.init.headers).get("x-reincarn8-project")).toBe("p1");
+    expect(new Headers(call?.init.headers).has("authorization")).toBe(false);
+    expect(call?.init.credentials).toBe("same-origin");
+    // Two projects of one server share no cached answer.
+    expect(createApiClient({ baseUrl: TEST_BASE_URL, projectId: "p2" }, fetchImpl).scope).not.toBe(api.scope);
+  });
+
   test("a 401 is an unauthorized error that does not repeat the key", async () => {
     const { api } = client({
       "/v1/traces": () =>

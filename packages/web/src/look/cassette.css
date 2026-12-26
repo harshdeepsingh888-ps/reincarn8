@@ -1,0 +1,87 @@
+/*
+ * The cassette (components/Cassette.tsx), on the site's landing page and on
+ * the viewer's sign-in pages. Plain CSS, for a page without Tailwind too.
+ */
+
+:root {
+  --shell: #2c1870;
+  --shell2: #1d1140;
+}
+
+:root[data-theme="dark"] {
+  --shell: #4a2a9e;
+  --shell2: #321a75;
+}
+
+.cass {
+  position: relative;
+}
+
+.cass svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.cass img {
+  position: absolute;
+  left: 6.25%;
+  top: 8.3%;
+  width: 13.75%;
+  height: auto;
+}
+
+.cass .bend {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.lane {
+  display: none;
+}
+
+.stripe path {
+  fill: none;
+  stroke-width: 14.6;
+}
+
+.shell {
+  fill: var(--shell);
+}
+
+.shell2 {
+  fill: var(--shell2);
+}
+
+.screws {
+  stroke: var(--shell);
+}
+
+.reel,
+.pack {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 1.2s cubic-bezier(0.3, 0.1, 0.2, 1);
+}
+
+.tapeside {
+  font:
+    800 46px Anybody,
+    sans-serif;
+  fill: #1d1140;
+}
+
+.hand {
+  font-family: Kalam, "Segoe Print", cursive;
+  font-weight: 700;
+}
+
+.fine {
+  font:
+    600 17px "Schibsted Grotesk",
+    sans-serif;
+  fill: #1d1140;
+}

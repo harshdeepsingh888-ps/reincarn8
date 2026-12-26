@@ -1,0 +1,22 @@
+import type { RouteObject } from "react-router";
+
+import { PATHS } from "./lib/paths";
+import { CreateAccountPage } from "./pages/account/CreateAccountPage";
+import { ForgotPage } from "./pages/account/ForgotPage";
+import { JoinPage } from "./pages/account/JoinPage";
+import { ResetPage } from "./pages/account/ResetPage";
+import { SignInPage } from "./pages/account/SignInPage";
+import { StartPage } from "./pages/account/StartPage";
+import { RouteErrorPage } from "./pages/RouteErrorPage";
+
+/** The pages before the runs, for someone who is not signed in. The demo build, which has no accounts, has none. */
+export const accountRoutes: RouteObject[] = [
+  { path: PATHS.createAccount, element: <CreateAccountPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.signIn, element: <SignInPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.forgot, element: <ForgotPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.join, element: <JoinPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.reset, element: <ResetPage />, errorElement: <RouteErrorPage /> },
+];
+
+/** The pages of someone who is, in the layout of the runs. */
+export const signedInRoutes: RouteObject[] = [{ path: PATHS.start, element: <StartPage /> }];

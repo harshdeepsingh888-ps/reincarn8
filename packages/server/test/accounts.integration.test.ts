@@ -240,6 +240,8 @@ describe(
       const stranger = browser();
       for (const [method, route, body] of [
         ["GET", "/api/projects", undefined],
+        ["POST", "/api/projects", { name: "x" }],
+        ["GET", `/api/traces/${"a".repeat(32)}`, undefined],
         ["GET", "/api/account", undefined],
         ["GET", `/api/projects/${randomUUID()}/keys`, undefined],
         ["POST", `/api/projects/${randomUUID()}/keys`, { name: "x" }],
@@ -416,6 +418,42 @@ describe(
       assert.equal(gone.status, 404);
       const seen = await pool.query<{ lately: boolean }>("SELECT last_seen_at > now() - interval '1 minute' AS lately FROM users");
       assert.equal(seen.rows[0]?.lately, true);
+    });
+
+    test("a project can be made, once per name, and says when its newest run started; a run is found in any of them", async (t) => {
+      const { pool, owner, member } = await start(t);
+      const laptop = await owner();
+      const phone = await member(laptop, "Dev");
+      const made = await phone.send("POST", "/api/projects", { name: " quiz-agent " });
+      const project = made.body.project as { id: string; name: string; lastRunAt: string | null };
+      assert.deepEqual([made.status, project.name, project.lastRunAt], [201, "quiz-agent", null]);
+      const twice = await laptop.send("POST", "/api/projects", { name: "quiz-agent" });
+      assert.deepEqual([twice.status, fieldsOf(twice)], [400, ["name"]]);
+      assert.deepEqual(fieldsOf(await laptop.send("POST", "/api/projects", { name: "  " })), ["name"]);
+
+      const listed = async () => (await laptop.send("GET", "/api/projects")).body.projects as Array<{ id: string; name: string; lastRunAt: string | null }>;
+      const other = (await listed()).find(({ name }) => name === "default")?.id ?? "";
+      const [shared, late] = ["a".repeat(32), "b".repeat(32)];
+      const addTrace = (projectId: string, traceId: string, startedAt: string) =>
+        pool.query(
+          `INSERT INTO traces (project_id, trace_id, status, started_at, ended_at, span_count, error_count, updated_at)
+           VALUES ($1, $2, 'ok', $3, $3, 1, 0, $3)`,
+          [projectId, traceId, startedAt],
+        );
+      await addTrace(project.id, shared, "2026-01-02T00:00:00Z");
+      await addTrace(project.id, late, "2026-01-03T00:00:00Z");
+      await addTrace(other, shared, "2026-01-01T00:00:00Z");
+      assert.deepEqual(
+        (await listed()).map(({ name, lastRunAt }) => [name, lastRunAt]),
+        [["default", "2026-01-01T00:00:00.000Z"], ["quiz-agent", "2026-01-03T00:00:00.000Z"]],
+      );
+
+      const find = (traceId: string) => laptop.send("GET", `/api/traces/${traceId}`);
+      assert.deepEqual((await find(late)).body, { projectId: project.id });
+      assert.deepEqual((await find(shared)).body, { projectId: project.id }, "in two projects: where it was stored last");
+      for (const missing of ["c".repeat(32), "not-a-trace"]) {
+        assert.equal((await find(missing)).status, 404);
+      }
     });
 
     test("Your account shows how many other browsers are signed in, and when one was last used", async (t) => {
