@@ -109,7 +109,7 @@ keep your runs.
 | `edge` | The latest commit on `master` |
 | `sha-<commit>` | One commit on `master`, by the first 7 characters of its hash |
 | `latest` | The latest release |
-| `0.3.0`, `0.3` | One release, or the latest one of its line |
+| `0.4.0`, `0.4` | One release, or the latest one of its line |
 
 ## Without Docker
 

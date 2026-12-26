@@ -1,6 +1,6 @@
 {
   "name": "@reincarn8/cli",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Command line for Reincarn8: pull a recorded trace as a cassette, inspect one",
   "keywords": [
     "agents",

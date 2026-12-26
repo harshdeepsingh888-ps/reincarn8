@@ -1,6 +1,6 @@
 {
   "name": "@reincarn8/mcp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "MCP server for Reincarn8: lets a coding agent read recorded traces, find where a run failed and get the replay script",
   "keywords": [
     "agents",
