@@ -122,7 +122,7 @@ export function TraceListPage() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[34px]">Traces</h1>
+        <h1 className="mr-auto text-[28px]">Traces</h1>
 
         <div role="group" aria-label="Filter by status" className="flex gap-1">
           {STATUS_OPTIONS.map((option) => (
@@ -261,7 +261,7 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
 
   return (
     <div className={`overflow-x-auto ${dimmed ? "opacity-60" : ""}`}>
-      <table className="w-full text-left text-sm md:text-[15px]">
+      <table className="w-full text-left text-sm">
         <caption className="sr-only">Traces, newest first</caption>
         <thead className="border-b-2 border-ink text-[13px] text-gray-600 dark:border-gray-300 dark:text-gray-400">
           <tr>

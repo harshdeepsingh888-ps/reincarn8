@@ -37,7 +37,7 @@ export function DiffPage() {
   if (!named) {
     return (
       <div className="mx-auto max-w-xl space-y-4 py-8">
-        <h1 className="text-[28px]">Compare two traces</h1>
+        <h1 className="text-[24px]">Compare two traces</h1>
         <p role="alert" className="text-sm text-gray-700 dark:text-gray-300">
           This page needs two trace IDs, as <code>/diff?base=…&amp;head=…</code>: each 32 lowercase hex characters.
           Open it from a replay&apos;s &quot;Compare with source&quot; link, or from the replays listed on a trace.
@@ -390,7 +390,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
           <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
             ← Traces
           </Link>
-          <h1 className="text-[28px]">Compare traces</h1>
+          <h1 className="text-[24px]">Compare traces</h1>
           <div className="ml-auto">
             {firstDivergence !== null ? (
               <button

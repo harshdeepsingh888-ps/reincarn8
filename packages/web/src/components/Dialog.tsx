@@ -84,7 +84,7 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
         className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-lg border border-gray-200 bg-white p-5 shadow-xl outline-none dark:border-gray-800 dark:bg-gray-950"
       >
         <div className="flex items-start gap-3">
-          <h2 id={titleId} className="min-w-0 break-words text-[24px]">
+          <h2 id={titleId} className="min-w-0 break-words text-[20px]">
             {title}
           </h2>
           <button

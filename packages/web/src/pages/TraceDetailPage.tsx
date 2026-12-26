@@ -344,7 +344,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
             ← Traces
           </Link>
-          <h1 className="min-w-0 break-words text-[28px]">
+          <h1 className="min-w-0 break-words text-[24px]">
             {trace.name ?? <span className="italic text-gray-500 dark:text-gray-400">(unnamed trace)</span>}
           </h1>
           <StatusBadge status={trace.status} />

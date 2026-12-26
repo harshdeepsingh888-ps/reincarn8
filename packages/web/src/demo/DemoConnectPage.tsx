@@ -19,7 +19,7 @@ export function ConnectPage() {
     <>
       <DemoBanner />
       <main className="mx-auto max-w-lg px-4 py-16">
-        <h1 className="flex items-center gap-3 text-[34px]">
+        <h1 className="flex items-center gap-3 text-[28px]">
           <Mark large />
           Connect to Reincarn8
         </h1>

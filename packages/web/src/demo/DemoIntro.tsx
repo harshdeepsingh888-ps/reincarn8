@@ -31,7 +31,7 @@ export function DemoIntro() {
       aria-label="About this demo"
       className="mb-4 space-y-2 rounded-lg bg-cyan px-4 py-3 text-sm text-ink [--ring:var(--color-ink)]"
     >
-      <p className="max-w-[52em] text-lg leading-snug font-semibold">{WHAT_IT_DOES}</p>
+      <p className="max-w-[52em] text-base leading-snug font-semibold">{WHAT_IT_DOES}</p>
       <p>
         <strong>Start here:</strong> <RunLink run={first}>weather-agent</RunLink>, whose first get_weather call timed
         out. Replay the run from that call, then compare the two.

@@ -305,7 +305,7 @@ export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = fa
   return (
     <div className="px-4 pb-6">
       <div className="sticky top-0 z-10 -mx-4 bg-white px-4 pb-2 pt-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-[20px]">
+        <h2 className="flex items-center gap-2 text-[18px]">
           <KindIcon kind={span.kind} />
           <span className="min-w-0 break-words">{span.name}</span>
           <span className="ml-auto flex shrink-0 items-center gap-1.5 font-sans font-medium">
