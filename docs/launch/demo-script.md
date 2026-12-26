@@ -56,8 +56,7 @@ JavaScript with gifenc. The script:
 
 Without Docker, let GitHub do it: the "Capture the README's visuals" workflow
 (`.github/workflows/capture.yml`) runs the same script on a throwaway database
-with Inter as the system font, and uploads the four files as an artifact. It
-commits nothing. With the
+and uploads the four files as an artifact. It commits nothing. With the
 [GitHub CLI](https://cli.github.com), from the repository root:
 
 ```bash
