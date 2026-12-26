@@ -42,6 +42,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Changed
 
 - The release guides, [docs/RELEASING.md](docs/RELEASING.md) and [python/RELEASING.md](python/RELEASING.md), hold for any version and list every place a release changes. `node scripts/version-pins.mjs`, run in CI and before publishing, fails when one of them still names another version. (#224)
+- The README's screenshots and its demo GIF show the viewer's new look. (#229)
 
 ## [python-v0.2.0] - 2026-12-25
 
