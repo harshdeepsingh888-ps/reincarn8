@@ -81,7 +81,7 @@ export function LanguageTabs({ language, onLanguage, children }: LanguageProps &
             onClick={() => onLanguage(key)}
             className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
               language === key
-                ? "border-indigo-600 font-medium text-indigo-700 dark:text-indigo-300"
+                ? "border-indigo-600 font-medium text-indigo-700 dark:border-indigo-400 dark:text-indigo-300"
                 : "border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400"
             }`}
           >

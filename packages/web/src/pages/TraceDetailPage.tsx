@@ -29,7 +29,7 @@ function Stat({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div>
       <dt className="text-xs text-gray-500 dark:text-gray-400">{label}</dt>
-      <dd className="tabular-nums">{children}</dd>
+      <dd>{children}</dd>
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function TraceDetailPage() {
 
   if (outline.isPending || (!HAS_SERVER && replays.isPending)) {
     return (
-      <p role="status" className="py-12 text-center text-sm text-gray-500">
+      <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Loading trace…
       </p>
     );
@@ -204,7 +204,7 @@ function ReplayList({ traceId }: { traceId: string }) {
               <Link to={`/traces/${replay.traceId}`} className={linkClass}>
                 <time dateTime={replay.startTime}>{formatTimestamp(replay.startTime)}</time>
               </Link>
-              <code className="text-xs text-gray-500">{replay.traceId}</code>
+              <code className="text-xs text-gray-500 dark:text-gray-400">{replay.traceId}</code>
               <Link to={diffPath(traceId, replay.traceId)} className={`ml-auto ${linkClass}`}>
                 Compare
               </Link>
@@ -344,8 +344,8 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           <Link to={LIST_PATH} className="text-sm text-indigo-600 underline dark:text-indigo-400">
             ← Traces
           </Link>
-          <h1 className="min-w-0 break-words text-lg font-semibold">
-            {trace.name ?? <span className="italic text-gray-500">(unnamed trace)</span>}
+          <h1 className="min-w-0 break-words text-[28px]">
+            {trace.name ?? <span className="italic text-gray-500 dark:text-gray-400">(unnamed trace)</span>}
           </h1>
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex items-center gap-2">
@@ -390,7 +390,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             <UnpricedCalls trace={trace} onJump={unpriced === null ? undefined : () => jumpTo(unpriced.spanId)} />
           </Stat>
           <Stat label="Trace ID">
-            <span className="flex items-center gap-2">
+            <span className="-my-1 flex items-center gap-2">
               <code className="text-xs">{trace.traceId}</code>
               <CopyButton text={trace.traceId} label="Copy trace ID" />
             </span>
@@ -414,7 +414,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
           className="h-[60vh] min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {rows.length === 0 ? (
-            <p className="p-4 text-sm text-gray-500">This trace has no spans yet.</p>
+            <p className="p-4 text-sm text-gray-500 dark:text-gray-400">This trace has no spans yet.</p>
           ) : (
             <SpanTree
               rows={rows}

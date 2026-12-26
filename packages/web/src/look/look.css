@@ -125,7 +125,7 @@
     outline-offset: 2px;
   }
 
-  /* The title font is for 18px and up: a smaller heading, and what is in a heading but not of its words, say font-sans font-stretch-normal. */
+  /* The title font is for 18px and up: a smaller heading, and what is in a heading but not of its words, say font-sans. */
   h1,
   h2 {
     font-family: var(--font-title);
@@ -140,6 +140,10 @@
   .font-mono {
     font-family: var(--font-mono);
     font-stretch: 75%;
+  }
+
+  .font-sans {
+    font-stretch: normal;
   }
 
   /* Browsers set these in tabular figures, where Schibsted Grotesk's "." is as wide as a digit: "1 ." */

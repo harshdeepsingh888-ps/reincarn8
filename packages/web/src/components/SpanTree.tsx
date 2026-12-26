@@ -201,18 +201,21 @@ export function SpanTree({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex border-b border-gray-200 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
         <div className="w-[max(45%,min(340px,70%))] shrink-0 px-2 py-1">Span</div>
-        <div ref={axisRef} className="relative min-w-0 flex-1 py-1" aria-hidden="true">
-          {ticks.map((tick, index) => (
-            <span
-              key={index}
-              data-axis-label=""
-              className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
-              style={{ left: `${ticks.length === 1 ? 0 : (index / (ticks.length - 1)) * 100}%` }}
-            >
-              {formatDuration(tick)}
-            </span>
-          ))}
-          &nbsp;
+        {/* The timeline is the tape. Its axis and its bars have the same 8px at each end, so neither touches the edge. */}
+        <div className="min-w-0 flex-1 bg-tape px-2 py-1 text-gray-300" aria-hidden="true">
+          <div ref={axisRef} className="relative">
+            {ticks.map((tick, index) => (
+              <span
+                key={index}
+                data-axis-label=""
+                className="absolute -translate-x-1/2 whitespace-nowrap first:translate-x-0 last:-translate-x-full"
+                style={{ left: `${ticks.length === 1 ? 0 : (index / (ticks.length - 1)) * 100}%` }}
+              >
+                {formatDuration(tick)}
+              </span>
+            ))}
+            &nbsp;
+          </div>
         </div>
       </div>
 
@@ -226,6 +229,8 @@ export function SpanTree({
         className="relative min-h-0 flex-1 overflow-auto"
       >
         <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+          {/* The tape in one piece under the rows' own: at a zoom such as 110% there would be light seams between them. */}
+          <div aria-hidden="true" className="absolute inset-y-0 right-0 left-[max(45%,min(340px,70%))] bg-tape" />
           {virtualizer.getVirtualItems().map((item) => {
             const row = rows[item.index];
             if (row === undefined) {
@@ -341,7 +346,7 @@ function SpanTreeRow({
               event.stopPropagation();
               onToggle();
             }}
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
           >
             {row.expanded ? "▾" : "▸"}
           </button>
@@ -369,7 +374,7 @@ function SpanTreeRow({
         {outside && (
           <span
             aria-hidden="true"
-            className="shrink-0 text-xs text-amber-600"
+            className="shrink-0 text-xs text-amber-700 dark:text-amber-400"
             title="Runs outside its parent's time span (async work or clock skew)"
           >
             ⚠
@@ -385,17 +390,19 @@ function SpanTreeRow({
             no $
           </span>
         )}
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">
+        <span className="ml-auto shrink-0 text-xs text-gray-500 dark:text-gray-400">
           {formatDuration(span.durationMs)}
         </span>
       </div>
-      <div className="relative h-full flex-1 border-l border-gray-100 dark:border-gray-800" aria-hidden="true">
-        <div
-          className={`absolute top-1/2 h-2.5 -translate-y-1/2 rounded-sm ${
-            failed ? "bg-red-500" : recovered ? "bg-amber-400" : kindStyle(span.kind).bar
-          }`}
-          style={{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%` }}
-        />
+      <div className={`h-full flex-1 px-2 ${selected ? "bg-tape-selected" : "bg-tape"}`} aria-hidden="true">
+        <div className="relative h-full">
+          <div
+            className={`absolute top-1/2 h-4 -translate-y-1/2 ${
+              failed ? "bg-coral" : recovered ? "bg-[#ffd9a3]" : kindStyle(span.kind).bar
+            }`}
+            style={{ left: `${bar.leftPct}%`, width: `${bar.widthPct}%` }}
+          />
+        </div>
       </div>
     </div>
   );

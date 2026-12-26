@@ -16,7 +16,7 @@ export function LongText({ text, limit = LONG_TEXT_LIMIT }: { text: string; limi
   return (
     <>
       {text.slice(0, limit)}
-      <span className="text-gray-500">…</span>{" "}
+      <span className="text-gray-500 dark:text-gray-400">…</span>{" "}
       <button
         type="button"
         onClick={() => setShowAll(true)}

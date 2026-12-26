@@ -17,7 +17,7 @@ export function DepthMarker({ depth }: { depth: number }) {
       data-depth-marker=""
       title={`Nested ${text} levels down (indented as ${MAX_INDENT_DEPTH})`}
       style={{ maxWidth: indentPx(depth) - 6 }}
-      className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 overflow-hidden whitespace-nowrap text-[10px] leading-4 tabular-nums text-gray-500 dark:text-gray-400"
+      className="pointer-events-none absolute left-1 top-1/2 -translate-y-1/2 overflow-hidden whitespace-nowrap text-[10px] leading-4 text-gray-500 dark:text-gray-400"
     >
       ↳{text}
     </span>

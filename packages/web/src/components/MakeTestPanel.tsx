@@ -118,7 +118,7 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
 
   if (made === null) {
     return (
-      <p role="status" className="text-sm text-gray-500">
+      <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
         Loading the run&apos;s output…
       </p>
     );

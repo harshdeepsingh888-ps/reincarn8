@@ -122,7 +122,7 @@ export function TraceListPage() {
   return (
     <div>
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-xl font-semibold">Traces</h1>
+        <h1 className="mr-auto text-[34px]">Traces</h1>
 
         <div role="group" aria-label="Filter by status" className="flex gap-1">
           {STATUS_OPTIONS.map((option) => (
@@ -187,7 +187,7 @@ export function TraceListPage() {
 
       <div className="mt-4">
         {list.isPending ? (
-          <p role="status" className="py-12 text-center text-sm text-gray-500">
+          <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
             Loading traces…
           </p>
         ) : list.isError && traces.length === 0 ? (
@@ -235,7 +235,7 @@ export function TraceListPage() {
                   {list.isFetchingNextPage ? "Loading…" : `Load ${TRACE_PAGE_SIZE} more`}
                 </button>
               ) : (
-                <p className="text-gray-500">
+                <p className="text-gray-500 dark:text-gray-400">
                   {traces.length === 1 ? "1 trace" : `${traces.length} traces`}, all shown
                 </p>
               )}
@@ -250,31 +250,32 @@ export function TraceListPage() {
 function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolean }) {
   const now = useNow();
   const navigate = useNavigate();
-  const cell = "px-3 py-2 whitespace-nowrap";
+  const cell = "px-2 py-3 whitespace-nowrap md:px-3";
   // The columns come in as the width allows, so the name always keeps its
   // room: below md (phones, also in landscape) only Status, Name, Duration
   // and Errors, with the cost under the name; from md, Tokens and Cost; from
-  // lg, Started and Spans.
+  // lg, Started and Spans. Below md the first and last of them are flush with
+  // the page, for the same reason.
   const fromMd = `${cell} hidden md:table-cell`;
   const fromLg = `${cell} hidden lg:table-cell`;
 
   return (
-    <div className={`overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-800 ${dimmed ? "opacity-60" : ""}`}>
-      <table className="w-full text-left text-sm">
+    <div className={`overflow-x-auto ${dimmed ? "opacity-60" : ""}`}>
+      <table className="w-full text-left text-sm md:text-[15px]">
         <caption className="sr-only">Traces, newest first</caption>
-        <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+        <thead className="border-b-2 border-ink text-[13px] text-gray-600 dark:border-gray-300 dark:text-gray-400">
           <tr>
-            <th scope="col" className={cell}>Status</th>
+            <th scope="col" className={`${cell} max-md:pl-0`}>Status</th>
             <th scope="col" className={`${cell} w-full`}>Name</th>
             <th scope="col" className={fromLg}>Started</th>
             <th scope="col" className={`${cell} text-right`}>Duration</th>
             <th scope="col" className={`${fromLg} text-right`}>Spans</th>
-            <th scope="col" className={`${cell} text-right`}>Errors</th>
+            <th scope="col" className={`${cell} text-right max-md:pr-0`}>Errors</th>
             <th scope="col" className={`${fromMd} text-right`}>Tokens in / out</th>
             <th scope="col" className={`${fromMd} text-right`}>Cost</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+        <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
           {traces.map((trace) => {
             const href = `/traces/${encodeURIComponent(trace.traceId)}`;
             return (
@@ -288,22 +289,22 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                 }}
                 className="cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-900"
               >
-                <td className={cell}>
+                <td className={`${cell} max-md:pl-0`}>
                   <StatusBadge status={trace.status} />
                 </td>
                 {/* Below md the name wraps rather than being cut short; from md it is one line, truncated (in full on hover). */}
-                <td className="px-3 py-2 wrap-anywhere md:max-w-0 md:truncate md:whitespace-nowrap">
+                <td className="px-2 py-3 wrap-anywhere md:max-w-0 md:truncate md:px-3 md:whitespace-nowrap">
                   {trace.replayOf !== null && (
                     <span className="mr-2 align-middle">
                       <ReplayBadge title={`Replay of trace ${trace.replayOf.traceId}`} />
                     </span>
                   )}
-                  <Link to={href} title={trace.name ?? undefined} className="font-medium hover:underline">
+                  <Link to={href} title={trace.name ?? undefined} className="font-semibold hover:underline">
                     {trace.name ?? (
-                      <span className="italic text-gray-500">unnamed (root span not received yet)</span>
+                      <span className="italic text-gray-500 dark:text-gray-400">unnamed (root span not received yet)</span>
                     )}
                   </Link>
-                  <div data-cost-under-name="" className="mt-0.5 text-xs tabular-nums text-gray-600 md:hidden dark:text-gray-400">
+                  <div data-cost-under-name="" className="mt-0.5 text-xs text-gray-600 md:hidden dark:text-gray-400">
                     <Cost usd={trace.costUsd} source={trace.costSource} />
                     <UnpricedCalls trace={trace} compact />
                   </div>
@@ -313,9 +314,9 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                     {formatRelativeTime(trace.startTime, now)}
                   </time>
                 </td>
-                <td className={`${cell} text-right tabular-nums`}>{formatDuration(trace.durationMs)}</td>
-                <td className={`${fromLg} text-right tabular-nums`}>{trace.spanCount}</td>
-                <td className={`${cell} text-right tabular-nums`}>
+                <td className={`${cell} text-right`}>{formatDuration(trace.durationMs)}</td>
+                <td className={`${fromLg} text-right`}>{trace.spanCount}</td>
+                <td className={`${cell} text-right max-md:pr-0`}>
                   {trace.errorCount > 0 ? (
                     <span
                       title={
@@ -323,18 +324,18 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                           ? `The run finished, but ${trace.errorCount} span(s) failed along the way`
                           : `${trace.errorCount} span(s) failed`
                       }
-                      className="rounded-full bg-red-100 px-2 py-0.5 font-semibold text-red-800 dark:bg-red-950 dark:text-red-200"
+                      className="font-semibold text-red-700 dark:text-red-400"
                     >
                       {trace.errorCount}
                     </span>
                   ) : (
-                    <span className="text-gray-400">0</span>
+                    <span className="text-gray-500 dark:text-gray-400">0</span>
                   )}
                 </td>
-                <td className={`${fromMd} text-right tabular-nums`}>
+                <td className={`${fromMd} text-right`}>
                   {formatTokenPair(trace.inputTokens, trace.outputTokens)}
                 </td>
-                <td className={`${fromMd} text-right tabular-nums`}>
+                <td className={`${fromMd} text-right`}>
                   <Cost usd={trace.costUsd} source={trace.costSource} />
                   <UnpricedCalls trace={trace} compact />
                 </td>

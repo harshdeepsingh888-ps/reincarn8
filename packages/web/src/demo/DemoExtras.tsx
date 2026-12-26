@@ -84,9 +84,7 @@ export function TraceGuide({ outline, onOpenSpan, onReplayFrom }: TraceGuideProp
         <ol className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {steps.map((step, index) => (
             <li key={step.key} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="tabular-nums">
-                {index + 1}.
-              </span>
+              <span aria-hidden="true">{index + 1}.</span>
               {step}
             </li>
           ))}

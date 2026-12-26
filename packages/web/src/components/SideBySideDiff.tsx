@@ -140,7 +140,7 @@ function Side({ line, marker, className, divider = false }: SideProps) {
   const edge = divider ? "border-l border-gray-200 dark:border-gray-800" : "";
   return (
     <>
-      <td className={`select-none px-1 text-right align-top text-gray-400 ${edge} ${className}`}>
+      <td className={`select-none px-1 text-right align-top text-gray-500 dark:text-gray-400 ${edge} ${className}`}>
         {line?.number ?? ""}
       </td>
       <td className={`select-none text-center align-top font-semibold ${className}`}>

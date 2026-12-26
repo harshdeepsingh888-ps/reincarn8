@@ -10,7 +10,7 @@ export function TotalMark({ what }: { what: "tokens" | "cost" }) {
       ? "A total: these tokens include the usage of the spans below this one. The trace's totals count those spans instead."
       : "A total: this cost includes the cost of the spans below this one. The trace's totals count those spans instead.";
   return (
-    <span title={title} aria-label={`Total over the spans below (${what})`} className="mr-1 cursor-help text-gray-500" data-usage-total={what}>
+    <span title={title} aria-label={`Total over the spans below (${what})`} className="mr-1 cursor-help text-gray-500 dark:text-gray-400" data-usage-total={what}>
       Σ
     </span>
   );

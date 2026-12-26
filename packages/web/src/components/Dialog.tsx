@@ -66,7 +66,7 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
   return createPortal(
     <div
       role="presentation"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/60 p-4"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();
@@ -84,14 +84,14 @@ export function Dialog({ title, description, onClose, children }: DialogProps) {
         className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-lg border border-gray-200 bg-white p-5 shadow-xl outline-none dark:border-gray-800 dark:bg-gray-950"
       >
         <div className="flex items-start gap-3">
-          <h2 id={titleId} className="min-w-0 break-words text-base font-semibold">
+          <h2 id={titleId} className="min-w-0 break-words text-[24px]">
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="ml-auto rounded px-2 text-lg leading-none text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+            className="ml-auto rounded px-2 text-lg leading-none text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
           >
             ×
           </button>

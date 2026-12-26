@@ -37,7 +37,7 @@ export function SignalsStrip({
   for (const signal of signals) perKind.set(signal.kind, (perKind.get(signal.kind) ?? 0) + 1);
   return (
     <section aria-label="Signals" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-      <h2 className="mr-1 font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Signals</h2>
+      <h2 className="mr-1 font-sans text-[13px] font-semibold text-gray-600 dark:text-gray-400">Signals</h2>
       {signals.map((signal, index) => {
         const first = signal.spanIds[0];
         const count = signal.spanIds.length;

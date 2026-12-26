@@ -7,7 +7,7 @@ import { OTHER_RUNS, WHAT_IT_DOES } from "./demo-about";
 
 const EVERY_RUN = { status: null, q: "" } as const;
 
-const linkClass = "font-medium text-indigo-700 underline dark:text-indigo-300";
+const linkClass = "font-medium underline";
 
 /** A run's name, linked once the runs have loaded. */
 function RunLink({ run, children }: { run: TraceSummary | undefined; children: ReactNode }) {
@@ -29,14 +29,14 @@ export function DemoIntro() {
   return (
     <section
       aria-label="About this demo"
-      className="mb-4 space-y-2 rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm dark:border-gray-800 dark:bg-gray-900/50"
+      className="mb-4 space-y-2 rounded-lg bg-cyan px-4 py-3 text-sm text-ink [--ring:var(--color-ink)]"
     >
-      <p className="text-base">{WHAT_IT_DOES}</p>
+      <p className="max-w-[52em] text-lg leading-snug font-semibold">{WHAT_IT_DOES}</p>
       <p>
         <strong>Start here:</strong> <RunLink run={first}>weather-agent</RunLink>, whose first get_weather call timed
         out. Replay the run from that call, then compare the two.
       </p>
-      <ul aria-label="Other runs" className="space-y-1 text-gray-700 dark:text-gray-300">
+      <ul aria-label="Other runs" className="space-y-1">
         {OTHER_RUNS.map(({ name, shows }) => (
           <li key={name}>
             <RunLink run={runs.find((run) => run.name === name)}>{name}</RunLink>: {shows}

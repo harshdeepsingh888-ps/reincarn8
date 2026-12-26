@@ -295,7 +295,7 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
               event.stopPropagation();
               onToggle();
             }}
-            className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
+            className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
           >
             {visible.expanded ? "▾" : "▸"}
           </button>
@@ -354,21 +354,21 @@ function DiffTreeRow({ visible, style, selected, active, firstDivergence, muted,
       <div
         aria-hidden="true"
         data-duration=""
-        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+        className="hidden w-20 shrink-0 px-2 text-right text-xs text-gray-600 sm:block dark:text-gray-400"
       >
         {row.base === null ? "" : formatDuration(row.base.durationMs)}
       </div>
       <div
         aria-hidden="true"
         data-duration=""
-        className="hidden w-20 shrink-0 px-2 text-right text-xs tabular-nums text-gray-600 sm:block dark:text-gray-400"
+        className="hidden w-20 shrink-0 px-2 text-right text-xs text-gray-600 sm:block dark:text-gray-400"
       >
         {row.head === null ? "" : formatDuration(row.head.durationMs)}
       </div>
       <div
         aria-hidden="true"
         data-duration=""
-        className="w-16 shrink-0 whitespace-nowrap px-2 text-right text-xs tabular-nums text-gray-600 sm:w-24 dark:text-gray-400"
+        className="w-16 shrink-0 whitespace-nowrap px-2 text-right text-xs text-gray-600 sm:w-24 dark:text-gray-400"
       >
         {row.base !== null && row.head !== null ? <DurationChange delta={row.deltas.durationMs} /> : ""}
       </div>
@@ -433,7 +433,7 @@ function NotRunRow({
             event.stopPropagation();
             onToggle();
           }}
-          className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700"
+          className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-xs text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700"
         >
           {visible.expanded ? "▾" : "▸"}
         </button>

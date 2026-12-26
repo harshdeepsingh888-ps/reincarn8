@@ -87,19 +87,19 @@ function Fact({
         {wrapped(head)}
         {/* Below sm the Change column gives its room to Base and Head: the change shows under Head. */}
         {changed && delta !== undefined && (
-          <div data-change-under-head="" className="tabular-nums text-xs text-gray-600 sm:hidden dark:text-gray-400">
+          <div data-change-under-head="" className="text-xs text-gray-600 sm:hidden dark:text-gray-400">
             {delta}
           </div>
         )}
       </td>
-      <td className="hidden py-1 text-right tabular-nums text-gray-600 sm:table-cell dark:text-gray-400">{delta ?? ""}</td>
+      <td className="hidden py-1 text-right text-gray-600 sm:table-cell dark:text-gray-400">{delta ?? ""}</td>
     </tr>
   );
 }
 
 function SpanLink({ traceId, span }: { traceId: string; span: SpanBrief | null }) {
   if (span === null) {
-    return <span className="italic text-gray-500">none</span>;
+    return <span className="italic text-gray-500 dark:text-gray-400">none</span>;
   }
   return (
     // One line: cut short when narrow, in full on hover.
@@ -127,12 +127,12 @@ export function DiffRowPanel({ row, baseTraceId, headTraceId }: DiffRowPanelProp
   return (
     <div className="px-4 pb-6">
       <div className="sticky top-0 z-10 -mx-4 bg-white px-4 pb-2 pt-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
+        <h2 className="flex items-center gap-2 text-[20px]">
           {span !== null && <KindIcon kind={span.kind} />}
           <span className="min-w-0 break-words">
             <WrapText text={rowName(row)} />
           </span>
-          <span className="ml-auto">
+          <span className="ml-auto font-sans">
             <DiffStateBadge state={row.state} />
           </span>
         </h2>
@@ -267,7 +267,7 @@ function PayloadDiff({
     );
   } else if (loading) {
     body = (
-      <p role="status" className="text-sm text-gray-500">
+      <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
         Loading {field}…
       </p>
     );
@@ -279,7 +279,7 @@ function PayloadDiff({
     if (row.head !== null && headText === null) notes.push("Not recorded in head.");
     body =
       baseText === null && headText === null ? (
-        <p className="text-sm italic text-gray-500">
+        <p className="text-sm italic text-gray-500 dark:text-gray-400">
           {row.base !== null && row.head !== null ? "Not recorded in either run." : "Not recorded."}
         </p>
       ) : (

@@ -6,7 +6,7 @@ export function ServedBadge({ hidden = false }: { hidden?: boolean }) {
     <span
       aria-hidden={hidden ? "true" : undefined}
       data-served=""
-      className="shrink-0 rounded border border-sky-400 px-1 text-[10px] leading-4 text-sky-800 dark:border-sky-700 dark:text-sky-300"
+      className="shrink-0 rounded bg-cyan px-1 text-[10px] leading-4 text-ink"
       title={STATE_LABELS.cached}
     >
       {STATE_SHORT_LABELS.cached}

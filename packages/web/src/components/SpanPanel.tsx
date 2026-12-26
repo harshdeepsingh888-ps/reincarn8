@@ -97,7 +97,7 @@ function Payload({ span, field }: { span: SpanDetail; field: "input" | "output" 
   if (!recorded) {
     return (
       <Section title={title}>
-        <p className="text-sm italic text-gray-500">Not recorded.</p>
+        <p className="text-sm italic text-gray-500 dark:text-gray-400">Not recorded.</p>
       </Section>
     );
   }
@@ -132,7 +132,7 @@ function Payload({ span, field }: { span: SpanDetail; field: "input" | "output" 
       title={title}
       actions={
         <>
-          {showTranscript && <span className="text-xs text-gray-500">{FORMAT_LABELS[transcript.format]}</span>}
+          {showTranscript && <span className="text-xs text-gray-500 dark:text-gray-400">{FORMAT_LABELS[transcript.format]}</span>}
           {toggle}
           <CopyButton text={JSON.stringify(value, null, 2)} label={`Copy ${field} as JSON`} />
         </>
@@ -163,7 +163,7 @@ function Attributes({ attributes }: { attributes: SpanDetail["attributes"] }) {
   return (
     <Section title="Attributes">
       {entries.length === 0 ? (
-        <p className="text-sm italic text-gray-500">None.</p>
+        <p className="text-sm italic text-gray-500 dark:text-gray-400">None.</p>
       ) : (
         <table className="w-full table-fixed text-left text-xs">
           <thead className="sr-only">
@@ -305,10 +305,10 @@ export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = fa
   return (
     <div className="px-4 pb-6">
       <div className="sticky top-0 z-10 -mx-4 bg-white px-4 pb-2 pt-3 dark:bg-gray-950">
-        <h2 className="flex items-center gap-2 text-base font-semibold">
+        <h2 className="flex items-center gap-2 text-[20px]">
           <KindIcon kind={span.kind} />
           <span className="min-w-0 break-words">{span.name}</span>
-          <span className="ml-auto flex shrink-0 items-center gap-1.5">
+          <span className="ml-auto flex shrink-0 items-center gap-1.5 font-sans font-medium">
             <StatusBadge status={span.status} />
             {recovered && <RecoveredBadge />}
             {served && <ServedBadge />}
@@ -330,7 +330,7 @@ export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = fa
         {(span.model !== null || span.provider !== null) && (
           <Fact label="Model">
             {span.model ?? "—"}
-            {span.provider !== null && <span className="text-gray-500"> ({span.provider})</span>}
+            {span.provider !== null && <span className="text-gray-500 dark:text-gray-400"> ({span.provider})</span>}
           </Fact>
         )}
         {(span.inputTokens !== null || span.outputTokens !== null) && (
@@ -347,7 +347,7 @@ export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = fa
           </Fact>
         )}
         <Fact label="Span ID">
-          <span className="flex items-center gap-2">
+          <span className="-my-1 flex items-center gap-2">
             <code className="text-xs">{span.spanId}</code>
             <CopyButton text={span.spanId} label="Copy span ID" />
           </span>
@@ -357,7 +357,7 @@ export function SpanPanel({ traceId, span, replay, recovered: recoveredFrom = fa
       <SpanErrorBox span={span} />
 
       {detail.isPending ? (
-        <p role="status" className="mt-4 text-sm text-gray-500">
+        <p role="status" className="mt-4 text-sm text-gray-500 dark:text-gray-400">
           Loading input and output ({formatBytes(span.payloadBytes)})…
         </p>
       ) : detail.isError ? (
