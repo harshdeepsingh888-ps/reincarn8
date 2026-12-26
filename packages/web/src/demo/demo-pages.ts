@@ -2,6 +2,7 @@ import type { TraceSummary } from "../api/types";
 import { pageTitle, tracePageName } from "../lib/page-title";
 import { OTHER_RUNS, WHAT_IT_DOES } from "./demo-about";
 import type { DemoData } from "./demo-data";
+import { DOC_PAGES, type DocPage } from "./docs-list";
 
 /*
  * The demo's pages as files (scripts/finish-demo.ts writes them). GitHub
@@ -9,8 +10,8 @@ import type { DemoData } from "./demo-data";
  * 200 and its own title and preview; with 404.html alone it got the app, but
  * a 404. Each file but the first page's is the built index.html with another
  * head: the app routes itself by the address. The first page is the landing
- * page, and /setup the setup page (both in src/demo/landing/): neither is part
- * of the app.
+ * page, /setup the setup page, and /docs and what is under it the docs (all in
+ * src/demo/landing/): none is part of the app.
  */
 
 /** Where the demo is served; previews need whole addresses. */
@@ -67,6 +68,25 @@ export const SETUP_PAGE: DemoPage = {
   description: "Start the server with Docker, open the viewer and record your first run. It needs no LLM key.",
 };
 
+/** The list of the docs. It has two files, like the viewer's list below. */
+export const DOCS_INDEX: DemoPage[] = ["docs.html", "docs/index.html"].map((file) => ({
+  route: "docs",
+  file,
+  title: "Docs · Reincarn8",
+  headline: "Reincarn8 docs",
+  description: "How to record, replay and test AI agents with Reincarn8, and run its server yourself.",
+}));
+
+/** Every page of the docs, with what it is made from. */
+export const DOCS: (DemoPage & { doc: DocPage })[] = DOC_PAGES.map((doc) => ({
+  doc,
+  route: `docs/${doc.slug}`,
+  file: `docs/${doc.slug}.html`,
+  title: `${doc.name} · Reincarn8 docs`,
+  headline: `${doc.name} · Reincarn8 docs`,
+  description: doc.about,
+}));
+
 /**
  * Every page of the demo's viewer that a link can name. The list has two
  * files, since there is a folder traces/ too: Pages may answer with either.
@@ -110,7 +130,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** The built index.html (or landing.html, or setup.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
+/** The built index.html (or landing.html, setup.html or docs.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
 export function renderDemoPage(html: string, page: DemoPage, base: string): string {
   const site = `${DEMO_ORIGIN}${base}`;
   const meta = (attribute: "name" | "property", key: string, content: string | number) =>

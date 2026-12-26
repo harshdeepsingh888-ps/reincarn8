@@ -4,15 +4,19 @@ import { describe, expect, it, vi } from "vitest";
 
 import * as RealAppLayout from "../components/AppLayout";
 import * as RealDialog from "../components/Dialog";
+import * as RealDocLink from "../components/DocLink";
 import * as RealExtras from "../components/Extras";
 import * as RealListPath from "../lib/list-path";
+import * as RealRepo from "../lib/repo";
 import * as RealConnectPage from "../pages/ConnectPage";
 import * as DemoAppLayout from "./DemoAppLayout";
 import * as DemoConnectPage from "./DemoConnectPage";
 import * as DemoDialog from "./DemoDialog";
+import * as DemoDocLink from "./DemoDocLink";
 import * as DemoExtras from "./DemoExtras";
 import { NEEDS_SERVER, SETUP_URL } from "./demo-links";
 import * as DemoListPath from "./list-path";
+import * as DemoRepo from "./repo";
 
 describe("the demo build's swapped modules", () => {
   it("export what the modules they replace export, so every import still resolves", () => {
@@ -20,6 +24,8 @@ describe("the demo build's swapped modules", () => {
     // ConnectPage's module also exports describeConnectError, which only its own tests import.
     expect(names(DemoAppLayout)).toEqual(names(RealAppLayout));
     expect(names(DemoDialog)).toEqual(names(RealDialog));
+    expect(names(DemoDocLink)).toEqual(names(RealDocLink));
+    expect(names(DemoRepo)).toEqual(names(RealRepo));
     expect(names(DemoConnectPage)).toEqual(names(RealConnectPage).filter((name) => name !== "describeConnectError"));
     expect(names(DemoListPath)).toEqual(names(RealListPath));
     // resetGuide is for tests.
@@ -29,6 +35,18 @@ describe("the demo build's swapped modules", () => {
   it("the list is at / in the viewer, and at /traces in the demo, after the landing page", () => {
     expect(RealListPath.LIST_PATH).toBe("/");
     expect(DemoListPath.LIST_PATH).toBe("/traces");
+  });
+
+  it("the docs open on this site, by the name they have there, and in a tab of their own", () => {
+    render(<DemoDocLink.DocLink file="REPLAY.md" section="what-can-be-replayed" />);
+    const link = screen.getByRole("link", { name: "Replay from any step" });
+    expect(link).toHaveAttribute("href", "/docs/replay#what-can-be-replayed");
+    expect(link).toHaveAttribute("target", "_blank");
+    // What the viewer's pages link to besides (components/SpanPanel.tsx).
+    expect(DemoRepo.docUrl("OTLP.md", "capturing-prompts-and-responses")).toBe(
+      "/docs/opentelemetry#capturing-prompts-and-responses",
+    );
+    expect(() => DemoRepo.docUrl("RELEASING.md")).toThrow(/not a page of the site/);
   });
 
   it("the layout says once that this is a demo and where to run your own, and has nothing to disconnect", () => {

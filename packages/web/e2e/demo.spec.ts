@@ -6,8 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
-import { LANDING_PAGE, SETUP_PAGE } from "../src/demo/demo-pages";
-import { DOCS_REF, REPO_URL } from "../src/lib/repo";
+import { DOCS, LANDING_PAGE, SETUP_PAGE } from "../src/demo/demo-pages";
 
 /**
  * The demo build (npm run demo:ci: record, build:demo, then this), served by
@@ -161,9 +160,9 @@ test("the list points to a run to start with, whose guide goes to what its repla
     "href",
     `${DEMO_BASE}setup`,
   );
-  await expect(dialog.getByRole("link", { name: "docs/REPLAY.md" })).toHaveAttribute(
+  await expect(dialog.getByRole("link", { name: "Replay from any step" })).toHaveAttribute(
     "href",
-    `${REPO_URL}/blob/${DOCS_REF}/docs/REPLAY.md`,
+    `${DEMO_BASE}docs/replay`,
   );
   const recorded = dialog.getByTestId("recorded-replay");
   await expect(recorded).toContainText("This replay is already recorded.");
@@ -260,6 +259,8 @@ test("every page a link can name has its own file, with the title the app gives 
   const pages = [
     { route: "", title: LANDING_PAGE.title },
     { route: "setup", title: SETUP_PAGE.title },
+    { route: "docs", title: "Docs · Reincarn8" },
+    { route: "docs/replay", title: "Replay from any step · Reincarn8 docs" },
     { route: "traces", title: "Traces · Reincarn8" },
     { route: `traces/${EXAMPLE_RUN}`, title: "weather-agent · Reincarn8" },
     { route: `traces/${REPLAY}`, title: "weather-agent (replay) · Reincarn8" },
@@ -811,5 +812,54 @@ test.describe("the setup page", () => {
         await expect(page.getByText(text).first()).toBeVisible();
       }
     });
+  });
+});
+
+test.describe("the docs", () => {
+  test("open from the header, link to each other on this site, and their samples copy", async ({ page, context, baseURL }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const problems = watchProblems(page, baseURL ?? "");
+    await page.goto(DEMO_BASE);
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Docs" }).click();
+    await page.getByRole("main").getByRole("link", { name: "Replay from any step" }).click();
+    await expect(page).toHaveURL(`${DEMO_BASE}docs/replay`);
+    await expect(page.getByRole("heading", { level: 1, name: "Replay from any step" })).toBeVisible();
+
+    const copy = page.getByRole("button", { name: "Copy the TypeScript sample" }).first();
+    await copy.click();
+    await expect(copy).toHaveText("Copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      await page.getByLabel("TypeScript sample", { exact: true }).first().textContent(),
+    );
+    await expect(copy).toHaveText("Copy");
+
+    // A section, from the list of the page's own: it stops below the header.
+    await page.getByRole("navigation", { name: "All docs" }).getByRole("link", { name: "Concepts" }).click();
+    await expect(page).toHaveURL(`${DEMO_BASE}docs/replay#concepts`);
+    const headerBottom = (await page.getByRole("banner").boundingBox())?.height ?? 0;
+    const heading = page.getByRole("heading", { name: "Concepts" });
+    await expect.poll(async () => Math.round((await heading.boundingBox())?.y ?? 0)).toBeLessThan(headerBottom + 60);
+    expect((await heading.boundingBox())?.y).toBeGreaterThanOrEqual(headerBottom);
+    // Another file's section, which the Markdown links as TESTING.md#turn-a-failed-run-into-a-test.
+    await page.getByRole("main").getByRole("link", { name: "Runs as tests" }).first().click();
+    await expect(page).toHaveURL(`${DEMO_BASE}docs/testing#turn-a-failed-run-into-a-test`);
+    await expect(page.getByRole("heading", { level: 1, name: "Traces as tests" })).toBeVisible();
+    expect(problems).toEqual([]);
+  });
+
+  test("on a phone, no page scrolls sideways, and each has a way to its sections and to the list", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    for (const { route } of DOCS) {
+      await page.goto(`${DEMO_BASE}${route}`);
+      const over = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(over, route).toBeLessThanOrEqual(0);
+    }
+    await page.goto(`${DEMO_BASE}docs/replay`);
+    await expect(page.getByRole("navigation", { name: "All docs" })).toBeHidden();
+    await page.getByText("On this page").click();
+    await page.getByRole("main").getByRole("link", { name: "Limitations" }).first().click();
+    await expect(page.getByRole("heading", { name: "Limitations" })).toBeInViewport();
+    await page.getByRole("link", { name: "← All docs" }).click();
+    await expect(page).toHaveURL(`${DEMO_BASE}docs`);
   });
 });

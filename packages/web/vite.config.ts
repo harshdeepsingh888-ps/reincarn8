@@ -11,15 +11,19 @@ const apiTarget = process.env.REINCARN8_DEV_API_URL ?? "http://127.0.0.1:4000";
 
 const SRC = fileURLToPath(new URL("./src/", import.meta.url));
 const DEMO_DIR = path.join(SRC, "demo");
-const DEMO_HTML = ["index.html", "landing.html", "setup.html"].map((file) => fileURLToPath(new URL(file, import.meta.url)));
+const DEMO_HTML = ["index.html", "landing.html", "setup.html", "docs.html"].map((file) =>
+  fileURLToPath(new URL(file, import.meta.url)),
+);
 
 /** The modules the demo build replaces, and with what (all under src/). */
 const DEMO_SWAPS: Record<string, string> = {
   "main.tsx": "demo/main.tsx",
   "components/AppLayout.tsx": "demo/DemoAppLayout.tsx",
   "components/Dialog.tsx": "demo/DemoDialog.tsx",
+  "components/DocLink.tsx": "demo/DemoDocLink.tsx",
   "components/Extras.tsx": "demo/DemoExtras.tsx",
   "lib/list-path.ts": "demo/list-path.ts",
+  "lib/repo.ts": "demo/repo.ts",
   "pages/ConnectPage.tsx": "demo/DemoConnectPage.tsx",
 };
 
@@ -29,9 +33,9 @@ const DEMO_SWAPS: Record<string, string> = {
  * (which may still import the originals), so the normal build bundles
  * nothing of the demo's: where the demo adds to a page, the page has a
  * component of components/Extras.tsx, which is empty outside the demo.
- * It also builds landing.html, the demo site's first page, and setup.html,
- * which have their own scripts and one stylesheet; scripts/finish-demo.ts puts
- * the pages in place.
+ * It also builds landing.html, the demo site's first page, setup.html and
+ * docs.html, which have their own scripts and one stylesheet;
+ * scripts/finish-demo.ts puts the pages in place.
  */
 function demoSwaps(): Plugin {
   const swaps = new Map(

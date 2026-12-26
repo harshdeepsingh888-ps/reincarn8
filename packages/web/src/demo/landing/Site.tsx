@@ -1,10 +1,10 @@
 import { useState } from "react";
 
 import { ThemeButton } from "../../components/ThemeButton";
-import { docUrl, REPO_URL } from "../../lib/repo";
+import { REPO_URL } from "../../lib/repo";
 
 /** The site's pages outside the viewer. */
-export type Page = "landing" | "setup";
+export type Page = "landing" | "setup" | "docs";
 
 /** The pages' pictures, next to them: the small one is the viewer's too (public/), and finish-demo.ts brings the large one. */
 export const MARK_SMALL = "mark-216.webp";
@@ -16,13 +16,14 @@ function links(base: string, page: Page) {
   return [
     { href: `${base}traces`, name: "Demo" },
     { href: `${base}setup`, name: "Set it up" },
+    { href: `${base}docs`, name: "Docs" },
     { href: `${landing}#claude`, name: "Claude Code" },
     { href: `${landing}#fit`, name: "Is it for you?" },
     { href: REPO_URL, name: "GitHub" },
   ];
 }
 
-/** The bar at the top of both pages: on a phone, its links are behind a key. */
+/** The bar at the top of every page: on a phone, its links are behind a key. */
 export function Header({ base, page }: { base: string; page: Page }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
@@ -74,8 +75,8 @@ export function Header({ base, page }: { base: string; page: Page }) {
   );
 }
 
-/** The end of both pages. */
-export function Footer({ base }: { base: string }) {
+/** The end of every page. */
+export function Footer({ base, page }: { base: string; page: Page }) {
   return (
     <footer>
       <div className="stripes" aria-hidden="true">
@@ -106,14 +107,18 @@ export function Footer({ base }: { base: string }) {
         </div>
         <div className="foot">
           <p>
-            Open source under the MIT licence. The quiz agent on this page and its numbers are an example.
+            Open source under the MIT licence.
+            {page === "landing" && " The quiz agent on this page and its numbers are an example."}
           </p>
-          <nav aria-label="Documentation">
-            <a className="nav" href={docUrl("REPLAY.md")}>
+          <nav aria-label="Reincarn8">
+            <a className="nav" href={`${base}docs/replay`}>
               How replay works
             </a>
-            <a className="nav" href={docUrl("TESTING.md")}>
+            <a className="nav" href={`${base}docs/testing`}>
               Runs as tests
+            </a>
+            <a className="nav" href={`${base}docs`}>
+              All docs
             </a>
             <a className="nav" href={`${base}traces`}>
               Viewer demo

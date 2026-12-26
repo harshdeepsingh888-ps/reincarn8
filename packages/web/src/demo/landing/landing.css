@@ -1,6 +1,6 @@
 /*
- * The landing and setup pages' stylesheet: plain CSS, no Tailwind, nothing of
- * the viewer's. Both pages set data-theme on <html> before the first paint
+ * The stylesheet of the landing page, the setup page and the docs: plain CSS,
+ * no Tailwind, nothing of the viewer's. Each page sets data-theme on <html> before the first paint
  * (public/theme.js); with JavaScript off there is none, and the page is light.
  */
 
@@ -865,7 +865,9 @@ header {
 
 /* The setup page. */
 .setup a:not(.nav, .key, .home),
-.lead a {
+.lead a,
+.works a,
+.doc a {
   color: inherit;
   font-weight: 600;
   text-decoration-thickness: 2px;
@@ -1090,6 +1092,241 @@ header {
   margin-top: 14px;
 }
 
+/* The docs: one page, or the list of them. The header is alone in #root, and still sticks to the whole page. */
+.docs > #root {
+  display: contents;
+}
+
+.library {
+  padding-top: clamp(20px, 3vw, 44px);
+  padding-bottom: clamp(60px, 7vw, 100px);
+}
+
+.library .lead {
+  align-items: center;
+}
+
+.library section {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 11fr);
+  gap: 12px 40px;
+  align-items: baseline;
+  padding: 26px 0;
+  border-top: 1px solid var(--line);
+}
+
+.library h2 {
+  font-size: clamp(26px, 2.4vw, 34px);
+}
+
+.library ul,
+.shelf ul,
+.onpage ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.library li {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+  gap: 0 24px;
+  align-items: baseline;
+  padding: 8px 0;
+}
+
+.library li a {
+  color: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.library li span {
+  color: var(--soft);
+}
+
+.reader {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+}
+
+.shelf {
+  position: sticky;
+  top: 66px;
+  max-height: calc(100vh - 66px);
+  overflow-y: auto;
+  padding: 30px 8px 40px 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+
+.shelf div + div {
+  margin-top: 20px;
+}
+
+.shelf p {
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.shelf a {
+  display: block;
+  padding: 5px 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.shelf a:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.shelf a[aria-current] {
+  font-weight: 600;
+}
+
+.shelf li ul {
+  margin: 2px 0 8px;
+  padding-left: 13px;
+  border-left: 5px solid #fdb14f;
+  font-size: 14px;
+}
+
+.reader main {
+  max-width: 800px;
+  padding: clamp(20px, 3vw, 44px) 0 clamp(60px, 7vw, 100px);
+}
+
+.reader h1 {
+  font-size: clamp(34px, 4vw, 56px);
+  overflow-wrap: anywhere;
+}
+
+/* What a phone has in place of the shelf. */
+.up,
+.onpage {
+  display: none;
+}
+
+.doc {
+  margin-top: 22px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.doc > * + * {
+  margin-top: 16px;
+}
+
+.doc h2,
+.doc h3,
+.doc h4 {
+  scroll-margin-top: 84px;
+}
+
+.doc h2 {
+  margin-top: 52px;
+  font-size: clamp(26px, 2.4vw, 34px);
+}
+
+.doc h3,
+.doc h4 {
+  margin: 36px 0 0;
+  font: 600 20px/1.3 "Schibsted Grotesk", system-ui, sans-serif;
+}
+
+.doc h4 {
+  margin-top: 28px;
+  font-size: 17px;
+}
+
+.doc :is(h2, h3, h4) + * {
+  margin-top: 12px;
+}
+
+.doc :is(ul, ol) {
+  margin-bottom: 0;
+  padding-left: 1.4em;
+}
+
+.doc li + li,
+.doc li > :is(ul, ol) {
+  margin-top: 6px;
+}
+
+.doc li > * + * {
+  margin-top: 12px;
+}
+
+.doc :is(b, strong),
+.doc :not(pre) > code {
+  font-weight: 600;
+}
+
+.doc :is(h2, h3, h4) code {
+  font-size: 0.86em;
+}
+
+.doc .code {
+  overflow-wrap: normal;
+}
+
+.doc .prints {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.doc blockquote {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 18px;
+  border-left: 5px solid #fdb14f;
+}
+
+/* Its right edge is shaded while there is more of the table that way: the first layer moves with the table and covers it. */
+.scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to left, var(--bg) 40%, transparent) right / 48px 100% no-repeat local,
+    linear-gradient(to left, var(--line), transparent) right / 18px 100% no-repeat scroll;
+}
+
+.scroll:focus-visible {
+  outline: 3px solid #2fb4d0;
+  outline-offset: 3px;
+}
+
+.doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
+}
+
+.doc th,
+.doc td {
+  min-width: 90px;
+  padding: 10px 20px 10px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.doc th {
+  border-bottom: 3px solid var(--ink);
+  font-weight: 600;
+}
+
+.next {
+  margin-top: 56px;
+}
+
 /* The end of the page, dark in both themes. */
 footer {
   background: var(--end);
@@ -1287,7 +1524,44 @@ footer .wrap {
   }
 
   .setup .band .wrap,
-  .cases {
+  .cases,
+  .reader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shelf {
+    display: none;
+  }
+
+  .up,
+  .onpage {
+    display: block;
+  }
+
+  .up {
+    margin-bottom: 26px;
+  }
+
+  .onpage {
+    margin-top: 20px;
+    padding: 4px 0;
+    border: solid var(--line);
+    border-width: 1px 0;
+  }
+
+  .onpage summary {
+    padding: 10px 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .onpage a {
+    display: block;
+    padding: 9px 0;
+    color: inherit;
+  }
+
+  .library section {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1325,7 +1599,8 @@ footer .wrap {
     grid-column: 1 / -1;
   }
 
-  .later dl > div {
+  .later dl > div,
+  .library li {
     grid-template-columns: minmax(0, 1fr);
   }
 
