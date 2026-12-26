@@ -15,6 +15,7 @@ import { routes } from "../routes";
 // the module cache, so a test's first findBy does not wait on a cold
 // transform of the whole page.
 import "../pages/DiffPage";
+import "../pages/settings/SettingsPage";
 import "../pages/TraceDetailPage";
 
 export const TEST_BASE_URL = "http://reincarn8.test";

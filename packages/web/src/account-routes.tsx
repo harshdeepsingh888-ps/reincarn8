@@ -1,4 +1,4 @@
-import type { RouteObject } from "react-router";
+import { Navigate, type RouteObject } from "react-router";
 
 import { PATHS } from "./lib/paths";
 import { CreateAccountPage } from "./pages/account/CreateAccountPage";
@@ -7,7 +7,7 @@ import { JoinPage } from "./pages/account/JoinPage";
 import { ResetPage } from "./pages/account/ResetPage";
 import { SignInPage } from "./pages/account/SignInPage";
 import { StartPage } from "./pages/account/StartPage";
-import { RouteErrorPage } from "./pages/RouteErrorPage";
+import { lazyPage, RouteErrorPage } from "./pages/RouteErrorPage";
 
 /** The pages before the runs, for someone who is not signed in. The demo build, which has no accounts, has none. */
 export const accountRoutes: RouteObject[] = [
@@ -19,4 +19,12 @@ export const accountRoutes: RouteObject[] = [
 ];
 
 /** The pages of someone who is, in the layout of the runs. */
-export const signedInRoutes: RouteObject[] = [{ path: PATHS.start, element: <StartPage /> }];
+export const signedInRoutes: RouteObject[] = [
+  { path: PATHS.start, element: <StartPage /> },
+  { path: PATHS.settings, element: <Navigate to={PATHS.keys} replace /> },
+  {
+    path: `${PATHS.settings}/:section`,
+    errorElement: <RouteErrorPage />,
+    lazy: () => lazyPage(() => import("./pages/settings/SettingsPage"), (page) => page.SettingsPage),
+  },
+];

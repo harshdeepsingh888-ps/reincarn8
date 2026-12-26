@@ -89,7 +89,7 @@ function ResetForm({ token, onSave }: { token: string; onSave(): void }) {
           problem={form.fieldProblems.password}
           first
         />
-        <button type="submit" disabled={form.busy} className="key go big sm:self-start">
+        <button type="submit" aria-disabled={form.busy} className="key go big sm:self-start">
           {form.busy ? "Saving…" : "Save and sign in"}
         </button>
       </form>

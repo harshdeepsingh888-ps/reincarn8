@@ -1,6 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
-import { useApiClient } from "../connection/ConnectionProvider";
+import { useApiClient, useConnection } from "../connection/ConnectionProvider";
 import type { SpanStatus } from "./types";
 
 export const TRACE_PAGE_SIZE = 50;
@@ -25,6 +25,10 @@ export const queryKeys = {
   replays: (scope: string, traceId: string) => ["traces", scope, "replays", traceId] as const,
   diff: (scope: string, base: string, head: string) => ["traces", scope, "diff", base, head] as const,
   pricing: (scope: string) => ["pricing", scope] as const,
+  // Of the person signed in: signing out empties the cache.
+  keys: (projectId: string) => ["account", "keys", projectId] as const,
+  people: ["account", "people"] as const,
+  otherSessions: ["account", "sessions"] as const,
 };
 
 /** At most this many of a trace's replays are listed on its page. */
@@ -134,4 +138,22 @@ export function usePricing() {
     staleTime: 5 * 60_000,
     retry: false,
   });
+}
+
+/** The API keys of a project that work. Asked again at each visit, as the lists below are: others change them, too. */
+export function useKeys(projectId: string) {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.keys(projectId), queryFn: () => accountApi.keys(projectId), staleTime: 0 });
+}
+
+/** The people on the server and the invites not used yet. For its owner. */
+export function usePeople() {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.people, queryFn: () => accountApi.people(), staleTime: 0 });
+}
+
+/** The other browsers signed in to the person's account. */
+export function useOtherSessions() {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.otherSessions, queryFn: () => accountApi.otherSessions(), staleTime: 0 });
 }
