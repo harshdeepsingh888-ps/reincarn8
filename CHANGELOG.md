@@ -21,7 +21,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Fixed
 
-- The GitHub Action passes the report folder to its summary step through the environment, not written into the step's shell script, so a folder name with a quote or `$( )` in it cannot run as a command. (#PR)
+- The GitHub Action passes the report folder to its summary step through the environment, not written into the step's shell script, so a folder name with a quote or `$( )` in it cannot run as a command. (#228)
 
 ### Examples and docs
 
