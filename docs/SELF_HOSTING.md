@@ -57,7 +57,7 @@ What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
 - If they fail, it exits without starting, and Compose restarts it.
 - Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another with `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` (without Docker, `npm run keys:create -- --project <name>` in the clone).
-- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. Revoke it (see [Revoking a key](#revoking-a-key)) if others can read your logs.
+- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. On a shared machine, or wherever others can read your logs, replace it: make another key for the same project with `keys:create -- --project default`, which prints it to your terminal only, move your clients to it, then revoke the first key (see [Revoking a key](#revoking-a-key)).
 
 `npm run self-host:smoke` runs the whole path, the same as CI does:
 1. builds and starts the stack;
