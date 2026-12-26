@@ -27,10 +27,46 @@ function problemsOf(error: unknown, shown: readonly string[]): Problems {
 export interface Form {
   /** For the <form>, so the first field with a problem can take the focus. */
   ref: RefObject<HTMLFormElement | null>;
+  /** The form does nothing meanwhile. Say so with aria-disabled: `disabled` would take the focus from its button. */
   busy: boolean;
   problem: string | null;
   fieldProblems: Readonly<Record<string, string>>;
   onSubmit(event: FormEvent): void;
+}
+
+export interface Action {
+  /** As a form's: for aria-disabled. */
+  busy: boolean;
+  problem: string | null;
+  run(action: () => Promise<void>): void;
+}
+
+/** What buttons do at the server, one at a time, and what went wrong with the last. */
+export function useAction(): Action {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await action();
+    } catch (error) {
+      setProblem(problemsOf(error, []).form);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return {
+    busy,
+    problem,
+    run(action) {
+      if (!busy) {
+        void run(action);
+      }
+    },
+  };
 }
 
 /** A form whose fields the server checks: `send` calls it, and what it refuses is said on the form. */

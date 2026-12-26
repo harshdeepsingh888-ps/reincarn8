@@ -103,7 +103,7 @@ function JoinForm({ token, host, onJoin }: { token: string; host: string; onJoin
           hint="At least 12 characters."
           problem={form.fieldProblems.password}
         />
-        <button type="submit" disabled={form.busy} className="key go big sm:self-start">
+        <button type="submit" aria-disabled={form.busy} className="key go big sm:self-start">
           {form.busy ? "Joining…" : "Join"}
         </button>
       </form>

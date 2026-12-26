@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 
 import type { SignedInAccess } from "../connection/access";
 import { useConnection } from "../connection/ConnectionProvider";
@@ -19,10 +19,11 @@ interface ProjectPickerProps {
   onDone?(): void;
 }
 
-/** Which project's runs the pages show, and the way to a new one. */
+/** Which project's runs and keys the pages show, and the way to a new one. */
 export function ProjectPicker({ access, className = "", onDone }: ProjectPickerProps) {
   const { openProject } = useConnection();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [making, setMaking] = useState(false);
   const id = useId();
 
@@ -33,8 +34,10 @@ export function ProjectPicker({ access, className = "", onDone }: ProjectPickerP
       return;
     }
     openProject(project);
-    // The run on the page is another project's.
-    void navigate(LIST_PATH);
+    // The run on the page is another project's. In Settings, the project's keys show in its place.
+    if (!pathname.startsWith(PATHS.settings)) {
+      void navigate(LIST_PATH);
+    }
     onDone?.();
   }
 
@@ -89,7 +92,7 @@ function NewProjectDialog({ onClose, onMade }: { onClose(): void; onMade?(): voi
           first
         />
         <div className="flex flex-wrap gap-3">
-          <button type="submit" disabled={form.busy} className="key go">
+          <button type="submit" aria-disabled={form.busy} className="key go">
             {form.busy ? "Making…" : "Make the project"}
           </button>
           <button type="button" onClick={onClose} className="key">

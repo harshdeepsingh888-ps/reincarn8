@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import type { SignedInAccess } from "../connection/access";
 import { useConnection } from "../connection/ConnectionProvider";
+import { firstName } from "../lib/label-name";
+import { PATHS } from "../lib/paths";
 import { ProjectPicker } from "./ProjectPicker";
 
-/** Who is signed in, and the way out. On a phone the project is chosen here, too. */
+/** Who is signed in, their account, and the way out. On a narrow screen the project is chosen here, too. */
 export function AccountMenu({ access }: { access: SignedInAccess }) {
   const { signOut } = useConnection();
   const [open, setOpen] = useState(false);
@@ -13,7 +16,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const { user } = access;
-  const firstName = user.name.split(/\s+/)[0];
+  const name = firstName(user.name);
 
   useEffect(() => {
     if (!open) {
@@ -44,7 +47,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
       <button
         ref={buttonRef}
         type="button"
-        aria-label={`${firstName}, your account`}
+        aria-label={`${name}, your account`}
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => {
@@ -53,7 +56,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
         }}
         className="key"
       >
-        <span className="max-w-[14vw] truncate sm:max-w-28">{firstName}</span>
+        <span className="max-w-[14vw] truncate sm:max-w-28">{name}</span>
         <svg viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3 5.5 8 11l5-5.5z" />
         </svg>
@@ -68,7 +71,14 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
             <div className="[overflow-wrap:anywhere]">{user.email}</div>
             <div>{user.role === "owner" ? "Owner of this server" : "Member of this server"}</div>
           </div>
-          <ProjectPicker access={access} className="flex md:hidden" onDone={() => setOpen(false)} />
+          <ProjectPicker access={access} className="flex lg:hidden" onDone={() => setOpen(false)} />
+          <Link
+            to={PATHS.account}
+            onClick={() => setOpen(false)}
+            className="self-start font-semibold underline underline-offset-[3px]"
+          >
+            Your account
+          </Link>
           <button
             type="button"
             className="self-start font-semibold underline underline-offset-[3px]"

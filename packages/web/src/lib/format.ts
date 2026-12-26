@@ -130,13 +130,14 @@ export function formatRelativeTime(iso: string, now: number): string {
   if (seconds < 30 * 86_400) {
     return `${Math.floor(seconds / 86_400)} d ago`;
   }
-  return formatDate(then);
+  return formatDate(iso);
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function formatDate(epochMs: number): string {
-  const date = new Date(epochMs);
+/** "Jan 2, 2027", in local time. */
+export function formatDate(iso: string): string {
+  const date = new Date(iso);
   return `${MONTHS[date.getMonth()]} ${date.getDate()}, ${date.getFullYear()}`;
 }
 

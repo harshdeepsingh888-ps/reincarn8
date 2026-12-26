@@ -29,7 +29,7 @@ async function signIn(page: Page, password: string): Promise<void> {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-test("the owner's account, a project's first run, signing out and in, and an invite", async ({ page, browser }) => {
+test("the owner's account, a project's first run, signing out and in, and someone who joins and is removed", async ({ page, browser }) => {
   const problems = watch(page);
 
   // The link in the server's log makes the owner's account.
@@ -77,19 +77,20 @@ test("the owner's account, a project's first run, signing out and in, and an inv
   await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
   await expect(picker.locator("option:checked")).toHaveText(name);
 
-  // Someone else joins with an invite, in a browser of their own.
-  const { token } = await page.evaluate(async () => {
-    const response = await fetch("/api/invites", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    return (await response.json()) as { token: string };
-  });
+  // Settings has the key that recorded the run, and makes an invite.
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("row", { name: /^first run/ }).getByRole("cell", { name: "just now", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "People" }).click();
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const invite = await page.getByRole("dialog", { name: "Send this link" }).locator("pre").innerText();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByRole("row", { name: /^Invite link/ })).toBeVisible();
+
+  // Someone else joins with it, in a browser of their own.
   const other = await browser.newContext();
   const theirs = await other.newPage();
   const theirProblems = watch(theirs);
-  await theirs.goto(`${E2E_BASE_URL}/join#${token}`);
+  await theirs.goto(invite);
   await expect(theirs.getByRole("heading", { name: "Asha invited you" })).toBeVisible();
   await theirs.getByRole("textbox", { name: "Your name" }).fill("Dev Mehta");
   await theirs.getByRole("textbox", { name: "Email" }).fill("dev@example.com");
@@ -98,6 +99,14 @@ test("the owner's account, a project's first run, signing out and in, and an inv
   await expect(theirs.getByRole("heading", { name: "Traces" })).toBeVisible();
   await theirs.getByRole("button", { name: "Dev, your account" }).click();
   await expect(theirs.getByText("Member of this server")).toBeVisible();
+
+  // Removed, they are out at the next thing they ask for.
+  await page.reload();
+  await page.getByRole("button", { name: "Remove Dev Mehta" }).click();
+  await page.getByRole("button", { name: "Remove Dev", exact: true }).click();
+  await expect(page.getByText("Dev Mehta is removed.")).toBeFocused();
+  await theirs.getByRole("link", { name: "Your account" }).click();
+  await expect(theirs.getByText("You were signed out. Sign in again to go on.")).toBeVisible();
   await other.close();
 
   expect(problems).toEqual([]);

@@ -1,5 +1,6 @@
 import { QueryCache, QueryClient } from "@tanstack/react-query";
 
+import { AccountError } from "./account";
 import { isApiError } from "./client";
 
 /**
@@ -7,7 +8,13 @@ import { isApiError } from "./client";
  * 5xx), once. A 401, 404 or a non-Reincarn8 answer will not change.
  */
 function shouldRetry(failureCount: number, error: unknown): boolean {
-  if (failureCount >= 1 || !isApiError(error)) {
+  if (failureCount >= 1) {
+    return false;
+  }
+  if (error instanceof AccountError) {
+    return error.status === null || error.status >= 500;
+  }
+  if (!isApiError(error)) {
     return false;
   }
   return error.kind === "network" || (error.kind === "http" && (error.status ?? 0) >= 500);

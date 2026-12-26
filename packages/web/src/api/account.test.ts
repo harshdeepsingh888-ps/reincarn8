@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 
-import { accountServer, ASHA, refusal, TRACE_ID } from "../test/account-server";
+import { accountServer, ASHA, listedKey, refusal, TRACE_ID } from "../test/account-server";
 import { AccountError, createAccountApi } from "./account";
 
 const ORIGIN = "http://localhost:4000";
@@ -38,4 +38,39 @@ test("projectOfTrace: null for a run no project has, and an error for a server i
   expect(await api.projectOfTrace(TRACE_ID)).toBeNull();
   server.answers[`/api/traces/${TRACE_ID}`] = () => refusal(500, "Internal error.");
   await expect(api.projectOfTrace(TRACE_ID)).rejects.toMatchObject({ status: 500 });
+});
+
+test("lists of another shape are errors, not rows", async () => {
+  const server = accountServer({ user: ASHA, keys: { p1: [listedKey("laptop"), { ...listedKey("ci"), canRevoke: undefined as never }] } });
+  const api = createAccountApi(ORIGIN, server.fetchImpl);
+  await expect(api.keys("p1")).rejects.toMatchObject({ fromApi: false });
+  server.people = [{ ...ASHA, lastSeenAt: 5 as never }];
+  await expect(api.people()).rejects.toMatchObject({ fromApi: false });
+  server.people = [{ ...ASHA, lastSeenAt: null }];
+  await expect(api.people()).resolves.toEqual({ people: server.people, invites: [] });
+  server.answers["/api/account"] = () => Response.json({ user: ASHA, otherSessions: 2 });
+  await expect(api.otherSessions()).rejects.toMatchObject({ fromApi: false });
+});
+
+test("a 401 says the session ended, before the call fails; signing in with a wrong password does not", async () => {
+  const signedOut: string[] = [];
+  const server = accountServer({
+    answers: {
+      "/api/people": () => refusal(401, "Sign in first."),
+      "/api/account": () => refusal(403, "Not yours."),
+      "/api/sign-in": () => refusal(401, "That email and password don't match."),
+    },
+  });
+  const api = createAccountApi(ORIGIN, server.fetchImpl, () => signedOut.push("out"));
+  await expect(api.signIn({ email: "e", password: "p" })).rejects.toMatchObject({ status: 401 });
+  await expect(api.otherSessions()).rejects.toMatchObject({ status: 403 });
+  expect(signedOut).toEqual([]);
+  await expect(api.people()).rejects.toMatchObject({ status: 401 });
+  expect(signedOut).toEqual(["out"]);
+});
+
+test("an id is one part of the address, whatever is in it", async () => {
+  const server = accountServer({ answers: { "/api/keys/..%2Fpeople%3Fa": () => new Response(null, { status: 204 }) } });
+  await createAccountApi(ORIGIN, server.fetchImpl).revokeKey("../people?a");
+  expect(server.changes()).toEqual(["DELETE /api/keys/..%2Fpeople%3Fa"]);
 });

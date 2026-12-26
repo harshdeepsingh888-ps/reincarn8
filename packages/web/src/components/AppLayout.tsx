@@ -1,18 +1,18 @@
 import { useRef } from "react";
-import { Link, Outlet } from "react-router";
+import { Link, Outlet, useLocation } from "react-router";
 
-import { useConnection } from "../connection/ConnectionProvider";
+import { useConnection, useSignedIn } from "../connection/ConnectionProvider";
 import { useFocusAfterNavigation } from "../lib/focus";
 import { LIST_PATH } from "../lib/list-path";
+import { PATHS } from "../lib/paths";
 import { AccountMenu } from "./AccountMenu";
 import { Logo, logoLinkClass, PageHeader } from "./PageHeader";
 import { ProjectPicker } from "./ProjectPicker";
 import { ThemeButton } from "./ThemeButton";
 
 export function AppLayout() {
-  const { connection, disconnect, access } = useConnection();
-  // An API key saved in this browser comes before who is signed in.
-  const person = access.state === "signed-in" && connection !== null && "projectId" in connection ? access : null;
+  const { connection, disconnect } = useConnection();
+  const person = useSignedIn();
   const pageRef = useRef<HTMLElement>(null);
   useFocusAfterNavigation(pageRef);
 
@@ -23,11 +23,14 @@ export function AppLayout() {
           <Logo />
         </Link>
         {person !== null ? (
-          <div className="ml-auto flex items-center gap-2 sm:gap-3.5">
-            <ProjectPicker access={person} className="hidden md:flex" />
-            <ThemeButton />
-            <AccountMenu access={person} />
-          </div>
+          <>
+            <MainNav className="ml-2 hidden gap-6 md:flex" />
+            <div className="ml-auto flex items-center gap-2 sm:gap-3.5">
+              <ProjectPicker access={person} className="hidden lg:flex" />
+              <ThemeButton />
+              <AccountMenu access={person} />
+            </div>
+          </>
         ) : (
           <>
             {/* On a phone there is room for its first letters only, so there it is for screen readers alone. */}
@@ -41,9 +44,41 @@ export function AppLayout() {
           </>
         )}
       </PageHeader>
+      {/* On a phone they are under the bar, which stays over the page, so that it takes no more of the screen. */}
+      {person !== null && <MainNav className="flex gap-6 px-4 md:hidden" />}
       <main ref={pageRef} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 outline-none">
         <Outlet />
       </main>
     </div>
+  );
+}
+
+/** The parts of the viewer for someone who is signed in. */
+function MainNav({ className }: { className: string }) {
+  const { pathname } = useLocation();
+  const inSettings = pathname.startsWith(PATHS.settings);
+  return (
+    <nav aria-label="Main" className={className}>
+      <MainNavLink to={LIST_PATH} current={!inSettings}>
+        Traces
+      </MainNavLink>
+      <MainNavLink to={PATHS.keys} current={inSettings}>
+        Settings
+      </MainNavLink>
+    </nav>
+  );
+}
+
+function MainNavLink({ to, current, children }: { to: string; current: boolean; children: string }) {
+  return (
+    <Link
+      to={to}
+      aria-current={current ? "page" : undefined}
+      className={`flex h-11 items-center border-b-[3px] text-[15px] font-semibold ${
+        current ? "border-ink dark:border-paper" : "border-transparent hover:border-gray-300 dark:hover:border-gray-700"
+      }`}
+    >
+      {children}
+    </Link>
   );
 }

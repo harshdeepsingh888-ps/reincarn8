@@ -20,6 +20,39 @@ export interface Project {
   lastRunAt: string | null;
 }
 
+/** An API key in a project's list. The key itself is shown once, when it is made. */
+export interface ListedKey {
+  id: string;
+  /** Null when it was made without one. */
+  name: string | null;
+  /** The key's first characters. */
+  prefix: string;
+  /** Who made it; null when the server or a command did. */
+  madeBy: string | null;
+  createdAt: string;
+  lastUsedAt: string | null;
+  /** Whether the person signed in may revoke it: an owner any key, a member their own. */
+  canRevoke: boolean;
+}
+
+export interface Person extends User {
+  /** Null for someone who never came back. */
+  lastSeenAt: string | null;
+}
+
+/** An invite nobody has used yet. Its link was shown once. */
+export interface Invite {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** The other browsers signed in to an account. */
+export interface OtherSessions {
+  count: number;
+  lastUsedAt: string | null;
+}
+
 /** A failed call. The message is for a person to read: the server's own, where it sent one. */
 export class AccountError extends Error {
   constructor(
@@ -51,8 +84,24 @@ export interface AccountApi {
   makeProject(name: string): Promise<Project>;
   /** A new API key for a project: the only time the server shows it. */
   makeKey(projectId: string, name: string): Promise<string>;
+  /** A project's keys that work, newest first. */
+  keys(projectId: string): Promise<ListedKey[]>;
+  revokeKey(keyId: string): Promise<void>;
   /** The project a run is in; null when none on this server has it. */
   projectOfTrace(traceId: string): Promise<string | null>;
+  otherSessions(): Promise<OtherSessions>;
+  updateAccount(form: { name: string; email: string }): Promise<User>;
+  /** Signs every other browser of the account out. */
+  changePassword(form: { currentPassword: string; newPassword: string }): Promise<void>;
+  signOutEverywhere(): Promise<void>;
+  /** For the owner, as are the four below. */
+  people(): Promise<{ people: Person[]; invites: Invite[] }>;
+  removePerson(personId: string): Promise<void>;
+  /** The token of a link that lets a member choose a new password: the only time the server shows it. */
+  makeResetLink(personId: string): Promise<string>;
+  /** The token of a link that lets one person make an account: the only time the server shows it. */
+  invite(): Promise<string>;
+  cancelInvite(inviteId: string): Promise<void>;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -78,6 +127,38 @@ function isProject(value: unknown): value is Project {
   );
 }
 
+const isTimeOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+
+function isListedKey(value: unknown): value is ListedKey {
+  return (
+    isObject(value) &&
+    typeof value.id === "string" &&
+    (value.name === null || typeof value.name === "string") &&
+    typeof value.prefix === "string" &&
+    (value.madeBy === null || typeof value.madeBy === "string") &&
+    typeof value.createdAt === "string" &&
+    isTimeOrNull(value.lastUsedAt) &&
+    typeof value.canRevoke === "boolean"
+  );
+}
+
+function isPerson(value: unknown): value is Person {
+  return isUser(value) && isTimeOrNull((value as Partial<Person>).lastSeenAt);
+}
+
+function isInvite(value: unknown): value is Invite {
+  return isObject(value) && typeof value.id === "string" && typeof value.createdAt === "string" && typeof value.expiresAt === "string";
+}
+
+function isOtherSessions(value: unknown): value is OtherSessions {
+  return isObject(value) && typeof value.count === "number" && isTimeOrNull(value.lastUsedAt);
+}
+
+const listOf =
+  <T>(check: (value: unknown) => value is T) =>
+  (value: unknown): value is T[] =>
+    Array.isArray(value) && value.every(check);
+
 /** The error a response holds, in the API's shape: {error: {message, details}}. */
 function errorFrom(status: number, body: unknown): AccountError {
   const error = isObject(body) ? body.error : undefined;
@@ -93,11 +174,16 @@ function errorFrom(status: number, body: unknown): AccountError {
   return new AccountError(error.message, status, fields);
 }
 
+/** Its 401 is about what was typed, not about a session that ended. */
+const SIGNS_IN = "/sign-in";
+
 export function createAccountApi(
   origin: string,
   fetchImpl: FetchLike = (input, init) => fetch(input, init),
+  /** When a call finds that the person's session has ended, before it fails. */
+  onSignedOut: () => void = () => {},
 ): AccountApi {
-  async function call(method: "GET" | "POST", route: string, form?: object): Promise<unknown> {
+  async function call(method: "GET" | "POST" | "PATCH" | "DELETE", route: string, form?: object): Promise<unknown> {
     let response: Response;
     try {
       response = await fetchImpl(`${origin}/api${route}`, {
@@ -116,20 +202,29 @@ export function createAccountApi(
     }
     const body: unknown = await response.json().catch(() => undefined);
     if (!response.ok) {
-      throw errorFrom(response.status, body);
+      const error = errorFrom(response.status, body);
+      if (error.status === 401 && route !== SIGNS_IN) {
+        onSignedOut();
+      }
+      throw error;
     }
     return body;
   }
 
   /** The part of an answer called `name`, once `check` says it is what it should be. */
   async function part<T>(answer: Promise<unknown>, name: string, check: (value: unknown) => value is T): Promise<T> {
-    const body = await answer;
+    return partOf(await answer, name, check);
+  }
+
+  function partOf<T>(body: unknown, name: string, check: (value: unknown) => value is T): T {
     const value = isObject(body) ? body[name] : undefined;
     if (!check(value)) {
       throw new AccountError("The server did not answer like a Reincarn8 server.", 200, {}, false);
     }
     return value;
   }
+
+  const inPath = encodeURIComponent;
 
   const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -142,7 +237,7 @@ export function createAccountApi(
       return { user: body.user, setupNeeded: body.setupNeeded };
     },
     setup: (form) => part(call("POST", "/setup", form), "user", isUser),
-    signIn: (form) => part(call("POST", "/sign-in", form), "user", isUser),
+    signIn: (form) => part(call("POST", SIGNS_IN, form), "user", isUser),
     async signOut() {
       await call("POST", "/sign-out");
     },
@@ -152,20 +247,43 @@ export function createAccountApi(
     invitedBy: (token) =>
       part(call("POST", "/join/check", { token }), "invitedBy", (value) => value === null || typeof value === "string"),
     join: (form) => part(call("POST", "/join", form), "user", isUser),
-    projects: () =>
-      part(call("GET", "/projects"), "projects", (value): value is Project[] => Array.isArray(value) && value.every(isProject)),
+    projects: () => part(call("GET", "/projects"), "projects", listOf(isProject)),
     makeProject: (name) => part(call("POST", "/projects", { name }), "project", isProject),
     makeKey: (projectId, name) =>
-      part(call("POST", `/projects/${encodeURIComponent(projectId)}/keys`, { name }), "key", isString),
+      part(call("POST", `/projects/${inPath(projectId)}/keys`, { name }), "key", isString),
+    keys: (projectId) => part(call("GET", `/projects/${inPath(projectId)}/keys`), "keys", listOf(isListedKey)),
+    async revokeKey(keyId) {
+      await call("DELETE", `/keys/${inPath(keyId)}`);
+    },
     async projectOfTrace(traceId) {
       try {
-        return await part(call("GET", `/traces/${encodeURIComponent(traceId)}`), "projectId", isString);
+        return await part(call("GET", `/traces/${inPath(traceId)}`), "projectId", isString);
       } catch (error) {
         if (error instanceof AccountError && error.status === 404) {
           return null;
         }
         throw error;
       }
+    },
+    otherSessions: () => part(call("GET", "/account"), "otherSessions", isOtherSessions),
+    updateAccount: (form) => part(call("PATCH", "/account", form), "user", isUser),
+    async changePassword(form) {
+      await call("POST", "/account/password", form);
+    },
+    async signOutEverywhere() {
+      await call("POST", "/sign-out-everywhere");
+    },
+    async people() {
+      const body = await call("GET", "/people");
+      return { people: partOf(body, "people", listOf(isPerson)), invites: partOf(body, "invites", listOf(isInvite)) };
+    },
+    async removePerson(personId) {
+      await call("DELETE", `/people/${inPath(personId)}`);
+    },
+    makeResetLink: (personId) => part(call("POST", `/people/${inPath(personId)}/reset-link`), "token", isString),
+    invite: () => part(call("POST", "/invites"), "token", isString),
+    async cancelInvite(inviteId) {
+      await call("DELETE", `/invites/${inPath(inviteId)}`);
     },
   };
 }

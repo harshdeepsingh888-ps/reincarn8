@@ -1,3 +1,4 @@
+import { AccountError } from "../api/account";
 import { isApiError } from "../api/client";
 
 /** A sentence that says what failed and what to do, for any query error. */
@@ -8,7 +9,7 @@ export function describeError(error: unknown, what: string): string {
   if (isApiError(error, "not_found")) {
     return `${what} was not found. It may belong to another project, or the link may be wrong.`;
   }
-  if (isApiError(error)) {
+  if (isApiError(error) || error instanceof AccountError) {
     return error.message;
   }
   return `Something went wrong while loading ${what.toLowerCase()}.`;

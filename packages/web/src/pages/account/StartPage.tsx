@@ -7,7 +7,7 @@ import { CodePanel } from "../../components/CodePanel";
 import { helpLinkClass } from "../../components/AuthPage";
 import { LANGUAGE_NAMES, LanguageTabs, type Language } from "../../components/LanguageTabs";
 import { FormProblem } from "../../components/TextField";
-import { useConnection } from "../../connection/ConnectionProvider";
+import { useConnection, useSignedIn } from "../../connection/ConnectionProvider";
 import { LIST_PATH } from "../../lib/list-path";
 import { cliBaseUrl } from "../../lib/make-test";
 import { usePageTitle } from "../../lib/page-title";
@@ -58,12 +58,12 @@ void main();`,
 
 /** A project with no runs: a key, the lines to add, and the wait for the first one. */
 export function StartPage() {
-  const { access, connection } = useConnection();
-  if (access.state !== "signed-in" || connection === null || !("projectId" in connection)) {
+  const person = useSignedIn();
+  if (person === null) {
     // With an API key the empty list says what to do.
     return <Navigate to={LIST_PATH} replace />;
   }
-  return <FirstRun key={access.project.id} project={access.project} />;
+  return <FirstRun key={person.project.id} project={person.project} />;
 }
 
 function FirstRun({ project }: { project: Project }) {

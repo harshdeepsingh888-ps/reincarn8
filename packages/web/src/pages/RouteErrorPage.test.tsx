@@ -55,7 +55,7 @@ describe("the error screen for errors a page throws", () => {
     const layout = routes.find((route) => route.children !== undefined);
     expect(layout?.errorElement).toEqual(<RouteErrorPage />);
     const lazy = layout?.children?.filter((route) => route.lazy !== undefined) ?? [];
-    expect(lazy.map((route) => route.path)).toEqual(["traces/:traceId", "diff"]);
+    expect(lazy.map((route) => route.path)).toEqual(["/settings/:section", "traces/:traceId", "diff"]);
     for (const route of lazy) {
       expect(route.errorElement).toEqual(<RouteErrorPage />);
     }

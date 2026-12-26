@@ -61,7 +61,7 @@ function SignInForm() {
           problem={form.fieldProblems.password}
         />
         <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
-          <button type="submit" disabled={form.busy} className="key go big max-sm:w-full">
+          <button type="submit" aria-disabled={form.busy} className="key go big max-sm:w-full">
             {form.busy ? "Signing in…" : "Sign in"}
           </button>
           <Link to={PATHS.forgot} state={{ email: email.trim() }} className={helpLinkClass}>

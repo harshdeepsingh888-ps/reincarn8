@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import { useApiClient, useConnection } from "./ConnectionProvider";
+import { useApiClient, useConnection, useSignedIn } from "./ConnectionProvider";
 
 /**
  * A link to a run opens it whichever project it is in. For a signed-in
@@ -9,19 +9,19 @@ import { useApiClient, useConnection } from "./ConnectionProvider";
  * that does and shows that instead. True while it may still turn up.
  */
 export function useOtherProject(traceId: string, missing: boolean): boolean {
-  const { access, accountApi, connection, openProject } = useConnection();
+  const { accountApi, openProject } = useConnection();
   const client = useApiClient();
-  const signedIn = access.state === "signed-in" && connection !== null && "projectId" in connection;
-  const enabled = missing && signedIn;
+  const person = useSignedIn();
+  const enabled = missing && person !== null;
   const found = useQuery({
     queryKey: ["project-of-run", client.scope, traceId],
     queryFn: async () => {
       const projectId = await accountApi.projectOfTrace(traceId);
-      if (!signedIn || projectId === null || projectId === access.project.id) {
+      if (person === null || projectId === null || projectId === person.project.id) {
         return null;
       }
       // Someone else can have made it since this page was opened.
-      return [...access.projects, ...(await accountApi.projects())].find(({ id }) => id === projectId) ?? null;
+      return [...person.projects, ...(await accountApi.projects())].find(({ id }) => id === projectId) ?? null;
     },
     enabled,
     retry: false,

@@ -11,10 +11,10 @@ import {
   type ReactNode,
 } from "react";
 
-import { createAccountApi, type AccountApi, type Project, type User } from "../api/account";
+import { createAccountApi, type AccountApi, type ListedKey, type Project, type User } from "../api/account";
 import { createApiClient, type ApiClient, type Connection, type FetchLike, type KeyConnection } from "../api/client";
 import { createQueryClient } from "../api/query-client";
-import { askAccess, signedInAs, type Access } from "./access";
+import { askAccess, signedInAs, type Access, type SignedInAccess } from "./access";
 import {
   browserStorage,
   forgetApiKey,
@@ -61,12 +61,17 @@ interface ConnectionContextValue {
   accountApi: AccountApi;
   /** After a form signed the browser in. `makeKey`: with an API key for a server that has no runs yet. */
   enter(user: User, options?: { makeKey?: boolean }): Promise<void>;
-  signOut(): Promise<void>;
+  /** `everywhere`: every browser that is signed in to the account, not only this one. */
+  signOut(options?: { everywhere?: boolean }): Promise<void>;
+  /** After the person changed their name or email. */
+  updateUser(user: User): void;
   /** Shows a project's runs, one that `access` does not list yet included. */
   openProject(project: Project): void;
   newKey: NewKey | null;
   /** Makes an API key for a project, and keeps it in newKey. */
   makeKey(projectId: string): Promise<void>;
+  /** Revokes a key, and forgets it if it is newKey. */
+  revokeKey(key: ListedKey): Promise<void>;
 }
 
 const ConnectionContext = createContext<ConnectionContextValue | null>(null);
@@ -93,6 +98,12 @@ export function useAccess(): Access {
   const { access, wantAccess } = useConnection();
   useEffect(wantAccess, [wantAccess]);
   return access;
+}
+
+/** The person signed in, while the pages show what they may see; null while an API key saved in this browser comes first. */
+export function useSignedIn(): SignedInAccess | null {
+  const { access, connection } = useConnection();
+  return access.state === "signed-in" && connection !== null && "projectId" in connection ? access : null;
 }
 
 /** What the first run's key is called in the list of keys. */
@@ -157,7 +168,11 @@ export function AppProviders({
     [storage, queryClient],
   );
 
-  const accountApi = useMemo(() => createAccountApi(window.location.origin, fetchImpl), [fetchImpl]);
+  const onSignedOut = useRef<() => void>(() => {});
+  const accountApi = useMemo(
+    () => createAccountApi(window.location.origin, fetchImpl, () => onSignedOut.current()),
+    [fetchImpl],
+  );
   const wantAccess = useCallback(() => setAccessWanted(true), []);
   const retryAccess = useCallback(() => setAccess({ state: "checking" }), []);
 
@@ -219,10 +234,23 @@ export function AppProviders({
     [accountApi, makeKey, queryClient, storage],
   );
 
-  const signOut = useCallback(async () => {
-    await accountApi.signOut();
-    leave();
-  }, [accountApi, leave]);
+  const signOut = useCallback(
+    async ({ everywhere = false }: { everywhere?: boolean } = {}) => {
+      await (everywhere ? accountApi.signOutEverywhere() : accountApi.signOut());
+      leave();
+    },
+    [accountApi, leave],
+  );
+
+  const updateUser = useCallback((user: User) => setAccess((now) => (now.state === "signed-in" ? { ...now, user } : now)), []);
+
+  const revokeKey = useCallback(
+    async (key: ListedKey) => {
+      await accountApi.revokeKey(key.id);
+      setNewKey((now) => (now?.key.startsWith(key.prefix) === true ? null : now));
+    },
+    [accountApi],
+  );
 
   const openProject = useCallback(
     (project: Project) => {
@@ -240,6 +268,7 @@ export function AppProviders({
 
   useLayoutEffect(() => {
     onUnauthorized.current = () => (keyConnection === null ? leave(SIGNED_OUT_NOTICE) : disconnect(REVOKED_KEY_NOTICE));
+    onSignedOut.current = () => leave(SIGNED_OUT_NOTICE);
   }, [disconnect, keyConnection, leave]);
 
   const projectId = access.state === "signed-in" ? access.project.id : null;
@@ -267,9 +296,11 @@ export function AppProviders({
       accountApi,
       enter,
       signOut,
+      updateUser,
       openProject,
       newKey,
       makeKey,
+      revokeKey,
     }),
     [
       connection,
@@ -285,9 +316,11 @@ export function AppProviders({
       accountApi,
       enter,
       signOut,
+      updateUser,
       openProject,
       newKey,
       makeKey,
+      revokeKey,
     ],
   );
 
