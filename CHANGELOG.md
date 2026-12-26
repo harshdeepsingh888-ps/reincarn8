@@ -17,6 +17,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - The demo site opens on a landing page: what Reincarn8 does, shown on one example run, how to add it to an agent, and what it is not for. The recorded runs are at `/traces`; links to a run, a comparison or the connect page work as before. (#225)
 
+### TypeScript SDK, CLI and GitHub Action
+
+#### Fixed
+
+- The GitHub Action passes the report folder to its summary step through the environment, not written into the step's shell script, so a folder name with a quote or `$( )` in it cannot run as a command. (#PR)
+
 ### Examples and docs
 
 #### Changed
