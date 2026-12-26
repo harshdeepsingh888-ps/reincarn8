@@ -1,10 +1,11 @@
 import { useRef } from "react";
 import { Outlet, useLocation } from "react-router";
 
+import { Logo, logoLinkClass, PageHeader } from "../components/PageHeader";
+import { ThemeButton } from "../components/ThemeButton";
 import { useFocusAfterNavigation } from "../lib/focus";
 import { DemoBanner } from "./DemoBanner";
 import { DemoIntro } from "./DemoIntro";
-import { demoAssetUrl } from "./demo-links";
 import { LIST_PATH } from "./list-path";
 
 /**
@@ -20,14 +21,14 @@ export function AppLayout() {
   return (
     <div className="flex min-h-screen flex-col">
       <DemoBanner />
-      <header className="sticky top-0 z-20 border-b border-gray-200 bg-white/95 backdrop-blur dark:border-gray-800 dark:bg-gray-950/95">
-        <div className="mx-auto flex h-12 max-w-[1600px] items-center gap-4 px-4">
-          <a href={import.meta.env.BASE_URL} className="flex shrink-0 items-center gap-2 font-semibold">
-            <img src={demoAssetUrl("favicon.svg")} alt="" className="h-5 w-5" />
-            Reincarn8
-          </a>
+      <PageHeader>
+        <a href={import.meta.env.BASE_URL} className={logoLinkClass}>
+          <Logo />
+        </a>
+        <div className="ml-auto flex">
+          <ThemeButton />
         </div>
-      </header>
+      </PageHeader>
       <main ref={pageRef} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 outline-none">
         {pathname === LIST_PATH && <DemoIntro />}
         <Outlet />

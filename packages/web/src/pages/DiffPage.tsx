@@ -37,7 +37,7 @@ export function DiffPage() {
   if (!named) {
     return (
       <div className="mx-auto max-w-xl space-y-4 py-8">
-        <h1 className="text-lg font-semibold">Compare two traces</h1>
+        <h1 className="text-[24px]">Compare two traces</h1>
         <p role="alert" className="text-sm text-gray-700 dark:text-gray-300">
           This page needs two trace IDs, as <code>/diff?base=…&amp;head=…</code>: each 32 lowercase hex characters.
           Open it from a replay&apos;s &quot;Compare with source&quot; link, or from the replays listed on a trace.
@@ -64,7 +64,7 @@ function DiffLoader({ base, head }: { base: string; head: string }) {
   );
   if (diff.isPending) {
     return (
-      <p role="status" className="py-12 text-center text-sm text-gray-500">
+      <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
         Comparing traces…
       </p>
     );
@@ -91,7 +91,7 @@ function DiffLoader({ base, head }: { base: string; head: string }) {
 function TraceCard({ label, trace, makeTest = false }: { label: string; trace: TraceSummary; makeTest?: boolean }) {
   return (
     <div className="min-w-0 rounded-lg border border-gray-200 px-3 py-2 dark:border-gray-800">
-      <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</p>
+      <p className="text-[13px] text-gray-500 dark:text-gray-400">{label}</p>
       <p className="flex min-w-0 items-center gap-2">
         <Link to={`/traces/${trace.traceId}`} className={`truncate font-medium ${linkClass}`}>
           {trace.name ?? "(unnamed trace)"}
@@ -164,7 +164,7 @@ function Totals({ diff }: { diff: TraceDiff }) {
           </th>
         </tr>
       </thead>
-      <tbody className="tabular-nums">
+      <tbody>
         {TOTALS.map(({ label, key, format }) => [
           stacked(label),
           <tr key={key}>
@@ -384,19 +384,19 @@ function DiffView({ diff }: { diff: TraceDiff }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-5rem)]">
+    <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <Link to={LIST_PATH} className={`text-sm ${linkClass}`}>
             ← Traces
           </Link>
-          <h1 className="text-lg font-semibold">Compare traces</h1>
+          <h1 className="text-[24px]">Compare traces</h1>
           <div className="ml-auto">
             {firstDivergence !== null ? (
               <button
                 type="button"
                 onClick={() => goTo(firstDivergence)}
-                className="rounded-md bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700"
+                className="key go"
               >
                 {stoppedOnly ? "Jump to where the run stopped" : "Jump to first divergence"}
               </button>
@@ -428,10 +428,10 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={treeRef}
           aria-label="Aligned span tree"
-          className="h-[60vh] min-h-0 scroll-mt-16 overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
+          className="h-[60vh] min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-hidden rounded-lg border border-gray-200 lg:h-auto dark:border-gray-800"
         >
           {visible.length === 0 ? (
-            <p className="p-4 text-sm text-gray-500">Neither trace has spans yet.</p>
+            <p className="p-4 text-sm text-gray-500 dark:text-gray-400">Neither trace has spans yet.</p>
           ) : (
             <DiffTree
               rows={visible}
@@ -453,8 +453,8 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={panelRef}
           aria-label="Selected span pair"
-          className={`min-h-0 scroll-mt-16 overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
-            selected === null ? "" : "max-lg:min-h-[calc(100dvh-5rem)]"
+          className={`min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+            selected === null ? "" : "max-lg:min-h-[calc(100dvh-var(--header)-2rem)]"
           }`}
         >
           {selected !== null && <BackToTree onClick={() => goTo(selected.key)} />}

@@ -3,37 +3,28 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import landingHtml from "../../../landing.html?raw";
+import themeScript from "../../../public/theme.js?raw";
 import { REPO_URL } from "../../lib/repo";
+import { THEME_KEY } from "../../lib/theme";
+import { systemTheme } from "../../test/system-theme";
 import { Landing } from "./Landing";
 import css from "./landing.css?raw";
 import { prerenderLanding } from "./prerender";
-import { THEME_KEY } from "./theme";
 
 const BASE = "/reincarn8/";
-/** The script landing.html runs before the first paint, as it ships. */
-const headScript = /<script>([\s\S]*?)<\/script>/.exec(landingHtml)?.[1] ?? "";
-
 /** The page as it is served, before its script: in a document of its own. */
 const served = () => new DOMParser().parseFromString(prerenderLanding(landingHtml, BASE), "text/html");
 
 /** Loads the page: the head's script sets the theme, then the prerendered markup is hydrated. */
 function load() {
-  // The served script: this is what sets the theme on a real visit.
-  new Function(headScript)();
+  // This is what sets the theme on a real visit.
+  new Function(themeScript)();
   const container = document.createElement("div");
   container.innerHTML = served().getElementById("root")?.innerHTML ?? "";
   document.body.appendChild(container);
   const before = container.querySelector("h1");
   render(<Landing base={BASE} />, { container, hydrate: true });
   return { container, before };
-}
-
-/** The system's colour setting. */
-function system(dark: boolean) {
-  const original = window.matchMedia;
-  vi.spyOn(window, "matchMedia").mockImplementation((media) =>
-    Object.assign(original(media), { matches: media === "(prefers-color-scheme: dark)" && dark }),
-  );
 }
 
 const theme = () => document.documentElement.dataset.theme;
@@ -46,6 +37,7 @@ beforeEach(() => {
   document.head.appendChild(sheet);
   window.localStorage.clear();
   delete document.documentElement.dataset.theme;
+  delete document.documentElement.dataset.themeUnsaved;
 });
 afterEach(() => {
   sheet.remove();
@@ -59,10 +51,15 @@ describe("the page as served", () => {
     expect(body.textContent).toContain("Put it in your own agent");
     expect(body.textContent).toContain("Test a real run in CI with no API key");
     const links = [...body.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "");
-    expect(links).toContain("/reincarn8/traces");
+    // The viewer, from the header, the first screen and the end of the page.
+    for (const name of ["Demo", "Open the demo", "Viewer demo"]) {
+      const found = [...body.querySelectorAll("a")].filter((link) => link.textContent === name);
+      expect(found.length, name).toBeGreaterThan(0);
+      expect(new Set(found.map((link) => link.getAttribute("href"))), name).toEqual(new Set(["/reincarn8/traces"]));
+    }
     // Every link within the page has its section.
     const anchors = links.filter((href) => href.startsWith("#"));
-    expect(new Set(anchors)).toEqual(new Set(["#top", "#run", "#install", "#claude", "#fit"]));
+    expect(new Set(anchors)).toEqual(new Set(["#top", "#install", "#claude", "#fit"]));
     for (const href of anchors) {
       expect(body.querySelector(href), href).not.toBeNull();
     }
@@ -85,7 +82,7 @@ describe("the page as served", () => {
   });
 
   test.each([false, true])("comes to life as it is, with the system's dark setting %s", (dark) => {
-    system(dark);
+    systemTheme(dark);
     const errors = vi.spyOn(console, "error");
     const { container, before } = load();
     expect(before).not.toBeNull();
@@ -97,7 +94,7 @@ describe("the page as served", () => {
 
 describe("the theme", () => {
   test("is the system's on a first visit, and nothing is saved until the visitor chooses", () => {
-    system(true);
+    systemTheme(true);
     load();
     expect(theme()).toBe("dark");
     expect(window.localStorage.getItem(THEME_KEY)).toBeNull();
@@ -107,7 +104,7 @@ describe("the theme", () => {
 
   test("is then the visitor's choice, over the system's, on the next visit too", async () => {
     const user = userEvent.setup();
-    system(false);
+    systemTheme(false);
     load();
     expect(theme()).toBe("light");
     await user.click(screen.getByRole("button", { name: "Switch to dark mode" }));
@@ -115,14 +112,15 @@ describe("the theme", () => {
     expect(window.localStorage.getItem(THEME_KEY)).toBe("dark");
 
     delete document.documentElement.dataset.theme;
-    new Function(headScript)();
+    delete document.documentElement.dataset.themeUnsaved;
+    new Function(themeScript)();
     expect(theme()).toBe("dark");
     await user.click(screen.getByRole("button", { name: "Switch to light mode" }));
     expect(window.localStorage.getItem(THEME_KEY)).toBe("light");
   });
 
   test("ignores a saved value that is not a theme", () => {
-    system(true);
+    systemTheme(true);
     window.localStorage.setItem(THEME_KEY, "purple");
     load();
     expect(theme()).toBe("dark");
@@ -130,7 +128,7 @@ describe("the theme", () => {
 
   test("works in a browser that refuses storage", async () => {
     const user = userEvent.setup();
-    system(true);
+    systemTheme(true);
     vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
       throw new DOMException("The operation is insecure.", "SecurityError");
     });

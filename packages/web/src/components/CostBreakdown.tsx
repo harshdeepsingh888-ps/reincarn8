@@ -87,7 +87,7 @@ export function CostBreakdownDetails({ detail }: { detail: Pick<SpanDetail, "cos
   return (
     <details className="mt-1 text-xs" data-cost-breakdown="">
       <summary className="cursor-pointer text-gray-500 dark:text-gray-400">How this was estimated</summary>
-      <table className="mt-1 tabular-nums">
+      <table className="mt-1">
         <tbody>
           {breakdown.lines.map((line, index) => (
             <tr key={index}>
@@ -97,7 +97,7 @@ export function CostBreakdownDetails({ detail }: { detail: Pick<SpanDetail, "cos
               <td className="pr-3 text-right">{COUNT.format(line.tokens)}</td>
               <td className="pr-3">× ${RATE.format(line.usdPerMillion)}/M</td>
               <td>
-                {/* The = signs line up at the left of the column, the amounts at their decimal point. */}
+                {/* The = signs line up at the left of the column, the amounts at its right. */}
                 <span className="flex justify-between gap-1">
                   <span>= </span>
                   <span>{formatLineUsd(line.usd, decimals)}</span>

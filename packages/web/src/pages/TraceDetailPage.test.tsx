@@ -166,7 +166,7 @@ describe("the trace detail page", () => {
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
 
     const jump = await screen.findByRole("button", { name: "Jump to first failed span" });
-    expect(jump.className).not.toContain("bg-red-600");
+    expect(jump).not.toHaveClass("fail");
     expect(screen.queryByRole("button", { name: "Jump to failure" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Jump to first error" })).toBeNull();
     expect(within(treeRow(/get_weather, tool, failed, recovered/)).getByText("↻ recovered")).toBeInTheDocument();
@@ -252,7 +252,7 @@ describe("the trace detail page", () => {
     outline.trace = { ...outline.trace, status: "error" };
     renderApp(`/traces/${TRACE_ID}`, { fetchImpl: traceServer(outline), storage: connectedStorage() });
 
-    expect((await screen.findByRole("button", { name: "Jump to first error" })).className).toContain("bg-red-600");
+    expect(await screen.findByRole("button", { name: "Jump to first error" })).toHaveClass("fail");
   });
 
   test("Jump to first failed span moves focus to the tree, so the arrow keys go on from the failed span", async () => {

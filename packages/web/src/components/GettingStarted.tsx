@@ -38,7 +38,7 @@ export function GettingStarted({ baseUrl }: { baseUrl: string }) {
       aria-labelledby="getting-started"
       className="mx-auto max-w-2xl rounded-lg border border-gray-200 p-6 dark:border-gray-800"
     >
-      <h2 id="getting-started" className="text-lg font-semibold">
+      <h2 id="getting-started" className="text-lg">
         Send your first trace
       </h2>
       <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">

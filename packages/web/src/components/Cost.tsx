@@ -71,7 +71,7 @@ export function SpanCost({
       return <>{formatCost(null)}</>;
     }
     return (
-      <span className="cursor-help text-gray-500" title={costNoteTitle(note)} data-cost-note={note}>
+      <span className="cursor-help text-gray-500 dark:text-gray-400" title={costNoteTitle(note)} data-cost-note={note}>
         {costNoteText(note, attributes)}
       </span>
     );
@@ -83,11 +83,11 @@ export function SpanCost({
     <span>
       <Cost usd={span.costUsd} source={span.costSource} />
       {terms.map((term, index) => (
-        <span key={index} className="text-gray-500">
+        <span key={index} className="text-gray-500 dark:text-gray-400">
           {` · ${term}`}
         </span>
       ))}
-      {split !== null && <span className="block text-xs text-gray-500">{split}</span>}
+      {split !== null && <span className="block text-xs text-gray-500 dark:text-gray-400">{split}</span>}
     </span>
   );
 }

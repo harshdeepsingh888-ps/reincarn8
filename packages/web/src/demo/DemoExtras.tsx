@@ -12,7 +12,7 @@ import { findSpan } from "../lib/tree";
 /** The runs are recorded: there is nothing new to load. */
 export const HAS_SERVER: boolean = false;
 
-/** Closed for this visit. In memory, as everything in the demo: it saves nothing. */
+/** Closed for this visit. In memory: the demo saves nothing but a chosen theme. */
 let guideClosed = false;
 
 /** For tests: show the guide again. */
@@ -51,9 +51,6 @@ function theSpan(span: SpanOutlineNode): string {
   return `the ${span.status === "error" ? "failed " : ""}${span.name}`;
 }
 
-const stepClass =
-  "rounded-md border border-indigo-300 bg-white px-2.5 py-1 text-left font-medium hover:bg-indigo-100 dark:border-indigo-700 dark:bg-transparent dark:hover:bg-indigo-900/60";
-
 /**
  * On a run with a recorded replay: the way from its failed step to what the
  * replay changed, in three steps that each do what they say.
@@ -67,13 +64,13 @@ export function TraceGuide({ outline, onOpenSpan, onReplayFrom }: TraceGuideProp
   }
   const { from, replay } = recorded;
   const steps = [
-    <button key="open" type="button" onClick={() => onOpenSpan(from.spanId)} className={stepClass}>
+    <button key="open" type="button" onClick={() => onOpenSpan(from.spanId)} className="key text-left">
       Open {theSpan(from)}
     </button>,
-    <button key="replay" type="button" onClick={() => onReplayFrom(from.spanId)} className={stepClass}>
+    <button key="replay" type="button" onClick={() => onReplayFrom(from.spanId)} className="key go text-left">
       Replay from {from.name}
     </button>,
-    <Link key="compare" to={diffPath(traceId, replay.traceId)} className={stepClass}>
+    <Link key="compare" to={diffPath(traceId, replay.traceId)} className="key text-left">
       Compare with the recorded replay
     </Link>,
   ];
@@ -87,9 +84,7 @@ export function TraceGuide({ outline, onOpenSpan, onReplayFrom }: TraceGuideProp
         <ol className="flex flex-wrap items-center gap-x-4 gap-y-2">
           {steps.map((step, index) => (
             <li key={step.key} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className="tabular-nums">
-                {index + 1}.
-              </span>
+              <span aria-hidden="true">{index + 1}.</span>
               {step}
             </li>
           ))}
@@ -133,13 +128,13 @@ export function RecordedReplay({ traceId, span }: RecordedReplayProps) {
       <p className="mt-2 flex flex-wrap gap-2">
         <Link
           to={diffPath(traceId, replay.traceId)}
-          className="rounded-md bg-sky-700 px-3 py-1 font-medium text-white hover:bg-sky-800"
+          className="key go"
         >
           Compare it with this run
         </Link>
         <Link
           to={`/traces/${replay.traceId}`}
-          className="rounded-md border border-sky-400 px-3 py-1 font-medium hover:bg-sky-100 dark:border-sky-700 dark:hover:bg-sky-900/60"
+          className="key"
         >
           Open the replay
         </Link>

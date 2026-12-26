@@ -2,6 +2,7 @@ import { useId, useState, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router";
 
 import { createApiClient, isApiError, normalizeBaseUrl } from "../api/client";
+import { Mark } from "../components/PageHeader";
 import { useConnection } from "../connection/ConnectionProvider";
 import { usePageTitle } from "../lib/page-title";
 
@@ -98,8 +99,8 @@ export function ConnectPage() {
 
   return (
     <main className="mx-auto max-w-lg px-4 py-16">
-      <h1 className="flex items-center gap-2 text-2xl font-semibold">
-        <img src="/favicon.svg" alt="" className="h-7 w-7" />
+      <h1 className="flex items-center gap-3 text-[28px]">
+        <Mark large />
         Connect to Reincarn8
       </h1>
       <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
@@ -127,7 +128,7 @@ export function ConnectPage() {
             onChange={(event) => setServerUrl(event.target.value)}
             autoComplete="url"
             spellCheck={false}
-            className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 font-mono text-sm dark:border-gray-700 dark:bg-gray-900"
+            className="mt-1 w-full rounded-md border border-gray-500 bg-white px-3 py-2 font-mono text-sm dark:bg-gray-900"
           />
         </div>
         <div>
@@ -143,7 +144,7 @@ export function ConnectPage() {
             spellCheck={false}
             placeholder="at_..."
             aria-describedby={problem ? problemId : undefined}
-            className="mt-1 w-full rounded-md border border-gray-300 bg-white px-3 py-2 font-mono text-sm dark:border-gray-700 dark:bg-gray-900"
+            className="mt-1 w-full rounded-md border border-gray-500 bg-white px-3 py-2 font-mono text-sm dark:bg-gray-900"
           />
           <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
             The server printed one in its log when it first started (&ldquo;your first API
@@ -165,7 +166,7 @@ export function ConnectPage() {
         <button
           type="submit"
           disabled={checking}
-          className="w-full rounded-md bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-700 disabled:opacity-60"
+          className="key go w-full"
         >
           {checking ? "Checking…" : "Connect"}
         </button>

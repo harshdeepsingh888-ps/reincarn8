@@ -18,9 +18,6 @@ import { Dialog } from "./Dialog";
 import { DocLink } from "./DocLink";
 import { LANGUAGE_NAMES, LanguageTabs, useLanguage, type Language, type LanguageProps } from "./LanguageTabs";
 
-const buttonClass =
-  "rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-60 aria-disabled:hover:bg-transparent dark:border-gray-700 dark:hover:bg-gray-800";
-
 /**
  * "Make this a test": opens a panel with the command that pulls the trace
  * as a cassette and a test file that replays it offline. For a trace no
@@ -38,7 +35,7 @@ export function MakeTestButton({ outline, reasonId }: { outline: TraceOutline; r
         aria-disabled={availability.available ? undefined : true}
         aria-describedby={availability.available ? undefined : reasonId}
         onClick={() => availability.available && setOpen(true)}
-        className={buttonClass}
+        className="key"
       >
         Make this a test
       </button>
@@ -121,7 +118,7 @@ function TestFiles({ outline, language, onLanguage }: { outline: TraceOutline } 
 
   if (made === null) {
     return (
-      <p role="status" className="text-sm text-gray-500">
+      <p role="status" className="text-sm text-gray-500 dark:text-gray-400">
         Loading the run&apos;s output…
       </p>
     );

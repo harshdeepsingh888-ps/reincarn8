@@ -61,14 +61,14 @@ export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
   if (isChunkLoadError(error)) {
     return (
       <div role="alert" className="py-16 text-center">
-        <h1 className="text-xl font-semibold">Reincarn8 was updated: reload the page</h1>
+        <h1 className="text-[24px]">Reincarn8 was updated: reload the page</h1>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
           This tab is still running the previous version, so it can't load this page.
         </p>
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="mt-4 rounded bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-500"
+          className="key mt-4"
         >
           Reload
         </button>
@@ -77,7 +77,7 @@ export function RouteErrorPage({ error: given }: { error?: unknown } = {}) {
   }
   return (
     <div role="alert" className="py-16 text-center">
-      <h1 className="text-xl font-semibold">Something went wrong</h1>
+      <h1 className="text-[24px]">Something went wrong</h1>
       <p className="mt-2 break-words text-sm text-gray-600 dark:text-gray-400">{messageOf(error)}</p>
       <Link to={LIST_PATH} className="mt-4 inline-block text-indigo-600 underline dark:text-indigo-400">
         Back to traces

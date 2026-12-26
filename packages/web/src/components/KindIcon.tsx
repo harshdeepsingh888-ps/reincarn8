@@ -2,36 +2,33 @@ import type { SpanKind } from "../api/types";
 
 interface KindStyle {
   letter: string;
-  badge: string;
   bar: string;
 }
 
-/** Full class names, so Tailwind sees them. */
+/**
+ * Full class names, so Tailwind sees them. The same in both themes: the bars lie on the tape, which is always dark.
+ * The letter's square has its bar's colour, light enough for ink on all five (6:1 or better).
+ */
 export const KIND_STYLES: Record<SpanKind, KindStyle> = {
   agent: {
     letter: "A",
-    badge: "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
-    bar: "bg-violet-500",
+    bar: "bg-[#a488f0]",
   },
   llm: {
     letter: "L",
-    badge: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
-    bar: "bg-sky-500",
+    bar: "bg-cyan",
   },
   tool: {
     letter: "T",
-    badge: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-    bar: "bg-amber-500",
+    bar: "bg-go",
   },
   retrieval: {
     letter: "R",
-    badge: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-    bar: "bg-emerald-500",
+    bar: "bg-emerald-300",
   },
   function: {
     letter: "F",
-    badge: "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200",
-    bar: "bg-slate-500",
+    bar: "bg-gray-300",
   },
 };
 
@@ -44,7 +41,7 @@ export function KindIcon({ kind }: { kind: string }) {
   return (
     <span
       title={kind}
-      className={`inline-flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-bold ${style.badge}`}
+      className={`inline-flex size-[18px] shrink-0 items-center justify-center font-sans text-[11px] leading-none font-bold text-ink ${style.bar}`}
     >
       <span aria-hidden="true">{style.letter}</span>
       <span className="sr-only">{kind}</span>

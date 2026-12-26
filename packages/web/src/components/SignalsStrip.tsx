@@ -37,7 +37,7 @@ export function SignalsStrip({
   for (const signal of signals) perKind.set(signal.kind, (perKind.get(signal.kind) ?? 0) + 1);
   return (
     <section aria-label="Signals" className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
-      <h2 className="mr-1 font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">Signals</h2>
+      <h2 className="mr-1 font-sans text-[13px] font-semibold text-gray-600 dark:text-gray-400">Signals</h2>
       {signals.map((signal, index) => {
         const first = signal.spanIds[0];
         const count = signal.spanIds.length;
@@ -50,11 +50,13 @@ export function SignalsStrip({
             title={signal.message}
             disabled={first === undefined}
             onClick={() => first !== undefined && onSelect(first)}
-            className="max-w-full truncate rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-amber-900 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 dark:hover:bg-amber-900/40"
+            className="key small max-w-full"
           >
-            {label(signal.kind)}
-            {count > 1 && <span className="ml-1 text-amber-700 dark:text-amber-400">×{count}</span>}
-            {name !== undefined && name !== "" && <span className="text-amber-700 dark:text-amber-400"> · {name}</span>}
+            <span className="truncate">
+              {label(signal.kind)}
+              {count > 1 && <span className="ml-1 text-amber-700 dark:text-amber-400">×{count}</span>}
+              {name !== undefined && name !== "" && <span className="text-amber-700 dark:text-amber-400"> · {name}</span>}
+            </span>
           </button>
         );
       })}

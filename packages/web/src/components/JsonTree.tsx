@@ -27,7 +27,7 @@ export function JsonTree({ value, expandDepth = 2 }: JsonTreeProps) {
 
 function Scalar({ value }: { value: Exclude<JsonValue, object> | null }) {
   if (value === null) {
-    return <span className="text-purple-700 dark:text-purple-300">null</span>;
+    return <span className="text-indigo-700 dark:text-indigo-300">null</span>;
   }
   if (typeof value === "string") {
     return (
@@ -41,7 +41,7 @@ function Scalar({ value }: { value: Exclude<JsonValue, object> | null }) {
   if (typeof value === "number") {
     return <span className="text-sky-700 dark:text-sky-300">{String(value)}</span>;
   }
-  return <span className="text-purple-700 dark:text-purple-300">{String(value)}</span>;
+  return <span className="text-indigo-700 dark:text-indigo-300">{String(value)}</span>;
 }
 
 function Label({ label }: { label: string | null }) {
@@ -88,7 +88,7 @@ function JsonNode({
     return (
       <div>
         <Label label={label} />
-        <span className="text-gray-500">{isArray ? "[]" : "{}"}</span>
+        <span className="text-gray-500 dark:text-gray-400">{isArray ? "[]" : "{}"}</span>
       </div>
     );
   }
@@ -101,11 +101,11 @@ function JsonNode({
         onClick={() => setOpen((value) => !value)}
         className="rounded text-left hover:bg-gray-100 dark:hover:bg-gray-800"
       >
-        <span aria-hidden="true" className="inline-block w-3 text-gray-500">
+        <span aria-hidden="true" className="inline-block w-3 text-gray-500 dark:text-gray-400">
           {open ? "▾" : "▸"}
         </span>
         <Label label={label} />
-        <span className="text-gray-500">{summary}</span>
+        <span className="text-gray-500 dark:text-gray-400">{summary}</span>
       </button>
       {open && (
         <div className="ml-2 border-l border-gray-200 pl-3 dark:border-gray-800">

@@ -31,13 +31,16 @@ Playwright smoke test is in `e2e/`; the root README says how to run it.
 | `src/pages/` | Connect, the trace list, the trace detail and the diff, plus the not-found and route-error pages |
 | `src/components/` | The span tree and waterfall, span panel, transcript view and JSON tree |
 | `src/lib/` | Pure logic: formatting, waterfall maths, tree flattening, transcript parsing |
+| `src/look/` | The colours, the fonts and the button styles, shared by the viewer and the demo |
+| `public/theme.js` | Sets the light or dark theme before the first paint |
 
 ## The API key lives in browser storage
 
 The Connect screen checks the key with `GET /v1/traces?limit=1` and then
 keeps it in this browser's `localStorage`, so a reload does not ask again.
 **Disconnect** removes it, and so does any request the server answers with
-401 (for example after the key is revoked).
+401 (for example after the key is revoked). The theme button keeps its
+choice there too, as `reincarn8-theme`.
 
 Anything that runs in the page can read `localStorage`. That is why two
 rules are not negotiable here:

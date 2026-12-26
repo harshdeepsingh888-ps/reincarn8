@@ -14,7 +14,7 @@ import { demoAssetUrl, DEMO_SERVER_URL, withoutHtmlFile } from "./demo-links";
 /**
  * The demo build's entry (vite.config.ts swaps it in for src/main.tsx): the
  * normal app, connected for good to the recorded runs in demo-data.json
- * instead of a server. Its storage is in memory: the demo saves nothing.
+ * instead of a server. The connection is in memory: the demo saves nothing but a chosen theme.
  */
 function demoStorage(): KeyValueStorage {
   const data = new Map<string, string>([

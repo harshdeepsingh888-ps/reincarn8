@@ -298,13 +298,16 @@ test("a link that names a page's file opens the page, at its clean address", asy
 
 test("the demo's stylesheet is index.css over every source, src/demo included", () => {
   const src = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
-  const base = (file: string) => {
-    const css = readFileSync(path.join(src, file), "utf8").replace(/\r\n/g, "\n");
-    return css.slice(css.indexOf("@layer base"));
-  };
-  expect(base("demo/demo.css")).toBe(base("index.css"));
-  expect(readFileSync(path.join(src, "index.css"), "utf8")).toContain('@source not "./demo";');
-  expect(readFileSync(path.join(src, "demo", "demo.css"), "utf8")).not.toContain("@source not");
+  /** The file's rules, with the paths of the files it imports from src/. */
+  const rules = (file: string) =>
+    readFileSync(path.join(src, file), "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/"(\.\.?\/[^"]+)"/g, (_, name: string) => `"${path.posix.join(path.posix.dirname(file), name)}"`)
+      .split(/\r?\n/)
+      .filter((line) => line.trim() !== "");
+  const shared = ['@import "tailwindcss";', '@import "look/look.css";'];
+  expect(rules("demo/demo.css")).toEqual(shared);
+  expect(rules("index.css")).toEqual([...shared, '@source not "demo";']);
 });
 
 /** Phones upright and on their side, tablets, small and large laptop windows. */
@@ -358,6 +361,8 @@ test("at every width, from a phone to a laptop, every run's name shows in full a
     const label = `${size}: ${JSON.stringify(widths)}`;
     expect(widths.page, label).toBeLessThanOrEqual(widths.viewport);
     expect(widths.table, label).toBeLessThanOrEqual(widths.tableBox);
+    // As high as --header says (src/look/look.css), which the pages' heights and scroll margins count on.
+    expect((await page.getByRole("banner").boundingBox())?.height, size).toBe(66);
   }
 });
 
@@ -585,16 +590,38 @@ test("at every width, the diff's totals line up under their headers", async ({ p
   }
 });
 
-test.describe("the landing page", () => {
-  /** The theme on <html>, and the page's own background, which follows it. */
-  const theme = (page: Page) =>
-    page.evaluate(() => ({
+/** The theme on <html>, and the page's background, which follows it: the landing page's is on <html>, the viewer's on <body>. */
+const theme = (page: Page) =>
+  page.evaluate(() => {
+    const [html, body] = [document.documentElement, document.body].map((element) => getComputedStyle(element).backgroundColor);
+    return {
       name: document.documentElement.dataset.theme,
-      background: getComputedStyle(document.documentElement).backgroundColor,
-    }));
-  const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
-  const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
+      background: html === "rgba(0, 0, 0, 0)" ? body : html,
+    };
+  });
+const LIGHT = { name: "light", background: "rgb(255, 255, 255)" };
+const DARK = { name: "dark", background: "rgb(22, 10, 44)" };
 
+test("a theme chosen on the landing page holds in the viewer, and one chosen there holds back on the landing page", async ({
+  page,
+}) => {
+  await page.goto(DEMO_BASE);
+  expect(await theme(page)).toEqual(LIGHT);
+  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await page.getByRole("link", { name: "Viewer demo" }).click();
+  await expect(page).toHaveURL(LIST);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
+  expect(await theme(page)).toEqual(DARK);
+
+  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await expect.poll(() => theme(page)).toEqual(LIGHT);
+  // The browser's Back, which may show the page as it was left.
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
+  await expect.poll(() => theme(page)).toEqual(LIGHT);
+});
+
+test.describe("the landing page", () => {
   test("its four keys change the story, the cassette and the steps, and nothing it loads leaves the site", async ({
     page,
     baseURL,
@@ -636,14 +663,26 @@ test.describe("the landing page", () => {
     expect(problems).toEqual([]);
   });
 
-  test("its viewer link opens the recorded runs, whose logo comes back", async ({ page }) => {
-    await page.goto(DEMO_BASE);
-    await page.getByRole("link", { name: "Viewer demo" }).click();
-    await expect(page).toHaveURL(LIST);
-    await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
-    await page.getByRole("banner").getByRole("link", { name: "Reincarn8", exact: true }).click();
-    await expect(page).toHaveURL(DEMO_BASE);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
+  test("its first screen and its viewer link open the recorded runs, whose logo comes back", async ({ page }) => {
+    const open = page.locator(".hero").getByRole("link", { name: "Open the demo" });
+    // On the first screen of a phone and of a small laptop, without scrolling.
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 1280, height: 720 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(DEMO_BASE);
+      await expect(open).toBeInViewport({ ratio: 1 });
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    }
+    for (const link of [open, page.getByRole("link", { name: "Viewer demo" })]) {
+      await link.click();
+      await expect(page).toHaveURL(LIST);
+      await expect(page.getByRole("table").getByRole("row")).toHaveCount(6);
+      await page.getByRole("banner").getByRole("link", { name: "Reincarn8", exact: true }).click();
+      await expect(page).toHaveURL(DEMO_BASE);
+      await expect(page.getByRole("heading", { level: 1 })).toContainText("Rewind to step 7.");
+    }
   });
 
   test("its theme button works, and the choice survives a reload", async ({ page }) => {

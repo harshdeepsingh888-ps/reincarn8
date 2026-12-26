@@ -1,11 +1,11 @@
 import { useState } from "react";
 
+import { ThemeButton } from "../../components/ThemeButton";
 import { docUrl, DOCS_REF, REPO_URL } from "../../lib/repo";
 import { Cassette } from "./Cassette";
 import { CopyKey } from "./CopyKey";
 import { Knot } from "./Knot";
 import { LABELS, stepsAt, type Part } from "./run";
-import { flipTheme } from "./theme";
 
 const PIP_INSTALL = "pip install reincarn8";
 const MCP_ADD =
@@ -14,12 +14,13 @@ const MCP_ADD =
 /** The two-minute example, in the released Python README. */
 export const EXAMPLE_URL = `${REPO_URL}/blob/${DOCS_REF}/python/README.md#try-it-offline`;
 
-/** The page's pictures, which finish-demo.ts puts next to it. */
-export const MARK_SMALL = "mark-216.webp";
+/** The page's pictures, next to it: the small one is the viewer's too (public/), and finish-demo.ts brings the large one. */
+const MARK_SMALL = "mark-216.webp";
 export const MARK_LARGE = "mark-600.webp";
 
-const SECTIONS = [
-  { href: "#run", name: "Demo" },
+/** The header's links. Demo is the viewer with its recorded runs. */
+const links = (base: string) => [
+  { href: `${base}traces`, name: "Demo" },
   { href: "#install", name: "Install" },
   { href: "#claude", name: "Claude Code" },
   { href: "#fit", name: "Is it for you?" },
@@ -42,30 +43,7 @@ const REPLAY_CALL = `r8.replay(
                 "save_quiz"],
 )`;
 
-/** The theme button. It says both themes' words, and CSS shows the ones for the page's theme (theme.ts). */
-function ThemeButton() {
-  return (
-    <button type="button" className="key themebtn needs-js" onClick={flipTheme}>
-      <svg className="if-light" viewBox="0 0 18 18" aria-hidden="true">
-        <path d="M15.8 11.2A7.2 7.2 0 0 1 6.8 2.2 7.2 7.2 0 1 0 15.8 11.2Z" />
-      </svg>
-      <svg className="if-dark" viewBox="0 0 18 18" aria-hidden="true">
-        <circle cx="9" cy="9" r="4" />
-        <path d="M8 0h2v3H8zM8 15h2v3H8zM0 8h3v2H0zM15 8h3v2h-3zM2 3.4 3.4 2l2.1 2.1-1.4 1.4zM12.5 13.9l1.4-1.4L16 14.6 14.6 16zM14.6 2 16 3.4l-2.1 2.1-1.4-1.4zM4.1 12.5l1.4 1.4L3.4 16 2 14.6z" />
-      </svg>
-      <span className="word if-light" aria-hidden="true">
-        Dark mode
-      </span>
-      <span className="word if-dark" aria-hidden="true">
-        Light mode
-      </span>
-      <span className="unseen if-light">Switch to dark mode</span>
-      <span className="unseen if-dark">Switch to light mode</span>
-    </button>
-  );
-}
-
-function Header({ mark }: { mark: string }) {
+function Header({ base, mark }: { base: string; mark: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <header>
@@ -73,7 +51,7 @@ function Header({ mark }: { mark: string }) {
         <div className="bar">
           <a className="home" href="#top" aria-label="Reincarn8, back to top">
             <span className="badge">
-              <img src={mark} alt="" width="36" height="36" />
+              <img src={mark} alt="" width="32" height="32" />
             </span>
             <span className="mark">
               Reincarn<span>8</span>
@@ -81,7 +59,7 @@ function Header({ mark }: { mark: string }) {
           </a>
           <div className="tools">
             <div className="links">
-              {SECTIONS.map(({ href, name }) => (
+              {links(base).map(({ href, name }) => (
                 <a key={href} className="nav" href={href}>
                   {name}
                 </a>
@@ -100,7 +78,7 @@ function Header({ mark }: { mark: string }) {
         </div>
         {menuOpen && (
           <div className="menu">
-            {SECTIONS.map(({ href, name }) => (
+            {links(base).map(({ href, name }) => (
               <a key={href} className="nav" href={href} onClick={() => setMenuOpen(false)}>
                 {name}
               </a>
@@ -259,7 +237,7 @@ function Notes({ part }: { part: Part }) {
 }
 
 /** The headline, then the run on tape: four keys change the cassette, its story, the steps and the notes. */
-function Hero({ mark }: { mark: string }) {
+function Hero({ base, mark }: { base: string; mark: string }) {
   const [part, setPart] = useState<Part>(0);
   return (
     <section className="hero">
@@ -274,11 +252,16 @@ function Hero({ mark }: { mark: string }) {
             before the bug come from the recording, so you don’t wait for them or pay for them twice.
           </p>
           <div>
-            <div className="cmd">
-              <code>{PIP_INSTALL}</code>
-              <CopyKey text={PIP_INSTALL} label="Copy the install command">
-                Copy
-              </CopyKey>
+            <div className="start">
+              <a className="key go" href={`${base}traces`}>
+                Open the demo
+              </a>
+              <div className="cmd">
+                <code>{PIP_INSTALL}</code>
+                <CopyKey text={PIP_INSTALL} label="Copy the install command">
+                  Copy
+                </CopyKey>
+              </div>
             </div>
             <p className="small">Free and open source, for Python and TypeScript.</p>
           </div>
@@ -519,10 +502,16 @@ function Footer({ base, mark }: { base: string; mark: string }) {
           <img src={mark} alt="" width="600" height="600" loading="lazy" />
           <div>
             <h2>Try it before you set anything up</h2>
-            <p>The example needs no server and no API key, and takes about two minutes.</p>
+            <p>
+              The demo opens recorded runs in your browser. The example runs on your machine in about two minutes, with
+              no server and no API key.
+            </p>
             <div className="start">
-              <a className="key go" href={EXAMPLE_URL}>
-                Open the two-minute example
+              <a className="key go" href={`${base}traces`}>
+                Open the demo
+              </a>
+              <a className="key" href={EXAMPLE_URL}>
+                See the two-minute example
               </a>
               <div className="cmd">
                 <code>{PIP_INSTALL}</code>
@@ -573,8 +562,8 @@ function Footer({ base, mark }: { base: string; mark: string }) {
 export function Landing({ base }: { base: string }) {
   return (
     <div className="r8" id="top">
-      <Header mark={base + MARK_SMALL} />
-      <Hero mark={base + MARK_SMALL} />
+      <Header base={base} mark={base + MARK_SMALL} />
+      <Hero base={base} mark={base + MARK_SMALL} />
       <Install />
       <ClaudeCode />
       <Fit />

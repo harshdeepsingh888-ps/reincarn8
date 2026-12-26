@@ -16,11 +16,11 @@ export function LongText({ text, limit = LONG_TEXT_LIMIT }: { text: string; limi
   return (
     <>
       {text.slice(0, limit)}
-      <span className="text-gray-500">…</span>{" "}
+      <span className="text-gray-500 dark:text-gray-400">…</span>{" "}
       <button
         type="button"
         onClick={() => setShowAll(true)}
-        className="rounded border border-gray-300 px-1.5 text-xs text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+        className="key small"
       >
         Show all {text.length.toLocaleString("en-US")} characters
       </button>

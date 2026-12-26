@@ -15,7 +15,8 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Changed
 
-- The demo site opens on a landing page: what Reincarn8 does, shown on one example run, how to add it to an agent, and what it is not for. The recorded runs are at `/traces`; links to a run, a comparison or the connect page work as before. (#225)
+- The demo site opens on a landing page: what Reincarn8 does, shown on one example run, how to add it to an agent, and what it is not for. A button on its first screen opens the recorded runs, which are at `/traces`; links to a run, a comparison or the connect page work as before. (#225, #226)
+- The viewer has the landing page's look: its colours, fonts and buttons, and a timeline that is dark in both themes. A button in the header switches between the light and the dark theme; until you use it, the viewer follows the system's setting. On the demo site the choice holds on the landing page too. (#226)
 
 ### Examples and docs
 
