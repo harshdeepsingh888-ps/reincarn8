@@ -7,7 +7,7 @@ import { isUuid } from "../../shared/validation";
 import { isTraceId } from "../tracing/span-validation";
 import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
-import { fields, parseForm } from "./accounts.validation";
+import { fieldError, fields, parseForm } from "./accounts.validation";
 import type { KeysService } from "./keys.service";
 import type { PeopleService } from "./people.service";
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from "./session-cookie";
@@ -195,7 +195,13 @@ export function createAccountsRouter({ accounts, keys, people, signInLimits }: A
 
   router.delete("/people/:personId", async (request, response) => {
     await requireOwner(request);
-    await people.remove(idIn(request.params.personId, "No one here has this id"));
+    const personId = idIn(request.params.personId, "No one here has this id");
+    // In the address, not a body: what is on the way may drop a DELETE's body, and the keys would silently live on.
+    const { revokeKeys = "false" } = request.query;
+    if (revokeKeys !== "true" && revokeKeys !== "false") {
+      throw fieldError("revokeKeys", "Must be true or false.");
+    }
+    await people.remove(personId, { revokeKeys: revokeKeys === "true" });
     response.status(204).end();
   });
 

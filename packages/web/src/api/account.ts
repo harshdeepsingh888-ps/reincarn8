@@ -38,6 +38,8 @@ export interface ListedKey {
 export interface Person extends User {
   /** Null for someone who never came back. */
   lastSeenAt: string | null;
+  /** How many API keys they made that work. */
+  keys: number;
 }
 
 /** An invite nobody has used yet. Its link was shown once. */
@@ -96,7 +98,8 @@ export interface AccountApi {
   signOutEverywhere(): Promise<void>;
   /** For the owner, as are the four below. */
   people(): Promise<{ people: Person[]; invites: Invite[] }>;
-  removePerson(personId: string): Promise<void>;
+  /** The keys they made keep working, unless revokeKeys. */
+  removePerson(personId: string, options: { revokeKeys: boolean }): Promise<void>;
   /** The token of a link that lets a member choose a new password: the only time the server shows it. */
   makeResetLink(personId: string): Promise<string>;
   /** The token of a link that lets one person make an account: the only time the server shows it. */
@@ -143,7 +146,8 @@ function isListedKey(value: unknown): value is ListedKey {
 }
 
 function isPerson(value: unknown): value is Person {
-  return isUser(value) && isTimeOrNull((value as Partial<Person>).lastSeenAt);
+  const { lastSeenAt, keys } = value as Partial<Person>;
+  return isUser(value) && isTimeOrNull(lastSeenAt) && typeof keys === "number";
 }
 
 function isInvite(value: unknown): value is Invite {
@@ -277,8 +281,8 @@ export function createAccountApi(
       const body = await call("GET", "/people");
       return { people: partOf(body, "people", listOf(isPerson)), invites: partOf(body, "invites", listOf(isInvite)) };
     },
-    async removePerson(personId) {
-      await call("DELETE", `/people/${inPath(personId)}`);
+    async removePerson(personId, { revokeKeys }) {
+      await call("DELETE", `/people/${inPath(personId)}${revokeKeys ? "?revokeKeys=true" : ""}`);
     },
     makeResetLink: (personId) => part(call("POST", `/people/${inPath(personId)}/reset-link`), "token", isString),
     invite: () => part(call("POST", "/invites"), "token", isString),

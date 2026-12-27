@@ -186,7 +186,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     changes: () =>
       handled.calls
         .filter(({ url, init }) => init.method !== "GET" && !/^\/api\/(sign-|join|reset)/.test(url.pathname))
-        .map(({ url, init }) => `${init.method} ${url.pathname}`),
+        .map(({ url, init }) => `${init.method} ${url.pathname}${url.search}`),
   };
   return server;
 }
