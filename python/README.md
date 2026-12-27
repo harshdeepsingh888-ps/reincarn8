@@ -257,7 +257,8 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
   - `r8.stats()` returns `Stats(queued_spans, exported_spans, dropped_spans)`: spans waiting to be sent, accepted by
     the server, and given up on.
 
-Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `max_payload_bytes`
+Options: `api_key`, `base_url`, `enabled`, `capture_content` (False: no inputs or outputs), `mask` (hides secrets and
+personal data: see [Hiding secrets](#hiding-secrets)), `max_payload_bytes`
 (default 1 MiB per field; larger values become a truncation marker carrying the whole value's SHA-256),
 `max_queue_size` (default 10,000 spans), `max_queue_bytes` (default 64 MiB), `max_batch_size`, `max_batch_bytes`,
 `flush_interval` (seconds), `logger` (a callable given a
@@ -268,6 +269,62 @@ headers and text, or raises on a network failure; the default uses `urllib`).
 A span's input is serialized when the call starts, so a function that mutates its arguments records them as they
 were when it was called. A `set_output` value is serialized when it is set, a return value when the span ends;
 attributes are read when the span ends.
+
+## Hiding secrets
+
+A mask hides secrets and personal data in what is recorded, and leaves the rest readable. Your agent, its tools and the
+model get the values as they are.
+
+```python
+from reincarn8 import Reincarn8, create_mask
+
+r8 = Reincarn8(mask=create_mask())
+# {"to": "ana@example.com", "api_key": "k-123"} is recorded as {"to": "ana@example.com", "api_key": "[masked]"}
+```
+
+`create_mask()` finds what has a known form or a telling name. It can't know that a sentence is private. Its arguments,
+all by keyword:
+
+- `secrets` (default True): API keys and tokens in the forms OpenAI, Anthropic, Google, AWS, GitHub, GitLab, Slack,
+  Stripe, npm, PyPI and Hugging Face use; JSON Web Tokens, `Bearer` values, private keys, passwords in URLs; and any
+  value named like a secret, such as `password`, `api_key`, `client_secret` or `Authorization`.
+- `card_numbers` (default True): payment card numbers, 13 to 19 digits that pass the card checksum.
+- `emails` (default False): email addresses. Agents often look things up by them, and with a mask they all look the
+  same.
+- `keys`: other names whose values to hide, with all they contain: `["phone", "address"]`. Case, `_` and `-` don't
+  matter.
+- `patterns`: anything else, every match of each regular expression: `[r"EMP-\d+"]`.
+
+What to know about it:
+
+- **Masked:** inputs, outputs, attributes, error messages, and what `r8.record`, `r8.replay`, `cassette_test` and
+  `r8.find_break` report of a run's output.
+- **Not masked:** the names of spans and models, and the `value` an outcome holds for your own code. Spans another tool
+  sends to the server over OTLP never pass through this SDK.
+- **Use the same mask to record and to replay.** See
+  [Replaying with a mask](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#replaying-with-a-mask).
+
+### Your own mask
+
+`mask` also takes a function of your own, a `Mask`. It gets one text at a time and the names that lead to it, and
+returns the text to record:
+
+```python
+from reincarn8 import Reincarn8, create_mask
+
+usual = create_mask()
+
+
+def mask(text: str, path: tuple[str, ...]) -> str:
+    return "[masked]" if path[-1:] == ("diagnosis",) else usual(text, path)
+
+
+r8 = Reincarn8(mask=mask)
+```
+
+It is called for each string, for each number (as text; a number it leaves as it is stays a number), and for each dict
+key that isn't a plain name, such as an email address. If it raises, or returns something else than a string, that text
+is recorded as `[mask failed]`, and the logger gets a `mask_failed` problem.
 
 ## LLM wrappers
 

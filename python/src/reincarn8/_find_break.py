@@ -373,7 +373,7 @@ def judge(
         span["spanId"] == target.full_replay,
         status=status,
         replay_trace_id=result.trace_id,
-        error=None if result.outcome.ok or error is None else _error_text(error),
+        error=None if result.outcome.ok or error is None else _error_text(error, result._mask),
         blocked_tools=blocked,
         divergences=divergences,
         calls=dict(result.calls),
@@ -431,7 +431,8 @@ def find_break(tracer: Any, cassette_fetch: Any, run: Callable[[], Any], options
             _flush_attempt(tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
-                attempt = with_checks(attempt, _check_expectations(target.settings.expect, _replayed_outcome(result)))
+                failures = _check_expectations(target.settings.expect, _replayed_outcome(result), result._mask)
+                attempt = with_checks(attempt, failures)
             span = steps.send(attempt)
     except StopIteration as done:
         return done.value
@@ -453,7 +454,9 @@ async def afind_break(
             await asyncio.to_thread(_flush_attempt, tracer)
             attempt, check = judge(target, span, result, captured, started)
             if check and target.settings.expect:
-                failures = await _acheck_expectations(target.settings.expect, _replayed_outcome(result))
+                failures = await _acheck_expectations(
+                    target.settings.expect, _replayed_outcome(result), result._mask
+                )
                 attempt = with_checks(attempt, failures)
             span = steps.send(attempt)
     except StopIteration as done:

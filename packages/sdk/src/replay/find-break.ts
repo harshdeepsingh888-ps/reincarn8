@@ -1,3 +1,4 @@
+import type { Mask } from "../mask";
 import { TraceRecorder } from "../record";
 import { describeError, toJsonValue } from "../serialize";
 import type { OutcomeMatcher, RunOutcome } from "../testing";
@@ -128,6 +129,7 @@ export interface FindBreakResult {
 
 /** The parts of the tracer findBreak needs. */
 export interface FindBreakTracer {
+  readonly config: { mask: Mask | undefined };
   sourceCassette(sourceTraceId: string | undefined, cassette: unknown): Promise<Cassette>;
   replay<T>(options: ReplayOptions, fn: () => T | Promise<T>, recorder: TraceRecorder): Promise<ReplayResult<Awaited<T>>>;
   /** Sends the spans ended so far, waiting at most timeoutMs. */
@@ -251,8 +253,8 @@ export function toolCallsOf(steps: readonly ReplayStep[]): string[] {
     .map((replayed) => replayed.name);
 }
 
-function errorText(error: unknown): string {
-  const described = describeError(error);
+function errorText(error: unknown, mask: Mask | undefined): string {
+  const described = describeError(error, mask);
   return described.type === undefined ? described.message : `${described.type}: ${described.message}`;
 }
 
@@ -390,13 +392,13 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
       status = "failed";
     } else {
       const value = replay.outcome.value;
-      const run: RunOutcome<Awaited<T>> = { value, output: toJsonValue(value), toolCalls: toolCallsOf(replay.steps) };
+      const run: RunOutcome<Awaited<T>> = { value, output: toJsonValue(value, undefined, tracer.config.mask), toolCalls: toolCallsOf(replay.steps) };
       for (const matcher of settings.expect) {
         let reason: string | undefined;
         try {
           reason = await matcher.check(run);
         } catch (error) {
-          reason = `the check threw ${errorText(error)}`;
+          reason = `the check threw ${errorText(error, tracer.config.mask)}`;
         }
         if (reason !== undefined) {
           expectFailures.push(`${matcher.description}: ${reason}`);
@@ -409,7 +411,7 @@ export async function findBreak<T>(tracer: FindBreakTracer, options: FindBreakOp
       ...stepOf(span),
       status,
       replayTraceId: replay.traceId,
-      error: replay.outcome.ok ? null : errorText(replay.outcome.error),
+      error: replay.outcome.ok ? null : errorText(replay.outcome.error, tracer.config.mask),
       expectFailures,
       blockedTools,
       divergences,

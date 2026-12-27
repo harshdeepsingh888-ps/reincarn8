@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { writeFileAtomic } from "./atomic-write";
 import { canonicalJson } from "./canonical";
+import type { Mask } from "./mask";
 import { TraceRecorder } from "./record";
 import { validateCassette } from "./replay/cassette";
 import { ReplayBlockedError, ReplayDivergenceError, ReplaySetupError } from "./replay/errors";
@@ -76,8 +77,9 @@ export interface RunOutcome<T> {
   /** What run returned. */
   value: T;
   /**
-   * That value as JSON, the way the SDK records an output. It is what run
-   * returned, not the root span's recorded output, which setOutput changes.
+   * That value as JSON, the way the SDK records an output: masked, if the
+   * client has a mask. It is what run returned, not the root span's
+   * recorded output, which setOutput changes.
    */
   output: JsonValue | undefined;
   /**
@@ -195,14 +197,18 @@ interface ExpectFailure {
   description: string;
 }
 
-async function checkExpectations<T>(matchers: ReadonlyArray<OutcomeMatcher<T>>, run: RunOutcome<T>): Promise<ExpectFailure[]> {
+async function checkExpectations<T>(
+  matchers: ReadonlyArray<OutcomeMatcher<T>>,
+  run: RunOutcome<T>,
+  mask: Mask | undefined,
+): Promise<ExpectFailure[]> {
   const failures: ExpectFailure[] = [];
   for (const matcher of matchers) {
     let reason: string | undefined;
     try {
       reason = await matcher.check(run);
     } catch (error) {
-      reason = `the check threw ${errorText(error)}`;
+      reason = `the check threw ${errorText(error, mask)}`;
     }
     if (reason !== undefined) {
       failures.push({
@@ -355,8 +361,8 @@ function isReplayError(error: unknown): boolean {
   );
 }
 
-function errorText(error: unknown): string {
-  const described = describeError(error);
+function errorText(error: unknown, mask?: Mask): string {
+  const described = describeError(error, mask);
   return described.type === undefined ? described.message : `${described.type}: ${described.message}`;
 }
 
@@ -393,6 +399,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   if (tracer === undefined) {
     throw new CassetteTestError("cassetteTest: reincarn8 must be a Reincarn8 from createReincarn8()", []);
   }
+  const { mask } = tracer.config;
 
   if (mode === "all" || (mode === "missing" && !existsSync(file))) {
     announceRecording(mode, options.record !== undefined);
@@ -405,7 +412,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
       durationMs: Date.now() - started,
       calls: null,
       divergences: [],
-      failure: recorded.outcome.ok ? null : errorText(recorded.outcome.error),
+      failure: recorded.outcome.ok ? null : errorText(recorded.outcome.error, mask),
     });
     if (!recorded.outcome.ok) {
       throw recorded.outcome.error;
@@ -413,7 +420,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
     if (options.expect !== undefined && options.expect.length > 0) {
       const value = recorded.outcome.value;
       const toolCalls = topLevelTools(recorded.cassette.spans);
-      const checked = await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls });
+      const checked = await checkExpectations(options.expect, { value, output: toJsonValue(value, undefined, mask), toolCalls }, mask);
       const failures = checked.map((failure) => failure.line);
       const first = checked[0];
       if (first !== undefined) {
@@ -451,7 +458,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   } catch (error) {
     // An unreadable cassette, or a ReplaySetupError: the replay has no
     // result, but the test still gets a report.
-    writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: errorText(error) });
+    writeReport({ name, cassette: file, status: "failed", durationMs: Date.now() - started, calls: null, divergences: [], failure: errorText(error, mask) });
     throw error;
   }
 
@@ -489,7 +496,7 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   if (failures.length === 0 && replay.outcome.ok && options.expect !== undefined && options.expect.length > 0) {
     const value = replay.outcome.value;
     const toolCalls = topLevelTools(replay.steps.filter((step) => step.mode !== "blocked"));
-    const checked = await checkExpectations(options.expect, { value, output: toJsonValue(value), toolCalls });
+    const checked = await checkExpectations(options.expect, { value, output: toJsonValue(value, undefined, mask), toolCalls }, mask);
     failures.push(...checked.map((failure) => failure.line));
     const first = checked[0];
     expectCause = first === undefined ? null : expectationsCause(first.description, checked.length - 1);
@@ -501,13 +508,13 @@ export async function cassetteTest<T>(options: CassetteTestOptions<T>): Promise<
   const thrown =
     failures.length > 0 && !replay.outcome.ok && !isReplayError(replay.outcome.error) ? replay.outcome.error : undefined;
   if (thrown !== undefined) {
-    failures.unshift(`the run threw ${errorText(thrown)}`);
+    failures.unshift(`the run threw ${errorText(thrown, mask)}`);
   }
 
   const passed = failures.length === 0;
   // A run that fails as its recording did differs in nothing, but the test still fails with the run's error (thrown
   // below), so the report says failed too: the Action's summary and the test result agree.
-  const reported = passed && !replay.outcome.ok ? `the run threw ${errorText(replay.outcome.error)}` : null;
+  const reported = passed && !replay.outcome.ok ? `the run threw ${errorText(replay.outcome.error, mask)}` : null;
   writeReport({
     name,
     cassette: file,

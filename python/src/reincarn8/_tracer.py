@@ -33,6 +33,7 @@ from ._attributes import (
 from ._dotenv import dotenv_has_api_key
 from ._exporter import Exporter, ExporterConfig, Stats, Transport
 from ._ids import INVALID_SPAN_ID, INVALID_TRACE_ID, RandomBytes, new_span_id, new_trace_id
+from ._mask import Mask, resolve_mask
 from ._replay_messages import dotenv_key_hint
 from ._report import Logger, Report, create_report
 from ._serialize import (
@@ -82,6 +83,7 @@ class Config:
     api_key: str
     endpoint: str
     capture_content: bool
+    mask: Mask | None
     max_payload_bytes: int
     max_queue_size: int
     max_queue_bytes: int
@@ -122,6 +124,7 @@ def resolve_config(options: Mapping[str, Any], env: Mapping[str, str], report: R
         api_key=_read_text(options.get("api_key")) or _read_text(env.get("REINCARN8_API_KEY")) or "",
         endpoint="",
         capture_content=options.get("capture_content") is not False,
+        mask=resolve_mask(options.get("mask"), report),
         max_payload_bytes=_read_integer(
             options.get("max_payload_bytes"), "max_payload_bytes", DEFAULT_MAX_PAYLOAD_BYTES,
             MIN_PAYLOAD_BYTES, 2**53 - 1, report,
@@ -305,7 +308,7 @@ def _snapshot_payload(tracer: Tracer, value: Any, field: str) -> Payload | None:
     Never raises: a value that cannot be read is reported and recorded as none.
     """
     try:
-        return serialize_payload(value, tracer.config.max_payload_bytes)
+        return serialize_payload(value, tracer.config.max_payload_bytes, tracer.config.mask)
     except Exception as error:
         tracer.report("internal", f"Could not serialize a span {field}; it is recorded without one", error)
         return None
@@ -393,7 +396,7 @@ class RecordingSpan:
                 len(json.dumps(other.value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
                 for other in self.content_attributes.values()
             )
-            payload = serialize_payload(value, max(MIN_PAYLOAD_BYTES, config.max_payload_bytes - used))
+            payload = serialize_payload(value, max(MIN_PAYLOAD_BYTES, config.max_payload_bytes - used), config.mask)
             if payload is not None:
                 self.content_attributes[key] = payload
         except Exception as error:
@@ -440,7 +443,7 @@ class RecordingSpan:
             output = (
                 self.output[0]
                 if self.output is not None
-                else serialize_payload(value, config.max_payload_bytes)
+                else serialize_payload(value, config.max_payload_bytes, config.mask)
                 if ok
                 else None
             )
@@ -451,7 +454,7 @@ class RecordingSpan:
                         truncated.append(name)
         if not ok:
             span["error"] = (
-                describe_error(error) if error is not None else {"message": "unknown error"}
+                describe_error(error, config.mask) if error is not None else {"message": "unknown error"}
             )
         model = clamp_label(self.model)
         if model is not None:
@@ -469,7 +472,7 @@ class RecordingSpan:
                 span[wire] = clamped
         attributes: dict[str, Any] = {}
         if self.attributes:
-            payload = serialize_payload(self.attributes, config.max_payload_bytes)
+            payload = serialize_payload(self.attributes, config.max_payload_bytes, config.mask)
             if payload is not None and isinstance(payload.value, dict):
                 attributes = payload.value
                 if payload.truncated:
@@ -891,7 +894,7 @@ class Tracer:
             _ACTIVE_REPLAY.reset(running)
             self._leave(self.replay_scope, tokens, "active_replays")
         _refuse_generator(method, outcome)
-        return session.finish(outcome, INVALID_TRACE_ID)
+        return session.finish(outcome, INVALID_TRACE_ID, self.config.mask)
 
     async def areplay(
         self, fn: Callable[[], Any], options: dict[str, Any], cassette_fetch: Any = None, capture: Any = None,
@@ -912,7 +915,7 @@ class Tracer:
             _ACTIVE_REPLAY.reset(running)
             self._leave(self.replay_scope, tokens, "active_replays")
         _refuse_generator(method, outcome)
-        return session.finish(outcome, INVALID_TRACE_ID)
+        return session.finish(outcome, INVALID_TRACE_ID, self.config.mask)
 
     def _record_result(self, scope: dict[str, Any], outcome: Any) -> Any:
         from ._cassette import cassette_from_spans
@@ -920,9 +923,9 @@ class Tracer:
 
         spans = scope["spans"]
         if not spans:
-            return RecordResult(None, INVALID_TRACE_ID, outcome)
+            return RecordResult(None, INVALID_TRACE_ID, outcome, self.config.mask)
         cassette = cassette_from_spans(spans, _iso(self.wall_ms()))
-        return RecordResult(cassette, cassette["trace"]["traceId"], outcome)
+        return RecordResult(cassette, cassette["trace"]["traceId"], outcome, self.config.mask)
 
     def record(self, fn: Callable[[], Any], method: str = "r8.record") -> Any:
         from ._replay_session import Outcome
@@ -1122,6 +1125,7 @@ class Reincarn8:
 
     Options (all optional): api_key, base_url (default REINCARN8_API_KEY and
     REINCARN8_BASE_URL, then http://127.0.0.1:4000), enabled, capture_content,
+    mask (what to hide before it is recorded: see create_mask),
     max_payload_bytes, max_queue_size, max_queue_bytes, max_batch_size,
     max_batch_bytes, flush_interval (seconds), logger, transport.
     """
@@ -1133,6 +1137,7 @@ class Reincarn8:
         *,
         enabled: bool = True,
         capture_content: bool = True,
+        mask: Mask | None = None,
         max_payload_bytes: int | None = None,
         max_queue_size: int | None = None,
         max_queue_bytes: int | None = None,
@@ -1153,6 +1158,7 @@ class Reincarn8:
                     "base_url": base_url,
                     "enabled": enabled,
                     "capture_content": capture_content,
+                    "mask": mask,
                     "max_payload_bytes": max_payload_bytes,
                     "max_queue_size": max_queue_size,
                     "max_queue_bytes": max_queue_bytes,

@@ -36,6 +36,7 @@ from typing import Any
 
 from ._atomic import write_atomic
 from ._json import canonical_json
+from ._mask import Mask
 from ._replay_messages import (
     call_label,
     divergence_cause,
@@ -83,8 +84,8 @@ class RunOutcome:
 
     #: What the function returned.
     value: Any
-    #: That value as JSON, the way the SDK records an output (None when it has none). It is what the function
-    #: returned, not the root span's recorded output, which set_output changes.
+    #: That value as JSON, the way the SDK records an output: masked, if the client has a mask (None when it has
+    #: none). It is what the function returned, not the root span's recorded output, which set_output changes.
     output: Any
     #: The tool calls the run made, served or live, by span name, in the order they started. A tool called inside
     #: another tool, LLM or retrieval call is not counted: a replay serves that call whole and never runs what is
@@ -100,8 +101,8 @@ class OutcomeMatcher:
     check: Callable[[RunOutcome], Any]
 
 
-def _json_of(value: Any) -> Any:
-    converted = to_json_value(value)
+def _json_of(value: Any, mask: Mask | None = None) -> Any:
+    converted = to_json_value(value, mask=mask)
     return None if converted is UNDEFINED else converted
 
 
@@ -201,10 +202,6 @@ class _AsyncVerdict:
             close()
 
 
-def _error_text(error: BaseException) -> str:
-    return f"{type(error).__name__}: {error}"
-
-
 class _Failure(str):
     """A failed outcome check's line, which also keeps the check's description for the message's header."""
 
@@ -217,7 +214,9 @@ def _failure(matcher: OutcomeMatcher, reason: str) -> str:
     return line
 
 
-def _check_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> list[str]:
+def _check_expectations(
+    matchers: Sequence[OutcomeMatcher], run: RunOutcome, mask: Mask | None = None
+) -> list[str]:
     failures: list[str] = []
     for matcher in matchers:
         try:
@@ -228,13 +227,15 @@ def _check_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> 
                     close()
                 reason = "the check is async: use acassette_test"
         except Exception as error:  # a failing check is a failure, not a crash
-            reason = f"the check threw {_error_text(error)}"
+            reason = f"the check threw {_error_text(error, mask)}"
         if reason is not None:
             failures.append(_failure(matcher, reason))
     return failures
 
 
-async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutcome) -> list[str]:
+async def _acheck_expectations(
+    matchers: Sequence[OutcomeMatcher], run: RunOutcome, mask: Mask | None = None
+) -> list[str]:
     failures: list[str] = []
     for matcher in matchers:
         try:
@@ -242,7 +243,7 @@ async def _acheck_expectations(matchers: Sequence[OutcomeMatcher], run: RunOutco
             if inspect.isawaitable(reason):
                 reason = await reason
         except Exception as error:  # a failing check is a failure, not a crash
-            reason = f"the check threw {_error_text(error)}"
+            reason = f"the check threw {_error_text(error, mask)}"
         if reason is not None:
             failures.append(_failure(matcher, reason))
     return failures
@@ -258,13 +259,13 @@ def _top_level_tools(spans: list[tuple[str, str | None, str, str]]) -> list[str]
 def _recorded_outcome(result: RecordResult) -> RunOutcome:
     spans = (result.cassette or {}).get("spans", [])
     tools = _top_level_tools([(s["spanId"], s.get("parentSpanId"), s["name"], s.get("kind", "")) for s in spans])
-    return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
+    return RunOutcome(result.outcome.value, _json_of(result.outcome.value, result._mask), tools)
 
 
 def _replayed_outcome(result: ReplayResult) -> RunOutcome:
     steps = [step for step in result.steps if step.mode != "blocked"]
     tools = _top_level_tools([(step.span_id, step.parent_span_id, step.name, step.kind) for step in steps])
-    return RunOutcome(result.outcome.value, _json_of(result.outcome.value), tools)
+    return RunOutcome(result.outcome.value, _json_of(result.outcome.value, result._mask), tools)
 
 
 def _expectations_failed(label: str, path: Path, failures: list[str], result: ReplayResult | None) -> CassetteMismatch:
@@ -357,8 +358,10 @@ def _load_cassette(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _error_text(error: BaseException | None) -> str:
-    return "the run failed" if error is None else f"{type(error).__name__}: {error}"
+def _error_text(error: BaseException | None, mask: Mask | None = None) -> str:
+    if error is None:
+        return "the run failed"
+    return f"{type(error).__name__}: {error if mask is None else mask(str(error), ('message',))}"
 
 
 def _run_threw(result: ReplayResult) -> BaseException | None:
@@ -445,7 +448,7 @@ def _verdict(
     the outcome and output comparison, and the expectations make it fail."""
     if run.replay is None:
         record = run.record
-        error = None if record is None or record.outcome.ok else _error_text(record.outcome.error)
+        error = None if record is None or record.outcome.ok else _error_text(record.outcome.error, record._mask)
         return {
             "status": "failed" if failures else "recorded",
             "calls": None,
@@ -457,13 +460,13 @@ def _verdict(
     problems.extend(outcome)
     thrown = _run_threw(replay) or (_threw_itself(replay) if outcome else None)
     if thrown is not None:
-        problems.insert(0, f"the run threw {_error_text(thrown)}")
+        problems.insert(0, f"the run threw {_error_text(thrown, replay._mask)}")
     elif not replay.outcome.ok and not problems:
         # A run that fails as its recording did: the test fails with the run's error, worded as cassetteTest's
         # report words it.
-        problems.append(f"the run threw {_error_text(replay.outcome.error)}")
+        problems.append(f"the run threw {_error_text(replay.outcome.error, replay._mask)}")
     elif not replay.outcome.ok:
-        problems.append(_error_text(replay.outcome.error))
+        problems.append(_error_text(replay.outcome.error, replay._mask))
     problems.extend(failures)
     return {
         "status": "failed" if problems else "passed",
@@ -554,11 +557,12 @@ def _report(
     elif run.record is not None:
         outcome: dict[str, Any] = {"ok": run.record.outcome.ok}
         if run.record.outcome.ok:
-            value = to_json_value(run.record.outcome.value)
+            value = to_json_value(run.record.outcome.value, mask=run.record._mask)
             if value is not UNDEFINED:
                 outcome["value"] = value
         else:
-            outcome["error"] = repr(run.record.outcome.error)
+            error, mask = repr(run.record.outcome.error), run.record._mask
+            outcome["error"] = error if mask is None else mask(error, ("message",))
         report["record"] = {"traceId": run.record.trace_id, "outcome": outcome}
     _write_report(name, report)
 
@@ -653,7 +657,7 @@ def _check(
         # it returned.
         thrown = _threw_itself(result)
         if thrown is not None:
-            first = f"the run threw {_error_text(thrown)}"
+            first = f"the run threw {_error_text(thrown, result._mask)}"
             raise CassetteMismatch(
                 f"{first}\nreplaying {path}, it led to:\n" + _listed(list(outcome)), result, [first, *outcome]
             ) from thrown
@@ -669,7 +673,7 @@ def _check(
     shown, cause = _shown_lines(result, cassette)
     thrown = _run_threw(result)
     if thrown is not None:
-        first = f"the run threw {_error_text(thrown)}"
+        first = f"the run threw {_error_text(thrown, result._mask)}"
         raise CassetteMismatch(
             f"{first}\nreplaying {path}, it led to:\n" + _listed(shown),
             result,
@@ -723,7 +727,11 @@ def cassette_test(
         recorded = reincarn8._tracer.record(fn, "cassette_test")
         _write_cassette(path, recorded)
         run = CassetteRun("recorded", path, record=recorded)
-        missed = _check_expectations(expect, _recorded_outcome(recorded)) if expect and recorded.outcome.ok else []
+        missed = (
+            _check_expectations(expect, _recorded_outcome(recorded), recorded._mask)
+            if expect and recorded.outcome.ok
+            else []
+        )
         _report(label, run, started, missed)
         recorded.outcome.unwrap()
         if missed:
@@ -744,7 +752,7 @@ def cassette_test(
     outcome = [] if result.divergences else _compare_outcome(cassette, captured, compared)
     failures: list[str] = []
     if expect and result.outcome.ok and not outcome and (allow_divergences or not result.divergences):
-        failures = _check_expectations(expect, _replayed_outcome(result))
+        failures = _check_expectations(expect, _replayed_outcome(result), result._mask)
     _report(label, run, started, failures, allow_divergences, outcome)
     _check(result, allow_divergences, path, cassette, outcome)
     if failures:
@@ -777,7 +785,7 @@ async def acassette_test(
         run = CassetteRun("recorded", path, record=recorded)
         missed = []
         if expect and recorded.outcome.ok:
-            missed = await _acheck_expectations(expect, _recorded_outcome(recorded))
+            missed = await _acheck_expectations(expect, _recorded_outcome(recorded), recorded._mask)
         _report(label, run, started, missed)
         recorded.outcome.unwrap()
         if missed:
@@ -798,7 +806,7 @@ async def acassette_test(
     outcome = [] if result.divergences else _compare_outcome(cassette, captured, compared)
     failures: list[str] = []
     if expect and result.outcome.ok and not outcome and (allow_divergences or not result.divergences):
-        failures = await _acheck_expectations(expect, _replayed_outcome(result))
+        failures = await _acheck_expectations(expect, _replayed_outcome(result), result._mask)
     _report(label, run, started, failures, allow_divergences, outcome)
     _check(result, allow_divergences, path, cassette, outcome)
     if failures:

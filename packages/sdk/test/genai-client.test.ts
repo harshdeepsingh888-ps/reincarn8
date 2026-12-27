@@ -11,7 +11,7 @@ import type {
   GenerateContentResponse,
 } from "@google/genai";
 
-import { isReplayedError, ReplayBlockedError } from "../src/index";
+import { createMask, isReplayedError, ReplayBlockedError } from "../src/index";
 import { ServedGenerateContentResponse } from "../src/llm/genai";
 import type { Reincarn8 } from "../src/types";
 import {
@@ -205,6 +205,34 @@ describe("wrapGenAI with the real client", { skip: genAISkipReason() }, () => {
       twoTurns(wrappedClient(genai, new FakeGenAI(), { reincarn8: at }).chats.create({ model: MODEL }), true),
     );
     assert.deepEqual(again.value, recorded.live);
+  });
+
+  test("a streamed chat replays with a mask, which hides an email the stream split over two chunks", async () => {
+    const genai = await loadGenAI();
+    const { at } = createTestTrace({ mask: createMask({ emails: true }) });
+    const parts = (texts: string[]) => texts.map((text, index) => reply([{ text }], {}, index === texts.length - 1 ? done : undefined));
+    const api = new FakeGenAI(parts(["Hi Zoë 😀, is b", "ob@example.co", "m", "yours, or al@example.com", "?"]), parts(["Done"]));
+    const agent = (server: FakeGenAI) => () =>
+      at.trace("agent", async () => {
+        await twoTurns(wrappedClient(genai, server, { reincarn8: at }).chats.create({ model: MODEL }), true);
+      });
+    const recorded = await at.record(agent(api));
+    const text = JSON.stringify(recorded.cassette);
+    for (const half of ["is b", "ob@", "example.co", "al@"]) {
+      assert.ok(!text.includes(half), half);
+    }
+    const llm = recorded.cassette.spans.filter((span) => span.kind === "llm");
+    // The first message, five chunks and the second message, as without a mask.
+    const { contents } = llm[1]?.input as { contents: Array<{ parts: Array<{ text: string }> }> };
+    assert.equal(contents.length, 7);
+    const said = "Hi Zoë 😀, is [masked email], or [masked email]?";
+    assert.equal(contents.slice(1, 6).map((content) => content.parts[0]?.text).join(""), said);
+    assert.equal((llm[0]?.output as { parts: Array<{ text: string }> }).parts[0]?.text, said);
+    assert.ok(JSON.stringify(api.requests[1]).includes("ob@example.co"), "the model gets the history as it was");
+
+    const replayed = await at.replay({ cassette: recorded.cassette }, agent(new FakeGenAI()));
+    assert.deepEqual(replayed.divergences, []);
+    assert.equal(replayed.outcome.ok, true);
   });
 
   test("a stream that ends on a chunk without content is served as it came, and the chat drops the turn as it did", async () => {

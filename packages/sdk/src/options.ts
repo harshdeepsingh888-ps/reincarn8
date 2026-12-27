@@ -1,5 +1,6 @@
 import { dotEnvHasApiKey } from "./dotenv";
 import { dotenvKeyHint } from "./replay/messages";
+import { resolveMask, type Mask } from "./mask";
 import type { Report } from "./report";
 import type { Reincarn8Options, Clock, FetchLike } from "./types";
 
@@ -33,6 +34,7 @@ export interface ResolvedConfig {
   /** baseUrl + /v1/spans. */
   endpoint: string;
   captureContent: boolean;
+  mask: Mask | undefined;
   maxPayloadBytes: number;
   maxQueueSize: number;
   maxQueueBytes: number;
@@ -117,6 +119,7 @@ export function resolveConfig(
     apiKey: readText(options.apiKey) ?? readText(env.REINCARN8_API_KEY) ?? "",
     endpoint: "",
     captureContent: options.captureContent !== false,
+    mask: resolveMask(options.mask, report),
     maxPayloadBytes: readInteger(
       options.maxPayloadBytes,
       "maxPayloadBytes",

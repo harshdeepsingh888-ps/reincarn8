@@ -426,6 +426,12 @@ A cassette holds everything the trace recorded:
 
 Before you commit one, read it as you would read code:
 - Record with test accounts and data only.
+- Record with a `mask`, which hides API keys, passwords and card numbers, and
+  whatever else you name: see
+  [mask](../packages/sdk/README.md#mask) (TypeScript) and
+  [Hiding secrets](../python/README.md#hiding-secrets) (Python). It finds what
+  has a known form or a telling name, so still read the file. The test that
+  replays the cassette needs the same mask.
 - Keep API keys out of tool inputs and out of what your tools return.
 - Headers are never recorded, so an API key sent as a header never reaches
   the cassette.

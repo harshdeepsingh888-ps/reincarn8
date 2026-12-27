@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { canonicalSha256 } from "./canonical";
+import { freeKey, maskKey, type Mask } from "./mask";
 import type { JsonObject, JsonValue } from "./types";
 
 /**
@@ -127,6 +128,14 @@ interface ConvertState {
   exceeded: boolean;
   /** Objects on the path from the root: a repeat among them is a cycle. */
   readonly ancestors: object[];
+  /** Applied to every text and number of the value, before anything is cut. */
+  readonly mask: Mask | undefined;
+  /** Property names from the root, for the mask. Kept only when there is one. */
+  readonly path: string[];
+}
+
+function convertState(budgetBytes: number, mask?: Mask): ConvertState {
+  return { budgetBytes, minBytes: 0, exceeded: false, ancestors: [], mask, path: [] };
 }
 
 function addBytes(state: ConvertState, bytes: number): void {
@@ -134,6 +143,11 @@ function addBytes(state: ConvertState, bytes: number): void {
   if (state.minBytes > state.budgetBytes) {
     state.exceeded = true;
   }
+}
+
+/** A text of the value itself, unlike the markers below. */
+function convertText(text: string, state: ConvertState): string {
+  return convertString(state.mask === undefined ? text : state.mask(text, state.path), state);
 }
 
 function convertString(text: string, state: ConvertState): string {
@@ -212,9 +226,16 @@ function convertEntries(
     if (state.exceeded) {
       break;
     }
+    let key = convertKey(rawKey);
+    if (state.mask !== undefined) {
+      state.path.push(key);
+    }
     const value = convert(rawValue, state, depth + 1);
+    if (state.mask !== undefined) {
+      state.path.pop();
+      key = freeKey(result, sanitizeText(maskKey(key, state.path, state.mask)));
+    }
     if (value !== undefined) {
-      const key = convertKey(rawKey);
       addBytes(state, key.length + 4);
       result[key] = value;
     }
@@ -267,7 +288,7 @@ function convertObject(value: object, state: ConvertState, depth: number): JsonV
   if (value instanceof Date) {
     const time = value.getTime();
     // JSON.stringify writes an invalid date as null.
-    return Number.isNaN(time) ? null : convertString(new Date(time).toISOString(), state);
+    return Number.isNaN(time) ? null : convertText(new Date(time).toISOString(), state);
   }
   if (value instanceof Error) {
     const name = safeGet(value, "name");
@@ -321,13 +342,20 @@ function convert(value: unknown, state: ConvertState, depth: number): JsonValue 
 
   switch (typeof value) {
     case "string":
-      return convertString(value, state);
+      return convertText(value, state);
     case "number": {
       if (!Number.isFinite(value)) {
         addBytes(state, 4);
         return null;
       }
       const number = Object.is(value, -0) ? 0 : value;
+      if (state.mask !== undefined) {
+        const text = String(number);
+        const masked = state.mask(text, state.path);
+        if (masked !== text) {
+          return convertString(masked, state);
+        }
+      }
       addBytes(state, String(number).length);
       return number;
     }
@@ -335,7 +363,7 @@ function convert(value: unknown, state: ConvertState, depth: number): JsonValue 
       addBytes(state, value ? 4 : 5);
       return value;
     case "bigint":
-      return convertString(value.toString(), state);
+      return convertText(value.toString(), state);
     case "undefined":
     case "function":
     case "symbol":
@@ -363,15 +391,15 @@ function convert(value: unknown, state: ConvertState, depth: number): JsonValue 
  * unexceeded budget means nothing was cut: a string is cut only when it
  * alone would pass the budget.
  */
-function convertWhole(value: unknown, budgetBytes: number): JsonValue | undefined {
-  const state: ConvertState = { budgetBytes, minBytes: 0, exceeded: false, ancestors: [] };
+function convertWhole(value: unknown, budgetBytes: number, mask: Mask | undefined): JsonValue | undefined {
+  const state = convertState(budgetBytes, mask);
   const converted = convert(value, state, 0);
   return state.exceeded ? undefined : converted;
 }
 
 /** Approximate JSON value of anything, for error descriptions and the like. */
-export function toJsonValue(value: unknown, budgetBytes = Number.MAX_SAFE_INTEGER): JsonValue | undefined {
-  return convert(value, { budgetBytes, minBytes: 0, exceeded: false, ancestors: [] }, 0);
+export function toJsonValue(value: unknown, budgetBytes = Number.MAX_SAFE_INTEGER, mask?: Mask): JsonValue | undefined {
+  return convert(value, convertState(budgetBytes, mask), 0);
 }
 
 /** UTF-8 bytes of one code point once JSON.stringify has escaped it. */
@@ -490,7 +518,8 @@ export function isBlank(value: JsonValue): boolean {
  * Serializes one payload field (input, output or attributes). Returns
  * undefined when the value has no JSON form, so the field is omitted. A
  * value whose JSON is over `maxBytes` UTF-8 bytes is replaced by a
- * truncation marker of at most `maxBytes`.
+ * truncation marker of at most `maxBytes`. With a mask, what is measured, cut
+ * and hashed is the masked value.
  *
  * The marker's sha256 is of the whole value, which conversion stopped
  * reading once it was over the limit; so a truncated value is converted a
@@ -498,8 +527,8 @@ export function isBlank(value: JsonValue): boolean {
  * time in proportion to that bound, and runs the value's getters again,
  * but only for payloads over the limit.
  */
-export function serializePayload(value: unknown, maxBytes: number): Payload | undefined {
-  const state: ConvertState = { budgetBytes: maxBytes, minBytes: 0, exceeded: false, ancestors: [] };
+export function serializePayload(value: unknown, maxBytes: number, mask?: Mask): Payload | undefined {
+  const state = convertState(maxBytes, mask);
   const converted = convert(value, state, 0);
   if (converted === undefined) {
     return undefined;
@@ -510,7 +539,7 @@ export function serializePayload(value: unknown, maxBytes: number): Payload | un
   }
   // Not exceeded: the converted value is already whole, only its exact
   // size was over the limit.
-  const whole = state.exceeded ? convertWhole(value, maxBytes * TRUNCATED_HASH_LIMIT_FACTOR) : converted;
+  const whole = state.exceeded ? convertWhole(value, maxBytes * TRUNCATED_HASH_LIMIT_FACTOR, mask) : converted;
   const sha256 = whole === undefined ? undefined : canonicalSha256(whole);
   return { value: truncationMarker(converted, sha256, maxBytes), truncated: true };
 }
@@ -553,9 +582,10 @@ function errorType(error: object, name: unknown): string | undefined {
   return clampLabel(name);
 }
 
-export function describeError(error: unknown): SerializedError {
+export function describeError(error: unknown, mask?: Mask): SerializedError {
+  const maskText = (text: string, field: string) => (mask === undefined ? text : mask(text, [field]));
   if (error === null || (typeof error !== "object" && typeof error !== "function")) {
-    return { message: clampText(safeString(error), MAX_ERROR_TEXT_LENGTH) };
+    return { message: clampText(maskText(safeString(error), "message"), MAX_ERROR_TEXT_LENGTH) };
   }
 
   const name = safeGet(error, "name");
@@ -566,10 +596,10 @@ export function describeError(error: unknown): SerializedError {
 
   let text: string;
   if (typeof message === "string") {
-    text = message;
+    text = maskText(message, "message");
   } else {
-    const json = toJsonValue(error, MAX_ERROR_TEXT_LENGTH);
-    text = json === undefined ? safeString(error) : JSON.stringify(json);
+    const json = toJsonValue(error, MAX_ERROR_TEXT_LENGTH, mask);
+    text = json === undefined ? maskText(safeString(error), "message") : JSON.stringify(json);
   }
 
   const result: SerializedError = { message: clampText(text, MAX_ERROR_TEXT_LENGTH) };
@@ -578,7 +608,7 @@ export function describeError(error: unknown): SerializedError {
     result.type = type;
   }
   if (typeof stack === "string" && stack.length > 0) {
-    result.stack = clampText(stack, MAX_ERROR_TEXT_LENGTH);
+    result.stack = clampText(maskText(stack, "stack"), MAX_ERROR_TEXT_LENGTH);
   }
   if (isHttpStatus(status)) {
     result.status = status;

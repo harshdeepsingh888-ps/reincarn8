@@ -1,4 +1,5 @@
 export { createReincarn8 } from "./tracer";
+export { createMask, type CreateMaskOptions, type Mask } from "./mask";
 export { SDK_VERSION } from "./version";
 export type {
   Reincarn8,

@@ -473,7 +473,7 @@ function recordResult(
     span.setSdkAttribute(AI_SDK_RESPONSE_ATTRIBUTE, response);
   }
 
-  const providerMetadata = toJsonValue(result.providerMetadata);
+  const providerMetadata = span.masked(result.providerMetadata);
   if (providerMetadata !== undefined && providerMetadata !== null) {
     span.setSdkAttribute(AI_SDK_PROVIDER_METADATA_ATTRIBUTE, providerMetadata);
   }
