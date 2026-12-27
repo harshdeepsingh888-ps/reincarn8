@@ -95,10 +95,10 @@ def test_inputs_outputs_attributes_and_errors_are_masked_and_what_the_code_gets_
     spans = spans_by_name(transport)
     assert spans["tool"]["input"] == {
         "value": {
-            "note": "a ***", "list": ["***"], "key ***": 1, "when": "1970-01-01", "big": "5", "at": "/x/***",
+            "note": "a ***", "list": ["***"], "key ***": 1, "when": "1970-01-01", "big": "5", "at": str(Path("/x/***")),
         }
     } or spans["tool"]["input"] == [
-        {"note": "a ***", "list": ["***"], "key ***": 1, "when": "1970-01-01", "big": "5", "at": "/x/***"}
+        {"note": "a ***", "list": ["***"], "key ***": 1, "when": "1970-01-01", "big": "5", "at": str(Path("/x/***"))}
     ]
     assert spans["tool"]["output"] == "out ***"
     assert spans["tool"]["attributes"]["user"] == "***"
