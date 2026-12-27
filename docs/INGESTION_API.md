@@ -51,10 +51,12 @@ Authorization: Bearer at_<43 characters>
 - **The first key:** when the database has never had a key, the server
   makes one for the project `default` once it listens, and prints it once
   (`REINCARN8_FIRST_KEY=off` turns this off).
-- **Creating a key:** `npm run keys:create -- --project "<name>"`. This
-  creates the project if it does not exist yet. The key is printed once and
+- **Creating a key:** in the viewer, under **Settings**, or with
+  `npm run keys:create -- --project "<name>"`, which
+  creates the project if it does not exist yet. The key is shown once and
   cannot be shown again.
-- **Revoking a key:** `npm run keys:revoke -- --prefix at_XXXXXXXX`, with the
+- **Revoking a key:** in the same list, or with
+  `npm run keys:revoke -- --prefix at_XXXXXXXX`, with the
   first 11 characters of the key.
 - **Failure:** a missing header, a scheme other than `Bearer`, an unknown key
   or a revoked key all get `401 UNAUTHORIZED` with
@@ -62,6 +64,10 @@ Authorization: Bearer at_<43 characters>
   - Unknown and revoked keys get the same message.
   - Authentication runs first, before the body is read and before route
     matching, so an unknown `/v1/...` path without a key is a 401, not a 404.
+- **Not part of this contract:** the viewer, once somebody has signed in,
+  reads the `/v1` routes with its session's cookie and an
+  `X-Reincarn8-Project` header, and uses routes of its own under `/api`.
+  They can change with any release. Programs use a key.
 - **No key needed:** `/health` and `/healthz` (whether the server reaches
   its database; see [SELF_HOSTING.md](SELF_HOSTING.md)). The legacy `/runs` API was removed in
   Phase 4; its paths get a JSON `404 NOT_FOUND`.

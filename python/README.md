@@ -139,7 +139,8 @@ The server runs from its published Docker image, with no clone
 ([the published image](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SELF_HOSTING.md#without-a-clone-the-published-image)), or from a clone of the
 repository ([the 60-second path](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#or-the-60-second-path-with-docker) or
 [the quickstart](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/README.md#quickstart-the-first-10-minutes)).
-On its first start the server prints an API key once.
+On its first start the server prints an API key once, and a link to create your account in the viewer, where you can
+make more keys.
 
 The SDK reads its settings from the environment only, never from a `.env` file: the key you saved in the root `.env`
 in the main README's quickstart is read only by the example scripts and the CLI. Set both keys in the shell that runs

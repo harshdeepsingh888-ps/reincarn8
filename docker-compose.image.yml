@@ -10,8 +10,8 @@
 # The site's setup page, https://harshdeepsingh888-ps.github.io/reincarn8/setup,
 # serves this file as docker-compose.yml: there, leave out the -f and its file.
 #
-# The first start prints an API key and a link that opens the UI already
-# connected. Set POSTGRES_PASSWORD (in the shell or an .env file next to this
+# The first start prints an API key and a link to create your account in the
+# viewer. Set POSTGRES_PASSWORD (in the shell or an .env file next to this
 # file) before the first start; the database keeps it. REINCARN8_IMAGE_TAG
 # picks another version of the server.
 #
@@ -36,7 +36,7 @@ services:
     restart: unless-stopped
 
   server:
-    # latest is the latest release; REINCARN8_IMAGE_TAG picks another (edge, 0.4.0): see docs/SELF_HOSTING.md.
+    # latest is the latest release; REINCARN8_IMAGE_TAG picks another (edge, 0.5.0): see docs/SELF_HOSTING.md.
     image: ghcr.io/harshdeepsingh888-ps/reincarn8-server:${REINCARN8_IMAGE_TAG:-latest}
     environment:
       # Percent-encode the password if it has characters such as @ : / ?

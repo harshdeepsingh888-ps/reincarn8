@@ -120,8 +120,8 @@ cd reincarn8
    ```
 
    On its first start it prints an API key **once**, on the line
-   `Reincarn8: your first API key (shown once, save it now): at_...`, and on the next line a link that
-   opens the viewer already connected. Without the build from step 3, `npm start` stops with
+   `Reincarn8: your first API key (shown once, save it now): at_...`, and after it a link to create your
+   account in the viewer. Without the build from step 3, `npm start` stops with
    `Reincarn8 is not built yet: run npm run build in the repository root, then npm start.` With the
    server built but not the viewer, it starts, serves only the API, and says to run `npm run build`
    and restart it. Only the key's hash is stored, so copy the key now. Then add this line to `.env`:
@@ -145,10 +145,10 @@ cd reincarn8
    Python instead? Run [`examples/python-weather-agent`](examples/python-weather-agent/README.md), steps 1
    to 4, against this server: its README gives each command for PowerShell and bash.
 
-6. **Open the viewer.** Open the link the server printed in step 4, or open http://localhost:4000 and
-   paste the key. Open the run, and select its first `get_weather` span: it failed with
-   `WeatherTimeoutError`, and is marked **↻ recovered**, because the retry succeeded. More in
-   [Open the trace viewer](#open-the-trace-viewer).
+6. **Open the viewer.** Open the link the server printed after `Create your account on this server`, and
+   choose a name, an email and a password. They stay in your own database. Then open the run, and select
+   its first `get_weather` span: it failed with `WeatherTimeoutError`, and is marked **↻ recovered**,
+   because the retry succeeded. More in [Open the trace viewer](#open-the-trace-viewer).
 
 7. **Replay the run** from the failed call, with the weather API fixed:
 
@@ -185,7 +185,7 @@ still need Node.js, as above, to run the example agent.
 
 Only want the server? [Run the published image](docs/SELF_HOSTING.md#without-a-clone-the-published-image), without a clone.
 
-1. Start Reincarn8 and copy its first API key:
+1. Start Reincarn8, then read its first API key and the link to create your account:
 
    ```bash
    docker compose -f docker-compose.full.yml up -d --build --wait
@@ -198,8 +198,8 @@ Only want the server? [Run the published image](docs/SELF_HOSTING.md#without-a-c
    started with.
 
    On its first start the server prints an API key once, on the line
-   `Reincarn8: your first API key (shown once, save it now): at_...`. Copy the key from that line, or
-   open the link on the next line to open the UI already connected.
+   `Reincarn8: your first API key (shown once, save it now): at_...`. Copy the key from that line. Then
+   open the link after `Create your account on this server`, and choose a name, an email and a password.
 
 2. Set the key, then install:
 
@@ -217,7 +217,7 @@ Only want the server? [Run the published image](docs/SELF_HOSTING.md#without-a-c
    npm run replay -w examples/basic-agent -- <traceId>
    ```
 
-4. Open http://localhost:4000 and paste the key, or open the diff link the replay printed.
+4. Open http://localhost:4000, or the diff link the replay printed.
 
 To switch to the source path later, stop this server, which uses the same port, and clear the key from
 your shell:
@@ -307,18 +307,24 @@ To work on the viewer, run the server and Vite side by side:
 
 ```bash
 npm run dev        # API on :4000
-npm run dev:web    # viewer on http://localhost:5173, proxying /v1 to :4000
+npm run dev:web    # viewer on http://localhost:5173, proxying /api and /v1 to :4000
 ```
 
-### Where the API key is kept
+### Signing in
 
-The viewer keeps the key in this browser's `localStorage`, so a reload does
-not ask for it again. **Disconnect** removes it, and so does any 401 (a
-revoked key sends you back to Connect with an explanation). The key is sent
-only in the `Authorization` header, never in a URL.
+You sign in with an email and a password that your own server keeps: there is no Reincarn8 account
+elsewhere. The first account, from the link in the server's log, is the owner's. The owner invites others
+under **Settings**, where everyone makes and revokes API keys and changes their own password. What
+members can do, and what to do about a forgotten password, is in
+[docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#accounts).
 
-Anything running in the page can read `localStorage`, so the viewer treats
-agent payloads as untrusted: every input, output, error and attribute is
+A session lasts 30 days and is kept in a cookie that no script can read. An API key opens the viewer too,
+without an account, and shows its own project. The viewer then keeps the key in this browser's
+`localStorage` until you press **Disconnect** or the server refuses it, and sends it only in the
+`Authorization` header, never in a URL.
+
+Anything running in the page can read `localStorage`, and could act as the person signed in, so the
+viewer treats agent payloads as untrusted: every input, output, error and attribute is
 rendered as text. It never renders HTML or Markdown from them, so
 `<img src=x onerror=alert(1)>` shows up as those characters. The server's
 Content-Security-Policy allows scripts, styles and connections only from
@@ -449,12 +455,12 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
 - uploads the reports.
 
 ```yaml
-- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.4.0
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.0
   with:
     command: npm test
 ```
 
-`@v0.4.0` is the release the npm packages came from; `@master` follows unreleased changes.
+`@v0.5.0` is the release the npm packages came from; `@master` follows unreleased changes.
 
 ### Turn a failed run into a test
 
@@ -547,15 +553,15 @@ docker compose -f docker-compose.full.yml up -d --build --wait
 docker compose -f docker-compose.full.yml logs server
 ```
 
-The server applies its migrations on start. On the first start it prints an API key once, with a link that opens the UI already connected; `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` makes more. `GET /healthz` checks the database.
+The server applies its migrations on start. On the first start it prints an API key once, and a link to create your account; you make more keys in the viewer's **Settings**. `GET /healthz` checks the database.
 
 Without Docker, run it from a clone against your own PostgreSQL 16: set `DATABASE_URL` (in `.env` or
 the environment), then run `npm install`, `npm run build` and `MIGRATE_ON_START=1 npm start` (in
 PowerShell, `$env:MIGRATE_ON_START = "1"` first, then `npm start`), or run `npm run db:migrate` and then
-`npm start`. It listens on `127.0.0.1` unless you set `HOST`. `npm run keys:create -- --project <name>`
-makes more keys. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker).
+`npm start`. It listens on `127.0.0.1` unless you set `HOST`. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker).
 
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
+- accounts, and inviting others;
 - the environment variables;
 - backups with `pg_dump`;
 - upgrading;
@@ -637,7 +643,7 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | `GET /v1/pricing` | API key | The prices costs are estimated from |
 | `GET /health` | none | Liveness check |
 | `GET /healthz` | none | Readiness check: whether the server reaches its database |
-| `GET /`, `/connect`, `/traces/...`, `/diff` | none (the page asks for a key) | The trace viewer, when `packages/web/dist` is built |
+| `GET /`, `/traces/...`, `/diff`, `/settings/...` | none (the page asks you to sign in) | The trace viewer, when `packages/web/dist` is built |
 
 Every field, limit and status code is in
 [docs/INGESTION_API.md](docs/INGESTION_API.md).
@@ -663,7 +669,7 @@ Every field, limit and status code is in
 | `REINCARN8_API_KEY` | unset | The API key. Read by the SDKs, the CLI and the examples' scripts |
 | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server the SDK sends spans to |
 | `REINCARN8_UI_DIR` | `packages/web/dist` | The built viewer the server serves |
-| `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/v1` |
+| `REINCARN8_DEV_API_URL` | `http://127.0.0.1:4000` | Where `npm run dev:web` proxies `/api` and `/v1` |
 
 ## How Reincarn8 compares
 
@@ -804,7 +810,8 @@ The server source is under `packages/server/src/`.
 | Path | Contents |
 | --- | --- |
 | `modules/tracing/` | Span validation, ingestion, trace queries, tree building, cursors, cassettes, the trace diff |
-| `modules/auth/` | API keys, the first key, and the bearer-token middleware |
+| `modules/accounts/` | Accounts, sessions, invites and reset links, and the viewer's own routes under `/api` |
+| `modules/auth/` | API keys, the first key, and the middleware that checks a key or a session |
 | `modules/otlp/` | `POST /otlp/v1/traces`: OTLP JSON and protobuf, converted to spans |
 | `modules/pricing/` | The price table, your own prices file, and cost estimates |
 | `modules/retention/` | Deleting traces older than `REINCARN8_RETENTION_DAYS` |
@@ -812,7 +819,7 @@ The server source is under `packages/server/src/`.
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |
 | `web/` | Serving the built viewer, and the security headers |
-| `scripts/` | The admin commands: `npm run keys:create`, `keys:revoke` and `traces:prune` |
+| `scripts/` | The admin commands: `npm run keys:create`, `keys:revoke`, `users:reset` and `traces:prune` |
 
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.

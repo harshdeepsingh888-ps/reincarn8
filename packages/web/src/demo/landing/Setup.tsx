@@ -3,9 +3,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { DEMO_ORIGIN } from "../demo-pages";
 import { CopyKey } from "./CopyKey";
 import {
+  ACCOUNT_LINE,
   doctor,
   EVERY_DAY,
-  FIRST_KEY,
   FIRST_RUN,
   install,
   offlineInstall,
@@ -14,7 +14,7 @@ import {
   offlineReplay,
   otherPort,
   runIt,
-  SHOW_KEY,
+  SHOW_LINK,
   startServer,
   type Language,
   type Sample,
@@ -169,18 +169,18 @@ export function Setup({ base }: { base: string }) {
           </Step>
           <Step
             number={2}
-            title="Open the viewer"
+            title="Make your account"
             says={
               <p>
-                Ask the server for its first key. It answers with the key and a link, in two lines like these. Open the
-                link and you are connected. Save the key somewhere safe: step 3 needs it, and it isn’t shown again after
-                an update.
+                Ask the server for its link, and open the one in a line like this. Choose a name, an email and a
+                password: they stay in the database on your machine. The next page shows your API key. Save it somewhere
+                safe: step 3 needs it, and it is shown only once.
               </p>
             }
           >
-            <Code sample={SHOW_KEY} what="the command that shows the key" />
+            <Code sample={SHOW_LINK} what="the command that shows the link" />
             <pre className="prints" tabIndex={0} aria-label="What it prints">
-              {FIRST_KEY}
+              {ACCOUNT_LINE}
             </pre>
           </Step>
           <Step

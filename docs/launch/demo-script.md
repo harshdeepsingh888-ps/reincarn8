@@ -28,7 +28,7 @@ A screen recording that shows record, replay and diff, then traces as tests. The
   docker compose -f docker-compose.full.yml down -v
   ```
 
-  Then bring it up again, and copy the new first key from `docker compose -f docker-compose.full.yml logs server`. Set it in `REINCARN8_API_KEY` and paste it into the viewer: the old one no longer works.
+  Then bring it up again, and copy the new first key from `docker compose -f docker-compose.full.yml logs server`. Set it in `REINCARN8_API_KEY`, and open the viewer with the link under it: the old one no longer works.
 - Trace IDs differ on every run: copy the one the example prints.
 
 ## Regenerating the visuals
