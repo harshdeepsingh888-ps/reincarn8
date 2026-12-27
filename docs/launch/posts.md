@@ -82,7 +82,7 @@ Title: Replaying a LangGraph run from the step that broke, without re-running th
 
 Solo student project, looking for feedback.
 
-Reincarn8 records an agent's LLM and tool calls as a trace. In Python, LangChain and LangGraph runs are recorded when ChatOpenAI or ChatAnthropic is given a wrapped client and the tools are traced. In TypeScript, LangChain.js and LangGraph.js are partly covered: ChatAnthropic is recorded, ChatOpenAI isn't yet.
+Reincarn8 records an agent's LLM and tool calls as a trace. In Python, LangChain and LangGraph runs are recorded when ChatOpenAI or ChatAnthropic is given a wrapped client and the tools are traced. In TypeScript, LangChain.js and LangGraph.js work the same way: wrapChatOpenAI wraps a ChatOpenAI, and ChatAnthropic takes a wrapped client.
 
 Beyond LangChain, it records and replays CrewAI, Pydantic AI, LlamaIndex, the Vercel AI SDK, the OpenAI Agents SDK and more, in docs/INTEGRATIONS.md.
 

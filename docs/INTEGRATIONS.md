@@ -8,8 +8,6 @@ guide with the setup and the full list of caveats.
   Gen AI clients), the framework's model calls and tools are recorded, and
   a run replays from any step. Models reached through LiteLLM, and Gemini
   inside LangChain, aren't recorded (see the limits);
-- **partial:** the same, but one of OpenAI or Anthropic, or the
-  framework's default model, isn't recorded (see the limits);
 - **inspect-only:** you can view the traces, but not replay them.
 
 The TypeScript helpers come from `@reincarn8/sdk` (Node.js 20 or later).
@@ -29,7 +27,7 @@ OTLP endpoint, but those traces are inspect-only.
 | Claude Agent SDK | TS | `traceClaudeAgent(query(...))` | inspect-only | Calls run inside the CLI, so a replay throws `ClaudeAgentReplayError` | [SDK README](../packages/sdk/README.md#claude-agent-sdk) | — |
 | Claude Agent SDK | Python | `trace_claude_agent(query(...))` | inspect-only | Calls run inside the CLI, so they can't be replayed | [Python README](../python/README.md#claude-agent-sdk) | — |
 | LangChain / LangGraph | Python | `ChatAnthropic` given wrapped clients as `client` and `async_client`; `ChatOpenAI` given all four of `root_client`, `client`, `root_async_client` and `async_client` ([which and why](../python/README.md#langchain-and-langgraph)); `trace_langchain_tools([...])` | yes | Chat models with no wrapper (Gemini, Bedrock, Ollama) aren't recorded | [Python README](../python/README.md#langchain-and-langgraph) | langchain-core 1.9.6, langchain-openai 1.8.11, langchain-anthropic 1.9.3, langgraph 1.3.6 |
-| LangChain.js / LangGraph.js | TS | `ChatAnthropic` with `createClient` returning `wrapAnthropic(...)`, tools built on `traceToolExecute` | partial | `ChatOpenAI` isn't supported yet | [SDK README](../packages/sdk/README.md#langchainjs-and-langgraphjs) | `@langchain/core` 1.5.7, `@langchain/anthropic` 1.6.12, `@langchain/langgraph` 1.8.2 |
+| LangChain.js / LangGraph.js | TS | `wrapChatOpenAI(new ChatOpenAI(...))`, `ChatAnthropic` with `createClient` returning `wrapAnthropic(...)`, tools built on `traceToolExecute` | yes | Chat models with no wrapper (Gemini, Bedrock, Ollama) aren't recorded | [SDK README](../packages/sdk/README.md#langchainjs-and-langgraphjs) | `@langchain/core` 1.5.7, `@langchain/openai` 1.9.1, `@langchain/anthropic` 1.6.12, `@langchain/langgraph` 1.8.2 |
 | Mastra | TS | `reincarn8Middleware()` on the agent's model, `traceToolExecute`; or OTLP via `OtelExporter` | yes | Use `agent.generate` in replays; no model router strings | [MASTRA.md](MASTRA.md) | `@mastra/core` 1.91.0, `ai` 7.1.18, `@mastra/otel-exporter` 1.7.1 |
 | CrewAI | Python | `wrap_crewai_llm(llm)`, `trace_crewai_tools(tools)`; or CrewAI's OTLP export | yes | Set `max_retry_limit=0` in replays; LLMs that only go through LiteLLM are refused | [CREWAI.md](CREWAI.md) | crewai 1.15.54, openai 2.54.0, anthropic 0.73.0 |
 | Agno | Python | A model client wrapped by `wrap_openai` / `wrap_anthropic`, `agno_tool_hook()` in `tool_hooks`; or OTLP via OpenInference's `AgnoInstrumentor` | yes | Agno returns failed runs instead of raising: see `raise_agno_error` | [AGNO.md](AGNO.md) | agno 3.3.5, openai 3.76.1, anthropic 2.25.0 |

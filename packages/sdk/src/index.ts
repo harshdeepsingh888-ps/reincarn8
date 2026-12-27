@@ -44,6 +44,7 @@ export {
   type ClaudeAgentUserMessageLike,
   type TraceClaudeAgentOptions,
 } from "./claude-agent";
+export { wrapChatOpenAI, type ChatOpenAILike } from "./langchain";
 export { wrapAnthropic, type AnthropicClientLike } from "./llm/anthropic";
 export { traceToolExecute, type TraceToolExecuteOptions } from "./tool-execute";
 export type { LlmWrapperOptions } from "./llm/common";
