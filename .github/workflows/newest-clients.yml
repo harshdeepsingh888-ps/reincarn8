@@ -1,0 +1,54 @@
+name: Newest AI clients
+
+# The other workflows test the TypeScript SDK against the client packages in the lockfile, while people install the
+# newest ones: openai 7.80.0 changed how a chat stream is read, and streamed calls went unrecorded until 7.82.1.
+# This runs both SDKs' own tests against the newest release of each client, every Monday, so a change like that fails
+# here first. It isn't a check on pull requests: a client's release would fail changes that have nothing to do with it.
+on:
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: [".github/workflows/newest-clients.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the newest clients
+        run: >-
+          npm install --no-save -w @reincarn8/sdk
+          openai@latest @anthropic-ai/sdk@latest @google/genai@latest
+          ai@latest @ai-sdk/provider@latest @ai-sdk/openai-compatible@latest
+      - name: Versions tested
+        run: npm ls -w @reincarn8/sdk --depth=0 || true
+      - run: npm run build -w @reincarn8/sdk
+      - run: npm run typecheck -w @reincarn8/sdk
+      - run: npm test -w @reincarn8/sdk
+
+  python:
+    name: Python SDK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # The dev extra has no upper bounds on the clients but google-genai's, so this installs their newest releases.
+      - run: python -m pip install --upgrade pip && python -m pip install --upgrade -e ".[dev]" google-genai
+      - name: Versions tested
+        run: python -m pip list
+      - run: python -m pytest -q

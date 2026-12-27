@@ -373,6 +373,46 @@ test("only the first iterator of a stream is instrumented", async () => {
   assert.deepEqual(spans[0]?.output, STREAMED_MESSAGE);
 });
 
+/** As openai 7.80.0 and later build a chat stream: its own Symbol.asyncIterator reads the response, and not `iterator`. */
+function streamWithIteratorOfItsOwn(): FakeIteratorStream<unknown> {
+  const stream = new FakeIteratorStream<unknown>(() => {
+    throw new Error("openai does not call iterator for this stream");
+  });
+  const read = async function* () {
+    yield* STREAM_CHUNKS;
+  };
+  return Object.assign(stream, { [Symbol.asyncIterator]: read });
+}
+
+test("a chat stream that does not read its iterator property is traced (openai 7.80.0)", async () => {
+  const { at, sent } = createTestTrace();
+  const stream = streamWithIteratorOfItsOwn();
+  const openai = wrapOpenAI(createFakeOpenAI(() => stream).client, { reincarn8: at });
+
+  const returned = await openai.chat.completions.create({ model: "gpt-test", messages: [], stream: true });
+  assert.equal(returned, stream);
+  assert.deepEqual(await readAll(returned as AsyncIterable<unknown>), STREAM_CHUNKS);
+
+  const spans = await sent();
+  assert.equal(spans.length, 1);
+  assert.deepEqual(spans[0]?.output, STREAMED_MESSAGE);
+  assert.equal(spans[0]?.outputTokens, 17);
+});
+
+test("a chat stream that does not read its iterator property, abandoned early, still ends its span", async () => {
+  const { at, sent } = createTestTrace();
+  const openai = wrapOpenAI(createFakeOpenAI(streamWithIteratorOfItsOwn).client, { reincarn8: at });
+
+  const returned = await openai.chat.completions.create({ model: "gpt-test", messages: [], stream: true });
+  for await (const _chunk of returned as AsyncIterable<unknown>) {
+    break;
+  }
+
+  const [llm] = await sent();
+  assert.equal(llm?.kind, "llm");
+  assert.equal(llm?.attributes?.["reincarn8.stream.incomplete"], true);
+});
+
 test("a stream whose iterator property cannot be replaced is traced through Symbol.asyncIterator", async () => {
   const { at, sent } = createTestTrace();
   const stream = new FakeIteratorStream(STREAM_CHUNKS, { locked: true });

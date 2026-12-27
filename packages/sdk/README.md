@@ -725,11 +725,12 @@ const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in 
   (`setOpenAIResponsesTransport("websocket")`), which does not go through the client's
   `responses.create`; Realtime and voice agents; and hosted tools (web search, file search, code
   interpreter), which run inside the model call and appear only in its output.
-- **How this is verified:** by reading `@openai/agents` 0.25.0's source, and by a test that makes
-  `OpenAIResponsesModel`'s exact calls (`responses.create` with request options, `withResponse()` and
-  its streamed `data`) on a wrapped client, recorded and then served. `OpenAIChatCompletionsModel`
-  calls `chat.completions.create` the same way; that is checked by reading only. None of it has yet
-  been run against the Agents SDK's own `Runner`.
+- **How this is verified:** checked end to end against `@openai/agents` 0.25.0 and `openai` 7.82.1
+  with a small local model: the SDK's own `run()`, over the Responses API and over
+  `OpenAIChatCompletionsModel`, each with and without `stream: true`; recorded, then replayed from the
+  tool call. A test in this repository makes `OpenAIResponsesModel`'s exact calls
+  (`responses.create` with request options, `withResponse()` and its streamed `data`) on a wrapped
+  client. CI does not install `@openai/agents`.
 
 ## LangChain.js and LangGraph.js
 

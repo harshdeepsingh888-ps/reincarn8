@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### TypeScript SDK
+
+#### Fixed
+
+- Streamed `chat.completions` calls made with `openai` 7.80.0 or later are recorded again. That release reads a chat stream in a way `wrapOpenAI` did not see, so such a call left no span and no warning, and a replay of it stopped with "has no recorded counterpart". The calls themselves were not affected.
+
 ## [0.5.0] - 2026-12-27
 
 ### Server
