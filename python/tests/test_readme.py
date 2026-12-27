@@ -226,6 +226,27 @@ def check_spans(code: str, env: Env) -> None:
     assert names["fetch"]["kind"] == "tool" and fetched == ["https://example.com"]
 
 
+def recorded_with_the_blocks_mask(code: str, env: Env, value: Any) -> Any:
+    """What the block's r8 records of a call's argument."""
+    r8 = run_block(code, {})["r8"]
+    r8.span(name="send", kind="tool")(lambda _value: None)(value)
+    assert r8.flush(5)
+    return spans_by_name(env.transport)["send"]["input"][0]
+
+
+def check_hiding_secrets(code: str, env: Env) -> None:
+    sent = {"to": "ana@example.com", "api_key": "k-123"}
+    recorded = {"to": "ana@example.com", "api_key": "[masked]"}
+    assert f"# {json.dumps(sent)} is recorded as {json.dumps(recorded)}" in code
+    assert recorded_with_the_blocks_mask(code, env, sent) == recorded
+
+
+def check_your_own_mask(code: str, env: Env) -> None:
+    sent = {"diagnosis": "flu", "password": "hunter2", "age": 41}
+    recorded = {"diagnosis": "[masked]", "password": "[masked]", "age": 41}
+    assert recorded_with_the_blocks_mask(code, env, sent) == recorded
+
+
 def check_llm_wrappers(code: str, env: Env) -> None:
     namespace = run_block(code, {})  # the block makes its own r8, the fixture's Reincarn8
     r8 = namespace["r8"]
@@ -754,6 +775,8 @@ COVERAGE: dict[str, Callable[..., None]] = {
     f"{OFFLINE} / The test": check_offline_test,
     "Quick start": check_quick_start,
     "Spans": check_spans,
+    "Hiding secrets": check_hiding_secrets,
+    "Hiding secrets / Your own mask": check_your_own_mask,
     "LLM wrappers": check_llm_wrappers,
     "Gemini (google-genai)": check_gemini,
     "Replay": check_replay,

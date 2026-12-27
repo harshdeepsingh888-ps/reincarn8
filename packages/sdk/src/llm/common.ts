@@ -1,4 +1,5 @@
 import { STREAM_INCOMPLETE_ATTRIBUTE } from "../attributes";
+import type { Mask } from "../mask";
 import type { SpanReplay } from "../replay/session";
 import type { CassetteSpan } from "../replay/types";
 import { safeGet } from "../serialize";
@@ -83,7 +84,10 @@ export interface LlmAdapter {
    * The call's span name, its model and the input to record. Default:
    * "chat <model>", and the parameters without an AbortSignal.
    */
-  describeCall?(params: Record<string, unknown>): { name: string; model: string | undefined; input: unknown };
+  describeCall?(
+    params: Record<string, unknown>,
+    mask: Mask | undefined,
+  ): { name: string; model: string | undefined; input: unknown };
   /** Records on the span, as it starts, what the request says about the call. */
   onStart?(span: RecordingSpan, params: Record<string, unknown> | undefined): void;
   /** Sees every error the client throws, before the span ends with it. */
@@ -555,7 +559,7 @@ export function traceLlmCall(
   let span: RecordingSpan | undefined;
   try {
     const described =
-      adapter.describeCall === undefined ? describeChat(params ?? {}) : adapter.describeCall(params ?? {});
+      adapter.describeCall === undefined ? describeChat(params ?? {}) : adapter.describeCall(params ?? {}, tracer.config.mask);
     span = tracer.startSpan({
       name: described.name,
       kind: "llm",

@@ -17,6 +17,7 @@ PROBLEM_TYPES = (
     "unauthorized",
     "span_too_large",
     "export_failed",
+    "mask_failed",
 )
 
 

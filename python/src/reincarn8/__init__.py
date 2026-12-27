@@ -16,6 +16,7 @@ from ._exporter import Response, Stats
 from ._find_break import FindBreakAttempt, FindBreakFound, FindBreakResult, FindBreakSkipped, FindBreakStep
 from ._langchain import trace_langchain_tools
 from ._llama_index import trace_llama_index_llm, trace_llama_index_tools
+from ._mask import Mask, create_mask
 from ._pydantic_ai import trace_pydantic_ai_tools
 from ._replay_session import (
     Divergence,
@@ -47,6 +48,7 @@ __all__ = [
     "FindBreakResult",
     "FindBreakSkipped",
     "FindBreakStep",
+    "Mask",
     "Outcome",
     "Problem",
     "RecordResult",
@@ -62,6 +64,7 @@ __all__ = [
     "Stats",
     "__version__",
     "agno_tool_hook",
+    "create_mask",
     "is_replayed_error",
     "raise_agno_error",
     "trace_adk_tools",

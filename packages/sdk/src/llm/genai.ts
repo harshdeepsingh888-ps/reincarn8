@@ -1,4 +1,5 @@
 import { GENAI_CHUNKS_ATTRIBUTE, GENAI_RESPONSE_ATTRIBUTE } from "../attributes";
+import type { Mask } from "../mask";
 import { isReplayedError, markReplayed, replayedError, type SpanReplay } from "../replay/session";
 import type { CassetteSpan } from "../replay/types";
 import { safeGet, toJsonValue, TRUNCATED_KEY } from "../serialize";
@@ -414,6 +415,59 @@ function isToolResult(content: Fields | undefined): boolean {
   return content?.role === "user";
 }
 
+/**
+ * Hides what a stream split over the texts of several parts, which a mask,
+ * given one text at a time, would miss: `contents` is a stream's chunks, or
+ * a request whose history holds them, as a chat's does. Each run of texts of
+ * one role is masked as one. If that hides more than masking each did, the
+ * result is dealt out over the same parts, so that a replay's chunks make
+ * the same history. Changes the parts in place.
+ */
+function maskSplitTexts(contents: readonly unknown[], mask: Mask, path: readonly string[]): void {
+  let run: Array<{ text: string }> = [];
+  let runKind: string | undefined;
+  const endRun = () => {
+    const texts = run.map((part) => part.text);
+    const masked = mask(texts.join(""), path);
+    if (texts.length > 1 && masked !== texts.map((text) => mask(text, path)).join("")) {
+      const characters = [...masked];
+      let from = 0;
+      let end = 0;
+      run.forEach((part, index) => {
+        end += [...(texts[index] as string)].length;
+        const after = run.length - 1 - index;
+        // No part is left empty: a chat drops a turn that has an empty one.
+        const to = after === 0 ? characters.length : Math.max(from + 1, Math.min(end, characters.length - after));
+        part.text = characters.slice(from, to).join("");
+        from = to;
+      });
+    }
+    run = [];
+  };
+  let role: unknown;
+  for (const content of contents) {
+    if (!isRecord(content)) {
+      continue;
+    }
+    role = content.role ?? role;
+    for (const part of asArray(content.parts)) {
+      const text = isRecord(part) && typeof part.text === "string" ? part.text : undefined;
+      const kind = text === undefined ? undefined : `${String(role)} ${String((part as Fields).thought === true)}`;
+      if (text === "") {
+        continue;
+      }
+      if (kind !== runKind) {
+        endRun();
+        runKind = kind;
+      }
+      if (text !== undefined) {
+        run.push(part as { text: string });
+      }
+    }
+  }
+  endRun();
+}
+
 function createAccumulator(): StreamAccumulator {
   const chunks: JsonObject[] = [];
   let merged = new MergedResponse();
@@ -444,6 +498,9 @@ function createAccumulator(): StreamAccumulator {
     },
     finish(span) {
       const failure = recordFields(span, merged.response());
+      if (span.mask !== undefined) {
+        maskSplitTexts(chunks.map(firstContent), span.mask, ["candidates", "content", "parts", "text"]);
+      }
       span.setContentAttribute(GENAI_CHUNKS_ATTRIBUTE, chunks);
       return failure;
     },
@@ -731,9 +788,14 @@ function createAdapter(provider: string, options: GenAIWrapperOptions | undefine
   return {
     provider,
 
-    describeCall(params) {
+    describeCall(params, mask) {
       const model = plainModel(readString(params, "model"));
       const input = ownFields(params);
+      if (mask !== undefined && Array.isArray(input.contents)) {
+        const contents = toJsonValue(input.contents) as JsonValue[];
+        maskSplitTexts(contents, mask, ["contents", "parts", "text"]);
+        input.contents = contents;
+      }
       if (isRecord(input.config)) {
         input.config = recordedConfig(input.config);
       }

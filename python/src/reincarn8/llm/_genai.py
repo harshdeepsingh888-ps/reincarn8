@@ -36,8 +36,9 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 
 from .._attributes import GENAI_CHUNKS_ATTRIBUTE, GENAI_RESPONSE_ATTRIBUTE
+from .._mask import Mask
 from .._replay_session import RecordedCallError, replayed_error
-from .._serialize import TRUNCATED_KEY, UNDEFINED, http_status, safe_getattr
+from .._serialize import TRUNCATED_KEY, UNDEFINED, http_status, safe_getattr, to_json_value
 from .._tracer import RecordingSpan, StartSpanRequest, Tracer
 from ._common import (
     _WRAPPED_MARK,
@@ -481,6 +482,44 @@ def _append_parts(parts: list[Any], added: list[Any]) -> None:
             parts.append(dict(part) if isinstance(part, dict) else part)
 
 
+def _mask_split_texts(contents: list[Any], mask: Mask, path: tuple[str, ...]) -> None:
+    """Hides what a stream split over the texts of several parts, which a mask, given one text at a time, would
+    miss: `contents` is a stream's chunks, or a request whose history holds them, as a chat's does. Each run of
+    texts of one role is masked as one. If that hides more than masking each did, the result is dealt out over the
+    same parts, so that a replay's chunks make the same history. Changes the parts in place."""
+    runs: list[list[dict[str, Any]]] = [[]]
+    kind: tuple[Any, bool] | None = None
+    role: Any = None
+    for content in contents:
+        if not isinstance(content, dict):
+            continue
+        role = content.get("role") or role
+        parts = content.get("parts")
+        for part in parts if isinstance(parts, list) else []:
+            text = part.get("text") if isinstance(part, dict) else None
+            if text == "":
+                continue
+            part_kind = (role, part.get("thought") is True) if isinstance(text, str) else None
+            if part_kind != kind:
+                runs.append([])
+                kind = part_kind
+            if part_kind is not None:
+                runs[-1].append(part)
+    for run in runs:
+        texts = [part["text"] for part in run]
+        masked = mask("".join(texts), path)
+        if len(run) < 2 or masked == "".join(mask(text, path) for text in texts):
+            continue
+        start = end = 0
+        for index, part in enumerate(run):
+            end += len(texts[index])
+            after = len(run) - 1 - index
+            # No part is left empty: a chat drops a turn that has an empty one.
+            stop = len(masked) if after == 0 else max(start + 1, min(end, len(masked) - after))
+            part["text"] = masked[start:stop]
+            start = stop
+
+
 class MergedResponse:
     """One response merged from a stream's chunks: contents joined, of every other field the last value sent."""
 
@@ -554,6 +593,10 @@ class StreamRecorder:
 
     def finish(self, span: RecordingSpan) -> PromptBlocked | None:
         failure = record_fields(span, self.merged.response())
+        mask = span.tracer.config.mask
+        if mask is not None:
+            contents = [candidate.get("content") for chunk in self.chunks for candidate in _candidates(chunk)[:1]]
+            _mask_split_texts(contents, mask, ("candidates", "content", "parts", "text"))
         span.set_content_attribute(GENAI_CHUNKS_ATTRIBUTE, self.chunks)
         return failure
 
@@ -746,6 +789,9 @@ class _Models:
                         recorded["config"] = _recorded_config(value, self.api_client)
                 elif key == "contents":
                     recorded["contents"] = _recorded_contents(value)
+                    if tracer.config.mask is not None and isinstance(recorded["contents"], list):
+                        recorded["contents"] = to_json_value(recorded["contents"])
+                        _mask_split_texts(recorded["contents"], tracer.config.mask, ("contents", "parts", "text"))
                 else:
                     recorded[key] = to_json(value)
             except Exception as error:

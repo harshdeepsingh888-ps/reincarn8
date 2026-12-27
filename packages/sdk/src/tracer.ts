@@ -8,6 +8,7 @@ import {
 } from "./attributes";
 import { createExporter, type Exporter } from "./exporter";
 import { INVALID_SPAN_ID, INVALID_TRACE_ID, newSpanId, newTraceId, type RandomBytes } from "./ids";
+import type { Mask } from "./mask";
 import { MIN_PAYLOAD_BYTES, resolveConfig, type Environment, type ResolvedConfig } from "./options";
 import { fetchCassette, isTraceId, validateCassette, type CassetteFetch } from "./replay/cassette";
 import { ReplaySetupError } from "./replay/errors";
@@ -33,6 +34,7 @@ import {
   safeGet,
   safeString,
   serializePayload,
+  toJsonValue,
   type Payload,
   type UnrecordedIterable,
 } from "./serialize";
@@ -309,6 +311,16 @@ export class RecordingSpan {
     this.sdkAttributes[key] = cleanSdkValue(value);
   }
 
+  /** What the client's mask leaves of `value`, for an SDK attribute that can quote content. */
+  masked(value: unknown): JsonValue | undefined {
+    return toJsonValue(value, undefined, this.tracer.config.mask);
+  }
+
+  /** The client's mask, for content whose texts belong together. */
+  get mask(): Mask | undefined {
+    return this.tracer.config.mask;
+  }
+
   /**
    * For an SDK attribute that holds content (what a prompt or a reply says,
    * or quotes): recorded as given, its strings not cut, and only with
@@ -367,7 +379,7 @@ export class RecordingSpan {
   }
 
   private toExportedSpan(outcome: Outcome, endWallMs: number): ExportedSpan {
-    const { captureContent, maxPayloadBytes } = this.tracer.config;
+    const { captureContent, mask, maxPayloadBytes } = this.tracer.config;
 
     const span: ExportedSpan = {
       traceId: this.traceId,
@@ -388,7 +400,7 @@ export class RecordingSpan {
     if (captureContent) {
       let output = this.output?.payload;
       if (this.output === undefined && outcome.ok) {
-        output = serializePayload(outcome.value, maxPayloadBytes);
+        output = serializePayload(outcome.value, maxPayloadBytes, mask);
         if (outcome.unread !== undefined && (output === undefined || isBlank(output.value))) {
           output = undefined;
           outputSource = outcome.unread;
@@ -408,7 +420,7 @@ export class RecordingSpan {
     }
 
     if (!outcome.ok) {
-      span.error = describeError(outcome.error);
+      span.error = describeError(outcome.error, mask);
     }
 
     const model = clampLabel(this.model);
@@ -434,7 +446,7 @@ export class RecordingSpan {
 
     let attributes: JsonObject = {};
     if (Object.keys(this.attributes).length > 0) {
-      const payload = serializePayload(this.attributes, maxPayloadBytes);
+      const payload = serializePayload(this.attributes, maxPayloadBytes, mask);
       if (payload !== undefined && isRecord(payload.value)) {
         attributes = payload.value as JsonObject;
         if (payload.truncated) {
@@ -507,7 +519,7 @@ function snapshotPayload(
   maxBytes = tracer.config.maxPayloadBytes,
 ): Payload | undefined {
   try {
-    return serializePayload(value, maxBytes);
+    return serializePayload(value, maxBytes, tracer.config.mask);
   } catch (error) {
     tracer.report("internal", `Could not serialize a span ${field}; it is recorded without one`, error);
     return undefined;

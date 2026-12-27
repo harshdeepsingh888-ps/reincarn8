@@ -11,6 +11,18 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### TypeScript SDK
+
+#### Added
+
+- `mask`: hides secrets and personal data in inputs, outputs, attributes and error messages before they are recorded. `createMask()` hides API keys, tokens, passwords, private keys and card numbers, and on request email addresses, the values of property names you give and every match of your own patterns; or pass a function. The agent, its tools and the model get the values as they are, and a replay with the same mask matches.
+
+### Python SDK
+
+#### Added
+
+- `mask`, with `create_mask()`: the same option, which hides the same texts as the TypeScript SDK's.
+
 ## [0.5.1] - 2026-12-27
 
 ### TypeScript SDK

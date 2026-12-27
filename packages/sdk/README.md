@@ -903,6 +903,7 @@ also `outputEquals`, `toolNotCalled` and `satisfies`. It works under `node:test`
 | `baseUrl` | `REINCARN8_BASE_URL` | `http://127.0.0.1:4000` | The server. Spans go to `<baseUrl>/v1/spans`. Must be http or https |
 | `enabled` | | `true` | `false` makes the SDK a no-op. Your code still runs. The `disabled` message comes at its first traced call, and never inside `r8.record`, `r8.replay` or `cassetteTest`, where `enabled: false` is the setup to use |
 | `captureContent` | | `true` | `false` records no inputs or outputs. See [captureContent](#capturecontent) |
+| `mask` | | none | Hides secrets and personal data before anything is recorded: `createMask()`, or a function of your own. See [mask](#mask) |
 | `maxPayloadBytes` | | `1048576` (1 MiB) | Largest input, output or attributes of one span, as UTF-8 JSON. At least 1024. A [`wrapGenAI`](#wrapgenaiclient-options) span has a fourth part, the response and chunks it keeps for a replay, with the same limit |
 | `maxQueueSize` | | `10000` | Spans waiting to be sent. Beyond this, the oldest queued span is dropped for each new one, and counted |
 | `maxQueueBytes` | | `67108864` (64 MiB) | UTF-8 bytes of span JSON waiting to be sent. Beyond this, the oldest queued spans are dropped and counted; the newest span is always kept. Each input, output and attributes may be up to `maxPayloadBytes`, so `maxQueueSize` alone does not bound the memory. At least 1024 |
@@ -934,6 +935,56 @@ It still sends:
 - attributes. `wrapGenAI` leaves the text out of its own.
 
 Keep content out of the attributes you set yourself.
+
+### mask
+
+A mask hides secrets and personal data in what is recorded, and leaves the
+rest readable. Your agent, its tools and the model get the values as they
+are.
+
+```ts
+import { createMask, createReincarn8 } from "@reincarn8/sdk";
+
+const r8 = createReincarn8({ mask: createMask() });
+// { to: "ana@example.com", apiKey: "k-123" } is recorded as { to: "ana@example.com", apiKey: "[masked]" }
+```
+
+`createMask(options?)` finds what has a known form or a telling name. It
+can't know that a sentence is private. `CreateMaskOptions`:
+
+| Option | Default | What it hides |
+| --- | --- | --- |
+| `secrets` | `true` | API keys and tokens in the forms OpenAI, Anthropic, Google, AWS, GitHub, GitLab, Slack, Stripe, npm, PyPI and Hugging Face use; JSON Web Tokens, `Bearer` values, private keys, passwords in URLs; and any value named like a secret, such as `password`, `apiKey`, `client_secret` or `Authorization` |
+| `cardNumbers` | `true` | Payment card numbers: 13 to 19 digits that pass the card checksum |
+| `emails` | `false` | Email addresses. Agents often look things up by them, and with a mask they all look the same |
+| `keys` | none | Other property names, whose values are hidden with all they contain: `["phone", "address"]`. Case, `_` and `-` don't matter |
+| `patterns` | none | Anything else: every match of each regular expression, such as `[/EMP-\d+/]` |
+
+Or pass a function of your own, a `Mask`. It gets one text at a time and
+the property names that lead to it, and returns the text to record:
+
+```ts
+import { createMask, createReincarn8, type Mask } from "@reincarn8/sdk";
+
+const usual = createMask();
+const mask: Mask = (text, path) => (path.at(-1) === "diagnosis" ? "[masked]" : usual(text, path));
+const r8 = createReincarn8({ mask });
+```
+
+It is called for each string, for each number (as text; a number it leaves
+as it is stays a number), and for each object key that isn't a plain name,
+such as an email address. If it throws, returns a promise or anything else
+than a string, that text is recorded as `[mask failed]`, and the logger gets
+`mask_failed`.
+
+- **Masked:** inputs, outputs, attributes, error messages, and what
+  `r8.record`, `r8.replay`, `cassetteTest` and `r8.findBreak` report of a
+  run's output.
+- **Not masked:** the names of spans and models, and the `value` an outcome
+  holds for your own code. Spans another tool sends to the server over
+  OTLP never pass through this SDK.
+- **Use the same mask to record and to replay.** See
+  [Replaying with a mask](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#replaying-with-a-mask).
 
 ## Shutdown
 
@@ -1029,6 +1080,7 @@ Problems go to `logger`, never to your code. Each has one of these types (`Probl
 | --- | --- |
 | `disabled` | No API key, `enabled: false` (at the first traced call outside `r8.record` and `r8.replay`), a bad `baseUrl`, or no `fetch` |
 | `invalid_option` | An option was out of range and was replaced |
+| `mask_failed` | The [`mask`](#mask) threw, or returned something else than a string. The text was recorded as `[mask failed]` |
 | `span_already_ended` | A span handle was used after its span ended |
 | `queue_full` | The oldest queued spans are being dropped because `maxQueueSize` or `maxQueueBytes` was reached. Reported once each time the queue fills, not once per span: it is reported again only after a flush leaves the queue below `maxQueueSize` |
 | `unauthorized` | The server rejected the API key (`401`) |

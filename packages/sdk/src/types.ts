@@ -1,3 +1,4 @@
+import type { Mask } from "./mask";
 import type { FindBreakOptions, FindBreakResult } from "./replay/find-break";
 import type { RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 
@@ -70,7 +71,9 @@ export type ProblemType =
   | "span_too_large"
   | "export_failed"
   /** A replay is running while another Reincarn8 client opens a span: its calls run live, unseen by the replay. */
-  | "other_client";
+  | "other_client"
+  /** The mask threw, or returned something else than a string: the text was recorded as "[mask failed]". */
+  | "mask_failed";
 
 /**
  * Receives every problem, except that a full queue is reported once each
@@ -119,6 +122,13 @@ export interface Reincarn8Options {
   enabled?: boolean;
   /** false records no input or output, only structure, timing and usage. Default true. */
   captureContent?: boolean;
+  /**
+   * What to hide in inputs, outputs, attributes and errors before they are
+   * recorded: createMask() for the usual secrets, or your own function. Your
+   * agent, its tools and the model get the values as they are. Use the same
+   * mask to record and to replay.
+   */
+  mask?: Mask;
   /** Largest serialized input, output or attributes per span, in UTF-8 bytes. Default 1 MiB. */
   maxPayloadBytes?: number;
   /** Spans waiting to be sent; beyond this, the oldest are dropped and counted. Default 10,000. */

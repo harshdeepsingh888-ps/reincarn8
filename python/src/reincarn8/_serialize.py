@@ -33,6 +33,7 @@ from ._json import (
     utf8_length,
     utf16_length,
 )
+from ._mask import Mask, free_key, mask_key
 
 MAX_INT4 = 2_147_483_647
 MAX_COST_USD = 999_999.99999999
@@ -143,9 +144,13 @@ def safe_getattr(target: Any, name: str) -> Any:
 
 
 class _State:
-    __slots__ = ("ancestors", "budget", "exceeded", "min_bytes")
+    __slots__ = ("ancestors", "budget", "exceeded", "mask", "min_bytes", "path")
 
-    def __init__(self, budget: int) -> None:
+    def __init__(self, budget: int, mask: Mask | None = None) -> None:
+        #: Applied to every text and number of the value, before anything is cut.
+        self.mask = mask
+        #: Property names from the root, for the mask. Kept only when there is one.
+        self.path: list[str] = []
         self.budget = budget
         self.min_bytes = 0
         self.exceeded = False
@@ -155,6 +160,11 @@ class _State:
         self.min_bytes += count
         if self.min_bytes > self.budget:
             self.exceeded = True
+
+
+def _convert_text(text: str, state: _State) -> str:
+    """A text of the value itself, unlike the markers below."""
+    return _convert_string(text if state.mask is None else state.mask(text, state.path), state)
 
 
 def _convert_string(text: str, state: _State) -> str:
@@ -225,9 +235,14 @@ def _convert_entries(entries: Any, state: _State, depth: int) -> dict[str, Any]:
     for raw_key, raw_value in entries:
         if state.exceeded:
             break
+        key = _convert_key(raw_key)
+        if state.mask is not None:
+            state.path.append(key)
         value = _convert(raw_value, state, depth + 1)
+        if state.mask is not None:
+            state.path.pop()
+            key = free_key(result, sanitize_text(mask_key(key, state.path, state.mask)))
         if value is not UNDEFINED:
-            key = _convert_key(raw_key)
             state.add(utf16_length(key) + 4)
             result[key] = value
     return _js_property_order(result)
@@ -275,9 +290,9 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
     if isinstance(value, (bytes, bytearray, memoryview)):
         return _convert_string(_binary_marker(value), state)
     if isinstance(value, _dt.datetime):
-        return _convert_string(_iso_time(value), state)
+        return _convert_text(_iso_time(value), state)
     if isinstance(value, (_dt.date, _dt.time)):
-        return _convert_string(value.isoformat(), state)
+        return _convert_text(value.isoformat(), state)
     if isinstance(value, BaseException):
         return _convert_entries(
             [("name", type(value).__name__), ("message", safe_string(value))], state, depth
@@ -285,7 +300,7 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
     if isinstance(value, enum.Enum):
         return _convert(value.value, state, depth)
     if isinstance(value, (Decimal, uuid.UUID, PurePath)):
-        return _convert_string(str(value), state)
+        return _convert_text(str(value), state)
 
     state.ancestors.append(id(value))
     try:
@@ -304,7 +319,7 @@ def _convert_object(value: Any, state: _State, depth: int) -> Any:
             return _convert_entries(fields, state, depth)
         if hasattr(value, "__dict__") and not isinstance(value, type):
             return _convert_entries(_attribute_entries(value), state, depth)
-        return _convert_string(safe_string(value), state)
+        return _convert_text(safe_string(value), state)
     finally:
         state.ancestors.pop()
 
@@ -320,11 +335,21 @@ def _model_json(model_dump: Any) -> Any:
         return model_dump(mode="json")
 
 
+def _convert_number(number: int | float, state: _State) -> Any:
+    text = js_number(number) or "null"
+    if state.mask is not None:
+        masked = state.mask(text, state.path)
+        if masked != text:
+            return _convert_string(masked, state)
+    state.add(len(text))
+    return number
+
+
 def _convert(value: Any, state: _State, depth: int) -> Any:
     if state.exceeded:
         return None
     if isinstance(value, str):
-        return _convert_string(value, state)
+        return _convert_text(value, state)
     if value is None:
         state.add(4)
         return None
@@ -340,15 +365,12 @@ def _convert(value: Any, state: _State, depth: int) -> Any:
             except OverflowError:
                 state.add(4)
                 return None
-        state.add(len(js_number(number) or "null"))
-        return number
+        return _convert_number(number, state)
     if isinstance(value, float):
         if not math.isfinite(value):
             state.add(4)
             return None
-        number = 0 if value == 0 else float(value)
-        state.add(len(js_number(number) or "null"))
-        return number
+        return _convert_number(0 if value == 0 else float(value), state)
     if value is UNDEFINED or isinstance(
         value, (FunctionType, BuiltinFunctionType, MethodType, ModuleType, type)
     ):
@@ -359,13 +381,13 @@ def _convert(value: Any, state: _State, depth: int) -> Any:
         return _convert_string("[Unserializable]", state)
 
 
-def to_json_value(value: Any, budget_bytes: int = 2**63) -> Any:
+def to_json_value(value: Any, budget_bytes: int = 2**63, mask: Mask | None = None) -> Any:
     """The JSON value of anything (UNDEFINED if it has none)."""
-    return _convert(value, _State(budget_bytes), 0)
+    return _convert(value, _State(budget_bytes, mask), 0)
 
 
-def _convert_whole(value: Any, budget_bytes: int) -> Any:
-    state = _State(budget_bytes)
+def _convert_whole(value: Any, budget_bytes: int, mask: Mask | None) -> Any:
+    state = _State(budget_bytes, mask)
     converted = _convert(value, state, 0)
     return UNDEFINED if state.exceeded else converted
 
@@ -405,16 +427,17 @@ def _truncation_marker(partial: Any, sha256: str | None, max_bytes: int) -> dict
     return marker
 
 
-def serialize_payload(value: Any, max_bytes: int) -> Payload | None:
-    """One payload field; None when it has no JSON form. Over max_bytes: a truncation marker."""
-    state = _State(max_bytes)
+def serialize_payload(value: Any, max_bytes: int, mask: Mask | None = None) -> Payload | None:
+    """One payload field; None when it has no JSON form. Over max_bytes: a truncation marker. With a mask, what is
+    measured, cut and hashed is the masked value."""
+    state = _State(max_bytes, mask)
     converted = _convert(value, state, 0)
     if converted is UNDEFINED:
         return None
     if not state.exceeded and utf8_length(dumps(converted)) <= max_bytes:
         return Payload(converted, False)
     whole = (
-        _convert_whole(value, max_bytes * TRUNCATED_HASH_LIMIT_FACTOR) if state.exceeded else converted
+        _convert_whole(value, max_bytes * TRUNCATED_HASH_LIMIT_FACTOR, mask) if state.exceeded else converted
     )
     sha256 = None if whole is UNDEFINED else canonical_sha256(whole)
     return Payload(_truncation_marker(converted, sha256, max_bytes), True)
@@ -438,10 +461,14 @@ def _error_status(error: BaseException) -> int | None:
     return None
 
 
-def describe_error(error: BaseException) -> dict[str, Any]:
+def describe_error(error: BaseException, mask: Mask | None = None) -> dict[str, Any]:
     """The span error for an exception: type, message, stack and, for a failed API call, its HTTP status."""
+
+    def masked(text: str, field: str) -> str:
+        return text if mask is None else mask(text, (field,))
+
     result: dict[str, Any] = {
-        "message": clamp_text(safe_string(error), MAX_ERROR_TEXT_LENGTH),
+        "message": clamp_text(masked(safe_string(error), "message"), MAX_ERROR_TEXT_LENGTH),
     }
     error_type = clamp_label(type(error).__name__)
     if error_type is not None:
@@ -451,7 +478,7 @@ def describe_error(error: BaseException) -> dict[str, Any]:
     except Exception:
         stack = ""
     if stack:
-        result["stack"] = clamp_text(stack, MAX_ERROR_TEXT_LENGTH)
+        result["stack"] = clamp_text(masked(stack, "stack"), MAX_ERROR_TEXT_LENGTH)
     status = _error_status(error)
     if status is not None:
         result["status"] = status

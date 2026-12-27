@@ -606,6 +606,28 @@ your code.
   failed, when that was cut by `maxPayloadBytes`.
   Otherwise `r8.replay` rejects with `not_replayable` and lists the spans.
 
+## Replaying with a mask
+
+A [`mask`](../packages/sdk/README.md#mask) hides secrets and personal data
+in what is recorded. A replay masks each call's input before it compares it,
+so use the same mask to record and to replay:
+
+- **A served call returns the masked text.** The recording has no other. Code
+  that needs the real value, such as a tool that runs live after the replay
+  point with an email address an earlier call returned, gets `[masked email]`.
+- **A recording made without the mask, or with another, differs** wherever the
+  mask hides something: the replay reports `input_mismatch` there. Record it
+  again.
+- **Two values hidden by the same placeholder look equal.** A replay that asks
+  for another masked email than the recording did is not told apart from it.
+- **A mask of your own must leave its own result alone.** What a call served
+  comes back as part of the next call's input, and is masked again. If masking
+  `[masked]` gives anything else, the two differ.
+- **Hide a value the same way everywhere.** `createMask` hides `{ password:
+  "hunter2" }` by its name. If the agent then passes `hunter2` alone to a tool,
+  nothing says it is a secret: it is recorded as it is, and in a replay the
+  tool gets `[masked]` instead. `patterns` finds it in both places.
+
 ## Limitations
 
 - **A cached span's effect on the program must flow through its return

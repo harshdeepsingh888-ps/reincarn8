@@ -29,6 +29,7 @@ from ._attributes import (
     TRUNCATED_FIELDS_ATTRIBUTE,
 )
 from ._json import canonical_sha256
+from ._mask import Mask
 from ._replay_messages import (
     Difference,
     blocked_tool_message,
@@ -135,6 +136,8 @@ class ReplayResult:
     divergences: list[Divergence]
     calls: dict[str, int]
     steps: list[ReplayStep]
+    #: The client's mask, for what a test report says of the outcome.
+    _mask: Mask | None = field(default=None, repr=False, compare=False)
 
     def __repr__(self) -> str:
         """A summary: printing every divergence and step of a long run would fill the terminal. to_json() and the
@@ -154,12 +157,13 @@ class ReplayResult:
         """The result as plain JSON (for a report file)."""
         outcome: dict[str, Any] = {"ok": self.outcome.ok}
         if self.outcome.ok:
-            outcome["value"] = to_json_value(self.outcome.value)
+            outcome["value"] = to_json_value(self.outcome.value, mask=self._mask)
             if outcome["value"] is UNDEFINED:
                 del outcome["value"]
         else:
             error = self.outcome.error
-            outcome["error"] = {"type": type(error).__name__, "message": str(error)}
+            message = str(error) if self._mask is None else self._mask(str(error), ("message",))
+            outcome["error"] = {"type": type(error).__name__, "message": message}
         return {
             "traceId": self.trace_id,
             "sourceTraceId": self.source_trace_id,
@@ -198,6 +202,8 @@ class RecordResult:
     #: The recorded trace; all zeros if the function started none.
     trace_id: str
     outcome: Outcome
+    #: The client's mask, for what a test report says of the outcome.
+    _mask: Mask | None = field(default=None, repr=False, compare=False)
 
     def __repr__(self) -> str:
         """A summary: the cassette holds every recorded input and output."""
@@ -818,7 +824,7 @@ class ReplaySession:
         replay.step.status = status
         replay.step.duration_ms = duration_ms
 
-    def finish(self, outcome: Outcome, zero_trace_id: str) -> ReplayResult:
+    def finish(self, outcome: Outcome, zero_trace_id: str, mask: Mask | None = None) -> ReplayResult:
         if not self.finished:
             positions = self._positions
             for node in self.nodes:
@@ -860,4 +866,5 @@ class ReplaySession:
             divergences=list(self.divergences),
             calls=calls,
             steps=[copy.copy(step) for step in self.steps],
+            _mask=mask,
         )

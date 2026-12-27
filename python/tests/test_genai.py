@@ -20,7 +20,7 @@ httpx = pytest.importorskip("httpx", reason="httpx is not installed: pip install
 from google.genai import errors, types  # noqa: E402
 
 from helpers import make_trace  # noqa: E402
-from reincarn8 import ReplaySetupError, wrap_genai  # noqa: E402
+from reincarn8 import ReplaySetupError, create_mask, wrap_genai  # noqa: E402
 from reincarn8.llm._genai import to_json  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -711,3 +711,31 @@ def test_an_mcp_session_is_recorded_as_a_tool_the_client_runs() -> None:
 
     session = type("ClientSession", (), {"__module__": "mcp.client.session"})()
     assert _recorded_config({"tools": [session, get_weather]}, None) == {"tools": [{"callableTool": True}] * 2}
+
+
+def test_a_streamed_chat_replays_with_a_mask_which_hides_an_email_split_over_two_chunks() -> None:
+    r8, _ = make_trace(mask=create_mask(emails=True))
+
+    def agent(client: Any) -> list[str]:
+        chat = client.chats.create(model=MODEL)
+        first = "".join(piece.text for piece in chat.send_message_stream("First"))
+        return [first, "".join(piece.text for piece in chat.send_message_stream("Second"))]
+
+    texts = ["Hi Zoë 😀, is b", "ob@example.co", "m", "yours, or al@example.com", "?"]
+    # The client keeps a turn only once a chunk says why it finished.
+    fake = FakeGemini([[*(chunk(text) for text in texts[:-1]), text_reply(texts[-1])], [text_reply("Done")]])
+    rec = r8.record(r8.trace("agent")(lambda: agent(wrap_genai(fake.client(), reincarn8=r8))))
+    assert rec.outcome.value == ["".join(texts), "Done"]
+    recorded = json.dumps(rec.cassette, ensure_ascii=False)
+    assert not any(half in recorded for half in ("is b", "ob@", "example.co", "al@"))
+    said = "Hi Zoë 😀, is [masked email], or [masked email]?"
+    llm = [span for span in rec.cassette["spans"] if span["kind"] == "llm"]
+    assert llm[0]["output"]["parts"][0]["text"] == said
+    history = [part["text"] for content in llm[1]["input"]["contents"][1:-1] for part in content["parts"]]
+    assert "".join(history) == said
+    assert "ob@example.co" in json.dumps(fake.requests[1]["body"])  # the model gets the history as it was
+
+    offline = FakeGemini()
+    result = r8.replay(r8.trace("agent")(lambda: agent(wrap_genai(offline.client(), reincarn8=r8))),
+                       cassette=rec.cassette)
+    assert result.divergences == [] and result.outcome.value == [said, "Done"] and offline.requests == []
