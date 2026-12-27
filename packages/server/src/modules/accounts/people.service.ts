@@ -34,6 +34,8 @@ export interface Person {
   role: Role;
   /** To the minute; null for someone who never came back. */
   lastSeenAt: Date | null;
+  /** How many API keys they made that work, in every project. */
+  keys: number;
 }
 
 /** An invite nobody has used yet. Its link was shown once, and is not stored. */
@@ -57,8 +59,8 @@ export interface PeopleService {
   cancelInvite(inviteId: string): Promise<void>;
   /** A link that lets a member choose a new password. */
   resetLink(personId: string): Promise<NewLink>;
-  /** Removes a member: signed out at once. The keys they made keep working. */
-  remove(personId: string): Promise<void>;
+  /** Removes a member: signed out at once. The keys they made keep working, unless they are to be revoked too. */
+  remove(personId: string, options: { revokeKeys: boolean }): Promise<void>;
   /** The name of who invited, or null when the invite's link does not work. */
   invitedBy(token: string): Promise<string | null>;
   join(form: { token: string; name: string; email: string; password: string }): Promise<SignedIn>;
@@ -72,7 +74,9 @@ export function createPeopleService(pool: Pool): PeopleService {
   return {
     async list() {
       const people = await pool.query<Person>(
-        `SELECT ${USER_COLUMNS}, last_seen_at AS "lastSeenAt" FROM users ORDER BY role = 'owner' DESC, created_at, id`,
+        `SELECT ${USER_COLUMNS}, last_seen_at AS "lastSeenAt",
+           (SELECT count(*)::int FROM api_keys WHERE created_by = users.id AND revoked_at IS NULL) AS keys
+         FROM users ORDER BY role = 'owner' DESC, created_at, id`,
       );
       const invites = await pool.query<Invite>(
         `SELECT id, created_at AS "createdAt", expires_at AS "expiresAt" FROM account_links
@@ -111,7 +115,7 @@ export function createPeopleService(pool: Pool): PeopleService {
       return { token, expiresAt: added.rows[0].expires_at };
     },
 
-    async remove(personId) {
+    async remove(personId, { revokeKeys }) {
       const removed = await inTransaction(pool, async (client) => {
         const member = await client.query<{ name: string }>("SELECT name FROM users WHERE id = $1 AND role = 'member' FOR UPDATE", [
           personId,
@@ -119,7 +123,11 @@ export function createPeopleService(pool: Pool): PeopleService {
         if (member.rows[0] === undefined) {
           return false;
         }
-        await client.query("UPDATE api_keys SET former_maker = $2 WHERE created_by = $1", [personId, member.rows[0].name]);
+        await client.query(
+          `UPDATE api_keys SET former_maker = $2, revoked_at = CASE WHEN $3 THEN coalesce(revoked_at, now()) ELSE revoked_at END
+           WHERE created_by = $1`,
+          [personId, member.rows[0].name, revokeKeys],
+        );
         // Their sessions and reset links go with the account.
         await client.query("DELETE FROM users WHERE id = $1", [personId]);
         return true;

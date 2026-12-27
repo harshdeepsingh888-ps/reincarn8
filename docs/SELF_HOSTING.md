@@ -173,7 +173,7 @@ docker compose -f docker-compose.full.yml exec server npm run users:reset -- --e
 
 Without Docker, run `npm run users:reset -- --email you@example.com` in the clone. A new password signs every other browser of the account out.
 
-**Removing someone** signs them out at once. The keys they made keep working, since agents may be using them: revoke those in **API keys**.
+**Removing someone** signs them out at once. The keys they made keep working, since agents may be using them, and whoever has one can still read and send runs. If they made any, the question before you remove them has a box that revokes those keys too. You can also revoke them later in **API keys**.
 
 **How it is kept.** Passwords are stored as salted scrypt hashes, and sessions and links as SHA-256 hashes. A browser stays signed in for 30 days. Its session is in a cookie that scripts can't read and other sites can't send.
 

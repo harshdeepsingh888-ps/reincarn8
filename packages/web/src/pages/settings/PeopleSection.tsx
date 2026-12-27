@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import type { Invite, Person } from "../../api/account";
 import { usePeople } from "../../api/queries";
@@ -91,6 +91,8 @@ export function PeopleSection({ person: { user } }: { person: SignedInAccess }) 
               onRemove={() => {
                 setGone(null);
                 setOpen({ dialog: "remove", person });
+                // They may have made a key since the list was loaded.
+                void people.refetch();
               }}
             />
           ))}
@@ -123,26 +125,62 @@ export function PeopleSection({ person: { user } }: { person: SignedInAccess }) 
         </LinkDialog>
       )}
       {open?.dialog === "remove" && (
-        <ConfirmDialog
-          title={`Remove ${open.person.name}?`}
-          confirm={`Remove ${firstName(open.person.name)}`}
-          keep={`Keep ${firstName(open.person.name)}`}
+        <RemoveDialog
+          person={people.data?.people.find(({ id }) => id === open.person.id) ?? open.person}
           onClose={() => setOpen(null)}
-          onConfirm={async () => {
+          onRemove={async (revokeKeys) => {
             try {
-              await accountApi.removePerson(open.person.id);
+              await accountApi.removePerson(open.person.id, { revokeKeys });
               setOpen(null);
-              setGone(`${open.person.name} is removed.`);
+              setGone(`${open.person.name} is removed${revokeKeys ? ", and the API keys they made are revoked" : ""}.`);
             } finally {
               void people.refetch();
             }
           }}
-        >
-          {firstName(open.person.name)} is signed out at once and can’t come back without a new invite. Keys that{" "}
-          {firstName(open.person.name)} made keep working until you revoke them.
-        </ConfirmDialog>
+        />
       )}
     </>
+  );
+}
+
+function RemoveDialog({ person, onRemove, onClose }: { person: Person; onRemove(revokeKeys: boolean): Promise<void>; onClose(): void }) {
+  const id = useId();
+  const [revokeKeys, setRevokeKeys] = useState(false);
+  const first = firstName(person.name);
+  const made = person.keys === 1 ? "the API key" : `the ${person.keys} API keys`;
+  return (
+    <ConfirmDialog
+      title={`Remove ${person.name}?`}
+      confirm={`Remove ${first}`}
+      keep={`Keep ${first}`}
+      onClose={onClose}
+      onConfirm={() => onRemove(revokeKeys && person.keys > 0)}
+      choice={
+        person.keys > 0 && (
+          <div className="flex items-start gap-3">
+            <input
+              id={id}
+              type="checkbox"
+              checked={revokeKeys}
+              onChange={(event) => setRevokeKeys(event.target.checked)}
+              aria-describedby={`${id}-why`}
+              className="mt-1 size-4 shrink-0"
+            />
+            <div>
+              <label htmlFor={id} className="font-semibold">
+                Also revoke {made} {first} made
+              </label>
+              <p id={`${id}-why`} className="text-[15px] text-gray-600 dark:text-gray-400">
+                If you don’t, whoever has {person.keys === 1 ? "it" : "one"} can still read and send runs. If you do, agents that use{" "}
+                {person.keys === 1 ? "it" : "them"} stop sending runs.
+              </p>
+            </div>
+          </div>
+        )
+      }
+    >
+      {first} is signed out at once and can’t come back without a new invite.
+    </ConfirmDialog>
   );
 }
 

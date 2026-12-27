@@ -100,11 +100,23 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await theirs.getByRole("button", { name: "Dev, your account" }).click();
   await expect(theirs.getByText("Member of this server")).toBeVisible();
 
-  // Removed, they are out at the next thing they ask for.
+  // They make a key, which opens the project's runs.
+  await theirs.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  await theirs.getByRole("button", { name: "Make a key" }).click();
+  await theirs.getByRole("textbox", { name: "Where will you use it?" }).fill("dev-laptop");
+  await theirs.getByRole("button", { name: "Make the key" }).click();
+  const theirKey = await theirs.getByRole("dialog").getByText(/^at_[\w-]{20,}$/).innerText();
+  await theirs.getByRole("button", { name: "Done" }).click();
+  const readWithTheirKey = async () => (await fetch(`${E2E_BASE_URL}/v1/traces`, { headers: { authorization: `Bearer ${theirKey}` } })).status;
+  expect(await readWithTheirKey()).toBe(200);
+
+  // Removed, they are out at the next thing they ask for, and so is the key.
   await page.reload();
   await page.getByRole("button", { name: "Remove Dev Mehta" }).click();
+  await page.getByRole("checkbox", { name: "Also revoke the API key Dev made" }).check();
   await page.getByRole("button", { name: "Remove Dev", exact: true }).click();
-  await expect(page.getByText("Dev Mehta is removed.")).toBeFocused();
+  await expect(page.getByText("Dev Mehta is removed, and the API keys they made are revoked.")).toBeFocused();
+  expect(await readWithTheirKey()).toBe(401);
   await theirs.getByRole("link", { name: "Your account" }).click();
   await expect(theirs.getByText("You were signed out. Sign in again to go on.")).toBeVisible();
   await other.close();

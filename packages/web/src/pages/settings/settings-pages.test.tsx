@@ -35,8 +35,8 @@ const row = (name: RegExp) => screen.findByRole("row", { name });
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const HOUR = 3_600_000;
-const owner: Person = { ...ASHA, lastSeenAt: ago(0) };
-const member: Person = { ...DEV, lastSeenAt: ago(3 * HOUR) };
+const owner: Person = { ...ASHA, lastSeenAt: ago(0), keys: 1 };
+const member: Person = { ...DEV, lastSeenAt: ago(3 * HOUR), keys: 0 };
 
 describe("the way to Settings", () => {
   test("from the header, to the keys of the project shown; the runs are the other way", async () => {
@@ -306,10 +306,36 @@ describe("people", () => {
     await user.click(button("Done"));
 
     await user.click(button("Remove Dev Mehta"));
-    await user.click(within(await dialog("Remove Dev Mehta?")).getByRole("button", { name: "Remove Dev" }));
+    const question = await dialog("Remove Dev Mehta?");
+    expect(within(question).queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(within(question).getByRole("button", { name: "Remove Dev" }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /^Dev Mehta/ })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("Dev Mehta is removed.")).toHaveFocus());
     expect(there.changes()).toEqual(["POST /api/people/u2/reset-link", "DELETE /api/people/u2"]);
+  });
+
+  test("the keys a member made keep working after they are removed, unless the owner says to revoke them too", async () => {
+    const there = server();
+    const { user } = open("/settings/people", there);
+    await row(/^Dev Mehta/);
+    // Made since the page was opened.
+    there.people = [owner, { ...member, keys: 2 }];
+    await user.click(button("Remove Dev Mehta"));
+    const box = await within(await dialog("Remove Dev Mehta?")).findByRole("checkbox", { name: "Also revoke the 2 API keys Dev made" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/whoever has one can still read and send runs/);
+    await user.click(button("Remove Dev"));
+    await waitFor(() => expect(screen.getByText("Dev Mehta is removed.")).toHaveFocus());
+
+    there.people = [owner, { ...member, keys: 1 }];
+    await user.click(screen.getByRole("link", { name: "API keys" }));
+    await user.click(screen.getByRole("link", { name: "People" }));
+    await row(/^Dev Mehta/);
+    await user.click(button("Remove Dev Mehta"));
+    await user.click(await screen.findByRole("checkbox", { name: "Also revoke the API key Dev made" }));
+    await user.click(button("Remove Dev"));
+    await waitFor(() => expect(screen.getByText("Dev Mehta is removed, and the API keys they made are revoked.")).toHaveFocus());
+    expect(there.changes()).toEqual(["DELETE /api/people/u2", "DELETE /api/people/u2?revokeKeys=true"]);
   });
 });
 

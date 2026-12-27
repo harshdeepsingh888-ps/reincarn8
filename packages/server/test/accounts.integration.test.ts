@@ -555,6 +555,38 @@ describe(
       assert.equal((await read()).status, 401);
     });
 
+    test("removing a member can revoke the keys they made, in every project, and nobody else's", async (t) => {
+      const { pool, browser, owner, member } = await start(t);
+      const asha = await owner();
+      const dev = await member(asha, "Dev");
+      const first = ((await dev.send("GET", "/api/projects")).body.projects as Array<{ id: string }>)[0]?.id;
+      const second = ((await dev.send("POST", "/api/projects", { name: "second" })).body.project as { id: string }).id;
+      const make = async (who: Browser, project: string | undefined, name: string) =>
+        (await who.send("POST", `/api/projects/${project}/keys`, { name })).body as unknown as { key: string; listed: { id: string } };
+      const devs = [await make(dev, first, "one"), await make(dev, second, "two"), await make(dev, first, "old")] as const;
+      const ashas = await make(asha, first, "laptop");
+      await dev.send("DELETE", `/api/keys/${devs[2].listed.id}`);
+      const revokedAt = async () =>
+        (await pool.query<{ at: Date }>("SELECT revoked_at AS at FROM api_keys WHERE id = $1", [devs[2].listed.id])).rows[0]?.at.getTime();
+      const before = await revokedAt();
+
+      const people = (await asha.send("GET", "/api/people")).body.people as Array<{ id: string; name: string; keys: number }>;
+      assert.deepEqual(people.map(({ name, keys }) => [name, keys]), [["Asha", 1], ["Dev", 2]], "those that work");
+      const route = `/api/people/${people[1]?.id}`;
+      for (const query of ["?revokeKeys=yes", "?revokeKeys=", "?revokeKeys=true&revokeKeys=true"]) {
+        const refused = await asha.send("DELETE", route + query);
+        assert.deepEqual([refused.status, fieldsOf(refused)], [400, ["revokeKeys"]], query);
+      }
+      const statusOf = async ({ key }: { key: string }) =>
+        (await browser().send("GET", "/v1/traces", undefined, { authorization: `Bearer ${key}` })).status;
+      assert.deepEqual([await statusOf(devs[0]), await statusOf(devs[1]), await dev.who()], [200, 200, "Dev"], "refused: nothing happened");
+
+      assert.equal((await asha.send("DELETE", `${route}?revokeKeys=true`)).status, 204);
+      assert.equal(await dev.who(), undefined);
+      assert.deepEqual([await statusOf(devs[0]), await statusOf(devs[1]), await statusOf(ashas)], [401, 401, 200]);
+      assert.equal(await revokedAt(), before, "a key revoked before keeps its time");
+    });
+
     test("an invite makes one member's account, once, within 7 days", async (t) => {
       const { pool, browser, owner } = await start(t);
       const asha = await owner();
