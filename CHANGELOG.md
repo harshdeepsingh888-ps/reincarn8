@@ -23,6 +23,10 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - `mask`: hides secrets and personal data in inputs, outputs, attributes and error messages before they are recorded. `createMask()` hides API keys, tokens, passwords, private keys and card numbers, and on request email addresses, the values of property names you give and every match of your own patterns; or pass a function. The agent, its tools and the model get the values as they are, and a replay with the same mask matches.
 
+#### Fixed
+
+- A replay serves the OpenAI client's `chat.completions.parse()` and `responses.parse()`, and the turns of Anthropic's `beta.messages.toolRunner()` and `beta.messages.thread()`. They were recorded, but a replay of them stopped with "`_thenUnwrap` is not a function" or "`_responseProps` is not a function".
+
 ### Python SDK
 
 #### Added

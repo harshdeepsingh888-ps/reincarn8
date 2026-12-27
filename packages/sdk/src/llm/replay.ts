@@ -88,18 +88,45 @@ function servedResponse(http: ServedHttp): Response | null {
   return response;
 }
 
+/** The request a served call was made with: its parameters, and the client's request options. */
+export interface ServedRequest {
+  params: unknown;
+  options: unknown;
+}
+
 /**
  * What a served call returns in place of the client's APIPromise: a
  * promise of the rebuilt response, with withResponse() (the client's own
  * stream helpers call it) and asResponse(). Their `response` is a stand-in
  * (see servedResponse) whose body is the recorded reply; `request_id` is
  * null. asResponse() of a served stream rejects: read it with for await. A
- * served error rejects all three. A rejection is handled here, so a caller
+ * served error rejects all of them. A rejection is handled here, so a caller
  * that only reads withResponse() leaves no unhandled rejection behind.
+ *
+ * It also has the two internal methods the clients' own helpers build on:
+ * _thenUnwrap(), which openai's parse() helpers derive their promise with,
+ * and _responseProps(), which Anthropic's message threads, and so its tool
+ * runner, wait for before they await the reply.
  */
-export function servedApiPromise(settled: Promise<unknown>, http?: ServedHttp): Promise<unknown> {
+export function servedApiPromise(settled: Promise<unknown>, request: ServedRequest, http?: ServedHttp): Promise<unknown> {
   settled.catch(() => {});
+  const props = () => ({
+    response: http === undefined ? null : servedResponse(http),
+    options: { ...(isRecord(request.options) ? request.options : {}), body: request.params },
+    controller: new AbortController(),
+  });
   Object.defineProperties(settled, {
+    _thenUnwrap: {
+      value: (transform: (value: unknown, props: unknown) => unknown) =>
+        servedApiPromise(settled.then((value) => transform(value, props())), request, http),
+      configurable: true,
+      writable: true,
+    },
+    _responseProps: {
+      value: () => settled.then(props),
+      configurable: true,
+      writable: true,
+    },
     withResponse: {
       value: () =>
         settled.then((data) => ({ data, response: http === undefined ? null : servedResponse(http), request_id: null })),

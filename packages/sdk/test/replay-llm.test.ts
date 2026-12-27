@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 
 import Anthropic from "@anthropic-ai/sdk";
+import { betaTool } from "@anthropic-ai/sdk/helpers/beta/json-schema";
 import OpenAI from "openai";
 
 import { REPLAY_MODE_ATTRIBUTE, REPLAY_SOURCE_SPAN_ATTRIBUTE } from "../src/attributes";
@@ -137,6 +138,9 @@ function assertServed(spans: readonly ExportedSpan[], cassette: Cassette): void 
 const GPT = "gpt-4o-mini";
 const GPT_VERSION = "gpt-4o-mini-2024-07-18";
 const CHAT_REQUEST = { model: GPT, messages: [{ role: "user" as const, content: "Hi" }] };
+
+const PLACE = { type: "object", properties: { city: { type: "string" } }, required: ["city"], additionalProperties: false };
+const PLACE_FORMAT = { type: "json_schema" as const, json_schema: { name: "place", strict: true, schema: PLACE } };
 
 const COMPLETION = {
   id: "chatcmpl-recorded",
@@ -439,6 +443,45 @@ describe("openai chat.completions in a replay", () => {
     assertServed(helper.spans, helper.cassette);
   });
 
+  test("the parse() helper: the served completion is parsed as a live one is", async () => {
+    const structured = {
+      ...COMPLETION,
+      choices: [{ ...COMPLETION.choices[0], message: { role: "assistant", content: '{"city":"Oslo"}', refusal: null } }],
+    };
+    const { result, spans, cassette, network } = await recordAndReplay(
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
+      fakeApi(json(structured), json(structured)),
+      async (client) => {
+        const parse = () => client.chat.completions.parse({ ...CHAT_REQUEST, response_format: PLACE_FORMAT });
+        const { data, request_id } = await parse().withResponse();
+        return { awaited: (await parse()).choices[0]?.message.parsed, data: data.choices[0]?.message.parsed, request_id };
+      },
+    );
+    assert.equal(network, 0);
+    assert.deepEqual(value(result), { awaited: { city: "Oslo" }, data: { city: "Oslo" }, request_id: null });
+    assert.deepEqual(
+      spans.filter((span) => span.kind === "llm").map((span) => span.output),
+      cassette.spans.filter((span) => span.kind === "llm").map((span) => span.output),
+    );
+  });
+
+  test("the parse() helper rejects with a served error, and leaves no unhandled rejection", async () => {
+    const { result, network } = await recordAndReplay(
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
+      fakeApi(json({ error: { message: "Too many", type: "rate_limit" } }, 429)),
+      async (client) => {
+        try {
+          await client.chat.completions.parse({ ...CHAT_REQUEST, response_format: PLACE_FORMAT });
+          return "parsed";
+        } catch (error) {
+          return error instanceof OpenAI.RateLimitError ? error.status : error;
+        }
+      },
+    );
+    assert.equal(network, 0);
+    assert.equal(value(result), 429);
+  });
+
   test("a recorded API error is thrown again, as the client's own error class", async () => {
     const { result, spans } = await recordAndReplay(
       (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
@@ -481,6 +524,28 @@ describe("openai responses in a replay", () => {
     assert.equal(response.output_text, "Hi from Responses");
     assert.deepEqual(response.usage, { input_tokens: 20, output_tokens: 6, total_tokens: 26 });
     assertServed(spans, cassette);
+  });
+
+  test("the parse() helper: the served response is parsed by the request's format", async () => {
+    const [item] = RESPONSE.output;
+    const structured = {
+      ...RESPONSE,
+      output: [{ ...item, content: [{ type: "output_text", text: '{"city":"Oslo"}', annotations: [] }] }],
+    };
+    const { result, network } = await recordAndReplay(
+      (fetch, at) => wrapOpenAI(openAI(fetch), { reincarn8: at }),
+      fakeApi(json(structured)),
+      async (client) => {
+        const parsed = await client.responses.parse({
+          model: "gpt-4.1-mini",
+          input: "Where?",
+          text: { format: { type: "json_schema", name: "place", strict: true, schema: PLACE } },
+        });
+        return { parsed: parsed.output_parsed, text: parsed.output_text };
+      },
+    );
+    assert.equal(network, 0);
+    assert.deepEqual(value(result), { parsed: { city: "Oslo" }, text: '{"city":"Oslo"}' });
   });
 
   test("a stream replays its events, and the responses.stream() helper accepts them", async () => {
@@ -586,6 +651,44 @@ describe("anthropic messages in a replay", () => {
     ]);
     assert.equal(final.stop_reason, "tool_use");
     assert.equal(final.usage.output_tokens, 12);
+  });
+
+  test("the beta tool runner: every turn is served, and its tool runs again", async () => {
+    const turn = { ...MESSAGE, id: "msg_turn_1", stop_reason: "tool_use" };
+    const toolUse = { ...turn, content: [{ type: "tool_use", id: "toolu_1", name: "get_weather", input: { city: "Oslo" } }] };
+    const asked: string[] = [];
+    const getWeather = betaTool({
+      name: "get_weather",
+      description: "Current weather for a city",
+      inputSchema: { type: "object", properties: { city: { type: "string" } }, required: ["city"] },
+      run: ({ city }) => {
+        asked.push(city);
+        return `14°C in ${city}`;
+      },
+    });
+    const { result, spans, network } = await recordAndReplay(
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
+      fakeApi(json(toolUse), json(MESSAGE)),
+      async (client) =>
+        (await readAll(client.beta.messages.toolRunner({ ...CLAUDE_REQUEST, tools: [getWeather] }))).map((reply) => reply.content),
+    );
+    assert.equal(network, 0);
+    assert.deepEqual(value(result), [toolUse.content, MESSAGE.content]);
+    assert.equal(spans.filter((span) => span.kind === "llm").length, 2);
+    assert.deepEqual(asked, ["Oslo", "Oslo"]);
+  });
+
+  test("a beta message thread's turns are served", async () => {
+    const { result, network } = await recordAndReplay(
+      (fetch, at) => wrapAnthropic(anthropic(fetch), { reincarn8: at }),
+      fakeApi(json(MESSAGE)),
+      async (client) => {
+        const { messages, ...params } = CLAUDE_REQUEST;
+        return (await client.beta.messages.thread(params).send(messages)).content;
+      },
+    );
+    assert.equal(network, 0);
+    assert.deepEqual(value(result), MESSAGE.content);
   });
 
   test("beta.messages is served too", async () => {
