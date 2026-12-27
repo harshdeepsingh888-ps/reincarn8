@@ -735,17 +735,17 @@ const answer = await r8.trace("ask", async () => (await run(agent, "Umbrella in 
 ## LangChain.js and LangGraph.js
 
 A [LangChain.js](https://js.langchain.com/) or [LangGraph.js](https://langchain-ai.github.io/langgraphjs/)
-agent is traced through its chat model's client and its tools. Give `ChatAnthropic` a wrapped client
-with `createClient`, and build each tool's function with `traceToolExecute`:
+agent is traced through its chat model's client and its tools. Wrap `ChatOpenAI` with
+`wrapChatOpenAI`, or give `ChatAnthropic` a wrapped client with `createClient`, and build each tool's
+function with `traceToolExecute`:
 
 ```ts
-import Anthropic from "@anthropic-ai/sdk";
-import { ChatAnthropic } from "@langchain/anthropic";
 import type { AIMessage } from "@langchain/core/messages";
 import { tool } from "@langchain/core/tools";
 import { MemorySaver, MessagesAnnotation, START, StateGraph } from "@langchain/langgraph";
 import { ToolNode, toolsCondition } from "@langchain/langgraph/prebuilt";
-import { createReincarn8, traceToolExecute, wrapAnthropic } from "@reincarn8/sdk";
+import { ChatOpenAI } from "@langchain/openai";
+import { createReincarn8, traceToolExecute, wrapChatOpenAI } from "@reincarn8/sdk";
 import { z } from "zod";
 
 const r8 = createReincarn8();
@@ -756,10 +756,7 @@ const getWeather = tool(
 );
 const tools = [getWeather];
 
-const model = new ChatAnthropic({
-  model: "claude-sonnet-4-5",
-  createClient: (options) => wrapAnthropic(new Anthropic(options), { reincarn8: r8 }),
-}).bindTools(tools);
+const model = wrapChatOpenAI(new ChatOpenAI({ model: "gpt-4.1-mini" }), { reincarn8: r8 }).bindTools(tools);
 
 const graph = new StateGraph(MessagesAnnotation)
   .addNode("model", async (state) => ({ messages: [await model.invoke(state.messages)] }))
@@ -783,8 +780,27 @@ const answer = await r8.trace("ask", async () => {
   replayed from a tool call, the model calls and tool calls before it are served. After the replay
   point, a tool call whose input matches a recorded one is served too; one with a new input runs only
   if the tool is in `liveTools`, and is otherwise refused with a `ReplayBlockedError`.
-- **`ChatAnthropic`** calls `createClient` with the options it would build its own client from (API
-  key, base URL, retries), so passing them to `new Anthropic(options)` keeps its settings.
+- **`wrapChatOpenAI(model, options?)`** patches the model and returns it. `ChatOpenAI` takes no client
+  of yours and makes its own at the first call, so that client is wrapped as it is made, with the
+  model's settings (API key, base URL, timeout). The models that `bindTools`, `withConfig` and
+  `withStructuredOutput` make from it are recorded too, over Chat Completions and the Responses API,
+  and so are `AzureChatOpenAI`, `ChatXAI` and `ChatDeepSeek`. Wrap the model itself, not a chain made
+  from it: anything else is a `TypeError`. (`ChatOpenAILike`, its type, asks only for `withConfig`, so
+  the compiler does not catch that.) `options` are those of
+  [`wrapOpenAI`](#wrapopenaiclient-options-and-wrapanthropicclient-options).
+- **`ChatAnthropic`** takes a client through `createClient`, which it calls with the options it would
+  build its own from (API key, base URL, retries), so passing them on keeps its settings:
+
+  ```ts
+  import Anthropic from "@anthropic-ai/sdk";
+  import { ChatAnthropic } from "@langchain/anthropic";
+  import { wrapAnthropic } from "@reincarn8/sdk";
+
+  const model = new ChatAnthropic({
+    model: "claude-sonnet-4-5",
+    createClient: (options) => wrapAnthropic(new Anthropic(options), { reincarn8: r8 }),
+  }).bindTools(tools);
+  ```
 - **`traceToolExecute` inside `tool(fn, fields)`:** `tool()` calls your function with the parsed input
   and the run's config. Only the input is recorded; the config reaches the function unchanged, so a
   replay matches the call by its input. Do not use `r8.wrap` here: it records every argument, the
@@ -797,7 +813,7 @@ const answer = await r8.trace("ask", async () => {
   only what happens after the replay point may differ.
 - **Replay errors are not retried.** They are marked so LangChain.js does not retry them
   (`@langchain/core` 1.3.0 or newer). With an older `@langchain/core`, set `maxRetries: 0` on
-  `ChatAnthropic` and give the client its own retries,
+  `ChatOpenAI` in replays; on `ChatAnthropic`, set it always and give the client its own retries,
   `createClient: (options) => wrapAnthropic(new Anthropic({ ...options, maxRetries: 2 }), { reincarn8: r8 })`.
   Otherwise LangChain retries a replay error with backoff, so a diverging replay takes minutes and ends
   with a misleading error.
@@ -808,14 +824,14 @@ const answer = await r8.trace("ask", async () => {
 - **Interrupts:** a run paused with `interrupt()` and resumed with `new Command({ resume })` spans
   several invocations, each its own trace. A resumed invocation cannot be replayed on its own: the
   checkpoint it resumed from is not in its recording.
-- **`ChatOpenAI` is not supported yet:** it has no public option for supplying the OpenAI client, so
-  its calls cannot be given a wrapped client and are not recorded.
 - **Not recorded:** other chat models Reincarn8 has no wrapper for, and LangChain's own callbacks and
   LangSmith tracing, which are separate and unchanged.
 - **How this is verified:** checked end to end against `@langchain/core` 1.5.7,
-  `@langchain/anthropic` 1.6.12 and `@langchain/langgraph` 1.8.2 (`ChatAnthropic` via
-  `createClient`, a `tool()` built on `traceToolExecute`; a recording, a full replay, and a replay
-  from a step with a refused and an allowed tool). CI does not install LangChain.js.
+  `@langchain/openai` 1.9.1, `@langchain/anthropic` 1.6.12 and `@langchain/langgraph` 1.8.2
+  (`ChatOpenAI` via `wrapChatOpenAI`, `ChatAnthropic` via `createClient`, a `tool()` built on
+  `traceToolExecute`; a recording, a full replay, and a replay from a step). `wrapChatOpenAI` was also
+  run on `@langchain/openai` 1.5.13, 1.0.0 and 0.6.17, against a stand-in for the API. CI does not
+  install LangChain.js.
 
 ## Claude Agent SDK
 

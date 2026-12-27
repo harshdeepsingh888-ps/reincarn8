@@ -881,28 +881,38 @@ export function resourceAt(root: unknown, path: readonly string[]): object | und
  * Idempotent.
  */
 export function patchCopies(client: object, wrap: (copy: object) => unknown): void {
-  const original = safeGet(client, "withOptions");
+  patchReturn(client, "withOptions", (copy) => {
+    if (copy !== null && typeof copy === "object") {
+      wrap(copy);
+    }
+  });
+}
+
+/**
+ * Has `then` see what `target[method]` returns before its caller does. The
+ * caller gets that same value, whatever `then` does. Patching twice does
+ * nothing, and an unexpected shape is left alone. Never throws.
+ */
+export function patchReturn(target: object, method: string, then: (returned: unknown) => void): void {
+  const original = safeGet(target, method);
   if (typeof original !== "function" || safeGet(original, WRAPPED_MARK) === true) {
     return;
   }
-  const withOptions = function (this: unknown, ...args: unknown[]): unknown {
-    const copy = (original as (...a: unknown[]) => unknown).apply(this, args);
-    if (copy === null || typeof copy !== "object") {
-      return copy;
-    }
+  const patched = function (this: unknown, ...args: unknown[]): unknown {
+    const returned = (original as Method).apply(this, args);
     try {
-      wrap(copy);
+      then(returned);
     } catch {
-      // Leave the copy untraced rather than break it.
+      // Leave it untraced rather than break it.
     }
-    return copy;
+    return returned;
   };
   try {
-    Object.defineProperty(withOptions, WRAPPED_MARK, { value: true });
-    Object.defineProperty(withOptions, "name", { value: original.name, configurable: true });
-    Object.defineProperty(client, "withOptions", { configurable: true, writable: true, enumerable: false, value: withOptions });
+    Object.defineProperty(patched, WRAPPED_MARK, { value: true });
+    Object.defineProperty(patched, "name", { value: original.name, configurable: true });
+    Object.defineProperty(target, method, { configurable: true, writable: true, enumerable: false, value: patched });
   } catch {
-    // An unexpected client shape: leave its copies untraced rather than break it.
+    // An unexpected shape: leave it untraced rather than break it.
   }
 }
 
