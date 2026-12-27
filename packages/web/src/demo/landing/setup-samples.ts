@@ -34,11 +34,10 @@ export const startServer = (system: System, site: string): Sample =>
     "docker compose up -d --wait",
   );
 
-export const SHOW_KEY: Sample = { where: "In the same folder", text: "docker compose logs server", typed: true };
+export const SHOW_LINK: Sample = { where: "In the same folder", text: "docker compose logs server", typed: true };
 
-/** The two lines its answer ends with after the first start. */
-export const FIRST_KEY = `Reincarn8: your first API key (shown once, save it now): at_…
-Open the UI already connected: http://localhost:4000/connect#key=at_…`;
+/** The line of its answer to look for after the first start. */
+export const ACCOUNT_LINE = "Create your account on this server: http://localhost:4000/create-account#…";
 
 /** The environment's own Python by path: a bare python may be the Microsoft Store's placeholder, and Activate.ps1 may be blocked. */
 const PYTHON: Record<System, string> = { windows: ".venv\\Scripts\\python.exe", unix: ".venv/bin/python" };
@@ -115,7 +114,7 @@ export const EVERY_DAY: ReadonlyArray<{ want: string; command: string }> = [
   { want: "Stop the server", command: "docker compose stop" },
   { want: "Start it again", command: "docker compose up -d --wait" },
   { want: "Get the latest version, then start it again", command: "docker compose pull" },
-  { want: "Make a new API key, if you lost yours", command: "docker compose exec server npm run keys:create -- --project default" },
+  { want: "Set a new password, if you forgot yours", command: "docker compose exec server npm run users:reset -- --email you@example.com" },
   { want: "Remove it, with every run you recorded", command: "docker compose down -v" },
 ];
 

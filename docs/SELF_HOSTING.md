@@ -36,28 +36,34 @@ You need Docker with Compose v2. Run these from a checkout of this repository. T
 
    `--wait` returns once the database and the server pass their health checks.
 
-3. Copy the first API key from the server's log:
+3. Make your account. The link is in the server's log:
 
    ```bash
    docker compose -f docker-compose.full.yml logs server
    ```
 
-   On its first start, the server makes a key for the project `default` and prints it once:
+   The first start prints these lines:
 
    ```text
    Reincarn8: your first API key (shown once, save it now): at_...
    Open the UI already connected: http://localhost:4000/connect#key=at_...
+   Create your account on this server: http://localhost:4000/create-account#...
+   (It works once, for 7 days. If you open Reincarn8 at another address, put that address in front of /create-account.)
    ```
 
-   Copy the key, or open the link: it saves the key in the viewer and opens the trace list. If you set `REINCARN8_PORT`, use that port in the link.
+   Open the link after `Create your account on this server`, and choose a name, an email and a password. You now own the server, and the next page shows an API key and the lines to add to your agent. If you set `REINCARN8_PORT`, use that port in the link.
 
-Or open http://localhost:4000 and paste the key into the viewer. Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`.
+Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`. [Accounts](#accounts) has the rest: inviting others, and what to do when a password is forgotten.
+
+The first line's API key works too, for a script or a CI job with nobody to sign in. The link under it opens the viewer with that key and no account.
 
 What happens on start:
 - The server applies any pending migrations (`MIGRATE_ON_START=1`) before it listens.
 - If they fail, it exits without starting, and Compose restarts it.
-- Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another with `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` (without Docker, `npm run keys:create -- --project <name>` in the clone).
-- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. On a shared machine, or wherever others can read your logs, replace it: make another key for the same project with `keys:create -- --project default`, which prints it to your terminal only, move your clients to it, then revoke the first key (see [Revoking a key](#revoking-a-key)).
+- Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another in the viewer's **Settings**, or with `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` (without Docker, `npm run keys:create -- --project <name>` in the clone).
+- If nobody has made the owner's account yet, it prints the link that makes it. Each start prints one more until somebody does, and the ones before keep working for their 7 days. Making the account ends them all.
+- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. On a shared machine, or wherever others can read your logs, replace it: make another key in **Settings**, move your clients to it, then revoke the first key (see [Revoking a key](#revoking-a-key)).
+- Whoever uses the account's link first owns the server, so make your account soon after the first start.
 
 `npm run self-host:smoke` runs the whole path, the same as CI does:
 1. builds and starts the stack;
@@ -92,7 +98,7 @@ same stack as above, with the server's image from GitHub's container registry in
    docker compose -f docker-compose.image.yml up -d --wait
    ```
 
-3. Copy the first API key from the server's log:
+3. Make your account, as in step 3 of the [quick start](#quick-start). Its link is in the server's log:
 
    ```bash
    docker compose -f docker-compose.image.yml logs server
@@ -109,7 +115,7 @@ keep your runs.
 | `edge` | The latest commit on `master` |
 | `sha-<commit>` | One commit on `master`, by the first 7 characters of its hash |
 | `latest` | The latest release |
-| `0.4.0`, `0.4` | One release, or the latest one of its line |
+| `0.5.0`, `0.5` | One release, or the latest one of its line |
 
 ## Without Docker
 
@@ -134,7 +140,44 @@ you already run:
    ```
 
 The server listens on `127.0.0.1:4000` (set `HOST` and `PORT` to change it), serves the built UI, and prints the
-first API key as above. Run it under a process manager (systemd, pm2, a service) to restart it.
+first API key and the account's link as above. Run it under a process manager (systemd, pm2, a service) to restart it.
+
+## Accounts
+
+People sign in to the viewer with an email and a password. Agents send their runs with an API key, and need no account.
+
+The first account, made with the link in the server's log, is the owner's. There is one owner; everyone else is a member.
+
+| | Owner | Member |
+| --- | --- | --- |
+| See, search, replay and compare the runs of every project | yes | yes |
+| Make projects and API keys | yes | yes |
+| Revoke API keys | every key | the keys they made |
+| Invite and remove people, and make a reset link for a member | yes | no |
+
+**Everyone with an account can see every project on the server.** To keep runs from some people, give them a server of their own, or an API key of one project instead of an account.
+
+In the viewer's **Settings**:
+
+- **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
+- **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
+- **Your account** changes your name, email and password, and signs you out everywhere.
+
+Links have the address you opened the viewer at. One made at `localhost` works on that computer only, so open the viewer at the address others will use before you invite them (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+
+**A forgotten password.** For a member, the owner presses **Reset link** in **People** and sends the link, which works once, for an hour. For the owner, make the link on the server:
+
+```bash
+docker compose -f docker-compose.full.yml exec server npm run users:reset -- --email you@example.com
+```
+
+Without Docker, run `npm run users:reset -- --email you@example.com` in the clone. A new password signs every other browser of the account out.
+
+**Removing someone** signs them out at once. The keys they made keep working, since agents may be using them: revoke those in **API keys**.
+
+**How it is kept.** Passwords are stored as salted scrypt hashes, and sessions and links as SHA-256 hashes. A browser stays signed in for 30 days. Its session is in a cookie that scripts can't read and other sites can't send.
+
+**Without an account**, an API key still opens the viewer: on the sign-in page choose **Open its runs without an account**, or use the link under the first key. It shows that key's project and has no Settings.
 
 ## Environment variables
 
@@ -185,19 +228,23 @@ The server limits requests in its own memory, per process:
 | What | Limit | Counted per |
 | --- | --- | --- |
 | Requests with a wrong or missing API key | 30 a minute | address |
+| Wrong passwords, setup codes and links | 10 a minute | address, and account |
+| Everything under `/api`, which the viewer uses for accounts and Settings | 600 a minute | address |
 | `POST /v1/spans` and `POST /otlp/v1/traces` together | 1,200 a minute (`REINCARN8_INGEST_RATE_LIMIT`) | API key |
-| `GET /v1/diff`, `/cassette`, and a whole trace with its payloads, together | 120 a minute | API key |
-| Every other `GET` under `/v1` | 600 a minute | API key |
+| `GET /v1/diff`, `/cassette`, and a whole trace with its payloads, together | 120 a minute | API key, or account in the viewer |
+| Every other `GET` under `/v1` | 600 a minute | API key, or account in the viewer |
 
 Each limit allows a burst of its whole minute, then refills evenly. A request over it gets `429` with `Retry-After`, in the API's error shape, or for OTLP as a `google.rpc.Status` with code 8. The SDKs' exporters wait that long and send again, so a burst loses no spans.
 
-Wrong-key requests from an address that has used up its limit get `429` before the key is looked up in the database. A key that worked in the last 10 minutes still gets through from that address, and is still looked up, so a revoked key stops at once.
+Wrong-key requests from an address that has used up its limit get `429` before the key is looked up in the database. A key that worked in the last 10 minutes still gets through from that address, and is still looked up, so a revoked key stops at once. Likewise, somebody who guesses at your password from elsewhere can't lock you out: an address that signed in to an account before has a count of its own for it.
 
-Behind a reverse proxy, set `REINCARN8_TRUST_PROXY`, or every client shares the proxy's address and its limits. `REINCARN8_RATE_LIMIT=off` turns all of it off, for a load test say. With several server processes, each counts on its own.
+Behind a reverse proxy, set `REINCARN8_TRUST_PROXY`, or every client shares the proxy's address and its limits. `REINCARN8_RATE_LIMIT=off` turns all of it off, for a load test say, except the limit on wrong passwords, codes and links. With several server processes, each counts on its own.
 
 ## Revoking a key
 
-An API key can read and write every trace in its project, so revoke one that leaks. Give the command the key's first 11 characters, which `keys:create` printed as its prefix. Never give it the whole key: npm prints the commands it runs, so the key would end up in your terminal and logs.
+An API key can read and write every trace in its project, so revoke one that leaks. In the viewer, open **Settings**, then **API keys**, and press **Revoke** beside it. The list shows how each key starts.
+
+There is a command, too. Give it the key's first 11 characters, which `keys:create` printed as its prefix. Never give it the whole key: npm prints the commands it runs, so the key would end up in your terminal and logs.
 
 ```bash
 docker compose -f docker-compose.full.yml exec server npm run keys:revoke -- --prefix at_XXXXXXXX
@@ -209,7 +256,7 @@ It prints the project the key belonged to, and the key gets a 401 from the next 
 
 ## Backups
 
-Everything Reincarn8 stores is in PostgreSQL: projects, API key hashes, traces and spans.
+Everything Reincarn8 stores is in PostgreSQL: projects, API key hashes, accounts, traces and spans.
 
 Back up with `pg_dump` inside the database container, then copy the file out. This works the same in bash and PowerShell. PowerShell's `>` would re-encode the binary dump.
 
@@ -229,7 +276,9 @@ Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_rest
 
 If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
-API keys are stored as hashes, so a backup holds no usable key. It does hold every recorded prompt, input and output: protect it like the database itself.
+API keys, passwords, sessions and links are stored as hashes, so a backup holds none you could use. It does hold people's names and emails, and every recorded prompt, input and output: protect it like the database itself.
+
+A restore also brings back the keys, people and passwords of that day. Revoke again what you revoked since, and remove again whom you removed.
 
 ## Retention
 
@@ -293,6 +342,8 @@ Without Docker, in the clone: back up, stop the server, then run `git pull`, `np
 `npm run build`, and start it again with `MIGRATE_ON_START=1 npm start` (in PowerShell,
 `$env:MIGRATE_ON_START = "1"; npm start`), or run `npm run db:migrate` first, then `npm start`. The migrations' result is in the server's output.
 
+**From 0.4 or older,** which had no accounts: the first start prints the link that makes the owner's account. Your API keys go on working, and a browser connected with one stays connected. To sign in there, press **Disconnect** first.
+
 To go back to an older version:
 - Restore the backup taken before the upgrade.
 - Then run the older image.
@@ -301,7 +352,7 @@ Migrations are not reversible.
 
 ## Behind a reverse proxy
 
-The compose file publishes the server on `127.0.0.1` only. To serve other machines, put a reverse proxy with TLS in front. API keys travel in the `Authorization` header, so never expose the server over plain HTTP.
+The compose file publishes the server on `127.0.0.1` only. To serve other machines, put a reverse proxy with TLS in front. API keys, passwords and session cookies travel with the requests, so never expose the server over plain HTTP.
 
 Caddy, which gets certificates on its own:
 
@@ -351,4 +402,4 @@ These notes describe how the pieces map onto each platform. They have not been t
   - `fly launch` detects the `Dockerfile`. Set `internal_port = 4000` and a check on `/healthz` in `fly.toml`.
   - Create a Postgres database, attach it (`fly postgres attach`), which sets `DATABASE_URL`, and set `MIGRATE_ON_START=1` as a secret or env value.
 
-On each platform, the first start prints an API key in the service's log. Its link names `localhost`, so use the key, or put your service's address in the link. Create more keys with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.
+On each platform, the first start prints an API key and the link that makes your account in the service's log. The links name `localhost`: put your service's address in place of `http://localhost:<port>`. Make more keys in the viewer's **Settings**, or with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.

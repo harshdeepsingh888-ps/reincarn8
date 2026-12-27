@@ -8,7 +8,7 @@ import pythonReadme from "../../../../../python/README.md?raw";
 import setupHtml from "../../../setup.html?raw";
 import { prerenderSetup } from "./prerender";
 import { Setup } from "./Setup";
-import { FIRST_KEY, OFFLINE_FILES, offlineRecord } from "./setup-samples";
+import { ACCOUNT_LINE, OFFLINE_FILES, offlineRecord } from "./setup-samples";
 
 const BASE = "/reincarn8/";
 const served = () => new DOMParser().parseFromString(prerenderSetup(setupHtml, BASE), "text/html");
@@ -118,7 +118,7 @@ describe("the samples", () => {
     expect(tsReadme).toContain(offlineRecord("unix", "typescript").text);
   });
 
-  test("of the first key are the server's lines, as the docs have them", () => {
-    for (const line of FIRST_KEY.replaceAll("at_…", "at_...").split("\n")) expect(selfHosting).toContain(line);
+  test("of the account's link is the server's line, as the docs have it", () => {
+    expect(selfHosting).toContain(ACCOUNT_LINE.replace("…", "..."));
   });
 });
