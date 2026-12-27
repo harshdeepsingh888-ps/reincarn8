@@ -804,6 +804,10 @@ responses rebuilt from the recording:
   the OpenAI Responses API, without the client's `output_text`). A call
   recorded with `asResponse()` kept no output, since the body was yours to
   read, so a replay has no recorded reply to serve for it.
+- The clients' own helpers are served as well: `parse()`, `stream()` and
+  `runTools()` of `openai`, and `parse()`, `stream()`, message threads and
+  the tool runner of `@anthropic-ai/sdk`. They read and parse the served
+  reply as they would a live one.
 - A served stream is rebuilt as objects, not as the API's event-stream
   text: its `withResponse()` response has a body that cannot be read, its
   `asResponse()` rejects, and it has no `tee()` or `toReadableStream()`.

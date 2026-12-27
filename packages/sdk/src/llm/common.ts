@@ -681,17 +681,18 @@ function settleFromRecording(
     // error class, built from the wrapped client's (resource._client).
     servedProviderError(isObjectLike(resource) ? safeGet(resource, "_client") : undefined, error, recorded),
   );
+  const request = { params, options: transport };
   if (!served.ok) {
-    return servedApiPromise(Promise.reject(served.error));
+    return servedApiPromise(Promise.reject(served.error), request);
   }
   if (streamed) {
-    return servedApiPromise(Promise.resolve(replayStream(adapter.replayEvents(served.call, params), transport)), {
+    return servedApiPromise(Promise.resolve(replayStream(adapter.replayEvents(served.call, params), transport)), request, {
       kind: "stream",
     });
   }
   const value = adapter.replayResponse(served.call, params);
   const body = adapter.replayBody === undefined ? value : adapter.replayBody(served.call, params);
-  return servedApiPromise(Promise.resolve(value), { kind: "json", body });
+  return servedApiPromise(Promise.resolve(value), request, { kind: "json", body });
 }
 
 function isObjectLike(value: unknown): value is object {
