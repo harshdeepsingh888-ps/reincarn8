@@ -360,11 +360,15 @@ function replaceIteratorSource(
  * checks, .controller and other methods unchanged. False if the stream
  * cannot be instrumented.
  *
- * OpenAI's and Anthropic's Stream keep their chunk source as an own
- * function property, `iterator`, and read every chunk through it: for
- * await, toReadableStream(), and tee(), which OpenAI's calls directly
- * rather than through Symbol.asyncIterator. So that property is
- * instrumented when there is one, and Symbol.asyncIterator otherwise.
+ * There are two ways in, and the first one read feeds the span:
+ * - `iterator`, an own function property of OpenAI's and Anthropic's Stream
+ *   that their Symbol.asyncIterator, toReadableStream() and tee() read, some
+ *   versions of tee() directly;
+ * - Symbol.asyncIterator. OpenAI's chat streams have one of their own, which
+ *   from openai 7.80.0 reads the response without calling `iterator`.
+ *
+ * When one calls the other, only one of them is instrumented, so each chunk is
+ * recorded once.
  */
 function instrumentStream(
   stream: object,
@@ -382,13 +386,12 @@ function instrumentStream(
   };
 
   const own = Object.getOwnPropertyDescriptor(stream, "iterator");
-  if (own !== undefined && typeof own.value === "function") {
-    if (replaceIteratorSource(stream, "iterator", own.value, own, instrument)) {
-      return true;
-    }
-  }
-
-  return replaceAsyncIterator(stream, instrument);
+  const source =
+    own !== undefined &&
+    typeof own.value === "function" &&
+    replaceIteratorSource(stream, "iterator", own.value, own, instrument);
+  const iterable = replaceAsyncIterator(stream, instrument);
+  return source || iterable;
 }
 
 /** replaceIteratorSource for what `for await` reads: `stream[Symbol.asyncIterator]`. */
