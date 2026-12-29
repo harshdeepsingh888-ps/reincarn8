@@ -60,6 +60,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - `mask`, with `create_mask()`: the same option, which hides the same texts as the TypeScript SDK's.
+- `python -m reincarn8 import <file>`: records the runs of a file from **Download the runs** in the project of your API key, as the TypeScript command line does.
 
 ## [0.5.1] - 2026-12-27
 
