@@ -73,7 +73,7 @@ All five are marked read-only.
 
 | Tool | Takes | Gives |
 | --- | --- | --- |
-| `list_traces` | `status` (`ok` or `error`), `name`, `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost |
+| `list_traces` | `status` (`ok` or `error`), `name`, `contains` (a text in any step), `from` and `to` (times), `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost. With `contains`, also the step the text is in and what it says there |
 | `get_trace` | `traceId` | The run as a tree of steps, with each step's span id: the same text as `reincarn8 inspect` |
 | `get_span` | `traceId`, `spanId` | One step's error, input, output and attributes |
 | `find_failure` | `traceId` | The span where the run failed, as the server computes it, its error, and the path to it. Failed calls that the run recovered from are listed apart |

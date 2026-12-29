@@ -30,6 +30,23 @@ describe("the demo's fetch", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  it("finds a run by what one of its steps says, as the server does: the first step to end with it", async () => {
+    const data = demoFixture();
+    const step = (spanId: string, more: object) => ({ span: { spanId, name: "get_weather", kind: "tool", endTime: `2026-01-01T00:00:0${spanId.at(-1)}.000Z`, input: null, output: null, error: null, model: null, attributes: {}, ...more } });
+    data.spans[COST_ID] = {
+      a000000000000003: step("a000000000000003", { kind: "llm", input: { messages: ["clear over Oslo"] } }),
+      a000000000000002: step("a000000000000002", { output: { text: `${"far away. ".repeat(20)}It is "clear" over\nOslo` } }),
+    };
+    data.spans[BASE_ID] = {};
+    data.spans[REPLAY_ID] = {};
+    const client = createApiClient({ baseUrl: DEMO_SERVER_URL, apiKey: "demo" }, createDemoFetch(async () => data));
+    const { traces } = await client.listTraces({ contains: " OVER oslo " });
+    expect(traces.map(({ traceId, match }) => [traceId, match])).toEqual([
+      [COST_ID, { spanId: "a000000000000002", name: "get_weather", kind: "tool", in: "output", text: expect.stringMatching(/^….{20,40}It is "clear" over Oslo"}$/) as string }],
+    ]);
+    expect((await client.listTraces({ contains: "nowhere" })).traces).toEqual([]);
+  });
+
   it("answers a run's outline, its spans, the recorded diff and the prices, and 404 for anything else", async () => {
     const fetchImpl = createDemoFetch(async () => demoFixture());
     const answer = async (path: string) => {

@@ -10,14 +10,22 @@ export const LIVE_POLL_MS = 3000;
 export interface TraceListFilter {
   status: SpanStatus | null;
   q: string;
+  /** `q` is looked for in every step of the runs, not in their names. */
+  inside?: boolean;
+  /** When they started: at this time or later, and before that one. */
+  from?: string | null;
+  to?: string | null;
 }
+
+/** What the server is asked for. */
+const asked = ({ status, q, inside = false, from, to }: TraceListFilter) => ({ status, ...(inside ? { contains: q } : { q }), from, to });
 
 /** Every key starts with the client's scope, its server and project, so two connections never share data. */
 export const queryKeys = {
   traceList: (scope: string, filter: TraceListFilter) =>
-    ["traces", scope, "list", filter.status, filter.q] as const,
+    ["traces", scope, "list", asked(filter)] as const,
   traceListHead: (scope: string, filter: TraceListFilter) =>
-    ["traces", scope, "head", filter.status, filter.q] as const,
+    ["traces", scope, "head", asked(filter)] as const,
   firstRun: (scope: string) => ["traces", scope, "first"] as const,
   traceOutline: (scope: string, traceId: string) =>
     ["traces", scope, "outline", traceId] as const,
@@ -45,10 +53,7 @@ export function useTraceList(filter: TraceListFilter) {
   return useInfiniteQuery({
     queryKey: queryKeys.traceList(client.scope, filter),
     queryFn: ({ pageParam, signal }) =>
-      client.listTraces(
-        { limit: TRACE_PAGE_SIZE, cursor: pageParam, status: filter.status, q: filter.q },
-        signal,
-      ),
+      client.listTraces({ ...asked(filter), limit: TRACE_PAGE_SIZE, cursor: pageParam }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     // While a new filter loads, keep showing (dimmed) the previous results
@@ -67,7 +72,7 @@ export function useTraceListHead(filter: TraceListFilter, live: boolean) {
   return useQuery({
     queryKey: queryKeys.traceListHead(client.scope, filter),
     queryFn: ({ signal }) =>
-      client.listTraces({ limit: TRACE_PAGE_SIZE, status: filter.status, q: filter.q }, signal),
+      client.listTraces({ ...asked(filter), limit: TRACE_PAGE_SIZE }, signal),
     enabled: live,
     refetchInterval: live ? LIVE_POLL_MS : false,
     refetchIntervalInBackground: false,

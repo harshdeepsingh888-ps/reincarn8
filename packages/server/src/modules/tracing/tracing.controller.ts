@@ -7,7 +7,7 @@ import { BUILT_IN_PRICES } from "../pricing/price-table";
 import type { PricingInfo } from "../pricing/pricing.config";
 import { decodeCursor, traceFilterKey } from "./cursor";
 import type { DiffResult } from "./tracing.service";
-import { isSpanId, isTraceId, validateSpanBatch } from "./span-validation";
+import { isSpanId, isTraceId, parseTimestamp, validateSpanBatch } from "./span-validation";
 import {
   SpanNotFoundError,
   TraceNotFoundError,
@@ -30,6 +30,12 @@ import {
 export interface TracingControllerDeps {
   ingestSpans: (projectId: ProjectId, spans: readonly IngestSpan[]) => Promise<IngestResult>;
   listTraces: (projectId: ProjectId, query: TraceListQuery) => Promise<TracePage>;
+  /**
+   * Lists the traces with `query.filter.contains`; stops when `signal` says
+   * that nobody waits any more. Absent: `?contains=` is refused (an app built
+   * for a test without it).
+   */
+  searchTraces?: (projectId: ProjectId, query: TraceListQuery, signal: AbortSignal) => Promise<TracePage>;
   getTraceDetail: (projectId: ProjectId, traceId: TraceId) => Promise<TraceDetail | null>;
   getTraceOutline: (projectId: ProjectId, traceId: TraceId) => Promise<TraceOutline | null>;
   getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
@@ -51,7 +57,7 @@ interface SpanParams {
   spanId: string;
 }
 
-/** Longest accepted `?q=`, in UTF-16 code units, after trimming. */
+/** Longest accepted `?q=` or `?contains=`, in UTF-16 code units, after trimming. */
 export const MAX_NAME_QUERY_LENGTH = 200;
 
 /** `?status=`: ok or error. Absent or empty means any status. */
@@ -66,15 +72,16 @@ function parseStatusParam(value: unknown): SpanStatus | null {
 }
 
 /**
- * `?q=`: text the trace name must contain, ignoring case. Surrounding
- * whitespace is ignored, and absent or blank means no filter.
+ * `?q=`: text the trace name must contain, ignoring case; `?contains=`: text
+ * one of its spans must. Surrounding whitespace is ignored, and absent or
+ * blank means no filter.
  */
-function parseNameQueryParam(value: unknown): string | null {
+function parseTextParam(value: unknown, name: "q" | "contains"): string | null {
   if (value === undefined) {
     return null;
   }
   if (typeof value !== "string") {
-    throw new ValidationError("q must be given at most once");
+    throw new ValidationError(`${name} must be given at most once`);
   }
 
   const text = value.trim();
@@ -82,14 +89,26 @@ function parseNameQueryParam(value: unknown): string | null {
     return null;
   }
   if (text.length > MAX_NAME_QUERY_LENGTH) {
-    throw new ValidationError(`q must be at most ${MAX_NAME_QUERY_LENGTH} characters`);
+    throw new ValidationError(`${name} must be at most ${MAX_NAME_QUERY_LENGTH} characters`);
   }
-  // PostgreSQL cannot hold U+0000 in text, so no name contains it; a query
+  // PostgreSQL cannot hold U+0000 in text, so nothing contains it; a query
   // with one would fail in the database instead of matching nothing.
   if (text.includes("\u0000")) {
-    throw new ValidationError("q must not contain a NUL character");
+    throw new ValidationError(`${name} must not contain a NUL character`);
   }
   return text;
+}
+
+/** `?from=` / `?to=`: a time the trace started at or after, or before. Absent or empty means no filter. */
+function parseTimeParam(value: unknown, name: "from" | "to"): string | null {
+  if (value === undefined || value === "") {
+    return null;
+  }
+  const time = parseTimestamp(value);
+  if (time === null) {
+    throw new ValidationError(`${name} must be a time with a Z or ±hh:mm offset, such as 2026-01-01T12:00:00Z`);
+  }
+  return new Date(time).toISOString();
 }
 
 /** `?replayOf=`: a trace id. Absent or empty means no filter. */
@@ -142,7 +161,7 @@ function parseCursorParam(value: unknown, filter: TraceFilter): TraceCursor | nu
   }
   if (cursor.filterKey !== traceFilterKey(filter)) {
     throw new ValidationError(
-      "cursor belongs to a list with a different status or q (or replayOf): send the same filters as the " +
+      "cursor belongs to a list with a different status or q (or replayOf, from, to, contains): send the same filters as the " +
         "request that returned it, or start again without a cursor",
     );
   }
@@ -169,18 +188,33 @@ export function createTracingController(deps: TracingControllerDeps) {
       response.status(200).json(await deps.ingestSpans(projectId, batch.spans));
     },
 
-    /** GET /v1/traces?limit=&cursor=&status=&q=&replayOf=. Newest first, keyset-paginated. */
+    /** GET /v1/traces?limit=&cursor=&status=&q=&replayOf=&from=&to=&contains=. Newest first, keyset-paginated. */
     async listTraces(request: Request, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const limit = parseListLimit(request.query.limit);
       const filter: TraceFilter = {
         status: parseStatusParam(request.query.status),
-        nameContains: parseNameQueryParam(request.query.q),
+        nameContains: parseTextParam(request.query.q, "q"),
         replayOf: parseReplayOfParam(request.query.replayOf),
+        from: parseTimeParam(request.query.from, "from"),
+        to: parseTimeParam(request.query.to, "to"),
+        contains: parseTextParam(request.query.contains, "contains"),
       };
       const after = parseCursorParam(request.query.cursor, filter);
 
-      response.status(200).json(await deps.listTraces(projectId, { limit, after, filter }));
+      if (filter.contains === null) {
+        response.status(200).json(await deps.listTraces(projectId, { limit, after, filter }));
+        return;
+      }
+      if (deps.searchTraces === undefined) {
+        throw new ValidationError("contains is not available on this server");
+      }
+      const left = new AbortController();
+      response.once("close", () => left.abort());
+      const page = await deps.searchTraces(projectId, { limit, after, filter }, left.signal);
+      if (!left.signal.aborted) {
+        response.status(200).json(page);
+      }
     },
 
     /**

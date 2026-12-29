@@ -23,8 +23,8 @@ test("the unfiltered list query is the keyset query, with only bind parameters",
 
   assert.deepEqual(first.values, [PROJECT, 21]);
   assert.match(first.text, /WHERE t\.project_id = \$1::uuid\s+ORDER BY t\.started_at DESC, t\.trace_id DESC\s+LIMIT \$2/);
-  assert.deepEqual(next.values, [PROJECT, 21, AFTER.startTime, AFTER.traceId]);
-  assert.match(next.text, /\(t\.started_at, t\.trace_id\) < \(\$3::timestamptz, \$4::text\)/);
+  assert.deepEqual(next.values, [PROJECT, AFTER.startTime, AFTER.traceId, 21]);
+  assert.match(next.text, /\(t\.started_at, t\.trace_id\) < \(\$2::timestamptz, \$3::text\)/);
 });
 
 test("filters become parameters; the user's text never enters the SQL", () => {
@@ -37,15 +37,15 @@ test("filters become parameters; the user's text never enters the SQL", () => {
 
   assert.deepEqual(query.values, [
     PROJECT,
-    5,
     AFTER.startTime,
     AFTER.traceId,
     "error",
     "x' OR 1=1; --\\%\\_\\\\",
+    5,
   ]);
   assert.equal(query.text.includes("OR 1=1"), false);
-  assert.match(query.text, /t\.status = \$5/);
-  assert.match(query.text, /t\.name ILIKE '%' \|\| \$6 \|\| '%' ESCAPE '\\'/);
+  assert.match(query.text, /t\.status = \$4/);
+  assert.match(query.text, /t\.name ILIKE '%' \|\| \$5 \|\| '%' ESCAPE '\\'/);
 });
 
 test("a trace's cost note is the one most of its unpriced LLM spans have", () => {

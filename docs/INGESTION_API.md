@@ -472,7 +472,8 @@ counts all of them.
 ## GET /v1/traces
 
 Lists the project's traces, newest first, optionally only those with a
-given status or name.
+given status or name, from a given time, or with a text in one of their
+spans.
 
 ### Query parameters
 
@@ -483,6 +484,8 @@ given status or name.
 | `status` | `ok` or `error`: only traces with that [status](#trace-summary). Omitted or empty means any status. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
 | `replayOf` | A trace ID: only the replays of that trace (see [`replayOf`](#trace-summary)). Omitted or empty means no filter. Anything else is `400 VALIDATION_ERROR` |
 | `q` | Only traces whose `name` contains this text, ignoring case. Surrounding whitespace is ignored; omitted or blank means no filter. `%`, `_` and `\` are matched literally, not as wildcards. At most 200 characters. A repeated `q` or one containing U+0000 is `400 VALIDATION_ERROR` |
+| `from`, `to` | Only traces whose `startTime` is `from` or later, and before `to`. [Timestamps](#timestamps) with an offset, as in a span (a `+` in a URL is written `%2B`). Omitted or empty means no limit on that side. Anything else is `400 VALIDATION_ERROR` |
+| `contains` | Only traces with this text in one of their spans: see [Searching the spans](#searching-the-spans). The rules are those of `q` |
 
 **Filters:**
 
@@ -492,7 +495,7 @@ given status or name.
 - A trace whose root span has not arrived has no name yet, so `q` never
   matches it.
 - A cursor belongs to the filters of the request that returned it. Send it
-  with the same `status`, `q` and `replayOf` (an equivalent `q`, differing only in
+  with the same `status`, `q`, `replayOf`, `from`, `to` and `contains` (an equivalent `q`, differing only in
   surrounding whitespace, is the same); with any other filter it is
   `400 VALIDATION_ERROR`, because its position would skip or repeat
   traces in that list. Change filters by starting again without a cursor.
@@ -517,6 +520,49 @@ given status or name.
   - If a late span starts earlier, the trace moves further down the list.
     A client paging through at that moment can see it twice or miss it.
   - Traces newer than the first page do not appear on later pages.
+
+### Searching the spans
+
+`contains` finds traces by what one of their spans says: its `name`,
+`input`, `output`, `error`, `model` or `attributes`, ignoring case. JSON is
+searched as text, as it is stored, with or without the backslashes in front
+of quotes. Two things differ from the other filters:
+
+- **Each trace has a `match`:** of the spans with the text, the one that
+  ended first, which is where it came up.
+
+  | Field | Type | Meaning |
+  | --- | --- | --- |
+  | `spanId`, `name`, `kind` | | The span |
+  | `in` | string | `name`, `input`, `output`, `error`, `model` or `attributes` |
+  | `text` | string | What it says around the text, on one line, cut to about 180 characters |
+
+- **A page can come back early.** No index knows what the spans say, so the
+  server reads them, newest trace first, for a second or two at most. If the
+  page is not full by then, it answers with what it has, perhaps nothing,
+  and `searchedBackTo` is the `startTime` of the last trace it read. Go on
+  from there with `nextCursor`. The search is over when `nextCursor` is
+  `null`. With `from` it ends sooner.
+
+```json
+{
+  "traces": [
+    {
+      "traceId": "4bf92f3577b34da6a3ce929d0e0e4736",
+      "...": "the rest of the trace summary",
+      "match": {
+        "spanId": "00f067aa0ba902b9",
+        "name": "get_weather",
+        "kind": "tool",
+        "in": "error",
+        "text": "{\"type\": \"TimeoutError\", \"message\": \"weather API timed out for Oslo\"}"
+      }
+    }
+  ],
+  "nextCursor": "eyJ2IjoyLCJ0Ijoi...",
+  "searchedBackTo": "2026-01-01T09:30:00.000Z"
+}
+```
 
 ### Trace summary
 

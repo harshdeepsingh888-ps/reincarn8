@@ -153,6 +153,30 @@ test("list_traces: one line a run, the filters passed on, and that there are mor
   assert.ok(requests.every(({ authorization }) => authorization === `Bearer ${KEY}`));
 });
 
+test("list_traces with a text in the steps: where it is, and that older runs were not searched yet", async (t) => {
+  const { trace } = exampleOutline();
+  const match = { spanId: FAILED, name: "get_weather", kind: "tool" as const, in: "error" as const, text: "…timed out for\nOslo" };
+  const back = "2026-01-01T11:00:00.000Z";
+  const { call } = await connect(t, {
+    "/v1/traces?limit=20&contains=Oslo": { body: { traces: [{ ...trace, match }], nextCursor: "more", searchedBackTo: back } },
+    [`/v1/traces?limit=20&to=${encodeURIComponent(back)}&contains=Oslo`]: { body: { traces: [], nextCursor: null, searchedBackTo: null } },
+    "/v1/traces?limit=20&contains=Pune": { body: { traces: [], nextCursor: "more", searchedBackTo: back } },
+    "/v1/traces?limit=1&contains=Oslo": { body: { traces: [{ ...trace, match }], nextCursor: "more", searchedBackTo: null } },
+    // A server that does not know the search leaves it out.
+    "/v1/traces?limit=20&contains=Leeds": { body: { traces: [trace], nextCursor: null } },
+  });
+  const further = `Runs that started before ${back} were not searched yet: call again with to "${back}" for those.`;
+  const [found = "", ...rest] = (await call("list_traces", { contains: " Oslo " })).texts;
+  assert.equal(found.split("\n")[1], `  get_weather [${FAILED}], error: …timed out for Oslo`);
+  assert.deepEqual(rest, [further]);
+  assert.deepEqual((await call("list_traces", { contains: "Oslo", to: back })).texts, ["No runs match."]);
+  assert.deepEqual((await call("list_traces", { contains: "Pune" })).texts, ["No runs match so far.", further]);
+  assert.match((await call("list_traces", { contains: "Oslo", limit: 1 })).texts[1] ?? "", /^Older runs may match too/);
+  const old = await call("list_traces", { contains: "Leeds" });
+  assert.equal(old.isError, true);
+  assert.match(old.texts[0] ?? "", /too old to search inside the runs/);
+});
+
 test("get_trace prints what `reincarn8 inspect` prints, for every tree both CLIs check", async (t) => {
   const file = path.resolve("..", "..", "fixtures", "cli-inspect-cases.json");
   const cases = (JSON.parse(readFileSync(file, "utf8")) as Array<{ name: string; cassette: Cassette; code: number; stdout: string }>).filter(

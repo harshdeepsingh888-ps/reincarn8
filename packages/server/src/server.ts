@@ -23,6 +23,7 @@ import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
+import { createRunSearch } from "./modules/tracing/run-search";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
 import {
   getCassette,
@@ -245,6 +246,7 @@ function startServer(config: ServerConfig): void {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
       listTraces: (projectId, query) => listTraces(projectId, query, tracing),
+      searchTraces: createRunSearch(pool),
       getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
       ...reader,
       getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),

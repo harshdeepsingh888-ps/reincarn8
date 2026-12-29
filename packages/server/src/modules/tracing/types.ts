@@ -249,6 +249,25 @@ export interface TraceFilter {
   nameContains: string | null;
   /** Only replays of this trace. Absent or null: no filter. */
   replayOf?: TraceId | null;
+  /** Only traces that started at this time or later, as Date#toISOString gives it. Absent or null: no filter. */
+  from?: string | null;
+  /** Only traces that started before this time. Absent or null: no filter. */
+  to?: string | null;
+  /** Only traces with this text in one of their spans, ignoring case. Absent or null: no filter. */
+  contains?: string | null;
+}
+
+/** The part of a span a search found the text in. */
+export type MatchedPart = "name" | "input" | "output" | "error" | "model" | "attributes";
+
+/** Where a trace has the text that was searched for: of the spans that have it, the one that ended first. */
+export interface TraceMatch {
+  spanId: SpanId;
+  name: string;
+  kind: SpanKind;
+  in: MatchedPart;
+  /** What it says there, in one line, cut to about 180 characters. */
+  text: string;
 }
 
 export const NO_TRACE_FILTER: TraceFilter = Object.freeze({
@@ -267,9 +286,16 @@ export interface TraceListQuery {
 }
 
 export interface TracePage {
-  traces: TraceSummary[];
+  /** With `match` in a search through the spans. */
+  traces: Array<TraceSummary & { match?: TraceMatch }>;
   /** Pass back as ?cursor= for the next page; null on the last page. */
   nextCursor: string | null;
+  /**
+   * Of a search through the spans that stopped to answer in time, before the
+   * page was full: the start of the last trace it looked at. The search goes
+   * on from there with nextCursor. Null when it did not stop early.
+   */
+  searchedBackTo?: string | null;
 }
 
 export interface TraceDetail {

@@ -1,5 +1,5 @@
 import type { FetchLike } from "../api/client";
-import type { TraceSummary } from "../api/types";
+import type { SpanDetail, TraceMatch, TraceSummary } from "../api/types";
 import type { DemoData } from "./demo-data";
 
 const DEFAULT_LIMIT = 50;
@@ -12,17 +12,45 @@ function notFound(message: string): Response {
   return json({ error: { code: "NOT_FOUND", message } }, 404);
 }
 
-/** The list as GET /v1/traces filters it: status, a name substring (any case), replays of one trace. */
+const PARTS = ["name", "input", "output", "error", "model", "attributes"] as const;
+
+/** The step of a recorded run that has the text, as the server's search finds it (packages/server's run-search.ts). */
+function matchIn(data: DemoData, traceId: string, sought: string): TraceMatch | undefined {
+  const spans = Object.values(data.spans[traceId] ?? {}).map((body) => (body as { span: SpanDetail }).span);
+  for (const span of spans.sort((a, b) => a.endTime.localeCompare(b.endTime) || (a.sequence ?? 0) - (b.sequence ?? 0))) {
+    for (const part of PARTS) {
+      const value = span[part];
+      const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? "")).replace(/\\+[nrt]/g, " ").replace(/\\+"/g, '"');
+      const at = text.toLowerCase().indexOf(sought);
+      if (at !== -1) {
+        const start = Math.max(0, at - 40);
+        const end = start + 180;
+        return { spanId: span.spanId, name: span.name, kind: span.kind, in: part, text: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}` };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The list as GET /v1/traces filters it: status, a text in the name or in one of the steps (any case), replays of one trace. */
 function listTraces(data: DemoData, query: URLSearchParams): Response {
   const status = query.get("status");
   const q = query.get("q")?.trim().toLowerCase() ?? "";
   const replayOf = query.get("replayOf");
-  const matching = data.traces.filter(
+  const contains = query.get("contains")?.trim().toLowerCase() ?? "";
+  const listed = data.traces.filter(
     (trace: TraceSummary) =>
       (status === null || trace.status === status) &&
       (q === "" || (trace.name ?? "").toLowerCase().includes(q)) &&
       (replayOf === null || trace.replayOf?.traceId === replayOf),
   );
+  const matching =
+    contains === ""
+      ? listed
+      : listed.flatMap((trace) => {
+          const match = matchIn(data, trace.traceId, contains);
+          return match === undefined ? [] : [{ ...trace, match }];
+        });
   const limit = Math.max(1, Number(query.get("limit") ?? DEFAULT_LIMIT) || DEFAULT_LIMIT);
   // The demo's cursor is an offset: opaque to the viewer, as a server's is.
   const offset = Math.max(0, Number(query.get("cursor") ?? 0) || 0);
