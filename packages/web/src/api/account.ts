@@ -19,7 +19,14 @@ export interface Session {
   user: User | null;
   setupNeeded: boolean;
   /** Null on a server that signs people in with a password. */
-  github: { signUp: SignUp } | null;
+  github: GitHubServer | null;
+}
+
+export interface GitHubServer {
+  signUp: SignUp;
+  /** What a person agrees to by signing in; null where the server has no such page. */
+  termsUrl: string | null;
+  privacyUrl: string | null;
 }
 
 /** What keeps one team's projects and people apart from another's. A server a team runs for itself has one. */
@@ -102,6 +109,8 @@ export interface Usage {
   limits: { steps: number | null; bytes: number | null };
   /** After how many days a run is deleted; null for never. */
   keptDays: number | null;
+  /** Whether the server has no room for anyone's runs. */
+  serverFull: boolean;
   /** Those with the most steps first. */
   projects: ProjectUsage[];
 }
@@ -252,6 +261,12 @@ function isProjectUsage(value: unknown): value is ProjectUsage {
   return isObject(value) && typeof value.id === "string" && typeof value.name === "string" && ["runs", "steps", "bytes"].every((name) => isNumber(value[name]));
 }
 
+/** Where the file with every run of a workspace is: for a link, since it can be larger than a page can hold. */
+export const runsFileUrl = (workspaceId: string) => `/api/workspaces/${encodeURIComponent(workspaceId)}/runs.jsonl`;
+
+/** A web page's address, as the server's setting for it has to be. */
+const pageUrl = (value: unknown) => (typeof value === "string" && /^https?:/i.test(value) ? value : null);
+
 function isUsage(value: unknown): value is Usage {
   const isMost = (most: unknown) => most === null || isNumber(most);
   return (
@@ -263,6 +278,7 @@ function isUsage(value: unknown): value is Usage {
     isMost(value.limits.steps) &&
     isMost(value.limits.bytes) &&
     isMost(value.keptDays) &&
+    typeof value.serverFull === "boolean" &&
     listOf(isProjectUsage)(value.projects)
   );
 }
@@ -360,7 +376,9 @@ export function createAccountApi(
       return {
         user: body.user,
         setupNeeded: body.setupNeeded,
-        github: isObject(github) ? { signUp: github.signUp === "open" ? "open" : "invited" } : null,
+        github: isObject(github)
+          ? { signUp: github.signUp === "open" ? "open" : "invited", termsUrl: pageUrl(github.termsUrl), privacyUrl: pageUrl(github.privacyUrl) }
+          : null,
       };
     },
     setup: (form) => part(call("POST", "/setup", form), "user", isUser),

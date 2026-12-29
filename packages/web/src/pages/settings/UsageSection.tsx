@@ -12,7 +12,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { SITE_URL } from "../../lib/site";
 import { nextMonth, reachedLimit } from "../../lib/usage";
 import { amount } from "../../lib/words";
-import { cell, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, DownloadRuns, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
 
 const number = (value: number) => value.toLocaleString("en-US");
 
@@ -32,6 +32,11 @@ export function UsageSection({ person }: { person: SignedInAccess }) {
       </SectionHead>
       {usage.data !== undefined ? (
         <>
+          {usage.data.serverFull && (
+            <p role="note" className="max-w-[640px] rounded-md bg-amber-100 px-3.5 py-2.5 text-[15px] text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+              This server has no room for more. New runs are recorded once whoever runs it has made some.
+            </p>
+          )}
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-12 gap-y-8">
             <Meter
               value={usage.data.steps}
@@ -85,6 +90,14 @@ export function UsageSection({ person }: { person: SignedInAccess }) {
                 />
               ))}
             </SettingsTable>
+          </section>
+          <section className="flex max-w-[640px] flex-col items-start gap-3">
+            <h2 className="text-[22px]">Take the runs with you</h2>
+            <p className="text-gray-600 dark:text-gray-400">
+              Every run of {isWholeServer(person) ? "this server" : workspace.name} in one file, with all it holds. Another Reincarn8 server can record
+              them again from it.
+            </p>
+            <DownloadRuns workspace={workspace} />
           </section>
           {(usage.data.limits.steps !== null || usage.data.limits.bytes !== null) && (
             <section className="flex max-w-[640px] flex-col gap-2 border-t border-gray-200 pt-5 dark:border-gray-800">

@@ -63,7 +63,7 @@ interface Site {
   browser: () => Browser;
 }
 
-async function site(t: TestContext, options: { limits?: WorkspaceLimits; keptDays?: number } = {}): Promise<Site> {
+async function site(t: TestContext, options: { limits?: WorkspaceLimits; serverBytes?: number; keptDays?: number } = {}): Promise<Site> {
   const { url, pool, owner: makeOwner, member, browser } = await start(t, options);
   const owner = await makeOwner();
   const workspace = await owner.workspace();
@@ -101,6 +101,7 @@ describe(
         bytes: 0,
         limits: { steps: null, bytes: null },
         keptDays: 14,
+        serverFull: false,
         projects: (await usage()).projects.map((project) => ({ ...project, runs: 0, steps: 0, bytes: 0 })),
       });
 
@@ -242,6 +243,15 @@ describe(
       await pool.query("DROP TABLE project_usage");
       await pool.query(readFileSync(path.join(__dirname, "..", "migrations", "017_add_project_usage.sql"), "utf8"));
       assert.deepEqual(await usage(), counted);
+    });
+
+    test("what every workspace keeps together has a limit too", async (t) => {
+      t.mock.method(console, "warn", () => undefined);
+      const { pool, projectId, send, usage } = await site(t, { serverBytes: 5_000 });
+      await pool.query("INSERT INTO project_usage (project_id, month, runs, steps, bytes) VALUES ($1, '2026-10-01', 1, 1, 5000)", [projectId]);
+      const refused = await send(run(newTrace(), 1));
+      assert.deepEqual([refused.status, refused.error?.code], [403, "SERVER_FULL"]);
+      assert.equal((await usage()).serverFull, true);
     });
 
     test("a workspace has so many projects, and a project so many keys that work", async (t) => {

@@ -2,10 +2,12 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
+import { CliError, FAILED, OK, serverCode, serverMessage, unreachable, USAGE, wrongKey } from "./cli-error";
 import { readCassette, renderTree, slug } from "./cassette";
 import { doctor, DoctorUsageError, nodeFetch, readDotEnv } from "./doctor";
 import { WriteInterrupted, writeFileAtomic } from "./atomic-write";
 import { serverUrl, withDotEnv } from "./env";
+import { importRuns } from "./import-runs";
 import { jsonPieces } from "./json-writer";
 
 declare const CLI_VERSION: string | undefined;
@@ -13,24 +15,25 @@ const VERSION = typeof CLI_VERSION === "string" ? CLI_VERSION : "0.0.0";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 
-/** Exit codes: 0 done, 1 the command failed, 2 it was called wrongly. */
-const OK = 0;
-const FAILED = 1;
-const USAGE = 2;
-
 const HELP = `reincarn8: work with Reincarn8 traces from the command line
 
 Usage:
   reincarn8 pull <traceId> [-o <file>]   Download a trace as a cassette file
   reincarn8 inspect <file>               Print a cassette as a tree of spans
+  reincarn8 import <file> [--project <name>]
+                                         Record the runs of a downloaded file
   reincarn8 --help | --version
 
 pull writes .reincarn8/cassettes/<name>-<first 8 of the trace id>.cassette.json
-unless -o names another file. It reads, from the shell or else from the
-.env in the current folder:
+unless -o names another file. pull and import read, from the shell or else
+from the .env in the current folder:
   REINCARN8_BASE_URL   the server (default http://127.0.0.1:4000, or the
                        port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
+
+import takes a file from the viewer's Settings, Usage, "Download the runs",
+and records its runs in the key's project; --project takes one of the
+file's projects only. What the project has already is not recorded twice.
 
 doctor checks this setup, one line per check: the server URL and where it
 came from, whether the server answers, the API key (never printed) and
@@ -42,35 +45,16 @@ only to this machine, unless given --allow-insecure.
 Exit codes: 0 done, 1 the command failed, 2 wrong arguments or setup.
 `;
 
-class CliError extends Error {
-  constructor(
-    message: string,
-    readonly exitCode: number,
-  ) {
-    super(message);
+/** REINCARN8_API_KEY, which pull and import can't do without. */
+function requireKey(env: NodeJS.ProcessEnv): string {
+  const apiKey = env.REINCARN8_API_KEY?.trim();
+  if (apiKey === undefined || apiKey === "") {
+    throw new CliError(
+      "REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it in the shell or in .env here.",
+      USAGE,
+    );
   }
-}
-
-function serverMessage(body: unknown): string | undefined {
-  if (typeof body === "object" && body !== null && "error" in body) {
-    const error = (body as { error: unknown }).error;
-    if (typeof error === "object" && error !== null && "message" in error) {
-      const message = (error as { message: unknown }).message;
-      return typeof message === "string" ? message : undefined;
-    }
-  }
-  return undefined;
-}
-
-function serverCode(body: unknown): string | undefined {
-  if (typeof body === "object" && body !== null && "error" in body) {
-    const error = (body as { error: unknown }).error;
-    if (typeof error === "object" && error !== null && "code" in error) {
-      const code = (error as { code: unknown }).code;
-      return typeof code === "string" ? code : undefined;
-    }
-  }
-  return undefined;
+  return apiKey;
 }
 
 async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
@@ -86,13 +70,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
   if (!TRACE_ID.test(traceId)) {
     throw new CliError(`${JSON.stringify(positionals[0])} is not a trace id (32 hex characters)`, USAGE);
   }
-  const apiKey = env.REINCARN8_API_KEY?.trim();
-  if (apiKey === undefined || apiKey === "") {
-    throw new CliError(
-      "REINCARN8_API_KEY is not set. Create a key with npm run keys:create and set it in the shell or in .env here.",
-      USAGE,
-    );
-  }
+  const apiKey = requireKey(env);
   const baseUrl = serverUrl(env);
 
   let response: Response;
@@ -101,8 +79,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
       headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" },
     });
   } catch (error) {
-    const cause = error instanceof Error && error.cause instanceof Error ? `: ${error.cause.message}` : "";
-    throw new CliError(`Could not reach the Reincarn8 server at ${baseUrl}${cause}. Is it running? (REINCARN8_BASE_URL)`, FAILED);
+    throw unreachable(baseUrl, error);
   }
   // Parsed straight from the response, so its text is not kept beside the value.
   let body: unknown;
@@ -115,7 +92,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     const message = serverMessage(body);
     switch (response.status) {
       case 401:
-        throw new CliError(`The server refused the API key (401). Check REINCARN8_API_KEY.${message ? ` ${message}` : ""}`, FAILED);
+        throw wrongKey(message);
       case 404:
         throw new CliError(`Trace ${traceId} was not found (404) in this key's project.`, FAILED);
       case 409:
@@ -150,6 +127,14 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
     throw new CliError(`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`, FAILED);
   }
   return `Saved trace ${traceId} (${cassette.spans.length} span${cassette.spans.length === 1 ? "" : "s"}) to ${file}`;
+}
+
+async function importFile(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
+  const { values, positionals } = parseArgs({ args, options: { project: { type: "string" } }, allowPositionals: true });
+  if (positionals.length !== 1) {
+    throw new CliError("import takes one file: reincarn8 import <file> [--project <name>]", USAGE);
+  }
+  return importRuns({ file: positionals[0] ?? "", project: values.project, baseUrl: serverUrl(env), apiKey: requireKey(env) });
 }
 
 async function inspect(args: string[]): Promise<string> {
@@ -194,14 +179,14 @@ function asksForHelp(args: string[]): boolean {
 }
 
 /**
- * Runs the CLI. `env` is the shell's environment: pull adds REINCARN8_BASE_URL,
+ * Runs the CLI. `env` is the shell's environment: pull and import add REINCARN8_BASE_URL,
  * PORT and REINCARN8_API_KEY from `cwd`'s .env where the shell does not set
  * them, and doctor reads the two apart, to say where each setting came from.
  */
 export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string = process.cwd()): Promise<number> {
   const [command, ...rest] = argv;
   try {
-    const commandHelp = (command === "pull" || command === "inspect" || command === "doctor") && asksForHelp(rest);
+    const commandHelp = ["pull", "import", "inspect", "doctor"].includes(command ?? "") && asksForHelp(rest);
     if (command === undefined || command === "--help" || command === "-h" || command === "help" || commandHelp) {
       process.stdout.write(HELP);
       return command === undefined ? USAGE : OK;
@@ -212,6 +197,10 @@ export async function main(argv: string[], env: NodeJS.ProcessEnv, cwd: string =
     }
     if (command === "pull") {
       console.log(await pull(rest, withDotEnv(env, cwd)));
+      return OK;
+    }
+    if (command === "import") {
+      console.log(await importFile(rest, withDotEnv(env, cwd)));
       return OK;
     }
     if (command === "inspect") {

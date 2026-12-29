@@ -2,7 +2,8 @@
 
 The command line for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8):
 - download a recorded trace as a cassette file;
-- print a cassette as a tree of spans.
+- print a cassette as a tree of spans;
+- record the runs of a downloaded file on another server.
 
 It runs on Node 20 or later and has no dependencies.
 
@@ -20,13 +21,14 @@ installing it. Inside a clone of the Reincarn8 repository, after `npm install` a
 ```bash
 npx reincarn8 pull <traceId> [-o <file>]
 npx reincarn8 inspect <file>
+npx reincarn8 import <file> [--project <name>]
 npx reincarn8 doctor [--allow-insecure]
 npx reincarn8 --help
 npx reincarn8 --version
 ```
 
 - `-o <file>` is short for `--output <file>`.
-- `--help` (or `-h`, or `help`) prints the help, and so does `--help` or `-h` after `pull`, `inspect` or `doctor` (before a
+- `--help` (or `-h`, or `help`) prints the help, and so does `--help` or `-h` after `pull`, `inspect`, `import` or `doctor` (before a
   `--`, after which it is an argument). With no command at all, the help is printed and the exit code is `2`.
 - `--version` (or `-v`) prints this package's version.
 
@@ -72,6 +74,23 @@ Trace 1e3c341848819168e79f56a80a1be697  weather-agent  ok  4 spans  103 ms
 ```
 
 Each line ends with the span's id, whole, in brackets: paste it as `fromSpanId` to replay from that span.
+
+### import
+
+`import` records the runs of a file from the viewer's **Settings**, **Usage**, **Download the runs**, in the project of
+`REINCARN8_API_KEY`. It reads the same settings as `pull`. So runs move from one Reincarn8 server to another, or into
+another project:
+
+```text
+$ npx reincarn8 import "Main runs 2026-12-28.jsonl" --project quiz-agent
+Recorded 1,132 steps in 61 runs.
+```
+
+- `--project <name>` takes only the runs that were in that project. Without it, every run in the file goes in.
+- A run keeps its id and times. A step the project has already is not recorded twice, so an import that stopped midway can
+  be run again.
+- When the server is busy, out of reach or fails, `import` tries up to 5 more times, for about half a minute, before it stops.
+- Costs that the first server estimated are worked out again by the second, from its own prices.
 
 ### doctor
 
@@ -120,7 +139,7 @@ then nothing is sent. An empty `REINCARN8_API_KEY` in the shell fails the key ch
 | Code | Meaning |
 | --- | --- |
 | `0` | Done |
-| `1` | The command failed, or a `doctor` check failed. The message says why: 401 (wrong key), 404 (no such trace in the key's project), 409 (the trace is incomplete or cannot be replayed), an unreachable server, or a file that is not a cassette |
+| `1` | The command failed, or a `doctor` check failed. The message says why: 401 (wrong key), 404 (no such trace in the key's project), 409 (the trace is incomplete or cannot be replayed), an unreachable server, a file that is not a cassette, or one that `import` can't read or the server refuses |
 | `2` | Wrong arguments: no command (the help is printed), an unknown command or option, an option without its value, not exactly one trace id or file, or a trace id that is not 32 hex characters. Or `REINCARN8_API_KEY` is not set |
 
 ## License

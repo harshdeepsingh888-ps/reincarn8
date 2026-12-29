@@ -79,14 +79,16 @@ function limitBy(choose: (request: Request) => Limit): RequestHandler {
   };
 }
 
-export const FORWARDED_FOR_WARNING =
+/** `addresses` is how many the header has: each proxy adds one, after those the client wrote. */
+export const forwardedForWarning = (addresses: number) =>
   "A request came through a proxy (it has X-Forwarded-For), but REINCARN8_TRUST_PROXY is not set, so the server " +
   "counts every client behind that proxy as one address, with one wrong-key rate limit for them all. Behind a " +
   "reverse proxy, set REINCARN8_TRUST_PROXY to the number of proxies in front of the server, such as 1 " +
-  "(docs/SELF_HOSTING.md#behind-a-reverse-proxy). This is logged once.";
+  `(docs/SELF_HOSTING.md#behind-a-reverse-proxy). This request had ${addresses} address${addresses === 1 ? "" : "es"} in the header, ` +
+  "one for each proxy unless its client wrote some too. This is logged once.";
 
 /**
- * Logs FORWARDED_FOR_WARNING the first time a request brings X-Forwarded-For,
+ * Logs forwardedForWarning the first time a request brings X-Forwarded-For,
  * for a server with rate limits on and no REINCARN8_TRUST_PROXY: a server
  * already behind a proxy before the limits came. Neither the address nor the
  * header's value goes in the log.
@@ -94,9 +96,10 @@ export const FORWARDED_FOR_WARNING =
 export function warnOnceOnForwardedFor(warn: (message: string) => void = (message) => console.warn(message)): RequestHandler {
   let warned = false;
   return (request, _response, next) => {
-    if (!warned && request.get("x-forwarded-for") !== undefined) {
+    const forwarded = warned ? undefined : request.get("x-forwarded-for");
+    if (forwarded !== undefined) {
       warned = true;
-      warn(FORWARDED_FOR_WARNING);
+      warn(forwardedForWarning(forwarded.split(",").length));
     }
     next();
   };

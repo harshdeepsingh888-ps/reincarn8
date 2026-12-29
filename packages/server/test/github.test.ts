@@ -14,7 +14,7 @@ const SET = {
 test("the settings for GitHub: all of them, or none", () => {
   assert.equal(parseGitHubSettings({}), undefined);
   assert.equal(parseGitHubSettings({ REINCARN8_GITHUB_CLIENT_ID: "", REINCARN8_PUBLIC_URL: " " }), undefined, "as Docker Compose passes unset ones");
-  const parsed = { clientId: "Ov23liTheClient", clientSecret: "s3cr3t", publicUrl: "https://app.example.com" };
+  const parsed = { clientId: "Ov23liTheClient", clientSecret: "s3cr3t", publicUrl: "https://app.example.com", termsUrl: null, privacyUrl: null };
   assert.deepEqual(parseGitHubSettings(SET), { ...parsed, signUp: "open" });
   assert.deepEqual(parseGitHubSettings({ ...SET, REINCARN8_SIGN_UP: "Invited" }), { ...parsed, signUp: "invited" });
 
@@ -23,6 +23,18 @@ test("the settings for GitHub: all of them, or none", () => {
   }
   assert.throws(() => parseGitHubSettings({ REINCARN8_SIGN_UP: "invited" }), /needs REINCARN8_GITHUB_CLIENT_ID and REINCARN8_GITHUB_CLIENT_SECRET and/);
   assert.throws(() => parseGitHubSettings({ ...SET, REINCARN8_SIGN_UP: "yes" }), /expected open or invited/);
+
+  const pages = { REINCARN8_TERMS_URL: "https://example.com/terms", REINCARN8_PRIVACY_URL: " https://example.com/privacy#what " };
+  assert.deepEqual(parseGitHubSettings({ ...SET, ...pages }), {
+    ...parsed,
+    signUp: "open",
+    termsUrl: "https://example.com/terms",
+    privacyUrl: "https://example.com/privacy#what",
+  });
+  assert.throws(() => parseGitHubSettings(pages), /or none of them and no REINCARN8_TERMS_URL or REINCARN8_PRIVACY_URL to sign in/);
+  for (const value of ["/terms", "example.com/terms", "javascript:alert(1)", "mailto:me@example.com"]) {
+    assert.throws(() => parseGitHubSettings({ ...SET, REINCARN8_TERMS_URL: value }), /Invalid REINCARN8_TERMS_URL value/, value);
+  }
   assert.throws(
     () => parseGitHubSettings({ ...SET, REINCARN8_GITHUB_CLIENT_SECRET: "s3cr3t twice" }),
     (error: Error) => /REINCARN8_GITHUB_CLIENT_SECRET/.test(error.message) && !error.message.includes("s3cr3t"),

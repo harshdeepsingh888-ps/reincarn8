@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import type { Person } from "../../api/account";
-import { accountServer, ASHA, DEV, MAIN, NEW_LINES, project, refusal, type AccountServer } from "../../test/account-server";
+import { accountServer, ASHA, DEV, MAIN, NEW_LINES, project, refusal, signUpBy, type AccountServer } from "../../test/account-server";
 import { memoryStorage, renderApp } from "../../test/helpers";
 
 const RECENT = "2026-12-20T00:00:00.000Z";
@@ -14,7 +14,7 @@ const RAVIS = { id: "w-ravi", name: "Ravi and co", role: "member" } as const;
 const shared = (state: Parameters<typeof accountServer>[0] = {}) =>
   accountServer({
     user: ASHA,
-    github: { signUp: "open" },
+    github: signUpBy("open"),
     workspaces: [OWN, RAVIS],
     projects: [project("default", RECENT), project("quiz-agent"), project("support-bot", null, RAVIS.id)],
     contents: { people: 2, projects: 2, runs: 1275, keys: 1 },

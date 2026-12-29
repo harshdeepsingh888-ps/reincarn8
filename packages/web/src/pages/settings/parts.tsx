@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-import type { Contents } from "../../api/account";
+import { runsFileUrl, type Contents, type Workspace } from "../../api/account";
 import { helpLinkClass } from "../../components/AuthPage";
 import { CodePanel } from "../../components/CodePanel";
 import { Dialog } from "../../components/Dialog";
@@ -38,6 +38,15 @@ export function Done({ children }: { children: string }) {
     <span role="status" className="text-[15px] font-semibold text-emerald-700 dark:text-emerald-400">
       {children}
     </span>
+  );
+}
+
+/** One file with every run of the workspace. A link, so that the browser shows how far it is and can cancel it. */
+export function DownloadRuns({ workspace }: { workspace: Workspace }) {
+  return (
+    <a href={runsFileUrl(workspace.id)} download className="key">
+      Download the runs
+    </a>
   );
 }
 

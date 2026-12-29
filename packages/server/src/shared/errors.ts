@@ -40,9 +40,9 @@ export class ForbiddenError extends Error {
 }
 
 /**
- * The workspace has reached what it can record or keep. HTTP 403, not 429:
- * an exporter would hold its spans and send them again, and there is no
- * room until spans are deleted or the month ends. `code` says which limit.
+ * The workspace, or the whole server, has reached what it can record or keep.
+ * HTTP 403, not 429: an exporter would hold its spans and send them again, and
+ * there is no room until spans are deleted or the month ends. `code` says which limit.
  */
 export class LimitError extends Error {
   readonly code: string;

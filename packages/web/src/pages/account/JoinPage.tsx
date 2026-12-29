@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
-import type { Invitation } from "../../api/account";
+import type { GitHubServer, Invitation } from "../../api/account";
 import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
 import { useAccess, useConnection } from "../../connection/ConnectionProvider";
@@ -11,7 +11,7 @@ import { LIST_PATH } from "../../lib/list-path";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
 import { AccessFailed, Opening } from "./AccessGate";
-import { GitHubButton } from "./GitHubButton";
+import { GitHubButton, Rules } from "./GitHubButton";
 import { LinkFailed } from "./LinkFailed";
 import { useLink } from "./use-link";
 
@@ -60,7 +60,7 @@ function Invite({ token }: { token: string }) {
         return <Opening />;
       }
       return "github" in access && access.github !== null ? (
-        <JoinWithGitHub token={token} invitation={link.answer} name={signedIn ? access.user.name : null} />
+        <JoinWithGitHub token={token} invitation={link.answer} name={signedIn ? access.user.name : null} server={access.github} />
       ) : (
         <JoinForm token={token} host={link.answer.invitedBy} onJoin={() => setJoined(true)} />
       );
@@ -127,9 +127,10 @@ interface JoinWithGitHubProps {
   invitation: Invitation;
   /** Who is signed in, if someone is. */
   name: string | null;
+  server: GitHubServer;
 }
 
-function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name }: JoinWithGitHubProps) {
+function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name, server }: JoinWithGitHubProps) {
   const { accountApi, openWorkspace } = useConnection();
   const navigate = useNavigate();
   const action = useAction();
@@ -163,6 +164,7 @@ function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name }: J
           <p className="text-[15px] text-gray-600 dark:text-gray-400">
             GitHub tells us your name and email address. We can’t see your code. This link works once.
           </p>
+          <Rules server={server} />
         </>
       ) : (
         <>

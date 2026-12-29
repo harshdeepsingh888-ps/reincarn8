@@ -931,8 +931,8 @@ Every framework, and what can be replayed with each: [docs/INTEGRATIONS.md](http
 
 ## Command line
 
-`python -m reincarn8` downloads a recorded trace as a cassette file, and prints a cassette as a tree of spans. It
-is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
+`python -m reincarn8` downloads a recorded trace as a cassette file, prints a cassette as a tree of spans, and
+records the runs of a downloaded file on another server. It is the TypeScript CLI (`@reincarn8/cli`, the `reincarn8` command) in Python, with no dependencies: the same commands,
 flags, output and exit codes.
 
 PowerShell, with the environment from [Install](#install):
@@ -940,6 +940,7 @@ PowerShell, with the environment from [Install](#install):
 ```powershell
 .venv\Scripts\python.exe -m reincarn8 pull <traceId> [-o <file>]
 .venv\Scripts\python.exe -m reincarn8 inspect <file>
+.venv\Scripts\python.exe -m reincarn8 import <file> [--project <name>]
 .venv\Scripts\python.exe -m reincarn8 doctor [--allow-insecure]
 .venv\Scripts\python.exe -m reincarn8 --help
 .venv\Scripts\python.exe -m reincarn8 --version
@@ -950,13 +951,14 @@ bash:
 ```bash
 .venv/bin/python -m reincarn8 pull <traceId> [-o <file>]
 .venv/bin/python -m reincarn8 inspect <file>
+.venv/bin/python -m reincarn8 import <file> [--project <name>]
 .venv/bin/python -m reincarn8 doctor [--allow-insecure]
 .venv/bin/python -m reincarn8 --help
 .venv/bin/python -m reincarn8 --version
 ```
 
 - **Options:** `-o <file>` is short for `--output <file>`. `--help` (or `-h`, or `help`) prints the help, and so does
-  `--help` or `-h` after any command: `pull`, `inspect` or `doctor` (before a `--`, after which it is an argument);
+  `--help` or `-h` after any command: `pull`, `inspect`, `import` or `doctor` (before a `--`, after which it is an argument);
   with no command at all, the help is printed and the exit code is `2`. `--version` (or `-v`) prints the SDK's
   version, since the command line is part of the SDK (the TypeScript CLI prints its own package's).
 - **`pull`** downloads `GET /v1/traces/<traceId>/cassette` with `REINCARN8_API_KEY` from `REINCARN8_BASE_URL`.
@@ -990,6 +992,20 @@ bash:
   cassette whose spans share an id (`span id "…" appears twice (spans 3 and 7)`, positions from 1) or never reach a
   root because their parents form a cycle is not drawn: `inspect` says so and exits `1`. Both CLIs print the same
   text for the cases in `fixtures/cli-inspect-cases.json`.
+
+- **`import`** records the runs of a file from the viewer's **Settings**, **Usage**, **Download the runs**, in the
+  project of `REINCARN8_API_KEY`. It reads the same settings as `pull`. So runs move from one Reincarn8 server to
+  another, or into another project:
+
+  ```text
+  $ python -m reincarn8 import "Main runs 2026-12-28.jsonl" --project quiz-agent
+  Recorded 1,132 steps in 61 runs.
+  ```
+
+  `--project <name>` takes only the runs that were in that project; without it, every run in the file goes in. A run
+  keeps its id and times. A step the project has already is not recorded twice, so an import that stopped midway can
+  be run again. When the server is busy, out of reach or fails, `import` tries up to 5 more times, for about half a
+  minute, before it stops.
 
 - **`doctor`** checks your setup, one line per check (`ok`, `warn` or `FAIL`), in this order:
   - the server URL `pull` would use, and where it came from;
@@ -1029,7 +1045,7 @@ bash:
 
 - **Exit codes:** `0` done; `1` the command failed, and the message says why (401: wrong key, 404: no such trace in
   the key's project, 409: the trace is incomplete or cannot be replayed, an unreachable server, a file that is not a
-  cassette); `2` wrong arguments (no command, an unknown command or option, an option without its value, not
+  cassette, or one that `import` can't read or the server refuses); `2` wrong arguments (no command, an unknown command or option, an option without its value, not
   exactly one trace id or file, or a trace id that is not 32 hex characters), or `REINCARN8_API_KEY` is not set.
 
 ## Example

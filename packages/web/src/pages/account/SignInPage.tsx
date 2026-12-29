@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { Link } from "react-router";
 
-import type { SignUp } from "../../api/account";
+import type { GitHubServer } from "../../api/account";
 import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
 import { useAccess, useConnection } from "../../connection/ConnectionProvider";
@@ -11,7 +11,7 @@ import { SITE_URL } from "../../lib/site";
 import { useForm } from "../../lib/use-form";
 import { SignedOutOnly } from "./AccessGate";
 import { ComeIn } from "./ComeIn";
-import { GitHubButton, Said } from "./GitHubButton";
+import { GitHubButton, Rules, Said } from "./GitHubButton";
 import { KeyInstead } from "./KeyInstead";
 
 export function SignInPage() {
@@ -22,19 +22,19 @@ export function SignInPage() {
   }
   return (
     <SignedOutOnly setup={false} signedInTo={destination}>
-      {access.state === "signed-out" && access.github !== null ? <WithGitHub signUp={access.github.signUp} /> : <SignInForm />}
+      {access.state === "signed-out" && access.github !== null ? <WithGitHub server={access.github} /> : <SignInForm />}
     </SignedOutOnly>
   );
 }
 
 const smallPrint = "text-[15px] text-gray-600 dark:text-gray-400";
 
-function WithGitHub({ signUp }: { signUp: SignUp }) {
+function WithGitHub({ server }: { server: GitHubServer }) {
   const tape = {
     lines: ["Your agent, take 2", "play from step 4,", "keep the first three"],
     print: [window.location.host, ""],
   } satisfies ComponentProps<typeof AuthPage>["tape"];
-  if (signUp === "invited") {
+  if (server.signUp === "invited") {
     return (
       <AuthPage title="Sign in" lead="To see your agents’ runs on this server." tape={tape}>
         <GitHubButton>Continue with GitHub</GitHubButton>
@@ -43,6 +43,7 @@ function WithGitHub({ signUp }: { signUp: SignUp }) {
           <p>No account yet? Ask someone who has a workspace here for an invite link.</p>
           <KeyInstead />
         </div>
+        <Rules server={server} />
       </AuthPage>
     );
   }
@@ -56,6 +57,7 @@ function WithGitHub({ signUp }: { signUp: SignUp }) {
       <p className={smallPrint}>
         The same button makes your account and signs you in. GitHub tells us your name and email address. We can’t see your code.
       </p>
+      <Rules server={server} />
       <p className={`border-t border-gray-200 pt-[18px] dark:border-gray-700 ${smallPrint}`}>
         Rather keep every run on your own computer?{" "}
         <a href={`${SITE_URL}setup`} className={helpLinkClass}>

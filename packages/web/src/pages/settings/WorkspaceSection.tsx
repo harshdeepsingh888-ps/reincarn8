@@ -13,7 +13,7 @@ import { LIST_PATH } from "../../lib/list-path";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
-import { Done, inWords, Part, RowGone, SectionHead } from "./parts";
+import { Done, DownloadRuns, inWords, Part, RowGone, SectionHead } from "./parts";
 
 /** The workspace the viewer shows, and the person's others, on a server that many teams share. */
 export function WorkspaceSection({ person: { workspace, workspaces } }: { person: SignedInAccess }) {
@@ -195,7 +195,8 @@ function DeleteWorkspace({ workspace, isOnly, onDeleted }: DeleteWorkspaceProps)
       ) : (
         <>
           <p className="text-gray-600 dark:text-gray-400">With every project, run and key in it, for everyone in it.</p>
-          <div>
+          <div className="flex flex-wrap gap-3">
+            <DownloadRuns workspace={workspace} />
             <button type="button" onClick={() => setAsking(true)} className="key">
               Delete the workspace
             </button>

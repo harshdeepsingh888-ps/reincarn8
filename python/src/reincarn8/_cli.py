@@ -1,4 +1,4 @@
-"""`python -m reincarn8`: the command line, as packages/cli does it (`reincarn8 pull`, `reincarn8 inspect`).
+"""`python -m reincarn8`: the command line, as packages/cli does it (`reincarn8 pull`, `reincarn8 import`, ...).
 
 The commands, flags, messages, exit codes and output match the TypeScript CLI. Arguments are read as Node's
 parseArgs reads them (strict), and a pulled cassette is written byte for byte as JSON.stringify(body, null, 2)
@@ -35,14 +35,20 @@ HELP = f"""reincarn8: work with Reincarn8 traces from the command line
 Usage:
   {PROG} pull <traceId> [-o <file>]   Download a trace as a cassette file
   {PROG} inspect <file>               Print a cassette as a tree of spans
+  {PROG} import <file> [--project <name>]
+                                         Record the runs of a downloaded file
   {PROG} --help | --version
 
 pull writes .reincarn8/cassettes/<name>-<first 8 of the trace id>.cassette.json
-unless -o names another file. It reads, from the shell or else from the
-.env in the current folder:
+unless -o names another file. pull and import read, from the shell or else
+from the .env in the current folder:
   REINCARN8_BASE_URL   the server (default http://127.0.0.1:4000, or the
                        port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
+
+import takes a file from the viewer's Settings, Usage, "Download the runs",
+and records its runs in the key's project; --project takes one of the
+file's projects only. What the project has already is not recorded twice.
 
 doctor checks this setup, one line per check: the server URL and where it
 came from, whether the server answers, the API key (never printed) and
@@ -379,15 +385,16 @@ MAX_DRAWN_DEPTH = 32
 # -- arguments, as Node's parseArgs reads them (strict) ------------------------------------------------------------
 
 
-def parse_args(args: Sequence[str], options: Mapping[str, str]) -> tuple[dict[str, str], list[str]]:
-    """`options` maps a long string option to its short letter. Returns the values and the positionals; raises
-    CliError (exit 2) with parseArgs' message for an unknown option or a missing value."""
-    shorts = {short: long for long, short in options.items()}
+def parse_args(args: Sequence[str], options: Mapping[str, str | None]) -> tuple[dict[str, str], list[str]]:
+    """`options` maps a long string option to its short letter, or to None. Returns the values and the positionals;
+    raises CliError (exit 2) with parseArgs' message for an unknown option or a missing value."""
+    shorts = {short: long for long, short in options.items() if short is not None}
     values: dict[str, str] = {}
     positionals: list[str] = []
 
     def describe(long: str) -> str:
-        return f"-{options[long]}, --{long} <value>"
+        short = options[long]
+        return f"{'' if short is None else f'-{short}, '}--{long} <value>"
 
     def unknown(arg: str) -> CliError:
         return CliError(
@@ -399,11 +406,11 @@ def parse_args(args: Sequence[str], options: Mapping[str, str]) -> tuple[dict[st
         if index >= len(args):
             raise CliError(f"Option '{describe(long)}' argument missing", USAGE)
         value = args[index]
-        if value.startswith("-"):
+        if value.startswith("-") and value != "-":
+            short = "" if shown.startswith("--") else f" or '{shown}-XYZ'"
             raise CliError(
                 f"Option '{shown}' argument is ambiguous.\nDid you forget to specify the option argument for "
-                f"'{shown}'?\nTo specify an option argument starting with a dash use '--{long}=-XYZ' or "
-                f"'-{options[long]}-XYZ'.", USAGE
+                f"'{shown}'?\nTo specify an option argument starting with a dash use '--{long}=-XYZ'{short}.", USAGE
             )
         return value
 
@@ -447,13 +454,8 @@ def _server_error(body: Any, key: str) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
-    values, positionals = parse_args(args, {"output": "o"})
-    if len(positionals) != 1:
-        raise CliError(f"pull takes one trace id: {PROG} pull <traceId> [-o <file>]", USAGE)
-    trace_id = positionals[0].lower()
-    if not TRACE_ID.match(trace_id):
-        raise CliError(f"{_js_string(positionals[0])} is not a trace id (32 hex characters)", USAGE)
+def _require_key(env: Mapping[str, str]) -> str:
+    """REINCARN8_API_KEY, which pull and import can't do without."""
     api_key = (env.get("REINCARN8_API_KEY") or "").strip()
     if not api_key:
         raise CliError(
@@ -461,6 +463,31 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
             "here.",
             USAGE,
         )
+    return api_key
+
+
+def wrong_key(message: str | None) -> CliError:
+    return CliError(
+        f"The server refused the API key (401). Check REINCARN8_API_KEY.{f' {message}' if message else ''}", FAILED
+    )
+
+
+def unreachable(base_url: str, error: BaseException) -> CliError:
+    """`error` is urllib's, which has the reason in its `reason`."""
+    reason = getattr(error, "reason", error)
+    return CliError(
+        f"Could not reach the Reincarn8 server at {base_url}: {reason}. Is it running? (REINCARN8_BASE_URL)", FAILED
+    )
+
+
+def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
+    values, positionals = parse_args(args, {"output": "o"})
+    if len(positionals) != 1:
+        raise CliError(f"pull takes one trace id: {PROG} pull <traceId> [-o <file>]", USAGE)
+    trace_id = positionals[0].lower()
+    if not TRACE_ID.match(trace_id):
+        raise CliError(f"{_js_string(positionals[0])} is not a trace id (32 hex characters)", USAGE)
+    api_key = _require_key(env)
     base_url = server_url(env)
 
     try:
@@ -469,11 +496,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
             {"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
         )
     except (urllib.error.URLError, OSError, ValueError) as error:
-        reason = getattr(error, "reason", error)
-        raise CliError(
-            f"Could not reach the Reincarn8 server at {base_url}: {reason}. Is it running? (REINCARN8_BASE_URL)",
-            FAILED,
-        ) from None
+        raise unreachable(base_url, error) from None
     try:
         body: Any = parse_json(text)
     except ValueError:
@@ -482,10 +505,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
     if not 200 <= status < 300:
         message = _server_error(body, "message")
         if status == 401:
-            raise CliError(
-                f"The server refused the API key (401). Check REINCARN8_API_KEY.{f' {message}' if message else ''}",
-                FAILED,
-            )
+            raise wrong_key(message)
         if status == 404:
             raise CliError(f"Trace {trace_id} was not found (404) in this key's project.", FAILED)
         if status == 409:
@@ -522,6 +542,15 @@ def _os_reason(error: BaseException) -> str:
     """An OS error's reason alone ("No such file or directory"), without the file name its str() repeats."""
     reason = getattr(error, "strerror", None)
     return reason if isinstance(reason, str) and reason else str(error)
+
+
+def import_file(args: Sequence[str], env: Mapping[str, str]) -> str:
+    values, positionals = parse_args(args, {"project": None})
+    if len(positionals) != 1:
+        raise CliError(f"import takes one file: {PROG} import <file> [--project <name>]", USAGE)
+    from ._import_runs import import_runs
+
+    return import_runs(positionals[0], values.get("project"), server_url(env), _require_key(env))
 
 
 def inspect(args: Sequence[str]) -> str:
@@ -571,7 +600,7 @@ def main(
     command, rest = (argv[0], argv[1:]) if argv else (None, [])
     try:
         if command in (None, "--help", "-h", "help") or (
-            command in ("pull", "inspect", "doctor") and _asks_for_help(rest)
+            command in ("pull", "import", "inspect", "doctor") and _asks_for_help(rest)
         ):
             sys.stdout.write(HELP)
             return USAGE if command is None else OK
@@ -580,6 +609,9 @@ def main(
             return OK
         if command == "pull":
             print(_show(pull(rest, env, fetch or urllib_cassette_fetch)))
+            return OK
+        if command == "import":
+            print(_show(import_file(rest, env)))
             return OK
         if command == "inspect":
             print(_show(inspect(rest)))

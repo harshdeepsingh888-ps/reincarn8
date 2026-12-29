@@ -18,11 +18,15 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - Removing someone can revoke the API keys they made, in the same step: the question before it says how many of them work, and has a box for it. Unless it is ticked, those keys go on working, as before.
 - Signing in with GitHub, for a server that several teams share. Set `REINCARN8_PUBLIC_URL`, `REINCARN8_GITHUB_CLIENT_ID` and `REINCARN8_GITHUB_CLIENT_SECRET`, and people sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, or joins the one they were invited to; `REINCARN8_SIGN_UP=invited` lets in only those with an invite. Without these settings a server signs people in with a password, as before. See [Signing in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github).
 - With GitHub, people make more workspaces, rename, leave and delete them, and delete their account with everything they own.
+- `REINCARN8_TERMS_URL` and `REINCARN8_PRIVACY_URL` link your terms and privacy policy where people sign up with GitHub.
 - Limits for each workspace, on a server that several teams share: `REINCARN8_WORKSPACE_STEPS_PER_MONTH`, `REINCARN8_WORKSPACE_STORAGE_MB` and `REINCARN8_WORKSPACES_PER_PERSON`. A workspace at a limit gets `403` with the reason, and its agents go on. Without these settings there are no limits, as before. See [Limits for a workspace](docs/SELF_HOSTING.md#limits-for-a-workspace).
+- `REINCARN8_STORAGE_MB` limits what all workspaces keep together.
 - The owner of a workspace can delete runs: one, or a project's by their age.
+- Everyone in a workspace can download its runs in one file, and [record them on another server](docs/SELF_HOSTING.md#moving-runs-to-another-server).
 
 #### Changed
 
+- The warning about a reverse proxy says how many addresses `X-Forwarded-For` had, which is the number for `REINCARN8_TRUST_PROXY`.
 - The server counts what each project records and keeps. The first start of an upgraded server reads every span once to count what is there.
 - A workspace can have 200 projects, and a project 100 working API keys. `npm run keys:create` is not limited.
 - Projects, API keys, people and invites belong to a workspace, and a person sees only the workspaces they are in. An upgraded server has one workspace with everything in it, and works as before.
@@ -31,7 +35,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Added
 
-- **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, and a way for the owner to delete a project's older runs.
+- **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
 - **Delete** on a run's page, for the owner.
 - A notice over the list of runs while a workspace is at its limit.
 
@@ -45,6 +49,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - `mask`: hides secrets and personal data in inputs, outputs, attributes and error messages before they are recorded. `createMask()` hides API keys, tokens, passwords, private keys and card numbers, and on request email addresses, the values of property names you give and every match of your own patterns; or pass a function. The agent, its tools and the model get the values as they are, and a replay with the same mask matches.
 - `wrapChatOpenAI(model)`: records and replays LangChain.js's `ChatOpenAI` and `AzureChatOpenAI`, which take no client of yours, and the models `bindTools`, `withConfig` and `withStructuredOutput` make from them.
+- `reincarn8 import <file>`, in `@reincarn8/cli`: records the runs of a file from **Download the runs** in the project of your API key.
 
 #### Fixed
 
@@ -55,6 +60,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - `mask`, with `create_mask()`: the same option, which hides the same texts as the TypeScript SDK's.
+- `python -m reincarn8 import <file>`: records the runs of a file from **Download the runs** in the project of your API key, as the TypeScript command line does.
 
 ## [0.5.1] - 2026-12-27
 

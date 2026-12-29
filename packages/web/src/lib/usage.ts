@@ -1,7 +1,10 @@
 import type { Usage } from "../api/account";
 
-/** Which limit a workspace has reached, so that it records nothing now; null while it records. The one that lasts longer first. */
-export function reachedLimit({ steps, bytes, limits }: Usage): "steps" | "space" | null {
+/** Which limit a workspace has reached, or its server, so that it records nothing now; null while it records. The one its people can do least about first. */
+export function reachedLimit({ steps, bytes, limits, serverFull }: Usage): "server" | "steps" | "space" | null {
+  if (serverFull) {
+    return "server";
+  }
   if (limits.steps !== null && steps >= limits.steps) {
     return "steps";
   }

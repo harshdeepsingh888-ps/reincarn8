@@ -26,7 +26,7 @@ export interface WorkspaceLimits {
   bytes: number | null;
 }
 
-/** Of 1,000,000 bytes, as the viewer shows them. */
+/** One of 1,000,000 bytes, as the viewer shows them. */
 const MB = 1_000_000;
 
 /** A whole number from 1, or null when the setting is not there. A bad value throws, as every setting's does. */
@@ -42,10 +42,23 @@ function parseCount(env: NodeJS.ProcessEnv, name: string): number | null {
   return count;
 }
 
+/** Reads a number of MB, as bytes. */
+function parseMegabytes(env: NodeJS.ProcessEnv, name: string): number | null {
+  const megabytes = parseCount(env, name);
+  return megabytes === null ? null : megabytes * MB;
+}
+
 /** Reads REINCARN8_WORKSPACE_STEPS_PER_MONTH and REINCARN8_WORKSPACE_STORAGE_MB. */
 export function parseWorkspaceLimits(env: NodeJS.ProcessEnv): WorkspaceLimits {
-  const megabytes = parseCount(env, "REINCARN8_WORKSPACE_STORAGE_MB");
-  return { steps: parseCount(env, "REINCARN8_WORKSPACE_STEPS_PER_MONTH"), bytes: megabytes === null ? null : megabytes * MB };
+  return {
+    steps: parseCount(env, "REINCARN8_WORKSPACE_STEPS_PER_MONTH"),
+    bytes: parseMegabytes(env, "REINCARN8_WORKSPACE_STORAGE_MB"),
+  };
+}
+
+/** Reads REINCARN8_STORAGE_MB: the bytes that all workspaces together can keep. */
+export function parseServerStorage(env: NodeJS.ProcessEnv): number | null {
+  return parseMegabytes(env, "REINCARN8_STORAGE_MB");
 }
 
 /** The most workspaces one person can own, where the setting is not there. */

@@ -8,7 +8,7 @@ import type { ProjectId } from "../tracing/types";
  * same when it is stored and when it is deleted, unlike its size on disk,
  * and the same as in migration 017.
  */
-const SPAN_BYTES = "(s.payload_bytes + COALESCE(octet_length(s.error::text), 0) + 400)";
+export const SPAN_BYTES = "(s.payload_bytes + COALESCE(octet_length(s.error::text), 0) + 400)";
 
 /** The month's first day, in UTC. */
 const THIS_MONTH = "date_trunc('month', now() AT TIME ZONE 'UTC')::date";
@@ -68,6 +68,8 @@ export interface UsageRepository {
   ofWorkspaceWith(projectId: ProjectId): Promise<Usage>;
   /** Those with the most steps this month first. */
   byProject(workspaceId: string): Promise<ProjectUsage[]>;
+  /** The bytes that every workspace keeps, together. */
+  bytesOfAll(): Promise<number>;
 }
 
 export function createUsageRepository(pool: Pool): UsageRepository {
@@ -80,6 +82,11 @@ export function createUsageRepository(pool: Pool): UsageRepository {
         [projectId],
       );
       return { steps: Number(rows[0].steps), bytes: Number(rows[0].bytes) };
+    },
+
+    async bytesOfAll() {
+      const { rows } = await pool.query<{ bytes: string }>("SELECT COALESCE(sum(bytes), 0) AS bytes FROM project_usage");
+      return Number(rows[0].bytes);
     },
 
     async byProject(workspaceId) {

@@ -6,11 +6,16 @@ export interface GitHubSettings {
   publicUrl: string;
   /** Who can make an account: anyone with a GitHub account, or only someone with an invite. */
   signUp: SignUp;
+  /** The pages a person agrees to by signing in; null when the server has none. */
+  termsUrl: string | null;
+  privacyUrl: string | null;
 }
 
 export type SignUp = "open" | "invited";
 
 const REQUIRED = ["REINCARN8_GITHUB_CLIENT_ID", "REINCARN8_GITHUB_CLIENT_SECRET", "REINCARN8_PUBLIC_URL"] as const;
+/** These do nothing without the others. */
+const OPTIONAL = ["REINCARN8_SIGN_UP", "REINCARN8_TERMS_URL", "REINCARN8_PRIVACY_URL"] as const;
 
 /**
  * Undefined when none of the settings is there, and people sign in with a
@@ -20,14 +25,14 @@ const REQUIRED = ["REINCARN8_GITHUB_CLIENT_ID", "REINCARN8_GITHUB_CLIENT_SECRET"
 export function parseGitHubSettings(env: NodeJS.ProcessEnv): GitHubSettings | undefined {
   const read = (name: string) => env[name]?.trim() ?? "";
   const missing = REQUIRED.filter((name) => read(name) === "");
-  const signUp = read("REINCARN8_SIGN_UP");
-  if (missing.length === REQUIRED.length && signUp === "") {
+  const extra = OPTIONAL.filter((name) => read(name) !== "");
+  if (missing.length === REQUIRED.length && extra.length === 0) {
     return undefined;
   }
   if (missing.length > 0) {
     throw new Error(
       `Signing in with GitHub needs ${missing.join(" and ")} too. ` +
-        `Set ${REQUIRED.join(", ")} together, or none of them and no REINCARN8_SIGN_UP to sign in with passwords`,
+        `Set ${REQUIRED.join(", ")} together, or none of them${extra.length === 0 ? "" : ` and no ${extra.join(" or ")}`} to sign in with passwords`,
     );
   }
   for (const name of ["REINCARN8_GITHUB_CLIENT_ID", "REINCARN8_GITHUB_CLIENT_SECRET"]) {
@@ -39,7 +44,9 @@ export function parseGitHubSettings(env: NodeJS.ProcessEnv): GitHubSettings | un
     clientId: read("REINCARN8_GITHUB_CLIENT_ID"),
     clientSecret: read("REINCARN8_GITHUB_CLIENT_SECRET"),
     publicUrl: parsePublicUrl(read("REINCARN8_PUBLIC_URL")),
-    signUp: parseSignUp(signUp),
+    signUp: parseSignUp(read("REINCARN8_SIGN_UP")),
+    termsUrl: parsePageUrl(read, "REINCARN8_TERMS_URL"),
+    privacyUrl: parsePageUrl(read, "REINCARN8_PRIVACY_URL"),
   };
 }
 
@@ -61,6 +68,18 @@ function parsePublicUrl(value: string): string {
   }
   if (web.protocol === "http:" && !LOCAL_HOSTS.has(web.hostname)) {
     throw new Error(`Invalid REINCARN8_PUBLIC_URL value: ${value} (expected https: over http, anyone on the way could take a session over)`);
+  }
+  return value;
+}
+
+/** A page to link to: nothing but the web's own addresses, so that no setting makes a link that runs a script. */
+function parsePageUrl(read: (name: string) => string, name: string): string | null {
+  const value = read(name);
+  if (value === "") {
+    return null;
+  }
+  if (!URL.canParse(value) || !/^https?:$/.test(new URL(value).protocol)) {
+    throw new Error(`Invalid ${name} value: ${value} (expected the address of a page, such as https://example.com/terms)`);
   }
   return value;
 }

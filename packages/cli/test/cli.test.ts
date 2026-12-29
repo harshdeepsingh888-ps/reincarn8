@@ -108,7 +108,7 @@ test("--help and --version exit 0; no command prints the help and exits 2", asyn
   assert.equal(help.code, 0);
   assert.match(help.stdout, /reincarn8 pull <traceId> \[-o <file>\]/);
   assert.match(help.stdout, /REINCARN8_BASE_URL   the server \(default http:\/\/127\.0\.0\.1:4000, or the\n\s+port PORT names\)/);
-  assert.match(help.stdout, /from the shell or else from the\n\.env in the current folder/);
+  assert.match(help.stdout, /pull and import read, from the shell or else\nfrom the \.env in the current folder/);
   assert.match(help.stdout, /REINCARN8_API_KEY/);
 
   const version = await run(["--version"]);
