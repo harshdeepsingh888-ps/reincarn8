@@ -24,6 +24,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - The owner of a workspace can delete runs: one, or a project's by their age.
 - `GET /v1/traces` takes `from` and `to`, for the runs of a time, and `contains`, for the runs with a text in one of their steps: in a prompt, an answer, a tool's result or an error. Each run then says in which step, and what is there. See [Searching the spans](docs/INGESTION_API.md#searching-the-spans).
 - `GET /v1/trends`: how many runs of a project there were in a time, how many failed, what they cost and how long they took, by the hour or the day and by name. See [GET /v1/trends](docs/INGESTION_API.md#get-v1trends).
+- Alerts: a message in Slack or Discord when a project's runs fail or cost too much, with a link to one of them. `REINCARN8_ALERT_ORIGINS` adds other servers that take Slack's format. See [Alerts](docs/SELF_HOSTING.md#alerts).
 - Everyone in a workspace can share a run: a link that shows it to anyone who has it, without an account, until someone stops it or the run is deleted. See [Sharing a run](docs/SELF_HOSTING.md#sharing-a-run).
 - Everyone in a workspace can download its runs in one file, and [record them on another server](docs/SELF_HOSTING.md#moving-runs-to-another-server).
 
@@ -41,6 +42,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - **Trends**: a project's runs over the last day, week, month or three, or between two days: how many there were and failed, what they cost and how long they took, against the time before, for every agent or for one.
 - The list of runs can be searched by what any step says, with **Every step** beside the search box: each run found shows the step and the words, and opens at that step. It can also be narrowed to when the runs started.
 - **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
+- **Settings**, **Alerts**: adds an alert, lists them with what became of the last message, and deletes them.
 - **Share** on a run's page, and **Settings**, **Shared runs**, with every link of the workspace.
 - **Delete** on a run's page, for the owner.
 - A notice over the list of runs while a workspace is at its limit.

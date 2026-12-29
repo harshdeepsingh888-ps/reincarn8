@@ -390,8 +390,11 @@ describe(
       await inviteTo(asha.browser, asha.workspace);
       const { invites } = (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
       const ashaId = (await asha.browser.send("GET", "/api/session")).body.user?.id ?? "";
+      const webhookUrl = "https://hooks.slack.com/services/T0AB/B0CD/x1Y2z3";
+      const { alert } = (await asha.browser.send("POST", `/api/projects/${asha.project}/alerts`, { metric: "failed", atLeast: "1", per: "hour", agent: "", webhookUrl }))
+        .body as unknown as { alert: { id: string } };
       const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
-      assert.equal(routes.length, 23, "every route about a thing with an id");
+      assert.equal(routes.length, 26, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([
           await listed(asha.browser),
@@ -399,6 +402,7 @@ describe(
           (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body.invites,
           (await harness.pool.query("SELECT user_id, role FROM workspace_members ORDER BY user_id, role")).rows,
           (await harness.pool.query("SELECT project_id, trace_id FROM traces")).rows,
+          (await harness.pool.query("SELECT id, project_id FROM alerts")).rows,
         ]);
       const before = await state();
       for (const { method, path } of routes) {
@@ -408,6 +412,7 @@ describe(
           .replace(":personId", ashaId)
           .replace(":inviteId", invites[0]?.id ?? "")
           .replace(":keyId", key.listed.id)
+          .replace(":alertId", alert.id)
           .replace(":traceId", TRACE)
           .replace(/\/traces$/, "/traces?olderThanDays=0");
         const refused = await dev.browser.send(method, `/api${route}`, method === "POST" || method === "PATCH" ? { name: "mine now" } : undefined);

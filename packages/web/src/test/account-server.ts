@@ -1,4 +1,4 @@
-import type { Contents, GitHubServer, Invite, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
+import type { AlertForm, Contents, GitHubServer, Invite, ListedAlert, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
@@ -44,6 +44,8 @@ export interface AccountServer {
   keys: Record<string, ListedKey[]>;
   /** The runs that anyone with a link can read, whichever workspace is asked about. */
   sharedRuns: ListedSharedRun[];
+  /** Whichever workspace is asked about. */
+  alerts: ListedAlert[];
   people: Person[];
   invites: Invite[];
   otherSessions: OtherSessions;
@@ -89,6 +91,22 @@ export function sharedRun(overrides: Partial<ListedSharedRun> = {}): ListedShare
     name: "weather-agent",
     sharedBy: ASHA.name,
     sharedAt: new Date().toISOString(),
+    ...overrides,
+  };
+}
+
+export function listedAlert(overrides: Partial<ListedAlert> = {}): ListedAlert {
+  return {
+    id: "a1",
+    projectId: "p-default",
+    project: "default",
+    metric: "failed",
+    atLeast: 5,
+    per: "hour",
+    agent: null,
+    sendsTo: "Slack",
+    lastSentAt: null,
+    problem: null,
     ...overrides,
   };
 }
@@ -238,6 +256,23 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       },
     ],
     [/^\/api\/workspaces\/([^/]+)\/shared-runs$/, () => jsonResponse({ sharedRuns: server.sharedRuns })],
+    [/^\/api\/workspaces\/([^/]+)\/alerts$/, () => jsonResponse({ alerts: server.alerts })],
+    [
+      /^\/api\/projects\/([^/]+)\/alerts$/,
+      (projectId, init) => {
+        const { metric, per, atLeast, agent } = form(init) as unknown as AlertForm;
+        const made = listedAlert({ id: "a-new", projectId, metric: metric as ListedAlert["metric"], per: per as ListedAlert["per"], atLeast: Number(atLeast), agent: agent === "" ? null : agent });
+        server.alerts.push(made);
+        return jsonResponse({ alert: made }, 201);
+      },
+    ],
+    [
+      /^\/api\/alerts\/([^/]+)$/,
+      (id) => {
+        server.alerts = server.alerts.filter((alert) => alert.id !== id);
+        return done();
+      },
+    ],
     [/^\/api\/workspaces\/([^/]+)\/leave$/, (workspaceId) => forget(workspaceId)],
     [
       /^\/api\/workspaces\/([^/]+)\/projects$/,
@@ -295,6 +330,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     runs: {},
     keys: {},
     sharedRuns: [],
+    alerts: [],
     people: [],
     invites: [],
     otherSessions: { count: 0, lastUsedAt: null },

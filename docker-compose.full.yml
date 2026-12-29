@@ -35,6 +35,7 @@ services:
       PORT: "4000"
       # Optional settings, passed on only if you set them in the shell or in an
       # .env file beside this one (docs/SELF_HOSTING.md#environment-variables).
+      REINCARN8_ALERT_ORIGINS:
       REINCARN8_CORS_ORIGINS:
       REINCARN8_ESTIMATE_COSTS:
       REINCARN8_GITHUB_CLIENT_ID:

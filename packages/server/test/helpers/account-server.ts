@@ -7,6 +7,9 @@ import { Pool } from "pg";
 
 import { createApp, type V1Deps } from "../../src/app";
 import { runMigrations } from "../../src/config/migrate";
+import { createAlertChecks, type AlertChecks } from "../../src/modules/alerts/alert-checks";
+import { createAlertsService } from "../../src/modules/alerts/alerts.service";
+import { createWebhooks } from "../../src/modules/alerts/webhooks";
 import { createApiKeysRepository } from "../../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../../src/modules/auth/api-keys.service";
 import { createAccountsRouter, type AccountsRouterDeps } from "../../src/modules/accounts/accounts.routes";
@@ -107,6 +110,21 @@ export class Browser {
   }
 }
 
+/** Slack, Discord and the operator's own chat: what was sent, and what they answer. */
+export class FakeChats {
+  readonly sent: Array<{ address: string; body: Record<string, unknown> }> = [];
+  /** An error is no answer at all. */
+  answer: number | Error = 200;
+
+  readonly fetch = (async (address: string, { body }: RequestInit) => {
+    if (this.answer instanceof Error) {
+      throw this.answer;
+    }
+    this.sent.push({ address, body: JSON.parse(String(body)) as Record<string, unknown> });
+    return new Response(null, { status: this.answer });
+  }) as typeof fetch;
+}
+
 export interface Harness {
   url: string;
   databaseUrl: string;
@@ -119,6 +137,9 @@ export interface Harness {
   member: (owner: Browser, name: string) => Promise<Browser>;
   /** With `signUp`: what people sign in with. */
   github: FakeGitHub;
+  chats: FakeChats;
+  /** Never by themselves: a test says when. */
+  alertChecks: AlertChecks;
 }
 
 /** The app on a database of its own: whether a server has an account at all is the whole database's. */
@@ -144,11 +165,18 @@ export async function start(t: TestContext, {
   const v1 = {
     findProjectIdByApiKey: (key: string) => findProjectIdByApiKey(key, apiKeys),
     listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
-    ingestSpans: (projectId: string, spans: readonly IngestSpan[]) => ingestSpans(projectId, spans, { repository: tracing }),
+    ingestSpans: async (projectId: string, spans: readonly IngestSpan[]) => {
+      const result = await ingestSpans(projectId, spans, { repository: tracing });
+      alertChecks.noticed(projectId);
+      return result;
+    },
     ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     checkRoom: usage.checkRoom,
   } as unknown as V1Deps;
   const github = new FakeGitHub();
+  const chats = new FakeChats();
+  const webhooks = createWebhooks({ origins: ["https://chat.example.com"], fetchImpl: chats.fetch });
+  const alertChecks = createAlertChecks({ pool, webhooks, afterMs: 3_600_000 });
   const app = createApp({
     v1,
     accounts: {
@@ -162,6 +190,7 @@ export async function start(t: TestContext, {
         getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository: tracing }),
       }),
       usage,
+      alerts: createAlertsService(pool, webhooks),
       github:
         signUp === undefined
           ? undefined
@@ -193,6 +222,8 @@ export async function start(t: TestContext, {
     pool,
     repository,
     github,
+    chats,
+    alertChecks,
     browser,
     owner: async () => {
       const first = browser();

@@ -81,7 +81,19 @@ export function parseCorsOrigins(value: string | undefined): "*" | string[] | un
   if (text === "*") {
     return "*";
   }
-  const origins = text
+  return parseOrigins(text, "REINCARN8_CORS_ORIGINS", "https://viewer.example.com", "* or ");
+}
+
+/**
+ * REINCARN8_ALERT_ORIGINS: servers besides Slack and Discord that alerts can
+ * be sent to, a comma-separated list of origins. Unset: none.
+ */
+export function parseAlertOrigins(value: string | undefined): string[] {
+  return blank(value) ? [] : parseOrigins(value as string, "REINCARN8_ALERT_ORIGINS", "https://chat.example.com", "");
+}
+
+function parseOrigins(value: string, name: string, example: string, or: string): string[] {
+  const origins = value
     .split(",")
     .map((item) => item.trim())
     .filter((item) => item !== "");
@@ -92,16 +104,16 @@ export function parseCorsOrigins(value: string | undefined): "*" | string[] | un
     } catch {
       parsed = undefined;
     }
-    // A browser sends the origin exactly so: no path, no trailing slash.
+    // Exactly as a browser writes one: no path, no trailing slash.
     if (parsed === undefined || !/^https?:$/.test(parsed.protocol) || parsed.origin !== origin) {
       throw new Error(
-        `Invalid origin in REINCARN8_CORS_ORIGINS: ${origin} (expected scheme, host and port only, such as https://viewer.example.com, ` +
+        `Invalid origin in ${name}: ${origin} (expected scheme, host and port only, such as ${example}, ` +
           `with no path or trailing slash${parsed !== undefined && /^https?:$/.test(parsed.protocol) ? `; did you mean ${parsed.origin}?` : ""})`,
       );
     }
   }
   if (origins.length === 0) {
-    throw new Error(`Invalid REINCARN8_CORS_ORIGINS value: ${value} (expected * or a comma-separated list of origins)`);
+    throw new Error(`Invalid ${name} value: ${value} (expected ${or}a comma-separated list of origins)`);
   }
   return origins;
 }

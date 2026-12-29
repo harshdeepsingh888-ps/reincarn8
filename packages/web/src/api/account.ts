@@ -133,6 +133,38 @@ export interface ListedSharedRun extends SharedRun {
   name: string | null;
 }
 
+/** What an alert waits for. */
+export interface AlertRule {
+  metric: "failed" | "failedShare" | "cost";
+  /** Runs, percent of the runs, or dollars. */
+  atLeast: number;
+  per: "hour" | "day";
+  /** Only runs with this name; null for every run. */
+  agent: string | null;
+}
+
+/** A message to Slack or Discord when a project's runs fail or cost too much. */
+export interface ListedAlert extends AlertRule {
+  id: string;
+  projectId: string;
+  project: string;
+  /** Such as "Slack": the server never shows the address again. */
+  sendsTo: string;
+  lastSentAt: string | null;
+  /** Why the last message did not get there; null when it did. */
+  problem: string | null;
+}
+
+/** As typed: the server checks it. */
+export interface AlertForm {
+  metric: string;
+  atLeast: string;
+  per: string;
+  /** Empty for every one. */
+  agent: string;
+  webhookUrl: string;
+}
+
 /** The other browsers signed in to an account. */
 export interface OtherSessions {
   count: number;
@@ -195,6 +227,11 @@ export interface AccountApi {
   stopSharing(projectId: string, traceId: string): Promise<void>;
   /** All that a workspace shares, the newest link first. */
   sharedRuns(workspaceId: string): Promise<ListedSharedRun[]>;
+  /** Of every project in a workspace. */
+  alerts(workspaceId: string): Promise<ListedAlert[]>;
+  /** Sends a first message, too, and fails if that does not get there. This and the next are for the workspace's owner. */
+  makeAlert(projectId: string, form: AlertForm): Promise<ListedAlert>;
+  deleteAlert(alertId: string): Promise<void>;
   account(): Promise<Account>;
   /** The email only of someone who signs in with a password: GitHub's is not ours to change. */
   updateAccount(form: { name: string; email?: string }): Promise<User>;
@@ -315,6 +352,19 @@ function isSharedRun(value: unknown): value is SharedRun {
 
 function isListedSharedRun(value: unknown): value is ListedSharedRun {
   return isSharedRun(value) && isObject(value) && ["projectId", "project", "traceId"].every((name) => typeof value[name] === "string") && isStringOrNull(value.name);
+}
+
+function isListedAlert(value: unknown): value is ListedAlert {
+  return (
+    isObject(value) &&
+    ["id", "projectId", "project", "sendsTo"].every((name) => typeof value[name] === "string") &&
+    ["failed", "failedShare", "cost"].includes(value.metric as string) &&
+    ["hour", "day"].includes(value.per as string) &&
+    isNumber(value.atLeast) &&
+    isStringOrNull(value.agent) &&
+    isStringOrNull(value.problem) &&
+    isTimeOrNull(value.lastSentAt)
+  );
 }
 
 function isOtherSessions(value: unknown): value is OtherSessions {
@@ -478,6 +528,11 @@ export function createAccountApi(
       await call("DELETE", linkTo(projectId, traceId));
     },
     sharedRuns: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "/shared-runs")), "sharedRuns", listOf(isListedSharedRun)),
+    alerts: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "/alerts")), "alerts", listOf(isListedAlert)),
+    makeAlert: (projectId, form) => part(call("POST", `/projects/${inPath(projectId)}/alerts`, form), "alert", isListedAlert),
+    async deleteAlert(alertId) {
+      await call("DELETE", `/alerts/${inPath(alertId)}`);
+    },
     async account() {
       const body = await call("GET", "/account");
       return {

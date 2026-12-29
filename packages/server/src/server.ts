@@ -7,7 +7,7 @@ import { checkDatabaseConnection, pool } from "./config/db";
 import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
 import { parseIngestMaxBodyBytes, parseServerStorage, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
 import { runMigrations } from "./config/migrate";
-import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
+import { parseAlertOrigins, parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "./modules/accounts/accounts.service";
 import { createGitHub } from "./modules/accounts/github";
@@ -19,6 +19,9 @@ import { createRunsService } from "./modules/accounts/runs.service";
 import { setupLinkMessage } from "./modules/accounts/setup-link";
 import { createSharedRunsService, type RunReader } from "./modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "./modules/accounts/workspaces.service";
+import { createAlertChecks } from "./modules/alerts/alert-checks";
+import { createAlertsService } from "./modules/alerts/alerts.service";
+import { createWebhooks } from "./modules/alerts/webhooks";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -99,6 +102,8 @@ interface ServerConfig {
   trustProxyHops: number;
   /** REINCARN8_CORS_ORIGINS: other origins allowed to call the API from a browser. */
   corsOrigins: "*" | string[] | undefined;
+  /** REINCARN8_ALERT_ORIGINS: where alerts can go besides Slack and Discord. */
+  alertOrigins: string[];
   /** REINCARN8_WORKSPACE_STEPS_PER_MONTH and REINCARN8_WORKSPACE_STORAGE_MB. */
   workspaceLimits: WorkspaceLimits;
   /** REINCARN8_STORAGE_MB: what all workspaces together can keep, in bytes; null for no limit. */
@@ -114,9 +119,9 @@ interface ServerConfig {
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
  * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
- * REINCARN8_CORS_ORIGINS, the limits on what is recorded and the settings of
- * github-settings.ts included: a mistake in any of them throws, with a
- * message saying what is wrong.
+ * REINCARN8_CORS_ORIGINS, REINCARN8_ALERT_ORIGINS, the limits on what is
+ * recorded and the settings of github-settings.ts included: a mistake in any
+ * of them throws, with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
   return {
@@ -130,6 +135,7 @@ function loadConfig(): ServerConfig {
     ingestPerMinute: parseIngestRateLimit(process.env.REINCARN8_INGEST_RATE_LIMIT),
     trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
     corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
+    alertOrigins: parseAlertOrigins(process.env.REINCARN8_ALERT_ORIGINS),
     workspaceLimits: parseWorkspaceLimits(process.env),
     serverBytes: parseServerStorage(process.env),
     workspacesPerPerson: parseWorkspacesPerPerson(process.env),
@@ -241,11 +247,18 @@ function startServer(config: ServerConfig): void {
     getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
   };
 
+  const webhooks = createWebhooks({ origins: config.alertOrigins });
+  const alertChecks = createAlertChecks({ pool, webhooks });
+
   // The real PostgreSQL repositories; API keys use their service's default.
   const app = createApp({
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
-      ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
+      ingestSpans: async (projectId, spans) => {
+        const result = await ingestSpans(projectId, spans, tracing);
+        alertChecks.noticed(projectId);
+        return result;
+      },
       listTraces: (projectId, query) => listTraces(projectId, query, tracing),
       searchTraces: createRunSearch(pool),
       getTrends: createTrends(pool),
@@ -265,6 +278,7 @@ function startServer(config: ServerConfig): void {
       runs: createRunsService(pool),
       sharedRuns: createSharedRunsService(pool, reader),
       usage,
+      alerts: createAlertsService(pool, webhooks),
       github,
     },
     ui: { dir: ui.dir, built: ui.built },

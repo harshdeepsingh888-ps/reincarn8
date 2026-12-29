@@ -42,6 +42,7 @@ export const queryKeys = {
   usage: (workspaceId: string) => ["account", "usage", workspaceId] as const,
   link: (projectId: string, traceId: string) => ["account", "link", projectId, traceId] as const,
   sharedRuns: (workspaceId: string) => ["account", "shared runs", workspaceId] as const,
+  alerts: (workspaceId: string) => ["account", "alerts", workspaceId] as const,
   account: ["account", "self"] as const,
   contents: (workspaceIds: readonly string[]) => ["account", "contents", ...workspaceIds] as const,
 };
@@ -196,6 +197,12 @@ export function useSetLinkOf(projectId: string, traceId: string): (link: SharedR
 export function useSharedRuns(workspaceId: string) {
   const { accountApi } = useConnection();
   return useQuery({ queryKey: queryKeys.sharedRuns(workspaceId), queryFn: () => accountApi.sharedRuns(workspaceId), staleTime: 0 });
+}
+
+/** The alerts of every project in a workspace. */
+export function useAlerts(workspaceId: string) {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.alerts(workspaceId), queryFn: () => accountApi.alerts(workspaceId), staleTime: 0 });
 }
 
 /** For after runs were deleted: no list, run or count from before is shown again. */
