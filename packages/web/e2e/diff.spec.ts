@@ -133,6 +133,8 @@ for (const colorScheme of ["light", "dark"] as const) {
       // Both payloads fetched and compared: the same input, an output only the replay has.
       await expect(panel.getByText("Identical in both runs.")).toBeVisible();
       await expect(panel.getByRole("table", { name: "Output" })).toContainText('"conditions": "light rain"');
+      // The tree and the panel scroll, each on its own; the page with them does not.
+      expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
 
       // The arrow keys go on from the divergence without a click.
       await page.keyboard.press("ArrowDown");

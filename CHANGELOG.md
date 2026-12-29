@@ -64,6 +64,10 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - Where the SDKs' own default address is not the server's, **Record your first run** gives the server's address and the key together, to copy in one go.
 - A new API key is hidden until you press **Show**, so that it is not in a screenshot or on a shared screen. **Copy** takes all of it either way.
 
+#### Fixed
+
+- The page that compares two runs no longer scrolls past its own end, and at narrower widths its details keep room for whole words.
+
 ### TypeScript SDK
 
 #### Added

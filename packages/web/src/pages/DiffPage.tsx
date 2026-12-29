@@ -426,7 +426,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <Saved diff={diff} />
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(540px,1fr)_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(560px,1fr)_minmax(0,1fr)]">
         <section
           ref={treeRef}
           aria-label="Aligned span tree"
@@ -455,7 +455,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <section
           ref={panelRef}
           aria-label="Selected span pair"
-          className={`min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
+          className={`@container relative min-h-0 scroll-mt-[calc(var(--header)+1rem)] overflow-auto rounded-lg border border-gray-200 dark:border-gray-800 ${
             selected === null ? "" : "max-lg:min-h-[calc(100dvh-var(--header)-2rem)]"
           }`}
         >
