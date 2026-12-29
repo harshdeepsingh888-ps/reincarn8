@@ -1,9 +1,10 @@
 # Reincarn8 replay tests (GitHub Action)
 
-Runs your cassette tests offline in GitHub Actions, and shows each replay in the job summary. It does three things:
+Runs your cassette tests offline in GitHub Actions, and shows each replay in the job summary. It does four things:
 1. runs your test command with `REINCARN8_RECORD=none`, so a missing cassette fails instead of recording one;
 2. writes a summary of every replay to the job summary;
-3. uploads the JSON reports as an artifact.
+3. uploads the JSON reports as an artifact;
+4. if you give it your Reincarn8 server, sends the results there, which keeps their history.
 
 It works for TypeScript tests (`cassetteTest` from `@reincarn8/sdk/testing`) and Python tests (`cassette_test`,
 `acassette_test` or the `reincarn8_cassette` fixture from `reincarn8.testing`). Both write their reports to
@@ -17,8 +18,10 @@ It works for TypeScript tests (`cassetteTest` from `@reincarn8/sdk/testing`) and
 | `working-directory` | `.` | Where to run the command |
 | `report-dir` | `.reincarn8/reports` | Where the tests write their reports (`REINCARN8_REPORT_DIR`), relative to `working-directory` |
 | `artifact-name` | `reincarn8-replay-reports` | The uploaded artifact's name. Give each use of the action in one job its own |
+| `server` | none | The address of your Reincarn8 server, to [keep the results](#keep-the-results) there |
+| `api-key` | none | An API key of the project to keep them in, from a secret. Without it nothing is sent |
 
-The summary step runs `summary.mjs` with the runner's Node.js, so a Python job needs no `setup-node`.
+The summary and the sending run with the runner's Node.js, so a Python job needs no `setup-node`.
 
 The workflows below pin the action to a release tag, `@v0.5.1`, the release of `@reincarn8/sdk` and
 `@reincarn8/cli` it shipped with. `@master` follows unreleased changes.
@@ -103,6 +106,28 @@ write their reports elsewhere than `report-dir`.
 
 The reports are uploaded as the `artifact-name` artifact, even when the tests fail. Each one is the JSON a test
 wrote, with the whole replay in it.
+
+## Keep the results
+
+With `server` and `api-key`, **Tests** in the web UI of your server lists every run of the tests, and shows for each
+which failed and why, and what is new since the run before:
+
+```yaml
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1
+        with:
+          command: npm test
+          server: https://reincarn8.example.com
+          api-key: ${{ secrets.REINCARN8_API_KEY }}
+```
+
+- **The key** is an API key of the project, from **Settings**, **API keys** in the web UI, saved as a secret of the
+  repository. GitHub gives no secrets to a pull request from a fork, so nothing is sent for one.
+- **The server** must be one that GitHub's runner can reach, so not `localhost`.
+- **What is sent** is each test's name, status, duration, numbers and first failure, with the branch, the commit, its
+  title and a link to the job. A failure can quote what was recorded. The replays themselves are not sent.
+- **It never fails the job.** When the results can't be sent, the job has a warning that says why.
+
+With another CI, see [Keep the results](../../docs/TESTING.md#keep-the-results).
 
 ## In this repository
 

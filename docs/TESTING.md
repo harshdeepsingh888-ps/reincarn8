@@ -404,6 +404,42 @@ Its [README](../actions/replay-tests/README.md) has the whole workflow for
 Node.js and for Python, with how to install the packages before they are
 released.
 
+### Keep the results
+
+A Reincarn8 server can keep what the tests came to: **Tests** in the web UI
+lists every run of them, and shows for each which tests failed and why, and
+what is new since the run before. Give the action your server and an API key
+of the project to keep them in:
+
+```yaml
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@master
+  with:
+    command: npm test
+    server: https://reincarn8.example.com
+    api-key: ${{ secrets.REINCARN8_API_KEY }}
+```
+
+The runner must be able to reach the server. What is sent: each test's name,
+status, duration, numbers of calls and divergences, and first failure, with
+the branch, the commit, its title and a link to the job. A failure can quote
+what was recorded, so [mask your recordings](#secrets) as you would for the
+repository. The replays themselves stay in the artifact.
+
+In another CI, run your tests with `REINCARN8_RECORD=none` and
+`REINCARN8_REPORT_DIR=.reincarn8/reports`, then send the reports with the
+action's own script, which needs only Node.js 20 or later:
+
+```bash
+git clone --depth 1 https://github.com/harshdeepsingh888-ps/reincarn8 /tmp/reincarn8
+node /tmp/reincarn8/actions/replay-tests/upload.mjs .reincarn8/reports
+```
+
+It reads `REINCARN8_BASE_URL` and `REINCARN8_API_KEY`, and takes the branch and
+the commit from GitLab CI's variables or from git. It never fails the job:
+when the results can't be sent, it says why. Run it whether the tests passed or
+not, or the runs that failed are missing. Without Node.js, send them
+yourself with [POST /v1/test-runs](INGESTION_API.md#post-v1test-runs).
+
 ## Other helpers
 
 | | |

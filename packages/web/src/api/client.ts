@@ -2,6 +2,8 @@ import type {
   ListTracesParams,
   PricingInfo,
   SpanDetail,
+  TestRun,
+  TestRunPage,
   TraceDiff,
   TraceOutline,
   TracePage,
@@ -67,6 +69,9 @@ export interface ApiClient {
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
   getDiff(baseTraceId: string, headTraceId: string, signal?: AbortSignal): Promise<TraceDiff>;
   getTrends(params: TrendsParams, signal?: AbortSignal): Promise<Trends>;
+  /** The newest first; with `before`, those older than that one. */
+  listTestRuns(before: string | null, signal?: AbortSignal): Promise<TestRunPage>;
+  getTestRun(id: string, signal?: AbortSignal): Promise<TestRun>;
   getPricing(signal?: AbortSignal): Promise<PricingInfo>;
 }
 
@@ -121,6 +126,14 @@ function isTracePage(value: unknown): value is TracePage {
 
 function isTrends(value: unknown): value is Trends {
   return isObject(value) && isObject(value.total) && isObject(value.before) && Array.isArray(value.buckets) && Array.isArray(value.names);
+}
+
+function isTestRunPage(value: unknown): value is TestRunPage {
+  return isObject(value) && Array.isArray(value.testRuns) && typeof value.more === "boolean";
+}
+
+function isTestRun(value: unknown): value is TestRun {
+  return isObject(value) && Array.isArray(value.tests) && typeof value.failed === "number";
 }
 
 function isTraceOutline(value: unknown): value is TraceOutline {
@@ -316,6 +329,24 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
       return body;
     },
 
+    async listTestRuns(before, signal) {
+      const body = await getJson(`/v1/test-runs?limit=50${before === null ? "" : `&before=${encodeURIComponent(before)}`}`, signal).catch((error: unknown) => {
+        throw isApiError(error, "not_found") ? new ApiError("invalid_response", "This server is too old to keep test runs. Update it.") : error;
+      });
+      if (!isTestRunPage(body)) {
+        throw invalid();
+      }
+      return body;
+    },
+
+    async getTestRun(id, signal) {
+      const body = await getJson(`/v1/test-runs/${encodeURIComponent(id)}`, signal);
+      if (!isTestRun(body)) {
+        throw invalid();
+      }
+      return body;
+    },
+
     async getPricing(signal) {
       const body = await getJson("/v1/pricing", signal);
       if (!isPricingInfo(body)) {
@@ -342,6 +373,8 @@ export function createSharedRunClient(baseUrl: string, token: string, fetchImpl?
     listTraces: notShared,
     getDiff: notShared,
     getTrends: notShared,
+    listTestRuns: notShared,
+    getTestRun: notShared,
     getPricing: notShared,
   };
 }

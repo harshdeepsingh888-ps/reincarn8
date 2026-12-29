@@ -282,6 +282,42 @@ export interface Trends {
   replays: number;
 }
 
+// GET /v1/test-runs, and one of them
+
+/** How the cassette tests of one CI job went. */
+export interface TestRunSummary {
+  id: string;
+  createdAt: string;
+  branch: string | null;
+  commit: string | null;
+  title: string | null;
+  /** Of the CI job. */
+  url: string | null;
+  passed: number;
+  failed: number;
+}
+
+export interface TestRunPage {
+  testRuns: TestRunSummary[];
+  more: boolean;
+}
+
+export interface TestResult {
+  name: string;
+  status: "passed" | "failed" | "recorded";
+  durationMs: number | null;
+  calls: { cached: number; live: number; blocked: number } | null;
+  divergenceCount: number | null;
+  failure: string | null;
+}
+
+export interface TestRun extends TestRunSummary {
+  /** Those that failed first. */
+  tests: TestResult[];
+  /** The run before it on its branch, or else in the project, and which tests failed there. */
+  previous: { id: string; createdAt: string; branch: string | null; commit: string | null; failed: string[] } | null;
+}
+
 // GET /v1/diff?base=&head=
 
 export type DiffRelation = "replay" | "unrelated";
