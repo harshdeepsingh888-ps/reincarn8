@@ -25,6 +25,7 @@ import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pr
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
 import { createRunSearch } from "./modules/tracing/run-search";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
+import { createTrends } from "./modules/tracing/trends";
 import {
   getCassette,
   getDiff,
@@ -247,6 +248,7 @@ function startServer(config: ServerConfig): void {
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
       listTraces: (projectId, query) => listTraces(projectId, query, tracing),
       searchTraces: createRunSearch(pool),
+      getTrends: createTrends(pool),
       getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
       ...reader,
       getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),

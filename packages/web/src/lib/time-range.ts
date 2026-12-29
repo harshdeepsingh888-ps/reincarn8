@@ -14,6 +14,7 @@ export const SINCE = [
   { value: "24h", name: "Last 24 hours", ms: 24 * HOUR_MS },
   { value: "7d", name: "Last 7 days", ms: 7 * 24 * HOUR_MS },
   { value: "30d", name: "Last 30 days", ms: 30 * 24 * HOUR_MS },
+  { value: "90d", name: "Last 90 days", ms: 90 * 24 * HOUR_MS },
 ] as const;
 export type Since = (typeof SINCE)[number]["value"];
 

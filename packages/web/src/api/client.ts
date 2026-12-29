@@ -5,6 +5,8 @@ import type {
   TraceDiff,
   TraceOutline,
   TracePage,
+  Trends,
+  TrendsParams,
 } from "./types";
 
 /**
@@ -64,6 +66,7 @@ export interface ApiClient {
   getTraceOutline(traceId: string, signal?: AbortSignal): Promise<TraceOutline>;
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
   getDiff(baseTraceId: string, headTraceId: string, signal?: AbortSignal): Promise<TraceDiff>;
+  getTrends(params: TrendsParams, signal?: AbortSignal): Promise<Trends>;
   getPricing(signal?: AbortSignal): Promise<PricingInfo>;
 }
 
@@ -114,6 +117,10 @@ function isTracePage(value: unknown): value is TracePage {
     Array.isArray(value.traces) &&
     (value.nextCursor === null || typeof value.nextCursor === "string")
   );
+}
+
+function isTrends(value: unknown): value is Trends {
+  return isObject(value) && isObject(value.total) && isObject(value.before) && Array.isArray(value.buckets) && Array.isArray(value.names);
 }
 
 function isTraceOutline(value: unknown): value is TraceOutline {
@@ -296,6 +303,19 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
       return body;
     },
 
+    async getTrends({ from, to, by, timeZone, name }, signal) {
+      const query = new URLSearchParams({ from, by, timeZone });
+      if (to !== null) query.set("to", to);
+      if (name !== null) query.set("name", name);
+      const body = await getJson(`/v1/trends?${query.toString()}`, signal).catch((error: unknown) => {
+        throw isApiError(error, "not_found") ? new ApiError("invalid_response", "This server is too old to count its runs over time. Update it.") : error;
+      });
+      if (!isTrends(body)) {
+        throw invalid();
+      }
+      return body;
+    },
+
     async getPricing(signal) {
       const body = await getJson("/v1/pricing", signal);
       if (!isPricingInfo(body)) {
@@ -321,6 +341,7 @@ export function createSharedRunClient(baseUrl: string, token: string, fetchImpl?
     getSpan: (_traceId, spanId, signal) => span(`${path}/spans/${encodeURIComponent(spanId)}`, signal),
     listTraces: notShared,
     getDiff: notShared,
+    getTrends: notShared,
     getPricing: notShared,
   };
 }

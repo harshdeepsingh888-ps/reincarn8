@@ -9,6 +9,7 @@ written here is not part of the contract.
 - [Errors](#errors)
 - [POST /v1/spans](#post-v1spans): send spans
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
+- [GET /v1/trends](#get-v1trends): how many traces there were, failed, cost and how long they took
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
 - [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
 - [GET /v1/traces/{traceId}/cassette](#get-v1tracestraceidcassette): the trace as a cassette, to replay
@@ -607,6 +608,63 @@ not arrived count by the same rule among the spans present, and the
 totals come right once the rest of the trace arrives. Span nodes mark
 usage left out this way with `tokensIncludeChildren` and
 `costIncludesChildren`; the span keeps its own numbers.
+
+## GET /v1/trends
+
+How a project's runs went over a while: how many there were, how many
+failed, what they cost and how long they took. **Trends** in the web UI
+shows it.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `from` | Required. Counts the traces whose `startTime` is this or later. A [timestamp](#timestamps) with an offset (a `+` in a URL is written `%2B`) |
+| `to` | And before this. Default: now |
+| `by` | `day` (default), for at most 400 days, or `hour`, for at most 8 days |
+| `timeZone` | Whose days and hours, such as `Asia/Kolkata`. Default: `UTC` |
+| `name` | Only the traces with exactly this `name`. Omitted or empty means every trace |
+
+Anything else in them is `400 VALIDATION_ERROR`.
+
+**200 OK.**
+
+```json
+{
+  "from": "2026-01-01T00:00:00.000Z",
+  "to": "2026-01-08T00:00:00.000Z",
+  "by": "day",
+  "timeZone": "UTC",
+  "name": null,
+  "total": {
+    "runs": 154,
+    "failed": 15,
+    "costUsd": 2.84,
+    "runsWithoutCost": 2,
+    "inputTokens": 138600,
+    "outputTokens": 12320,
+    "medianMs": 5940,
+    "p95Ms": 20100
+  },
+  "before": { "runs": 114, "...": "the same numbers" },
+  "buckets": [{ "start": "2026-01-01T00:00:00.000Z", "runs": 22, "...": "the same numbers" }],
+  "names": [{ "name": "support agent", "runs": 50, "...": "the same numbers" }],
+  "nameCount": 4,
+  "replays": 3
+}
+```
+
+- **The numbers:** `failed` counts the traces whose `status` is `error`,
+  which is the root span's. `costUsd` is `null` if none of the traces has a
+  cost, and `runsWithoutCost` counts those with tokens and no cost, which it
+  leaves out. Half the traces took `medianMs` or less, and 95 of 100 took
+  `p95Ms` or less; both are `null` without traces.
+- **`before`** is of the same length of time, right before `from`.
+- **`buckets`** are the days or hours that have a trace, oldest first. The
+  first can begin before `from`, which cuts it.
+- **`names`** are the 20 names with the most traces, whatever `name` asks
+  for, and `nameCount` is how many there are. A trace whose root span has
+  not arrived has the name `null`.
+- **`replays`** counts the replays in that time. No other number has them:
+  they are tries at a fix, with most of their steps from a recording.
 
 ## GET /v1/traces/{traceId}
 

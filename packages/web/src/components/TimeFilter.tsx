@@ -6,8 +6,15 @@ const DAYS = "days";
 const DAY_MS = 86_400_000;
 const field = "h-9 rounded-md border border-gray-500 bg-white px-2 text-sm dark:bg-gray-900";
 
-/** Over the list of runs: when they started. */
-export function TimeFilter({ range, onChange }: { range: TimeRange; onChange(range: TimeRange): void }) {
+interface TimeFilterProps {
+  range: TimeRange;
+  /** Only these, and no "Any time". Absent: all there are. */
+  choices?: readonly Since[];
+  onChange(range: TimeRange): void;
+}
+
+/** Over the list of runs, and over what is counted of them: when they started. */
+export function TimeFilter({ range, choices, onChange }: TimeFilterProps) {
   const id = useId();
   const byDay = range.from !== null || range.to !== null;
   const day = (name: "from" | "to", label: string) => (
@@ -37,8 +44,8 @@ export function TimeFilter({ range, onChange }: { range: TimeRange; onChange(ran
         }}
         className={`${field} font-semibold`}
       >
-        <option value="">Any time</option>
-        {SINCE.map(({ value, name }) => (
+        {choices === undefined && <option value="">Any time</option>}
+        {SINCE.filter(({ value }) => choices?.includes(value) ?? true).map(({ value, name }) => (
           <option key={value} value={value}>
             {name}
           </option>
