@@ -1,7 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
-import type { Contents } from "./account";
+import type { Contents, SharedRun } from "./account";
 import type { SpanStatus } from "./types";
 
 export const TRACE_PAGE_SIZE = 50;
@@ -30,6 +30,8 @@ export const queryKeys = {
   keys: (projectId: string) => ["account", "keys", projectId] as const,
   people: (workspaceId: string) => ["account", "people", workspaceId] as const,
   usage: (workspaceId: string) => ["account", "usage", workspaceId] as const,
+  link: (projectId: string, traceId: string) => ["account", "link", projectId, traceId] as const,
+  sharedRuns: (workspaceId: string) => ["account", "shared runs", workspaceId] as const,
   account: ["account", "self"] as const,
   contents: (workspaceIds: readonly string[]) => ["account", "contents", ...workspaceIds] as const,
 };
@@ -159,6 +161,24 @@ export function usePeople(workspaceId: string) {
 export function useUsage(workspaceId: string, { staleTime = 0 }: { staleTime?: number } = {}) {
   const { accountApi } = useConnection();
   return useQuery({ queryKey: queryKeys.usage(workspaceId), queryFn: () => accountApi.usage(workspaceId), staleTime });
+}
+
+/** The link to a run; null while it is not shared. */
+export function useLinkOf(projectId: string, traceId: string) {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.link(projectId, traceId), queryFn: () => accountApi.linkOf(projectId, traceId), staleTime: 0 });
+}
+
+/** For after a run was shared, or its link stopped. */
+export function useSetLinkOf(projectId: string, traceId: string): (link: SharedRun | null) => void {
+  const queries = useQueryClient();
+  return (link) => queries.setQueryData(queryKeys.link(projectId, traceId), link);
+}
+
+/** All that a workspace shares. */
+export function useSharedRuns(workspaceId: string) {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.sharedRuns(workspaceId), queryFn: () => accountApi.sharedRuns(workspaceId), staleTime: 0 });
 }
 
 /** For after runs were deleted: no list, run or count from before is shown again. */

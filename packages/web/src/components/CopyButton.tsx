@@ -26,7 +26,7 @@ export function CopyButton({ text, label, children = "Copy" }: CopyButtonProps) 
       type="button"
       onClick={() => void copyText(text).then((ok) => setState(ok ? "copied" : "failed"))}
       aria-label={label}
-      className="key small"
+      className="key small whitespace-nowrap"
     >
       <span aria-live="polite">
         {state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : children}

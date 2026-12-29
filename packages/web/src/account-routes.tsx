@@ -10,13 +10,18 @@ import { SignInPage } from "./pages/account/SignInPage";
 import { StartPage } from "./pages/account/StartPage";
 import { lazyPage, RouteErrorPage } from "./pages/RouteErrorPage";
 
-/** The pages before the runs, for someone who is not signed in. The demo build, which has no accounts, has none. */
+/** The pages before the runs, for someone who is not signed in, and the run that a shared link shows. The demo build, which has no accounts, has none. */
 export const accountRoutes: RouteObject[] = [
   { path: PATHS.createAccount, element: <CreateAccountPage />, errorElement: <RouteErrorPage /> },
   { path: PATHS.signIn, element: <SignInPage />, errorElement: <RouteErrorPage /> },
   { path: PATHS.forgot, element: <PasswordOnly><ForgotPage /></PasswordOnly>, errorElement: <RouteErrorPage /> },
   { path: PATHS.join, element: <JoinPage />, errorElement: <RouteErrorPage /> },
   { path: PATHS.reset, element: <PasswordOnly><ResetPage /></PasswordOnly>, errorElement: <RouteErrorPage /> },
+  {
+    path: `${PATHS.shared}/:token`,
+    errorElement: <RouteErrorPage />,
+    lazy: () => lazyPage(() => import("./pages/SharedRunPage"), (page) => page.SharedRunPage),
+  },
 ];
 
 /** The pages of someone who is, in the layout of the runs. */

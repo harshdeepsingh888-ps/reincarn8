@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import type { OtherSessions, Workspace } from "../../api/account";
 import { useAccount, useContents } from "../../api/queries";
+import { Ago } from "../../components/Ago";
 import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { GitHubMark } from "../../components/GitHubMark";
@@ -13,7 +14,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
 import { listed } from "../../lib/words";
-import { Ago, Done, inWords, Part, SectionHead } from "./parts";
+import { Done, inWords, Part, SectionHead } from "./parts";
 
 /** The signed-in person's own account. */
 export function AccountSection({ person }: { person: SignedInAccess }) {

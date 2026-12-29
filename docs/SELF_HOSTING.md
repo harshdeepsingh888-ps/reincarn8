@@ -152,6 +152,7 @@ The first account, made with the link in the server's log, is the owner's. There
 | --- | --- | --- |
 | See, search, replay and compare the runs of every project | yes | yes |
 | Make projects and API keys | yes | yes |
+| [Share a run](#sharing-a-run), and stop sharing it | yes | yes |
 | Revoke API keys | every key | the keys they made |
 | Invite and remove people, and make a reset link for a member | yes | no |
 | Delete runs | yes | no |
@@ -163,9 +164,19 @@ In the viewer's **Settings**:
 - **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
 - **Usage** shows what each project recorded this month and what it keeps, and [downloads every run](#moving-runs-to-another-server) in one file. The owner also deletes a project's runs there. See [Limits for a workspace](#limits-for-a-workspace).
+- **Shared runs** lists every run that [anyone with a link](#sharing-a-run) can read, and stops a link.
 - **Your account** changes your name, email and password, and signs you out everywhere.
 
 Links have the address you opened the viewer at. One made at `localhost` works on that computer only, so open the viewer at the address others will use before you invite them (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
+
+### Sharing a run
+
+**Share**, on a run's page, makes a link that shows the run to anyone who has it, without an account: in a bug report, or to a colleague outside your team.
+
+- **It shows** that run as it is recorded, with every prompt, answer, tool call and error in it. Check first that it holds no secrets, or keep them out of what is recorded with [`mask`](../packages/sdk/README.md#mask). It shows no other run, and nobody can change or delete anything with it. For a replay it says that it is one, but not of which run.
+- **It works** until someone in the workspace stops it, on the run's page or under **Settings**, **Shared runs**, or until the run is deleted, by hand or by [retention](#retention). Sharing the run again makes a new link.
+- **Its address** ends in 128 random bits, so nobody can guess it, and the server asks search engines to leave it out. Whoever gets the link can pass it on.
+- **A workspace** can share 200 runs at a time.
 
 **A forgotten password.** For a member, the owner presses **Reset link** in **People** and sends the link, which works once, for an hour. For the owner, make the link on the server:
 
@@ -316,7 +327,7 @@ Without Docker, run `pg_dump -Fc -f reincarn8.dump "$DATABASE_URL"` and `pg_rest
 
 If the backup comes from an older version, restart the server afterwards (`docker compose -f docker-compose.full.yml restart server`): it updates the restored tables as it starts.
 
-API keys, passwords, sessions and links are stored as hashes, so a backup holds none you could use. It does hold people's names and emails, and every recorded prompt, input and output: protect it like the database itself.
+API keys, passwords, sessions, invites and reset links are stored as hashes, so a backup holds none you could use. The links to [shared runs](#sharing-a-run) are in it as they are. It also holds people's names and emails, and every recorded prompt, input and output: protect it like the database itself.
 
 A restore also brings back the keys, people and passwords of that day. Revoke again what you revoked since, and remove again whom you removed.
 

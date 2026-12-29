@@ -1,4 +1,4 @@
-import type { Contents, GitHubServer, Invite, ListedKey, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
+import type { Contents, GitHubServer, Invite, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
@@ -15,6 +15,8 @@ export const NEW_LINES = /^REINCARN8_BASE_URL=http:\/\/127\.0\.0\.1:3000\s+REINC
 export const GITHUB_URL = "https://github.com/login/oauth/authorize?client_id=Ov23li&state=s";
 /** Of an invite or a reset link just made. */
 export const NEW_TOKEN = "c7Rk2pXw9QmZ";
+/** Of a run just shared. */
+export const NEW_SHARED = "MRITw-L-Hdh5_bwVHOdxaw";
 export const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 export function project(name: string, lastRunAt: string | null = null, workspaceId = MAIN): Project {
@@ -40,6 +42,8 @@ export interface AccountServer {
   runs: Record<string, TraceSummary[]>;
   /** Each project's API keys, by the project's id. */
   keys: Record<string, ListedKey[]>;
+  /** The runs that anyone with a link can read, whichever workspace is asked about. */
+  sharedRuns: ListedSharedRun[];
   people: Person[];
   invites: Invite[];
   otherSessions: OtherSessions;
@@ -57,10 +61,10 @@ export interface AccountServer {
   changes(): string[];
 }
 
-/** Of a server that sets no limits. */
 /** A server that signs people in with GitHub, without pages of its own about it. */
 export const signUpBy = (signUp: SignUp): GitHubServer => ({ signUp, termsUrl: null, privacyUrl: null });
 
+/** Of a server that sets no limits. */
 export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, keptDays: null, serverFull: false, projects: [] };
 
 export function listedKey(name: string | null, overrides: Partial<ListedKey> = {}): ListedKey {
@@ -72,6 +76,19 @@ export function listedKey(name: string | null, overrides: Partial<ListedKey> = {
     createdAt: "2026-12-20T09:00:00.000Z",
     lastUsedAt: null,
     canRevoke: true,
+    ...overrides,
+  };
+}
+
+export function sharedRun(overrides: Partial<ListedSharedRun> = {}): ListedSharedRun {
+  return {
+    token: NEW_SHARED,
+    projectId: "p-default",
+    project: "default",
+    traceId: TRACE_ID,
+    name: "weather-agent",
+    sharedBy: ASHA.name,
+    sharedAt: new Date().toISOString(),
     ...overrides,
   };
 }
@@ -207,6 +224,20 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
         return done();
       },
     ],
+    [
+      /^\/api\/projects\/([^/]+)\/traces\/[^/]+\/link$/,
+      (projectId, init) => {
+        if (init.method === "DELETE") {
+          server.sharedRuns = [];
+          return done();
+        }
+        if (init.method === "POST" && server.sharedRuns.length === 0) {
+          server.sharedRuns = [sharedRun({ projectId, sharedBy: server.user?.name ?? null })];
+        }
+        return jsonResponse({ link: server.sharedRuns[0] ?? null });
+      },
+    ],
+    [/^\/api\/workspaces\/([^/]+)\/shared-runs$/, () => jsonResponse({ sharedRuns: server.sharedRuns })],
     [/^\/api\/workspaces\/([^/]+)\/leave$/, (workspaceId) => forget(workspaceId)],
     [
       /^\/api\/workspaces\/([^/]+)\/projects$/,
@@ -263,6 +294,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     projects: [project("default")],
     runs: {},
     keys: {},
+    sharedRuns: [],
     people: [],
     invites: [],
     otherSessions: { count: 0, lastUsedAt: null },

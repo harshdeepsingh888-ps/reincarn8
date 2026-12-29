@@ -15,6 +15,7 @@ import { routes } from "../routes";
 // the module cache, so a test's first findBy does not wait on a cold
 // transform of the whole page.
 import "../pages/DiffPage";
+import "../pages/SharedRunPage";
 import "../pages/settings/SettingsPage";
 import "../pages/TraceDetailPage";
 

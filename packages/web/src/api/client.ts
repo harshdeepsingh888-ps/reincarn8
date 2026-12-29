@@ -153,13 +153,17 @@ function hasSpan(value: unknown): value is { span: SpanDetail } {
   return isObject(value) && isObject(value.span) && typeof value.span.spanId === "string";
 }
 
-export function createApiClient(
-  connection: Connection,
-  fetchImpl: FetchLike = (input, init) => fetch(input, init),
-): ApiClient {
-  const { baseUrl } = connection;
-  const signedIn = "projectId" in connection;
+interface Reader extends ServerConnection {
+  /** Who reads: a key, or a person's project. None for a shared link. */
+  headers: Record<string, string>;
+  credentials: RequestCredentials;
+  /** What a 401 means here. */
+  unauthorized: string;
+  fetchImpl: FetchLike | undefined;
+}
 
+/** Asks one server, and says in an ApiError's words what went wrong. */
+function createReader({ baseUrl, headers, credentials, unauthorized, fetchImpl = (input, init) => fetch(input, init) }: Reader) {
   async function getJson(path: string, signal: AbortSignal | undefined): Promise<unknown> {
     let response: Response;
     try {
@@ -167,13 +171,8 @@ export function createApiClient(
         method: "GET",
         // The key travels in this header only: never in the URL, where it
         // would end up in logs and history.
-        headers: {
-          Accept: "application/json",
-          ...(signedIn
-            ? { "X-Reincarn8-Project": connection.projectId }
-            : { Authorization: `Bearer ${connection.apiKey}` }),
-        },
-        credentials: signedIn ? "same-origin" : "omit",
+        headers: { Accept: "application/json", ...headers },
+        credentials,
         cache: "no-store",
         referrerPolicy: "no-referrer",
         signal,
@@ -196,7 +195,7 @@ export function createApiClient(
 
     const message = serverMessage(body);
     if (response.status === 401) {
-      throw new ApiError("unauthorized", signedIn ? "You were signed out." : "The server rejected the API key.", 401);
+      throw new ApiError("unauthorized", unauthorized, 401);
     }
     if (response.status === 404) {
       throw new ApiError("not_found", message ?? "Not found.", 404);
@@ -226,6 +225,37 @@ export function createApiClient(
   }
 
   return {
+    getJson,
+    invalid,
+    async outline(path: string, signal: AbortSignal | undefined): Promise<TraceOutline> {
+      const body = await getJson(path, signal);
+      if (!isTraceOutline(body)) {
+        throw invalid();
+      }
+      return body;
+    },
+    async span(path: string, signal: AbortSignal | undefined): Promise<SpanDetail> {
+      const body = await getJson(path, signal);
+      if (!hasSpan(body)) {
+        throw invalid();
+      }
+      return body.span;
+    },
+  };
+}
+
+export function createApiClient(connection: Connection, fetchImpl?: FetchLike): ApiClient {
+  const { baseUrl } = connection;
+  const signedIn = "projectId" in connection;
+  const { getJson, invalid, outline, span } = createReader({
+    baseUrl,
+    headers: signedIn ? { "X-Reincarn8-Project": connection.projectId } : { Authorization: `Bearer ${connection.apiKey}` },
+    credentials: signedIn ? "same-origin" : "omit",
+    unauthorized: signedIn ? "You were signed out." : "The server rejected the API key.",
+    fetchImpl,
+  });
+
+  return {
     baseUrl,
     scope: signedIn ? `${baseUrl} ${connection.projectId}` : baseUrl,
 
@@ -245,27 +275,10 @@ export function createApiClient(
       return body;
     },
 
-    async getTraceOutline(traceId, signal) {
-      const body = await getJson(
-        `/v1/traces/${encodeURIComponent(traceId)}?payloads=false`,
-        signal,
-      );
-      if (!isTraceOutline(body)) {
-        throw invalid();
-      }
-      return body;
-    },
+    getTraceOutline: (traceId, signal) => outline(`/v1/traces/${encodeURIComponent(traceId)}?payloads=false`, signal),
 
-    async getSpan(traceId, spanId, signal) {
-      const body = await getJson(
-        `/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}`,
-        signal,
-      );
-      if (!hasSpan(body)) {
-        throw invalid();
-      }
-      return body.span;
-    },
+    getSpan: (traceId, spanId, signal) =>
+      span(`/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}`, signal),
 
     async getDiff(baseTraceId, headTraceId, signal) {
       const query = new URLSearchParams({ base: baseTraceId, head: headTraceId });
@@ -283,5 +296,24 @@ export function createApiClient(
       }
       return body;
     },
+  };
+}
+
+/**
+ * Reads the run that a shared link shows, from this page's server, as anyone
+ * who has the link: whatever run it is asked for, it answers with that one.
+ */
+export function createSharedRunClient(baseUrl: string, token: string, fetchImpl?: FetchLike): ApiClient {
+  const { outline, span } = createReader({ baseUrl, headers: {}, credentials: "omit", unauthorized: "Sign in first.", fetchImpl });
+  const path = `/api/shared/${encodeURIComponent(token)}`;
+  const notShared = () => Promise.reject(new ApiError("not_found", "A shared link shows one run and nothing else.", 404));
+  return {
+    baseUrl,
+    scope: `${baseUrl} shared ${token}`,
+    getTraceOutline: (_traceId, signal) => outline(path, signal),
+    getSpan: (_traceId, spanId, signal) => span(`${path}/spans/${encodeURIComponent(spanId)}`, signal),
+    listTraces: notShared,
+    getDiff: notShared,
+    getPricing: notShared,
   };
 }
