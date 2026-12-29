@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { Client } from "pg";
 
+import { describeError } from "../shared/describe-error";
 /** packages/server/migrations, from both src/config and dist/config. */
 export const MIGRATIONS_DIR = path.resolve(__dirname, "..", "..", "migrations");
 
@@ -161,7 +162,7 @@ async function main(): Promise<void> {
       console.log(`Applied ${appliedThisRun.length} migration(s): ${appliedThisRun.join(", ")}`);
     }
   } catch (error) {
-    console.error("Migration failed:", error instanceof Error ? error.message : error);
+    console.error("Migration failed:", describeError(error));
     process.exitCode = 1;
   }
 }

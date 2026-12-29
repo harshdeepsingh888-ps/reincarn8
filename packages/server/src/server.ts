@@ -45,6 +45,7 @@ import { createPlansService, startPlanChecks } from "./modules/billing/plans.ser
 import { createPolar } from "./modules/billing/polar";
 import { createUsageRepository } from "./modules/usage/usage.repo";
 import { createUsageService } from "./modules/usage/usage.service";
+import { describeError } from "./shared/describe-error";
 import { findUiDir } from "./web/web-ui";
 
 const DEFAULT_PORT = 4000;
@@ -122,6 +123,17 @@ interface ServerConfig {
 }
 
 /**
+ * Without an address pg tries localhost, where a container has nothing: the
+ * server would start, look healthy and fail every request. PGHOST and the
+ * variables beside it are pg's own way to give one.
+ */
+function requireDatabase(env: NodeJS.ProcessEnv): void {
+  if (![env.DATABASE_URL, env.PGHOST, env.PGDATABASE, env.PGUSER].some((value) => value?.trim())) {
+    throw new Error("DATABASE_URL is not set. Set it to the address of a PostgreSQL database, such as postgres://user:password@host:5432/reincarn8.");
+  }
+}
+
+/**
  * Every setting read from the environment, checked before anything else
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
@@ -131,6 +143,7 @@ interface ServerConfig {
  * included: a mistake in any of them throws, with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
+  requireDatabase(process.env);
   const github = parseGitHubSettings(process.env);
   const workspaceLimits = parseWorkspaceLimits(process.env);
   const retentionDays = parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS);
@@ -190,7 +203,7 @@ async function printFirstSteps(host: string, port: number, { firstKey, uiServed 
     }
   } catch (error) {
     console.error(
-      `Reincarn8: could not make the link that creates the first account: ${error instanceof Error ? error.message : String(error)}. Restart the server to try again.`,
+      `Reincarn8: could not make the link that creates the first account: ${describeError(error)}. Restart the server to try again.`,
     );
   }
 }
@@ -358,7 +371,7 @@ async function main(): Promise<void> {
   try {
     config = loadConfig();
   } catch (error) {
-    console.error(`Reincarn8 did not start: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`Reincarn8 did not start: ${describeError(error)}`);
     process.exitCode = 1;
     return;
   }
@@ -372,7 +385,7 @@ async function main(): Promise<void> {
       );
     } catch (error) {
       console.error(
-        `MIGRATE_ON_START: the migrations failed, so the server does not start: ${error instanceof Error ? error.message : String(error)}`,
+        `MIGRATE_ON_START: the migrations failed, so the server does not start: ${describeError(error)}`,
       );
       process.exitCode = 1;
       return;

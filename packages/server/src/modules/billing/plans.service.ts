@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import type { WorkspaceLimits } from "../../config/limits";
+import { describeError } from "../../shared/describe-error";
 import { ConflictError, UnavailableError } from "../../shared/errors";
 import type { User } from "../accounts/accounts.repo";
 import { DAYS_AFTER_PLAN } from "../usage/usage.repo";
@@ -87,7 +88,7 @@ export function createPlansService(pool: Pool, { polar, limits, keptDays = null,
       try {
         product = { is: await polar.product(), until: now() + PRODUCT_MS };
       } catch (error) {
-        console.error(`Reading the paid plan from Polar failed: ${describe(error)}`);
+        console.error(`Reading the paid plan from Polar failed: ${describeError(error)}`);
         product = { is: product?.is, until: now() + NO_PRODUCT_MS };
       }
     }
@@ -186,7 +187,7 @@ export function createPlansService(pool: Pool, { polar, limits, keptDays = null,
     },
 
     async checkOverdue() {
-      const failed = (what: string, error: unknown) => console.error(`Asking Polar ${what} still pays failed: ${describe(error)}`);
+      const failed = (what: string, error: unknown) => console.error(`Asking Polar ${what} still pays failed: ${describeError(error)}`);
       try {
         const { rows } = await pool.query<{ customerId: string }>(`SELECT customer_id AS "customerId" FROM plans WHERE paid AND ${OVERDUE}`);
         for (const { customerId } of rows) {
@@ -204,7 +205,6 @@ export function createPlansService(pool: Pool, { polar, limits, keptDays = null,
   };
 }
 
-const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const DAY_MS = 24 * 3_600_000;
 

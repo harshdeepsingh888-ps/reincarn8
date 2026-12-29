@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 
 import { pool } from "../config/db";
 import { createApiKeyForProject } from "../modules/auth/api-keys.service";
+import { describeError } from "../shared/describe-error";
 
 const USAGE = 'Usage: npm run keys:create -- --project "<project name>" [--name "<where you use it>"]';
 
@@ -46,6 +47,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error("Could not create an API key:", error instanceof Error ? error.message : error);
+  console.error("Could not create an API key:", describeError(error));
   process.exitCode = 1;
 });

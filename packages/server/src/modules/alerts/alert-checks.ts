@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 
+import { describeError } from "../../shared/describe-error";
 import type { ProjectId } from "../tracing/types";
 import { describeReached, isReached, PER_MS, type AlertRule, type Counted } from "./alert";
 import type { Webhooks } from "./webhooks";
@@ -121,7 +122,7 @@ export function createAlertChecks({ pool, webhooks, afterMs = CHECK_AFTER_MS, no
         await Promise.all(reached.slice(i, i + AT_ONCE).map((alert) => send(alert, at)));
       }
     } catch (error) {
-      log(`Alerts: the check failed and is tried again in a minute: ${error instanceof Error ? error.message : String(error)}`);
+      log(`Alerts: the check failed and is tried again in a minute: ${describeError(error)}`);
       checked.forEach(noticed);
     }
   }

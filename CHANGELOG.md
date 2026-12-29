@@ -32,10 +32,15 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Changed
 
+- Without `DATABASE_URL` the server says so and does not start. It started before, looked healthy and failed every request. `PGHOST`, `PGDATABASE` or `PGUSER` in its place still work.
 - The warning about a reverse proxy says how many addresses `X-Forwarded-For` had, which is the number for `REINCARN8_TRUST_PROXY`.
 - The server counts what each project records and keeps. The first start of an upgraded server reads every span once to count what is there.
 - A workspace can have 200 projects, and a project 100 working API keys. `npm run keys:create` is not limited.
 - Projects, API keys, people and invites belong to a workspace, and a person sees only the workspaces they are in. An upgraded server has one workspace with everything in it, and works as before.
+
+#### Fixed
+
+- When nobody answers at the database's address, the server's messages say which addresses it tried. They were empty.
 
 ### Web UI
 
