@@ -69,6 +69,14 @@ export class RateLimitedError extends Error {
   }
 }
 
+/** Another service that the request needs did not answer. HTTP 502: it may work in a minute. */
+export class UnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnavailableError";
+  }
+}
+
 /** The requested resource does not exist. HTTP 404. */
 export class NotFoundError extends Error {
   constructor(message: string) {

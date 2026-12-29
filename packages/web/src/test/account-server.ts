@@ -67,7 +67,7 @@ export interface AccountServer {
 export const signUpBy = (signUp: SignUp): GitHubServer => ({ signUp, termsUrl: null, privacyUrl: null });
 
 /** Of a server that sets no limits. */
-export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, keptDays: null, serverFull: false, projects: [] };
+export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, paid: null, keptDays: null, serverFull: false, projects: [] };
 
 export function listedKey(name: string | null, overrides: Partial<ListedKey> = {}): ListedKey {
   return {

@@ -50,6 +50,17 @@ export const DELETE_SPANS_SQL = `
   )
   SELECT count(*)::int AS spans FROM gone`;
 
+/** For how many days after someone stops paying their runs stay that only the paid plan keeps: a card can fail, and a file takes a while to fetch. */
+export const DAYS_AFTER_PLAN = 30;
+
+/** Whether the owner of the workspace `w` has a plan (migration 021) for which `is` holds. */
+const ownerHas = (is: string) =>
+  `EXISTS (SELECT 1 FROM workspace_members AS m JOIN plans ON plans.user_id = m.user_id WHERE m.workspace_id = w.id AND m.role = 'owner' AND ${is})`;
+
+const PAID = ownerHas("plans.paid");
+/** Whether the runs of the workspace `w` are kept for as long as the paid plan says. */
+export const KEEPS_LONGER = ownerHas(`(plans.paid OR plans.stopped_at > now() - interval '${DAYS_AFTER_PLAN} days')`);
+
 /** What a workspace has recorded this month, and keeps. */
 export interface Usage {
   steps: number;
@@ -65,7 +76,9 @@ export interface ProjectUsage extends Usage {
 
 export interface UsageRepository {
   /** Of the workspace a project is in. */
-  ofWorkspaceWith(projectId: ProjectId): Promise<Usage>;
+  ofWorkspaceWith(projectId: ProjectId): Promise<Usage & { paid: boolean }>;
+  /** Whether the workspace's owner pays, and whether its runs are kept for as long as if. */
+  planOf(workspaceId: string): Promise<{ paid: boolean; keepsLonger: boolean }>;
   /** Those with the most steps this month first. */
   byProject(workspaceId: string): Promise<ProjectUsage[]>;
   /** The bytes that every workspace keeps, together. */
@@ -75,13 +88,27 @@ export interface UsageRepository {
 export function createUsageRepository(pool: Pool): UsageRepository {
   return {
     async ofWorkspaceWith(projectId) {
-      const { rows } = await pool.query<{ steps: string; bytes: string }>(
-        `SELECT COALESCE(sum(u.steps) FILTER (WHERE u.month = ${THIS_MONTH}), 0) AS steps, COALESCE(sum(u.bytes), 0) AS bytes
-         FROM projects AS p JOIN project_usage AS u ON u.project_id = p.id
-         WHERE p.workspace_id = (SELECT workspace_id FROM projects WHERE id = $1)`,
+      const { rows } = await pool.query<{ steps: string; bytes: string; paid: boolean }>(
+        `SELECT counted.steps, counted.bytes, ${PAID} AS paid
+         FROM workspaces AS w, LATERAL (
+           SELECT COALESCE(sum(u.steps) FILTER (WHERE u.month = ${THIS_MONTH}), 0) AS steps, COALESCE(sum(u.bytes), 0) AS bytes
+           FROM projects AS p JOIN project_usage AS u ON u.project_id = p.id
+           WHERE p.workspace_id = w.id
+         ) AS counted
+         WHERE w.id = (SELECT workspace_id FROM projects WHERE id = $1)`,
         [projectId],
       );
-      return { steps: Number(rows[0].steps), bytes: Number(rows[0].bytes) };
+      const [row] = rows;
+      // Deleted since its key was read.
+      return row === undefined ? { steps: 0, bytes: 0, paid: false } : { steps: Number(row.steps), bytes: Number(row.bytes), paid: row.paid };
+    },
+
+    async planOf(workspaceId) {
+      const { rows } = await pool.query<{ paid: boolean; keepsLonger: boolean }>(
+        `SELECT ${PAID} AS paid, ${KEEPS_LONGER} AS "keepsLonger" FROM workspaces AS w WHERE w.id = $1`,
+        [workspaceId],
+      );
+      return rows[0] ?? { paid: false, keepsLonger: false };
     },
 
     async bytesOfAll() {

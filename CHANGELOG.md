@@ -22,6 +22,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - Limits for each workspace, on a server that several teams share: `REINCARN8_WORKSPACE_STEPS_PER_MONTH`, `REINCARN8_WORKSPACE_STORAGE_MB` and `REINCARN8_WORKSPACES_PER_PERSON`. A workspace at a limit gets `403` with the reason, and its agents go on. Without these settings there are no limits, as before. See [Limits for a workspace](docs/SELF_HOSTING.md#limits-for-a-workspace).
 - `REINCARN8_STORAGE_MB` limits what all workspaces keep together.
 - The owner of a workspace can delete runs: one, or a project's by their age.
+- A paid plan, for a server that several teams share: whoever owns a workspace pays at [Polar](https://polar.sh), and their workspaces get the limits in `REINCARN8_PAID_STEPS_PER_MONTH` and `REINCARN8_PAID_STORAGE_MB`, and keep their traces for `REINCARN8_PAID_RETENTION_DAYS`. A server without `REINCARN8_POLAR_ACCESS_TOKEN` and the settings beside it sells nothing. See [Selling a paid plan](docs/SELF_HOSTING.md#selling-a-paid-plan).
 - `GET /v1/traces` takes `from` and `to`, for the runs of a time, and `contains`, for the runs with a text in one of their steps: in a prompt, an answer, a tool's result or an error. Each run then says in which step, and what is there. See [Searching the spans](docs/INGESTION_API.md#searching-the-spans).
 - `GET /v1/trends`: how many runs of a project there were in a time, how many failed, what they cost and how long they took, by the hour or the day and by name. See [GET /v1/trends](docs/INGESTION_API.md#get-v1trends).
 - `POST /v1/test-runs` keeps what cassette tests came to in CI, and `GET /v1/test-runs` lists it, with what failed and why. See [POST /v1/test-runs](docs/INGESTION_API.md#post-v1test-runs).
@@ -44,6 +45,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - **Tests**: every run of a project's cassette tests in CI, and for each which tests failed and why, and what is new or fixed since the run before.
 - The list of runs can be searched by what any step says, with **Every step** beside the search box: each run found shows the step and the words, and opens at that step. It can also be narrowed to when the runs started.
 - **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
+- **Usage** also shows the plan of a workspace, on a server that sells one, with the way for its owner to pay for it at Polar, and to change or cancel it.
 - **Settings**, **Alerts**: adds an alert, lists them with what became of the last message, and deletes them.
 - **Share** on a run's page, and **Settings**, **Shared runs**, with every link of the workspace.
 - **Delete** on a run's page, for the owner.

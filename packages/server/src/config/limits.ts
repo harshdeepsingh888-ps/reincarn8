@@ -56,6 +56,27 @@ export function parseWorkspaceLimits(env: NodeJS.ProcessEnv): WorkspaceLimits {
   };
 }
 
+/**
+ * Reads REINCARN8_PAID_STEPS_PER_MONTH and REINCARN8_PAID_STORAGE_MB. Without
+ * one, a workspace whose owner pays has no such limit. A paid plan that gives
+ * nothing more than `free` throws, unless it `keepsLonger`.
+ */
+export function parsePaidLimits(env: NodeJS.ProcessEnv, free: WorkspaceLimits, keepsLonger = false): WorkspaceLimits {
+  const paid = {
+    steps: parseCount(env, "REINCARN8_PAID_STEPS_PER_MONTH"),
+    bytes: parseMegabytes(env, "REINCARN8_PAID_STORAGE_MB"),
+  };
+  const more = (of: keyof WorkspaceLimits) => free[of] !== null && (paid[of] === null || paid[of] > free[of]);
+  const less = (of: keyof WorkspaceLimits) => paid[of] !== null && (free[of] === null || paid[of] < free[of]);
+  if (less("steps") || less("bytes") || !(more("steps") || more("bytes") || keepsLonger)) {
+    throw new Error(
+      "A paid plan has to give more than a workspace has without it. Set REINCARN8_WORKSPACE_STEPS_PER_MONTH or REINCARN8_WORKSPACE_STORAGE_MB, " +
+        "and REINCARN8_PAID_STEPS_PER_MONTH and REINCARN8_PAID_STORAGE_MB higher than those (leave one out for no limit), or REINCARN8_PAID_RETENTION_DAYS",
+    );
+  }
+  return paid;
+}
+
 /** Reads REINCARN8_STORAGE_MB: the bytes that all workspaces together can keep. */
 export function parseServerStorage(env: NodeJS.ProcessEnv): number | null {
   return parseMegabytes(env, "REINCARN8_STORAGE_MB");

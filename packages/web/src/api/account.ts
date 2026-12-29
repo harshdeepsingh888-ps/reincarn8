@@ -107,12 +107,38 @@ export interface Usage {
   bytes: number;
   /** Null for no limit. */
   limits: { steps: number | null; bytes: number | null };
+  /** Whether its owner pays for more; null on a server that sells no plan. */
+  paid: boolean | null;
   /** After how many days a run is deleted; null for never. */
   keptDays: number | null;
   /** Whether the server has no room for anyone's runs. */
   serverFull: boolean;
   /** Those with the most steps first. */
   projects: ProjectUsage[];
+}
+
+/** What someone pays, which counts for every workspace they own, and what they could. */
+export interface Plan {
+  paid: boolean;
+  /** When it renews, or with `ends` when it ends. */
+  renewsAt: string | null;
+  ends: boolean;
+  /** For who has stopped paying: until when the runs stay that only the paid plan keeps. */
+  keptUntil: string | null;
+  offer: {
+    /** Null, like the price, while the server does not know. */
+    name: string | null;
+    price: {
+      /** In the currency's smallest unit. */
+      amount: number;
+      currency: string;
+      per: string;
+      every: number;
+    } | null;
+    limits: Usage["limits"];
+    /** After how many days a run is deleted; null when that is as without the plan. */
+    keptDays: number | null;
+  };
 }
 
 /** The link to a run, which shows it to anyone. */
@@ -216,6 +242,14 @@ export interface AccountApi {
   /** The project a run is in; null when none of the person's has it. */
   projectOfTrace(traceId: string): Promise<string | null>;
   usage(workspaceId: string): Promise<Usage>;
+  /** The person's own. This and the three below only where the server sells one. */
+  plan(): Promise<Plan>;
+  /** As it is at Polar this moment. */
+  checkPlan(): Promise<Plan>;
+  /** Polar's page to pay on. */
+  checkoutUrl(): Promise<string>;
+  /** Polar's page to change or cancel it. */
+  portalUrl(): Promise<string>;
   /** For good, as below. Both are for the owner of the workspace. */
   deleteRun(projectId: string, traceId: string): Promise<void>;
   /** The runs that started more than so many days ago; all of them, with 0. Answers how many. */
@@ -330,16 +364,35 @@ export const runsFileUrl = (workspaceId: string) => `/api/workspaces/${encodeURI
 /** A web page's address, as the server's setting for it has to be. */
 const pageUrl = (value: unknown) => (typeof value === "string" && /^https?:/i.test(value) ? value : null);
 
+const isMost = (most: unknown) => most === null || isNumber(most);
+const isLimits = (value: unknown) => isObject(value) && isMost(value.steps) && isMost(value.bytes);
+
+function isPlan(value: unknown): value is Plan {
+  if (!isObject(value) || !isObject(value.offer)) {
+    return false;
+  }
+  const { name, price, limits, keptDays } = value.offer;
+  const isPrice = isObject(price) && isNumber(price.amount) && isNumber(price.every) && typeof price.per === "string" && /^[a-z]{3}$/i.test(String(price.currency));
+  return (
+    typeof value.paid === "boolean" &&
+    typeof value.ends === "boolean" &&
+    isStringOrNull(value.renewsAt) &&
+    isStringOrNull(value.keptUntil) &&
+    isStringOrNull(name) &&
+    (price === null || isPrice) &&
+    isLimits(limits) &&
+    isMost(keptDays)
+  );
+}
+
 function isUsage(value: unknown): value is Usage {
-  const isMost = (most: unknown) => most === null || isNumber(most);
   return (
     isObject(value) &&
     typeof value.month === "string" &&
     isNumber(value.steps) &&
     isNumber(value.bytes) &&
-    isObject(value.limits) &&
-    isMost(value.limits.steps) &&
-    isMost(value.limits.bytes) &&
+    isLimits(value.limits) &&
+    (value.paid === null || typeof value.paid === "boolean") &&
     isMost(value.keptDays) &&
     typeof value.serverFull === "boolean" &&
     listOf(isProjectUsage)(value.projects)
@@ -444,6 +497,14 @@ export function createAccountApi(
     return value;
   }
 
+  async function planFrom(answer: Promise<unknown>): Promise<Plan> {
+    const plan = await answer;
+    if (!isPlan(plan)) {
+      throw notOurs();
+    }
+    return plan;
+  }
+
   const inPath = encodeURIComponent;
 
   const inWorkspace = (workspaceId: string, route: string) => `/workspaces/${inPath(workspaceId)}${route}`;
@@ -509,6 +570,10 @@ export function createAccountApi(
       }
       return usage;
     },
+    plan: () => planFrom(call("GET", "/plan")),
+    checkPlan: () => planFrom(call("POST", "/plan/check")),
+    checkoutUrl: () => part(call("POST", "/plan/checkout"), "url", isString),
+    portalUrl: () => part(call("POST", "/plan/portal"), "url", isString),
     async deleteRun(projectId, traceId) {
       await call("DELETE", `/projects/${inPath(projectId)}/traces/${inPath(traceId)}`);
     },

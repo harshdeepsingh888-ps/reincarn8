@@ -131,6 +131,17 @@ async function holdWorkspaces(client: PoolClient, workspaceIds: readonly string[
 /** Never the server's own workspace, which its commands and the setup link need. */
 const DELETE_WORKSPACES = "DELETE FROM workspaces WHERE id = ANY($1::uuid[]) AND NOT is_default";
 
+/**
+ * A subscription that renews would go on charging someone whose account is
+ * gone. One that ends by itself is no obstacle.
+ */
+async function requireNoRenewal(client: PoolClient, userId: string, what: string): Promise<void> {
+  const plan = await client.query("SELECT 1 FROM plans WHERE user_id = $1 AND paid AND NOT ends", [userId]);
+  if (plan.rows.length > 0) {
+    throw new ConflictError("PAYS", `You have a paid plan, which would go on. Cancel it first in Settings, under Usage, then ${what}.`);
+  }
+}
+
 /** Whether someone is in another workspace than this one. */
 export async function isElsewhere(client: PoolClient, userId: string, workspaceId: string): Promise<boolean> {
   const others = await client.query("SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id <> $2 LIMIT 1", [
@@ -202,6 +213,11 @@ export function createWorkspacesService(pool: Pool, { mostOwned = DEFAULT_WORKSP
         if ((await client.query(DELETE_WORKSPACES, [[workspaceId]])).rowCount === 0) {
           throw new ConflictError("SERVERS_OWN", "This is the server's own workspace, so it can't be deleted.");
         }
+        const owned = await client.query("SELECT 1 FROM workspace_members WHERE user_id = $1 AND role = 'owner' LIMIT 1", [user.id]);
+        if (owned.rows.length === 0) {
+          // They would pay for nothing, and could lose the account with the workspace they are left with.
+          await requireNoRenewal(client, user.id, "delete the last workspace you own");
+        }
         await deleteLeftOver(client, people);
       });
     },
@@ -219,6 +235,7 @@ export function createWorkspacesService(pool: Pool, { mostOwned = DEFAULT_WORKSP
 
     async deleteAccount(user) {
       await inTransaction(pool, async (client) => {
+        await requireNoRenewal(client, user.id, "delete your account");
         const own = await client.query<{ id: string }>("SELECT workspace_id AS id FROM workspace_members WHERE user_id = $1 AND role = 'owner'", [
           user.id,
         ]);

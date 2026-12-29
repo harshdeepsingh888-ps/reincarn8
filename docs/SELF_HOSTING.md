@@ -261,10 +261,17 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_TERMS_URL` | unset | The address of your terms, linked where people sign up with GitHub |
 | `REINCARN8_PRIVACY_URL` | unset | The address of your privacy policy, linked in the same places |
 | `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub |
+| `REINCARN8_POLAR_ACCESS_TOKEN` | unset | An organization access token from Polar. With the two settings below it, people can buy a plan with more room. See [Selling a paid plan](#selling-a-paid-plan) |
+| `REINCARN8_POLAR_WEBHOOK_SECRET` | unset | The secret of the webhook endpoint you make at Polar |
+| `REINCARN8_POLAR_PRODUCT_ID` | unset | The ID of the subscription you sell there |
+| `REINCARN8_POLAR_SERVER` | `production` | `sandbox` uses Polar's test server, where nobody pays with real money |
+| `REINCARN8_PAID_STEPS_PER_MONTH` | unset (no limit) | The most steps a workspace records in a month when its owner pays |
+| `REINCARN8_PAID_STORAGE_MB` | unset (no limit) | The most such a workspace keeps at a time, in MB |
+| `REINCARN8_PAID_RETENTION_DAYS` | unset (as for everyone) | After how many days such a workspace's traces are deleted. More than `REINCARN8_RETENTION_DAYS`, which it needs |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 | `REINCARN8_ALERT_ORIGINS` | unset (Slack and Discord) | Other servers that [alerts](#alerts) can be sent to, comma-separated, such as `https://chat.example.com`. Checked at startup. Whoever owns a workspace can then make this server send a request to any path there |
 
-With Docker Compose, both compose files pass 17 of these on to the server: `REINCARN8_ALERT_ORIGINS`, `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass 24 of these on to the server: `REINCARN8_ALERT_ORIGINS`, `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PAID_RETENTION_DAYS`, `REINCARN8_PAID_STEPS_PER_MONTH`, `REINCARN8_PAID_STORAGE_MB`, `REINCARN8_POLAR_ACCESS_TOKEN`, `REINCARN8_POLAR_PRODUCT_ID`, `REINCARN8_POLAR_SERVER`, `REINCARN8_POLAR_WEBHOOK_SECRET`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
@@ -380,6 +387,40 @@ A server that several teams share can limit what each records, so that one of th
 
 **To make room**, the owner deletes one run with **Delete** on its page, or a project's runs older than 7, 30 or 90 days, or all of them, under **Usage**.
 
+### Selling a paid plan
+
+Whoever owns a workspace can pay for more room, on a server where people [sign in with GitHub](#signing-in-with-github) and workspaces have limits. [Polar](https://polar.sh) takes the payments: it asks for the card, adds the tax, sends the invoices and pays you. This server never sees a card. It knows only that someone pays, and until when.
+
+Try it first in [Polar's sandbox](https://polar.sh/docs/integrate/sandbox), which has accounts of its own, with `REINCARN8_POLAR_SERVER=sandbox`.
+
+1. At Polar, make a product: a subscription with one fixed price. Its name and price are what the **Usage** page shows. Copy its ID.
+2. Make an organization access token with the scopes `products:read`, `customers:read`, `customers:write`, `checkouts:write` and `customer_sessions:write`.
+3. Make a webhook endpoint. Its URL is your server's address followed by `/webhooks/polar`, its format **Raw**, its API version `2026-10`, and its only event `customer.state_changed`. Copy its secret.
+4. Give the server all three, with what a workspace has for free and what it has when its owner pays, and restart it:
+
+   ```bash
+   REINCARN8_POLAR_ACCESS_TOKEN=<the token>
+   REINCARN8_POLAR_WEBHOOK_SECRET=<the endpoint's secret>
+   REINCARN8_POLAR_PRODUCT_ID=<the product's ID>
+   REINCARN8_WORKSPACE_STEPS_PER_MONTH=10000
+   REINCARN8_WORKSPACE_STORAGE_MB=50
+   REINCARN8_PAID_STEPS_PER_MONTH=200000
+   REINCARN8_PAID_STORAGE_MB=5000
+   REINCARN8_RETENTION_DAYS=14
+   REINCARN8_PAID_RETENTION_DAYS=90
+   ```
+
+If a setting is missing, or the paid plan would give no more than a workspace has for free, the server says so and doesn't start.
+
+- **A plan is a person's.** It counts for every workspace they own, and `REINCARN8_WORKSPACES_PER_PERSON` limits how many that is. Leave **Allow multiple subscriptions** off at Polar: one is all a person needs.
+- **They pay, change their card and cancel** at Polar, from **Settings**, **Usage**. The plan starts when Polar says that the payment went through, and goes on until the end of what they paid for.
+- **If a payment fails**, Polar tries it again. Until it works their workspaces are back at the free limits, and at a limit the server only stops recording.
+- **When a plan ends**, for that reason or another, the traces that only the paid plan keeps stay for 30 more days, and the **Usage** page says until when. After that `REINCARN8_RETENTION_DAYS` counts for them, too.
+- **Someone who pays** can't delete their account, or the last workspace they own, before they cancel. Otherwise Polar would go on charging them.
+- **Polar gets** the person's email address, and the ID of their account here, when they first go to pay.
+- **If a message from Polar gets lost**, the server asks about everyone who should have renewed: when it starts, and once a day.
+- **Upgrade the server** at least twice a year. Polar's API has versions, and each works for about six months after it becomes the current one: `2026-10`, which this server uses, until April 2027. After that this server can't ask Polar anything: people keep the plan they have, and nobody can buy or change one until you upgrade.
+
 ## Retention
 
 Traces keep their full prompts and responses, so the database grows for as long as agents send them. Reincarn8 keeps everything by default.
@@ -391,6 +432,7 @@ Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 day
 - **With pauses:** after each batch it rests about as long as the batch took, to leave the disk to ingestion. Ingestion is still slower while a large sweep runs. That is mostly the first one, which deletes the whole backlog; after that, each sweep deletes about an hour's worth.
 - **Never waits on ingestion:** a trace that a batch of spans is being written to at that moment is left for the next sweep.
 - **Logging:** each sweep that deletes something logs one line, for example `Retention: deleted 1,234 traces and 12,340 spans started before 2026-11-15T12:00:00.000Z in 4.1 s.` A sweep that deletes nothing logs nothing.
+- **Longer for who pays:** where you [sell a paid plan](#selling-a-paid-plan), `REINCARN8_PAID_RETENTION_DAYS` counts for the workspaces of whoever pays. `npm run traces:prune` makes no such difference: it deletes what you tell it to.
 - **Validation:** the value is checked at startup like the other settings. A value that is not a whole number of days from 0 to 36500 stops the server with one line.
 
 With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again, so the server restarts with it.

@@ -7,6 +7,7 @@ import { checkDatabaseConnection, pool } from "./config/db";
 import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
 import { parseIngestMaxBodyBytes, parseServerStorage, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
 import { runMigrations } from "./config/migrate";
+import { parsePolarSettings, type PolarSettings } from "./config/polar-settings";
 import { parseAlertOrigins, parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "./modules/accounts/accounts.service";
@@ -39,6 +40,9 @@ import {
   ingestSpans,
   listTraces,
 } from "./modules/tracing/tracing.service";
+import { POLAR_WEBHOOK_PATH, type Billing } from "./modules/billing/billing.routes";
+import { createPlansService, startPlanChecks } from "./modules/billing/plans.service";
+import { createPolar } from "./modules/billing/polar";
 import { createUsageRepository } from "./modules/usage/usage.repo";
 import { createUsageService } from "./modules/usage/usage.service";
 import { findUiDir } from "./web/web-ui";
@@ -113,6 +117,8 @@ interface ServerConfig {
   workspacesPerPerson: number;
   /** REINCARN8_GITHUB_CLIENT_ID and the settings beside it; undefined to sign in with a password. */
   github: GitHubSettings | undefined;
+  /** REINCARN8_POLAR_ACCESS_TOKEN and the settings beside it; undefined to sell nothing. */
+  polar: PolarSettings | undefined;
 }
 
 /**
@@ -121,26 +127,30 @@ interface ServerConfig {
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
  * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
  * REINCARN8_CORS_ORIGINS, REINCARN8_ALERT_ORIGINS, the limits on what is
- * recorded and the settings of github-settings.ts included: a mistake in any
- * of them throws, with a message saying what is wrong.
+ * recorded and the settings of github-settings.ts and polar-settings.ts
+ * included: a mistake in any of them throws, with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
+  const github = parseGitHubSettings(process.env);
+  const workspaceLimits = parseWorkspaceLimits(process.env);
+  const retentionDays = parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS);
   return {
     host: getHost(),
     port: getPort(),
     ingestMaxBodyBytes: parseIngestMaxBodyBytes(process.env.INGEST_MAX_BODY_BYTES),
     pricing: loadPricing(process.env),
-    retentionDays: parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS),
+    retentionDays,
     firstKey: parseFirstKeySetting(process.env.REINCARN8_FIRST_KEY),
     rateLimit: parseRateLimitSetting(process.env.REINCARN8_RATE_LIMIT),
     ingestPerMinute: parseIngestRateLimit(process.env.REINCARN8_INGEST_RATE_LIMIT),
     trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
     corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
     alertOrigins: parseAlertOrigins(process.env.REINCARN8_ALERT_ORIGINS),
-    workspaceLimits: parseWorkspaceLimits(process.env),
+    workspaceLimits,
     serverBytes: parseServerStorage(process.env),
     workspacesPerPerson: parseWorkspacesPerPerson(process.env),
-    github: parseGitHubSettings(process.env),
+    github,
+    polar: parsePolarSettings(process.env, github, { limits: workspaceLimits, retentionDays }),
   };
 }
 
@@ -196,6 +206,20 @@ function gitHubSignIn({ clientId, clientSecret, publicUrl, signUp, termsUrl, pri
   };
 }
 
+function billingWith({ accessToken, webhookSecret, productId, sandbox, limits, retentionDays }: PolarSettings, publicUrl: string): Billing {
+  const polar = createPolar({ accessToken, productId, sandbox });
+  return { plans: createPlansService(pool, { polar, limits, keptDays: retentionDays, publicUrl }), webhookSecret, productId };
+}
+
+/** What a workspace can do, for the log. */
+function describeLimits({ steps, bytes }: WorkspaceLimits): string {
+  const most = [
+    ...(steps === null ? [] : [`records ${steps.toLocaleString("en-US")} steps a month`]),
+    ...(bytes === null ? [] : [`keeps ${(bytes / 1_000_000).toLocaleString("en-US")} MB`]),
+  ];
+  return most.length === 0 ? "has no limits" : `${most.join(" and ")} at most`;
+}
+
 /** Once a server that uses GitHub listens: what its OAuth app needs, and whether anyone can get in. */
 async function printGitHub({ publicUrl, signUp }: GitHubSettings, { accounts }: GitHubSignIn): Promise<void> {
   printLines([
@@ -218,14 +242,19 @@ function startServer(config: ServerConfig): void {
       `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
     );
   }
-  const usage = createUsageService(createUsageRepository(pool), { limits: config.workspaceLimits, serverBytes: config.serverBytes, keptDays: retentionDays });
-  const { steps, bytes } = config.workspaceLimits;
-  if (steps !== null || bytes !== null) {
-    const most = [
-      ...(steps === null ? [] : [`records ${steps.toLocaleString("en-US")} steps a month`]),
-      ...(bytes === null ? [] : [`keeps ${(bytes / 1_000_000).toLocaleString("en-US")} MB`]),
-    ];
-    console.log(`Limits: a workspace ${most.join(" and ")} at most.`);
+  const usage = createUsageService(createUsageRepository(pool), {
+    limits: config.workspaceLimits,
+    paidLimits: config.polar?.limits,
+    serverBytes: config.serverBytes,
+    keptDays: retentionDays,
+    paidKeptDays: config.polar?.retentionDays,
+  });
+  if (config.workspaceLimits.steps !== null || config.workspaceLimits.bytes !== null) {
+    console.log(`Limits: a workspace ${describeLimits(config.workspaceLimits)}.`);
+  }
+  if (config.polar !== undefined) {
+    const longer = config.polar.retentionDays === null ? "" : ` Its traces are deleted after ${config.polar.retentionDays} days.`;
+    console.log(`Paid plan: a workspace whose owner pays ${describeLimits(config.polar.limits)}.${longer}${config.polar.sandbox ? " Polar's sandbox: nobody pays with real money." : ""}`);
   }
   if (config.serverBytes !== null) {
     console.log(`Limits: all workspaces together keep ${(config.serverBytes / 1_000_000).toLocaleString("en-US")} MB at most.`);
@@ -243,6 +272,8 @@ function startServer(config: ServerConfig): void {
   }
 
   const github = config.github === undefined ? undefined : gitHubSignIn(config.github);
+  // parsePolarSettings takes none without GitHub.
+  const billing = config.polar === undefined || config.github === undefined ? undefined : billingWith(config.polar, config.github.publicUrl);
   const reader: RunReader = {
     getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
     getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
@@ -282,6 +313,7 @@ function startServer(config: ServerConfig): void {
       usage,
       alerts: createAlertsService(pool, webhooks),
       github,
+      billing,
     },
     ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
@@ -298,10 +330,14 @@ function startServer(config: ServerConfig): void {
       return;
     }
     if (retentionDays !== null) {
-      startRetention({ pool, days: retentionDays });
+      startRetention({ pool, days: retentionDays, paidDays: config.polar?.retentionDays });
     }
     const bound = server.address() as AddressInfo;
     console.log(`Reincarn8 listening on ${describeAddress(bound)} (${ui.built ? "UI and API" : "API only"})`);
+    if (billing !== undefined) {
+      startPlanChecks(billing.plans);
+      console.log(`Polar's webhook endpoint has to be ${config.github?.publicUrl}${POLAR_WEBHOOK_PATH}, for the event customer.state_changed`);
+    }
     if (config.github !== undefined && github !== undefined) {
       // No first key and no setup link: everyone makes their own.
       void printGitHub(config.github, github);

@@ -9,6 +9,8 @@ export interface WorkspaceUsage extends Usage {
   month: string;
   /** Null for no limit. */
   limits: { steps: number | null; bytes: number | null };
+  /** Whether its owner pays for more. Null on a server that sells no plan. */
+  paid: boolean | null;
   /** After how many days a run is deleted; null for never. */
   keptDays: number | null;
   /** Whether the server has no room for anyone's runs. */
@@ -38,16 +40,22 @@ const TOTAL_MS = 10_000;
 
 export interface UsageServiceOptions {
   limits: WorkspaceLimits;
+  /** Of a workspace whose owner pays, on a server that sells a plan. */
+  paidLimits?: WorkspaceLimits | undefined;
   /** What all workspaces together can keep. A database that fills its disk takes nobody's sign-in either. */
   serverBytes?: number | null;
   keptDays: number | null;
+  /** The same, for a workspace whose owner pays, or did until lately; null when that is no longer. */
+  paidKeptDays?: number | null;
   now?: () => Date;
 }
 
 export function createUsageService(
   repository: UsageRepository,
-  { limits, serverBytes = null, keptDays, now = () => new Date() }: UsageServiceOptions,
+  { limits: free, paidLimits, serverBytes = null, keptDays, paidKeptDays = null, now = () => new Date() }: UsageServiceOptions,
 ): UsageService {
+  /** Someone who paid keeps the free limits on a server that has stopped selling. */
+  const limitsFor = (paid: boolean) => (paid && paidLimits !== undefined ? paidLimits : free);
   let total: { full: boolean; until: number } = { full: false, until: 0 };
 
   async function serverIsFull(): Promise<boolean> {
@@ -71,10 +79,11 @@ export function createUsageService(
     if (await serverIsFull()) {
       throw new LimitError("SERVER_FULL", "This server has no room for more runs. It records again once whoever runs it has made some.");
     }
-    if (limits.steps === null && limits.bytes === null) {
+    if (free.steps === null && free.bytes === null) {
       return;
     }
-    const { steps, bytes } = await repository.ofWorkspaceWith(projectId);
+    const { steps, bytes, paid } = await repository.ofWorkspaceWith(projectId);
+    const limits = limitsFor(paid);
     if (limits.steps !== null && steps >= limits.steps) {
       const next = MONTHS[(now().getUTCMonth() + 1) % 12];
       throw new LimitError(
@@ -93,11 +102,24 @@ export function createUsageService(
 
   return {
     async of(workspaceId) {
-      const [projects, serverFull] = await Promise.all([repository.byProject(workspaceId), serverIsFull()]);
+      const [projects, serverFull, plan] = await Promise.all([
+        repository.byProject(workspaceId),
+        serverIsFull(),
+        paidLimits === undefined ? null : repository.planOf(workspaceId),
+      ]);
       const month = now().toISOString().slice(0, 7);
       const total = (of: keyof Usage) => projects.reduce((sum, project) => sum + project[of], 0);
-      return { month, steps: total("steps"), bytes: total("bytes"), limits, keptDays, serverFull, projects };
+      return {
+        month,
+        steps: total("steps"),
+        bytes: total("bytes"),
+        limits: limitsFor(plan?.paid ?? false),
+        paid: plan?.paid ?? null,
+        keptDays: plan?.keepsLonger === true && paidKeptDays !== null ? paidKeptDays : keptDays,
+        serverFull,
+        projects,
+      };
     },
-    ...(limits.steps === null && limits.bytes === null && serverBytes === null ? {} : { checkRoom }),
+    ...(free.steps === null && free.bytes === null && serverBytes === null ? {} : { checkRoom }),
   };
 }

@@ -29,7 +29,9 @@ import { createUsageRepository } from "../../src/modules/usage/usage.repo";
 import { createUsageService } from "../../src/modules/usage/usage.service";
 import { DEFAULT_INGEST_MAX_BODY_BYTES, type WorkspaceLimits } from "../../src/config/limits";
 import type { SignUp } from "../../src/config/github-settings";
+import { createPlansService, type PlansService } from "../../src/modules/billing/plans.service";
 import { FakeGitHub, type Person } from "./fake-github";
+import { FakePolar, PRODUCT, WEBHOOK_SECRET } from "./fake-polar";
 
 /** For the tests of accounts on PostgreSQL: a server on a database of its own, and browsers that use it. */
 
@@ -139,6 +141,9 @@ export interface Harness {
   /** With `signUp`: what people sign in with. */
   github: FakeGitHub;
   chats: FakeChats;
+  /** With `paidLimits`: where people pay. */
+  polar: FakePolar;
+  plans: PlansService;
   /** Never by themselves: a test says when. */
   alertChecks: AlertChecks;
 }
@@ -148,9 +153,11 @@ export async function start(t: TestContext, {
     signUp,
     wrongPerMinute = 100,
     limits = { steps: null, bytes: null },
+    paidLimits,
     serverBytes = null,
     keptDays = null,
-  }: { signUp?: SignUp; wrongPerMinute?: number; limits?: WorkspaceLimits; serverBytes?: number | null; keptDays?: number | null } = {}): Promise<Harness> {
+    paidKeptDays = null,
+  }: { signUp?: SignUp; wrongPerMinute?: number; limits?: WorkspaceLimits; paidLimits?: WorkspaceLimits; serverBytes?: number | null; keptDays?: number | null; paidKeptDays?: number | null } = {}): Promise<Harness> {
   const admin = new Pool({ connectionString: TEST_DATABASE_URL });
   const database = `reincarn8_accounts_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE DATABASE ${database}`);
@@ -162,7 +169,9 @@ export async function start(t: TestContext, {
   const repository = createAccountsRepository(pool);
   const apiKeys = { repository: createApiKeysRepository(pool) };
   const tracing = createTracingRepository(pool);
-  const usage = createUsageService(createUsageRepository(pool), { limits, serverBytes, keptDays });
+  const usage = createUsageService(createUsageRepository(pool), { limits, paidLimits, serverBytes, keptDays, paidKeptDays });
+  const polar = new FakePolar();
+  const plans = createPlansService(pool, { polar: polar.client, limits: paidLimits ?? limits, keptDays: paidKeptDays, publicUrl: "https://app.example.com" });
   const v1 = {
     findProjectIdByApiKey: (key: string) => findProjectIdByApiKey(key, apiKeys),
     listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
@@ -204,6 +213,7 @@ export async function start(t: TestContext, {
               termsUrl: "https://app.example.com/terms",
               privacyUrl: null,
             },
+      billing: paidLimits === undefined ? undefined : { plans, webhookSecret: WEBHOOK_SECRET, productId: PRODUCT },
       signInLimits: { wrongPerMinute },
     },
   });
@@ -225,6 +235,8 @@ export async function start(t: TestContext, {
     repository,
     github,
     chats,
+    polar,
+    plans,
     alertChecks,
     browser,
     owner: async () => {

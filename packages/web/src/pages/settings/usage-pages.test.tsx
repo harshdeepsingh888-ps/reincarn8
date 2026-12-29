@@ -20,6 +20,7 @@ const LIMITED: Usage = {
   steps: 6240,
   bytes: 41_000_000,
   limits: { steps: 10_000, bytes: 100_000_000 },
+  paid: null,
   keptDays: 14,
   serverFull: false,
   projects: [used("default", 214, 5108, 33_000_000), used("quiz-agent", 1, 1132, 8_000_000)],

@@ -7,6 +7,7 @@ import type { RateLimitClock } from "./middleware/rate-limit";
 import { createRequestLimits, warnOnceOnForwardedFor, type RateLimitSettings } from "./middleware/request-limits";
 import { createAccountsRouter, type AccountsRouterDeps } from "./modules/accounts/accounts.routes";
 import { createApiKeyAuth, createReadAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
+import { POLAR_WEBHOOK_PATH, polarMessages } from "./modules/billing/billing.routes";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
 import { createTestRunsRouter } from "./modules/test-runs/test-runs.routes";
 import type { TestRunsService } from "./modules/test-runs/test-runs.service";
@@ -107,6 +108,9 @@ export function createApp(deps: AppDeps): Express {
   if (deps.accounts !== undefined) {
     // Before CORS: another origin's page never reads or changes accounts.
     app.use("/api", noStore, ...(limits === undefined ? [] : [limits.accounts]), createAccountsRouter(deps.accounts));
+  }
+  if (deps.accounts?.billing !== undefined) {
+    app.post(POLAR_WEBHOOK_PATH, noStore, ...(limits === undefined ? [] : [limits.accounts]), ...polarMessages(deps.accounts.billing));
   }
   if (deps.corsOrigins !== undefined) {
     app.use(cors(deps.corsOrigins === "*" ? undefined : { origin: [...deps.corsOrigins] }));
