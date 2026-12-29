@@ -177,6 +177,7 @@ Links have the address you opened the viewer at. One made at `localhost` works o
 
 - **It shows** that run as it is recorded, with every prompt, answer, tool call and error in it. Check first that it holds no secrets, or keep them out of what is recorded with [`mask`](../packages/sdk/README.md#mask). It shows no other run, and nobody can change or delete anything with it. For a replay it says that it is one, but not of which run.
 - **It works** until someone in the workspace stops it, on the run's page or under **Settings**, **Shared runs**, or until the run is deleted, by hand or by [retention](#retention). Sharing the run again makes a new link.
+- **In a chat** such as Slack, what shows below the link says that it is a run in Reincarn8. It is the same for every link, and names neither the run nor who shared it.
 - **Its address** ends in 128 random bits, so nobody can guess it, and the server asks search engines to leave it out. Whoever gets the link can pass it on.
 - **A workspace** can share 200 runs at a time.
 
