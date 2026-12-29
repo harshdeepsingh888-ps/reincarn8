@@ -9,8 +9,8 @@ export const DEV: User = { id: "u2", name: "Dev Mehta", email: "dev@example.com"
 export const MAIN = "w-main";
 export const PASSWORD = "a long enough passphrase";
 export const NEW_KEY = "at_new_0123456789abcdef";
-/** On the page of a project's first run: with the server's address, which the SDKs would not find by themselves. */
-export const NEW_LINES = /^REINCARN8_BASE_URL=http:\/\/127\.0\.0\.1:3000\s+REINCARN8_API_KEY=at_new_0123456789abcdef$/;
+/** On the page of a project's first run, with the key's end hidden, and with the server's address, which the SDKs would not find by themselves. */
+export const NEW_LINES = /^REINCARN8_BASE_URL=http:\/\/127\.0\.0\.1:3000\s+REINCARN8_API_KEY=at_new_0123$/;
 /** Where the server sends someone who signs in with GitHub. */
 export const GITHUB_URL = "https://github.com/login/oauth/authorize?client_id=Ov23li&state=s";
 /** Of an invite or a reset link just made. */

@@ -331,7 +331,9 @@ describe("the first run", () => {
     server.answers = {};
     await user.click(screen.getByRole("button", { name: "Make a key" }));
     expect(await screen.findByText(NEW_LINES)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy both lines" })).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(NEW_KEY);
+    await user.click(screen.getByRole("button", { name: "Copy both lines" }));
+    expect(await navigator.clipboard.readText()).toBe(`REINCARN8_BASE_URL=http://127.0.0.1:3000\nREINCARN8_API_KEY=${NEW_KEY}`);
   });
 
   test("with an API key the empty list says what to do, so this page is not needed", async () => {

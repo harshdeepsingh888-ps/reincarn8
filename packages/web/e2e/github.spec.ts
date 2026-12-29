@@ -65,6 +65,7 @@ async function atGitHubAs(page: Page, login: string): Promise<void> {
 
 /** Runs the example agent with the two lines the page of a first run has. */
 async function runExample(page: Page): Promise<{ lines: string; output: string; traceId: string | undefined; again(): string }> {
+  await page.getByRole("button", { name: "Show the key" }).click();
   const lines = await page.getByText(/^REINCARN8_BASE_URL=/).innerText();
   const run = () => {
     const { stdout, stderr } = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {

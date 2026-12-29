@@ -55,6 +55,7 @@ test("the owner's account, a project's first run, signing out and in, and someon
 
   // Its key records a run, which the page waits for.
   await expect(page.getByRole("heading", { name: "Record your first run" })).toBeVisible();
+  await page.getByRole("button", { name: "Show the key" }).click();
   const apiKey = /REINCARN8_API_KEY=(\S+)/.exec(await page.getByText(/^REINCARN8_BASE_URL=/).innerText())?.[1] ?? "";
   const example = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: path.join(REPO_ROOT, "examples", "basic-agent"),
@@ -105,6 +106,7 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await theirs.getByRole("button", { name: "Make a key" }).click();
   await theirs.getByRole("textbox", { name: "Where will you use it?" }).fill("dev-laptop");
   await theirs.getByRole("button", { name: "Make the key" }).click();
+  await theirs.getByRole("button", { name: "Show the key" }).click();
   const theirKey = await theirs.getByRole("dialog").getByText(/^at_[\w-]{20,}$/).innerText();
   await theirs.getByRole("button", { name: "Done" }).click();
   const readWithTheirKey = async () => (await fetch(`${E2E_BASE_URL}/v1/traces`, { headers: { authorization: `Bearer ${theirKey}` } })).status;
