@@ -92,6 +92,20 @@ test("a shared run stays out of search engines, and only that", async (t) => {
   }
 });
 
+test("a chat finds a preview below a shared run's link, which is the same for every link", async (t) => {
+  const get = await start(t, { v1: v1Stub, ui: { dir: makeUiDir(t) } });
+  const page = await get("/shared/MRITw-L-Hdh5_bwVHOdxaw", { accept: "*/*" });
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get("content-type") ?? "", /^text\/html/);
+  assert.equal(page.headers.get("cache-control"), "no-cache");
+  assertSecurityHeaders(page);
+  const html = await page.text();
+  assert.match(html, /<meta property="og:title" content="A run in Reincarn8">.*<\/head>/);
+  assert.equal(html.replace(/<meta (name="description"|property="og:)[^>]*>/g, ""), INDEX_HTML);
+  assert.equal(await (await get("/shared/nothing", { accept: HTML })).text(), html);
+  assert.equal((await get("/shared/nothing", { method: "POST", accept: "*/*" })).status, 404);
+});
+
 test("built files are served, hashed assets cached for good", async (t) => {
   const get = await start(t, { ui: { dir: makeUiDir(t) } });
 
