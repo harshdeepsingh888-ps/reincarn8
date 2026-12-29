@@ -179,9 +179,10 @@ function KeyStep({ project, apiKey, lines }: KeyStepProps) {
     return (
       <>
         <p className="text-gray-600 dark:text-gray-400">
-          The second is your API key. It is shown only now; if you lose it, this page makes you another.
+          The second is your API key: who has it can read and send this project’s runs. You get it only now; if you lose it,
+          this page makes you another.
         </p>
-        <CodePanel title="Your agent’s environment, such as its .env file" text={lines} copy="Copy both" copyLabel="Copy both lines" />
+        <CodePanel title="Your agent’s environment, such as its .env file" text={lines} copy="Copy both" copyLabel="Copy both lines" secret={apiKey ?? undefined} />
       </>
     );
   }
@@ -189,9 +190,10 @@ function KeyStep({ project, apiKey, lines }: KeyStepProps) {
     return (
       <>
         <p className="text-gray-600 dark:text-gray-400">
-          Your agent sends its runs with it. It is shown only now; if you lose it, this page makes you another.
+          Your agent sends its runs with it, and who has it can read them. You get it only now; if you lose it, this page
+          makes you another.
         </p>
-        <CodePanel title="Your API key" text={apiKey} copy="Copy" copyLabel="Copy your API key" />
+        <CodePanel title="Your API key" text={apiKey} copy="Copy" copyLabel="Copy your API key" secret={apiKey} />
       </>
     );
   }

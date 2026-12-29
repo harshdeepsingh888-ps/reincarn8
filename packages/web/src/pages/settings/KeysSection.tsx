@@ -91,9 +91,9 @@ function ProjectKeys({ project }: { project: Project }) {
         <Dialog title="Copy your key now" onClose={() => setOpen(null)} keepOpen>
           <div className="flex flex-col gap-4">
             <p className="text-gray-600 dark:text-gray-400">
-              This is the only time it is shown. The server keeps a fingerprint of it, not the key.
+              This is the only time you can. The server keeps a fingerprint of it, not the key.
             </p>
-            <CodePanel title={open.name} text={open.key} copy="Copy" copyLabel="Copy the key" />
+            <CodePanel title={open.name} text={open.key} copy="Copy" copyLabel="Copy the key" secret={open.key} />
             <div>
               <button type="button" onClick={() => setOpen(null)} className="key go">
                 Done

@@ -155,7 +155,7 @@ describe("API keys", () => {
     expect(unnamed.getByRole("button", { name: "Revoke at_0aRt77Lp…" })).toBeInTheDocument();
   });
 
-  test("a new key is shown once, and stays until it is put away on purpose", async () => {
+  test("a new key is hidden until Show, and stays until it is put away on purpose", async () => {
     const server = accountServer({ user: ASHA });
     const { user, storage } = open("/settings/keys", server);
     expect(await screen.findByText(/This project has no key that works/)).toBeInTheDocument();
@@ -166,6 +166,8 @@ describe("API keys", () => {
     await user.click(button("Make the key"));
 
     const made = await dialog("Copy your key now");
+    expect(document.body.innerHTML).not.toContain(NEW_KEY);
+    await user.click(within(made).getByRole("button", { name: "Show the key" }));
     expect(within(made).getByText(NEW_KEY)).toBeInTheDocument();
     expect(within(made).getByText("laptop")).toBeInTheDocument();
     expect(server.sent("/api/projects/p-default/keys")).toEqual([{ name: " laptop " }]);

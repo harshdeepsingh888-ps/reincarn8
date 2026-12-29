@@ -162,7 +162,7 @@ The first account, made with the link in the server's log, is the owner's. There
 
 In the viewer's **Settings**:
 
-- **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
+- **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. You can copy a key once, when it is made; it is on your screen only if you press **Show**.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
 - **Usage** shows what each project recorded this month and what it keeps, and [downloads every run](#moving-runs-to-another-server) in one file. The owner also deletes a project's runs there. See [Limits for a workspace](#limits-for-a-workspace).
 - **Alerts** [writes in Slack or Discord](#alerts) when runs fail or cost too much.
