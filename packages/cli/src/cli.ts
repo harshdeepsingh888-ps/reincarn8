@@ -31,7 +31,7 @@ from the .env in the current folder:
                        port PORT names)
   REINCARN8_API_KEY    an API key of the trace's project (required)
 
-import takes a file from the viewer's Settings, Usage, "Download the runs",
+import takes a file from the viewer (Usage, "Download the runs"),
 and records its runs in the key's project; --project takes one of the
 file's projects only. What the project has already is not recorded twice.
 

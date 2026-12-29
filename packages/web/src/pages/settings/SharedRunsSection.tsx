@@ -7,11 +7,12 @@ import { Ago } from "../../components/Ago";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { CopyButton } from "../../components/CopyButton";
 import { ErrorState } from "../../components/ErrorState";
+import { PageHead } from "../../components/PageHead";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
 import { sharedRunUrl } from "../../lib/shared-run";
-import { cell, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts";
 
 const nameOf = (run: ListedSharedRun) => run.name ?? "Unnamed run";
 
@@ -24,10 +25,10 @@ export function SharedRunsSection({ person: { workspace } }: { person: SignedInA
   const [gone, setGone] = useState<string | null>(null);
   return (
     <>
-      <SectionHead title="Shared runs">
+      <PageHead title="Shared runs">
         Anyone with one of these links can read that run, without an account. Everyone in this workspace can share a run, on its page,
         and stop any link here.
-      </SectionHead>
+      </PageHead>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {runs.data !== undefined ? (
         runs.data.length === 0 ? (

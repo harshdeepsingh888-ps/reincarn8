@@ -5,6 +5,7 @@ import { useTrends } from "../api/queries";
 import type { RunNumbers, Trends } from "../api/types";
 import { ErrorState } from "../components/ErrorState";
 import { LimitNotice } from "../components/LimitNotice";
+import { PageHead } from "../components/PageHead";
 import { TimeChart, type Series } from "../components/TimeChart";
 import { TimeFilter } from "../components/TimeFilter";
 import { useSignedIn } from "../connection/ConnectionProvider";
@@ -56,26 +57,30 @@ export function TrendsPage() {
   return (
     <div className="flex flex-col gap-6">
       <LimitNotice />
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[28px] max-sm:w-full">Trends</h1>
-        <TimeFilter range={range} choices={["24h", "7d", "30d", "90d"]} onChange={(next) => change((address) => writeTimeRange(address, next))} />
-        <label htmlFor={agentId} className="sr-only">
-          Which runs
-        </label>
-        <select
-          id={agentId}
-          value={agent ?? ""}
-          onChange={({ target: { value } }) => change((address) => (value === "" ? address.delete("agent") : address.set("agent", value)))}
-          className="h-9 max-w-60 truncate rounded-md border border-gray-500 bg-white px-2 text-sm font-semibold dark:bg-gray-900"
-        >
-          <option value="">Every agent</option>
-          {[...new Set([...(agent === null ? [] : [agent]), ...(trends.data?.names ?? []).flatMap(({ name }) => (name === null ? [] : [name]))])].map((name) => (
-            <option key={name} value={name}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </div>
+      <PageHead
+        title="Trends"
+        action={
+          <>
+            <TimeFilter range={range} choices={["24h", "7d", "30d", "90d"]} onChange={(next) => change((address) => writeTimeRange(address, next))} />
+            <label htmlFor={agentId} className="sr-only">
+              Which runs
+            </label>
+            <select
+              id={agentId}
+              value={agent ?? ""}
+              onChange={({ target: { value } }) => change((address) => (value === "" ? address.delete("agent") : address.set("agent", value)))}
+              className="h-9 max-w-60 truncate rounded-md border border-gray-500 bg-white px-2 text-sm font-semibold dark:bg-gray-900"
+            >
+              <option value="">Every agent</option>
+              {[...new Set([...(agent === null ? [] : [agent]), ...(trends.data?.names ?? []).flatMap(({ name }) => (name === null ? [] : [name]))])].map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </>
+        }
+      />
       {trends.data !== undefined ? (
         <div className={`flex flex-col gap-9 ${trends.isPlaceholderData ? "opacity-60" : ""}`} aria-busy={trends.isPlaceholderData}>
           <Shown trends={trends.data} slots={slots} times={times} range={range} agent={agent} />

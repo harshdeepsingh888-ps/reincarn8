@@ -426,7 +426,7 @@ function DiffView({ diff }: { diff: TraceDiff }) {
         <Saved diff={diff} />
       </header>
 
-      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[minmax(540px,1fr)_minmax(0,1fr)]">
         <section
           ref={treeRef}
           aria-label="Aligned span tree"

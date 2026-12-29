@@ -143,13 +143,13 @@ describe("Plan", () => {
   test("an account that a plan would go on charging for stays, and the question says why", async () => {
     const { server } = selling({
       now: plan({ paid: true }),
-      answers: { "/api/account": () => refusal(409, "You have a paid plan, which would go on. Cancel it first in Settings, under Usage, then delete your account.") },
+      answers: { "/api/account": () => refusal(409, "You have a paid plan, which would go on. Cancel it first under Usage, then delete your account.") },
     });
     open(server, "/settings/account");
     await userEvent.click(await screen.findByRole("button", { name: "Delete your account" }));
     const asking = within(screen.getByRole("dialog", { name: "Delete your account?" }));
     await userEvent.click(asking.getByRole("button", { name: "Delete my account" }));
-    expect(await asking.findByRole("alert")).toHaveTextContent("Cancel it first in Settings, under Usage");
+    expect(await asking.findByRole("alert")).toHaveTextContent("Cancel it first under Usage");
     expect(screen.getByRole("heading", { name: "Your account" })).toBeInTheDocument();
   });
 

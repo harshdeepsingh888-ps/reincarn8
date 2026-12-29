@@ -4,11 +4,11 @@ import { flipTheme } from "../lib/theme";
  * Changes between light and dark, here and on the demo's landing page. It
  * holds both themes' icon and words, and each page's stylesheet shows the
  * ones that apply (if-light, if-dark): the landing page is drawn before
- * anyone knows the theme.
+ * anyone knows the theme. A key, unless `className` makes it something else.
  */
-export function ThemeButton() {
+export function ThemeButton({ className = "key" }: { className?: string }) {
   return (
-    <button type="button" className="key themebtn needs-js" onClick={flipTheme}>
+    <button type="button" className={`${className} themebtn needs-js`} onClick={flipTheme}>
       <svg className="if-light" viewBox="0 0 18 18" aria-hidden="true">
         <path d="M15.8 11.2A7.2 7.2 0 0 1 6.8 2.2 7.2 7.2 0 1 0 15.8 11.2Z" />
       </svg>

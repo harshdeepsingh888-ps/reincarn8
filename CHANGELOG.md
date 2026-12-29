@@ -49,16 +49,18 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - **Trends**: a project's runs over the last day, week, month or three, or between two days: how many there were and failed, what they cost and how long they took, against the time before, for every agent or for one.
 - **Tests**: every run of a project's cassette tests in CI, and for each which tests failed and why, and what is new or fixed since the run before.
 - The list of runs can be searched by what any step says, with **Every step** beside the search box: each run found shows the step and the words, and opens at that step. It can also be narrowed to when the runs started.
-- **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
-- **Usage** also shows the plan of a workspace, on a server that sells one, with the way for its owner to pay for it at Polar, and to change or cancel it.
-- **Settings**, **Alerts**: adds an alert, lists them with what became of the last message, and deletes them.
-- **Share** on a run's page, and **Settings**, **Shared runs**, with every link of the workspace.
+- **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
+- It also shows the plan of a workspace, on a server that sells one, with the way for its owner to pay for it at Polar, and to change or cancel it.
+- **Alerts**: adds an alert, lists them with what became of the last message, and deletes them.
+- **Share** on a run's page, and **Shared runs**, with every link of the workspace.
 - **Delete** on a run's page, for the owner.
 - A notice over the list of runs while a workspace is at its limit.
-- The website has **Sign in**, for people with an account on the hosted Reincarn8.
+- The website has **Sign in**, for people with an account on the hosted Reincarn8. From the viewer, **Docs** and **Reincarn8 website** lead back.
 
 #### Changed
 
+- One menu for the whole viewer, at the left: a project's traces, trends, tests and API keys, then what belongs to the workspace, then your account. It takes the place of the links in the header and of the second menu in Settings. On a narrow window only its icons show, and on a phone it opens with **Menu**.
+- Every page starts at the same edge, with its title, what it is for and its button in one row.
 - Where the SDKs' own default address is not the server's, **Record your first run** gives the server's address and the key together, to copy in one go.
 - A new API key is hidden until you press **Show**, so that it is not in a screenshot or on a shared screen. **Copy** takes all of it either way.
 

@@ -7,12 +7,13 @@ import { CodePanel } from "../../components/CodePanel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
 import { ErrorState } from "../../components/ErrorState";
+import { PageHead } from "../../components/PageHead";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
 import { useForm } from "../../lib/use-form";
-import { cell, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts";
 
 type Open = { dialog: "make" } | { dialog: "made"; name: string; key: string } | { dialog: "revoke"; key: ListedKey } | null;
 
@@ -36,7 +37,7 @@ function ProjectKeys({ project }: { project: Project }) {
 
   return (
     <>
-      <SectionHead
+      <PageHead
         title="API keys"
         action={
           <button type="button" onClick={() => show({ dialog: "make" })} className="key go">
@@ -46,7 +47,7 @@ function ProjectKeys({ project }: { project: Project }) {
       >
         Agents send their runs with a key. Give each place its own, so you can revoke one without stopping the rest. These
         record into the project <b className="[overflow-wrap:anywhere]">{project.name}</b>.
-      </SectionHead>
+      </PageHead>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {keys.data !== undefined ? (
         keys.data.length === 0 ? (

@@ -7,6 +7,7 @@ import { Ago } from "../../components/Ago";
 import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { GitHubMark } from "../../components/GitHubMark";
+import { PageHead } from "../../components/PageHead";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
@@ -14,7 +15,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
 import { listed } from "../../lib/words";
-import { Done, inWords, Part, SectionHead } from "./parts";
+import { Done, inWords, Part } from "./parts";
 
 /** The signed-in person's own account. */
 export function AccountSection({ person }: { person: SignedInAccess }) {
@@ -23,7 +24,7 @@ export function AccountSection({ person }: { person: SignedInAccess }) {
   if (person.github !== null) {
     return (
       <>
-        <SectionHead title="Your account">You sign in with GitHub, so there is no password here to lose.</SectionHead>
+        <PageHead title="Your account">You sign in with GitHub, so there is no password here to lose.</PageHead>
         <AtGitHub login={account.data?.githubLogin ?? null} email={person.user.email} />
         <NameAndEmail person={person} nameOnly />
         <SignedInWhere others={account.data?.otherSessions} />
@@ -33,7 +34,7 @@ export function AccountSection({ person }: { person: SignedInAccess }) {
   }
   return (
     <>
-      <SectionHead title="Your account">It is kept on this server only.</SectionHead>
+      <PageHead title="Your account">It is kept on this server only.</PageHead>
       <NameAndEmail person={person} />
       <Password email={person.user.email} onChanged={() => void account.refetch()} />
       <SignedInWhere others={account.data?.otherSessions} />

@@ -87,7 +87,7 @@ function FirstRun({ project }: { project: Project }) {
     return <Navigate to={LIST_PATH} replace />;
   }
   return (
-    <div className="mx-auto flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
+    <div className="flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
       <LimitNotice />
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[32px] sm:text-[40px]">Record your first run</h1>

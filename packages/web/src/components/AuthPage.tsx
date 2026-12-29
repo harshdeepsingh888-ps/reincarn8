@@ -3,6 +3,7 @@ import { Link } from "react-router";
 
 import { LIST_PATH } from "../lib/list-path";
 import { usePageTitle } from "../lib/page-title";
+import { SITE_URL } from "../lib/site";
 import { Cassette, type CassetteProps } from "./Cassette";
 import { Logo, logoLinkClass } from "./PageHeader";
 import { ThemeButton } from "./ThemeButton";
@@ -33,7 +34,12 @@ export function AuthPage({ title, lead, tape, children }: AuthPageProps) {
         <Link to={LIST_PATH} className={logoLinkClass}>
           <Logo />
         </Link>
-        <ThemeButton />
+        <div className="flex items-center gap-4">
+          <a href={SITE_URL} className={`${helpLinkClass} text-[15px]`}>
+            About <span className="max-sm:hidden">Reincarn8</span>
+          </a>
+          <ThemeButton />
+        </div>
       </header>
       <div aria-hidden="true" className="stripes lg:hidden" />
       <main className="mx-auto flex max-w-[1104px] items-start justify-between gap-[120px] px-4 pt-8 pb-10 max-lg:justify-center lg:px-12 lg:pt-14 lg:pb-16">

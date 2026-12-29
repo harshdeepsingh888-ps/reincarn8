@@ -9,6 +9,11 @@
 
 @custom-variant dark (&:where(html[data-theme="dark"], html[data-theme="dark"] *));
 
+/* Where the menu beside the page has room for its icons only (components/AppHeader.tsx). */
+@custom-variant rail (@media (width >= 64rem) and (width < 80rem));
+/* A small laptop, where that menu has to fit in less height. */
+@custom-variant short (@media (width >= 64rem) and (height < 45rem));
+
 @theme {
   --color-gray-50: #f7f4fd;
   --color-gray-100: #efe9fa;
@@ -277,7 +282,119 @@
     flex: none;
   }
 
-  .themebtn .word {
+  /* Beside the page, the menu (components/AppHeader.tsx) leaves only the tape over it. */
+  @media (width >= 64rem) {
+    .with-menu {
+      --header: 10px;
+      grid-template-columns: 72px minmax(0, 1fr);
+    }
+  }
+
+  @media (width >= 80rem) {
+    .with-menu {
+      grid-template-columns: 232px minmax(0, 1fr);
+    }
+  }
+
+  /* A line of that menu. */
+  .navlink {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding-inline: 12px;
+    border-radius: 3px;
+    font-size: 15px;
+    font-weight: 500;
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-gray-100);
+    }
+
+    &[aria-current="page"] {
+      background: var(--color-indigo-100);
+      font-weight: 700;
+    }
+
+    &.themebtn svg {
+      width: 18px;
+      height: 18px;
+      fill: currentColor;
+    }
+
+    @variant lg {
+      min-height: 36px;
+    }
+
+    @variant rail {
+      justify-content: center;
+      min-height: 40px;
+      padding-inline: 0;
+
+      .word {
+        @apply sr-only;
+      }
+    }
+
+    @variant short {
+      min-height: 31px;
+    }
+  }
+
+  html[data-theme="dark"] .navlink {
+    &:hover,
+    &[aria-current="page"] {
+      background: var(--color-gray-800);
+    }
+  }
+
+  /* A few choices of which one holds: one box, and the chosen part of it in ink. */
+  .segments {
+    display: flex;
+    border: 1px solid var(--color-gray-500);
+    border-radius: 3px;
+  }
+
+  .segment {
+    min-height: 34px;
+    padding-inline: 13px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+
+    & + & {
+      border-left: 1px solid var(--color-gray-300);
+    }
+
+    &:hover {
+      background: var(--color-gray-100);
+    }
+
+    &[aria-pressed="true"] {
+      background: var(--color-ink);
+      color: #fff;
+    }
+  }
+
+  html[data-theme="dark"] {
+    .segment + .segment {
+      border-left-color: var(--color-gray-700);
+    }
+
+    .segment:hover {
+      background: var(--color-gray-800);
+    }
+
+    .segment[aria-pressed="true"] {
+      background: var(--color-paper);
+      color: var(--color-ink);
+    }
+  }
+
+  .key.themebtn .word {
     @variant max-sm {
       display: none;
     }

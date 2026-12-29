@@ -78,8 +78,8 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
   await expect(picker.locator("option:checked")).toHaveText(name);
 
-  // Settings has the key that recorded the run, and makes an invite.
-  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  // The menu has the key that recorded the run, and where to make an invite.
+  await page.getByRole("banner").getByRole("link", { name: "API keys" }).click();
   await expect(page.getByRole("row", { name: /^first run/ }).getByRole("cell", { name: "just now", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "People" }).click();
   await page.getByRole("button", { name: "Invite someone" }).click();
@@ -102,7 +102,7 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await expect(theirs.getByText("Member of this server")).toBeVisible();
 
   // They make a key, which opens the project's runs.
-  await theirs.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  await theirs.getByRole("banner").getByRole("link", { name: "API keys" }).click();
   await theirs.getByRole("button", { name: "Make a key" }).click();
   await theirs.getByRole("textbox", { name: "Where will you use it?" }).fill("dev-laptop");
   await theirs.getByRole("button", { name: "Make the key" }).click();
@@ -112,6 +112,17 @@ test("the owner's account, a project's first run, signing out and in, and someon
   const readWithTheirKey = async () => (await fetch(`${E2E_BASE_URL}/v1/traces`, { headers: { authorization: `Bearer ${theirKey}` } })).status;
   expect(await readWithTheirKey()).toBe(200);
 
+  // On a phone it is all behind one key. A tap on a line opens its page, also with the account open below it.
+  await theirs.setViewportSize({ width: 390, height: 844 });
+  await expect(theirs.getByRole("link", { name: "Usage" })).toBeHidden();
+  await theirs.getByRole("button", { name: "Menu" }).click();
+  await theirs.getByRole("button", { name: "Dev, your account" }).click();
+  await expect(theirs.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await theirs.getByRole("link", { name: "Usage" }).click();
+  await expect(theirs.getByRole("heading", { name: "Usage", level: 1 })).toBeVisible();
+  await expect(theirs.getByRole("link", { name: "Usage" })).toBeHidden();
+  await theirs.setViewportSize({ width: 1280, height: 720 });
+
   // Removed, they are out at the next thing they ask for, and so is the key.
   await page.reload();
   await page.getByRole("button", { name: "Remove Dev Mehta" }).click();
@@ -119,6 +130,7 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await page.getByRole("button", { name: "Remove Dev", exact: true }).click();
   await expect(page.getByText("Dev Mehta is removed, and the API keys they made are revoked.")).toBeFocused();
   expect(await readWithTheirKey()).toBe(401);
+  await theirs.getByRole("button", { name: "Dev, your account" }).click();
   await theirs.getByRole("link", { name: "Your account" }).click();
   await expect(theirs.getByText("You were signed out. Sign in again to go on.")).toBeVisible();
   await other.close();

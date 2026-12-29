@@ -29,8 +29,8 @@ const heading = (name: string | RegExp) => screen.findByRole("heading", { level:
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const dialog = (name: string | RegExp) => screen.findByRole("dialog", { name });
 const inHeader = () => within(screen.getByRole("banner"));
-const settingsLinks = () =>
-  within(screen.getByRole("navigation", { name: "Settings" }))
+const menu = () =>
+  within(screen.getByRole("navigation", { name: "Main" }))
     .getAllByRole("link")
     .map(({ textContent }) => textContent);
 const row = (name: RegExp) => screen.findByRole("row", { name });
@@ -41,17 +41,18 @@ const owner: Person = { ...ASHA, role: "owner", lastSeenAt: ago(0), keys: 1 };
 const member: Person = { ...DEV, role: "member", lastSeenAt: ago(3 * HOUR), keys: 0 };
 
 describe("the way to Settings", () => {
-  test("from the header, to the keys of the project shown; the runs are the other way", async () => {
+  test("from the menu, to the keys of the project shown; the runs are the other way", async () => {
     const { user, router } = open("/", accountServer({ user: ASHA }));
     await heading("Traces");
     expect(inHeader().getByRole("link", { name: "Traces" })).toHaveAttribute("aria-current", "page");
-    await user.click(inHeader().getByRole("link", { name: "Settings" }));
+    await user.click(inHeader().getByRole("link", { name: "API keys" }));
 
     expect(await heading("API keys")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(inHeader().getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
+    expect(inHeader().getByRole("link", { name: "API keys" })).toHaveAttribute("aria-current", "page");
+    expect(inHeader().getByRole("link", { name: "Traces" })).not.toHaveAttribute("aria-current");
     await waitFor(() => expect(document.title).toBe("API keys · Reincarn8"));
-    expect(settingsLinks()).toEqual(["API keys", "People", "Usage", "Alerts", "Shared runs", "Your account"]);
+    expect(menu()).toEqual(["Traces", "Trends", "Tests", "API keys", "Alerts", "Shared runs", "Usage", "People"]);
     await user.click(inHeader().getByRole("link", { name: "Traces" }));
     expect(await heading("Traces")).toBeInTheDocument();
   });
@@ -61,7 +62,7 @@ describe("the way to Settings", () => {
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
     await user.click(button("Asha, your account"));
-    await user.click(screen.getAllByRole("link", { name: "Your account" })[0] as HTMLElement);
+    await user.click(screen.getByRole("link", { name: "Your account" }));
     expect(await heading("Your account")).toBeInTheDocument();
     expect(screen.queryByText("Owner of this server")).not.toBeInTheDocument();
   });
@@ -71,7 +72,7 @@ describe("the way to Settings", () => {
     const { router } = open("/settings/people", server);
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(settingsLinks()).toEqual(["API keys", "Usage", "Alerts", "Shared runs", "Your account"]);
+    expect(menu()).toEqual(["Traces", "Trends", "Tests", "API keys", "Alerts", "Shared runs", "Usage"]);
     expect(server.calls.some(({ url }) => url.pathname === "/api/workspaces/w-main/people")).toBe(false);
   });
 
@@ -96,12 +97,12 @@ describe("the way to Settings", () => {
     await user.selectOptions(picker, "quiz");
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(settingsLinks()).toEqual(["API keys", "Usage", "Alerts", "Shared runs", "Your account"]);
+    expect(menu()).toEqual(["Traces", "Trends", "Tests", "API keys", "Alerts", "Shared runs", "Usage"]);
     await user.click(button("Asha, your account"));
     expect(screen.getByText("Member of Ravi and co")).toBeInTheDocument();
 
     // A new project goes into the workspace shown.
-    await user.selectOptions(screen.getAllByRole("combobox", { name: "Project" })[0] as HTMLElement, "New project…");
+    await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "New project…");
     const made = within(await dialog("New project in Ravi and co"));
     await user.type(made.getByRole("textbox", { name: "Name" }), "agents");
     await user.click(made.getByRole("button", { name: "Make the project" }));
@@ -110,12 +111,14 @@ describe("the way to Settings", () => {
     expect(names("Ravi and co")).toEqual(["agents", "quiz"]);
   });
 
-  test("with an API key there is no Settings, and no link to it", async () => {
+  test("with an API key there are the runs only, and the way out", async () => {
     const server = accountServer({ answers: { "/v1/traces": () => Response.json({ traces: [run()], nextCursor: null }) } });
     const { router } = open("/settings/keys", server, connectedStorage());
     await heading("Traces");
     expect(router.state.location.pathname).toBe("/");
-    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+    expect(menu()).toEqual(["Traces", "Trends", "Tests"]);
+    expect(screen.queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
+    expect(button("Disconnect")).toBeInTheDocument();
   });
 
   test("signed out: through signing in, and back; an address with nothing at it says so", async () => {

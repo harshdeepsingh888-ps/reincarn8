@@ -5,6 +5,7 @@ import type { TestRunSummary } from "../api/types";
 import { Ago } from "../components/Ago";
 import { CodePanel } from "../components/CodePanel";
 import { ErrorState } from "../components/ErrorState";
+import { PageHead } from "../components/PageHead";
 import { TestResultMark } from "../components/TestResultMark";
 import { useApiClient } from "../connection/ConnectionProvider";
 import { cliBaseUrl } from "../lib/make-test";
@@ -26,10 +27,7 @@ export function TestRunsPage() {
   const testRuns = list.data?.pages.flatMap((page) => page.testRuns) ?? [];
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-[28px]">Tests</h1>
-        <p className="max-w-[62ch] text-[15px] text-gray-600 dark:text-gray-400">What your cassette tests came to in CI, each time they ran.</p>
-      </div>
+      <PageHead title="Tests">What your cassette tests came to in CI, each time they ran.</PageHead>
       {list.isPending ? (
         <p role="status" className="py-8 text-sm text-gray-600 dark:text-gray-400">
           Loading…

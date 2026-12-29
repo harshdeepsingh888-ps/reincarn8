@@ -107,7 +107,7 @@ export function createSharedRunsService(pool: Pool, reader: RunReader): SharedRu
       if (shared.rows[0].count >= MAX_SHARED_RUNS) {
         throw new ConflictError(
           "TOO_MANY_SHARED_RUNS",
-          `This workspace shares ${MAX_SHARED_RUNS} runs, the most one can. Stop sharing one first, in Settings.`,
+          `This workspace shares ${MAX_SHARED_RUNS} runs, the most one can. Stop sharing one first, under Shared runs.`,
         );
       }
       // Locked, so that the run cannot go between being found and being shared.

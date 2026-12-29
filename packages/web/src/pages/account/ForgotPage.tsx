@@ -32,7 +32,7 @@ export function ForgotPage() {
     >
       <Way who="Someone invited you">
         <p className="text-gray-600 dark:text-gray-400">
-          Ask the owner for a reset link. They make one in Settings, under People.
+          Ask the owner for a reset link. They make one under People.
         </p>
       </Way>
       <Way who="You own this server">
