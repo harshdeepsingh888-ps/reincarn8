@@ -52,7 +52,9 @@ async function otherTeam(pool: Pool, browser: () => Browser) {
   await ravi.send("POST", `/api/workspaces/${ids.workspace}/invites`);
   const { invites } = (await ravi.send("GET", `/api/workspaces/${ids.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
   assert.equal((await ravi.send("POST", `/api/projects/${ids.project}/traces/${TRACE}/link`)).status, 200);
-  return { ...ids, browser: ravi, key: made.listed.id, invite: invites[0]?.id ?? "" };
+  const webhookUrl = "https://hooks.slack.com/services/T0AB/B0CD/x1Y2z3";
+  const alert = (await ravi.send("POST", `/api/projects/${ids.project}/alerts`, { metric: "failed", atLeast: "1", per: "hour", agent: "", webhookUrl })).body as unknown as { alert: { id: string } };
+  return { ...ids, browser: ravi, key: made.listed.id, invite: invites[0]?.id ?? "", alert: alert.alert.id };
 }
 
 describe(
@@ -71,11 +73,12 @@ describe(
           .replace(":personId", other.mira)
           .replace(":inviteId", other.invite)
           .replace(":keyId", other.key)
+          .replace(":alertId", other.alert)
           .replace(":traceId", TRACE)
           .replace(/\/traces$/, "/traces?olderThanDays=0");
 
       const withIds = routesWithIds({});
-      assert.equal(withIds.length, 20, "every route about a thing with an id");
+      assert.equal(withIds.length, 23, "every route about a thing with an id");
 
       const state = async () =>
         JSON.stringify([
@@ -85,6 +88,7 @@ describe(
           (await pool.query("SELECT user_id, role FROM workspace_members ORDER BY user_id, role")).rows,
           (await pool.query("SELECT project_id, trace_id FROM traces ORDER BY project_id, trace_id")).rows,
           (await other.browser.send("GET", `/api/workspaces/${other.workspace}/shared-runs`)).body.sharedRuns,
+          (await other.browser.send("GET", `/api/workspaces/${other.workspace}/alerts`)).body.alerts,
         ]);
       const before = await state();
       for (const who of [asha, dev]) {

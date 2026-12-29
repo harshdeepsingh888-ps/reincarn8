@@ -122,6 +122,20 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   await visitor.close();
   await page.getByRole("button", { name: "Done" }).click();
 
+  // An alert is on once Slack has its first message.
+  await page.goto("/trends");
+  await page.getByRole("link", { name: "Get a message when runs fail or cost too much" }).click();
+  await page.getByRole("button", { name: "Add an alert" }).click();
+  await page.getByLabel("Agent").selectOption("weather-agent");
+  const address = page.getByLabel("Webhook address");
+  await address.fill("https://hooks.slack.com/services/T0/B0/gone");
+  await page.getByRole("button", { name: "Add the alert" }).click();
+  await expect(page.getByText(/^The first message did not get there: Slack no longer takes messages/)).toBeVisible();
+  await address.fill("https://hooks.slack.com/services/T0/B0/open");
+  await page.getByRole("button", { name: "Add the alert" }).click();
+  await expect(page.getByText("The alert is on. Its first message is in Slack.")).toBeVisible();
+  await expect(page.getByRole("rowheader", { name: "A run of weather-agent fails" })).toBeVisible();
+
   // Out, and a link to the run leads over GitHub to the run.
   await page.getByRole("button", { name: "Asha, your account" }).click();
   await expect(page.getByText("Owner of Asha Rao’s workspace")).toBeVisible();

@@ -7,6 +7,7 @@ import { ErrorState } from "../components/ErrorState";
 import { LimitNotice } from "../components/LimitNotice";
 import { TimeChart, type Series } from "../components/TimeChart";
 import { TimeFilter } from "../components/TimeFilter";
+import { useSignedIn } from "../connection/ConnectionProvider";
 import { formatCost, formatDuration } from "../lib/format";
 import { LIST_PATH } from "../lib/list-path";
 import { usePageTitle } from "../lib/page-title";
@@ -91,6 +92,7 @@ export function TrendsPage() {
 }
 
 function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: readonly Slot[]; times: TrendTimes; range: TimeRange; agent: string | null }) {
+  const signedIn = useSignedIn() !== null;
   const { total, before, names, nameCount, replays } = trends;
   const placed = inSlots(slots, trends.buckets);
   const values = (of: (numbers: RunNumbers) => number | null) => placed.map((numbers) => (numbers === undefined ? null : of(numbers)));
@@ -120,6 +122,15 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
     );
   }
   const was = before.runs === 0 ? null : before;
+  const alerts = signedIn && (
+    <>
+      {" "}
+      <Link to={PATHS.alerts} className={linkClass}>
+        Get a message when runs fail or cost too much
+      </Link>
+      .
+    </>
+  );
   return (
     <>
       <div className="flex flex-col gap-3">
@@ -143,6 +154,7 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
           {was === null ? "There are no runs in the same length of time before this one to compare with." : "“Was” is the same length of time, right before this one."}
           {total.runsWithoutCost > 0 && ` The cost is without ${amount(total.runsWithoutCost, "run")} whose model has no known price.`}
           {left}
+          {alerts}
         </p>
       </div>
       <TimeChart title="Runs" kind="columns" slots={slots} series={runs} format={number} whole />

@@ -1,4 +1,5 @@
-// Loaded before the server: GitHub's part of a sign-in, for people whose code and token are their login.
+// Loaded before the server: GitHub's part of a sign-in, for people whose code and token are their login;
+// and Slack, with one channel.
 const PEOPLE = {
   "asha-rao": { id: 7, name: "Asha Rao" },
   "dev-m": { id: 8, name: "Dev Mehta" },
@@ -17,6 +18,9 @@ globalThis.fetch = async (input, init) => {
     return Response.json(
       pathname === "/user" ? { login, ...PEOPLE[login] } : [{ email: `${login}@example.com`, primary: true, verified: true }],
     );
+  }
+  if (host === "hooks.slack.com") {
+    return new Response(null, { status: pathname === "/services/T0/B0/open" ? 200 : 404 });
   }
   return elsewhere(input, init);
 };

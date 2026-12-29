@@ -12,6 +12,7 @@ export const PATHS = {
   keys: "/settings/keys",
   people: "/settings/people",
   usage: "/settings/usage",
+  alerts: "/settings/alerts",
   sharedRuns: "/settings/shared-runs",
   workspace: "/settings/workspace",
   account: "/settings/account",

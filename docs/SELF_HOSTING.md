@@ -156,6 +156,7 @@ The first account, made with the link in the server's log, is the owner's. There
 | Revoke API keys | every key | the keys they made |
 | Invite and remove people, and make a reset link for a member | yes | no |
 | Delete runs | yes | no |
+| Add and delete alerts | yes | no |
 
 **Everyone with an account can see every project on the server.** To keep runs from some people, give them a server of their own, or an API key of one project instead of an account.
 
@@ -164,6 +165,7 @@ In the viewer's **Settings**:
 - **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
 - **Usage** shows what each project recorded this month and what it keeps, and [downloads every run](#moving-runs-to-another-server) in one file. The owner also deletes a project's runs there. See [Limits for a workspace](#limits-for-a-workspace).
+- **Alerts** [writes in Slack or Discord](#alerts) when runs fail or cost too much.
 - **Shared runs** lists every run that [anyone with a link](#sharing-a-run) can read, and stops a link.
 - **Your account** changes your name, email and password, and signs you out everywhere.
 
@@ -191,6 +193,18 @@ Without Docker, run `npm run users:reset -- --email you@example.com` in the clon
 **How it is kept.** Passwords are stored as salted scrypt hashes, and sessions and links as SHA-256 hashes. A browser stays signed in for 30 days. Its session is in a cookie that scripts can't read and other sites can't send.
 
 **Without an account**, an API key still opens the viewer: on the sign-in page choose **Open its runs without an account**, or use the link under the first key. It shows that key's project and has no Settings.
+
+### Alerts
+
+An alert writes in Slack or Discord when a project's runs fail or cost too much, with a link to one of the runs. The owner of a workspace adds and deletes them under **Settings**, **Alerts**; everyone in it sees them.
+
+- **It waits for** a number of runs that failed, a share of the runs that failed, or a cost, within an hour or a day: of every agent, or of the one you choose. A share counts once there are 10 runs. Replays are left out.
+- **It writes** within about a minute or two after the runs come in, and at most once an hour, or once a day.
+- **Its address** is an "incoming webhook". In Slack, make an app at <https://api.slack.com/apps>, turn on **Incoming Webhooks** and choose **Add New Webhook to Workspace**. In Discord, open **Edit Channel**, **Integrations**, **Webhooks**, and copy the URL of a new one. Whoever has the address can write there. The server keeps it in the database, so it is in your backups, and never shows it again.
+- **A first message** goes there when you add the alert, which is made only if that works. If a later message does not get there, the list says why.
+- **A workspace** can have 20 alerts.
+
+The server sends to the addresses of Slack and Discord and to nowhere else, so nobody with an account can make it send requests inside your network. For another chat that takes `{"text": "…"}`, as Slack does, such as Mattermost, add its origin to `REINCARN8_ALERT_ORIGINS`.
 
 ### Signing in with GitHub
 
@@ -248,8 +262,9 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_PRIVACY_URL` | unset | The address of your privacy policy, linked in the same places |
 | `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
+| `REINCARN8_ALERT_ORIGINS` | unset (Slack and Discord) | Other servers that [alerts](#alerts) can be sent to, comma-separated, such as `https://chat.example.com`. Checked at startup. Whoever owns a workspace can then make this server send a request to any path there |
 
-With Docker Compose, both compose files pass 16 of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass 17 of these on to the server: `REINCARN8_ALERT_ORIGINS`, `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.

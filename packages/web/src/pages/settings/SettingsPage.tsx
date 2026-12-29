@@ -7,6 +7,7 @@ import { LIST_PATH } from "../../lib/list-path";
 import { PATHS } from "../../lib/paths";
 import { NotFoundPage } from "../NotFoundPage";
 import { AccountSection } from "./AccountSection";
+import { AlertsSection } from "./AlertsSection";
 import { KeysSection } from "./KeysSection";
 import { PeopleSection } from "./PeopleSection";
 import { SharedRunsSection } from "./SharedRunsSection";
@@ -25,13 +26,14 @@ const SECTIONS: readonly Section[] = [
   { path: PATHS.keys, name: "API keys", Shown: KeysSection },
   { path: PATHS.people, name: "People", isFor: ({ workspace }) => workspace.role === "owner", Shown: PeopleSection },
   { path: PATHS.usage, name: "Usage", Shown: UsageSection },
+  { path: PATHS.alerts, name: "Alerts", Shown: AlertsSection },
   { path: PATHS.sharedRuns, name: "Shared runs", Shown: SharedRunsSection },
   // A server that signs people in with a password has one workspace, and it is the server's.
   { path: PATHS.workspace, name: "Workspace", isFor: ({ github }) => github !== null, Shown: WorkspaceSection },
   { path: PATHS.account, name: "Your account", Shown: AccountSection },
 ];
 
-/** What a signed-in person can change: a project's keys, who else is here, what is recorded and kept, what is shared, their workspaces and their own account. */
+/** What a signed-in person can change: a project's keys, who else is here, what is recorded and kept, what they are told about, what is shared, their workspaces and their own account. */
 export function SettingsPage() {
   const person = useSignedIn();
   const path = `${PATHS.settings}/${useParams().section}`;
