@@ -28,6 +28,8 @@ export const queryKeys = {
   traceListHead: (scope: string, filter: TraceListFilter) =>
     ["traces", scope, "head", asked(filter)] as const,
   trends: (scope: string, times: TrendTimes, name: string | null) => ["traces", scope, "trends", times, name] as const,
+  testRuns: (scope: string) => ["tests", scope, "list"] as const,
+  testRun: (scope: string, id: string) => ["tests", scope, "run", id] as const,
   firstRun: (scope: string) => ["traces", scope, "first"] as const,
   traceOutline: (scope: string, traceId: string) =>
     ["traces", scope, "outline", traceId] as const,
@@ -90,6 +92,27 @@ export function useTrends(times: TrendTimes, name: string | null) {
     queryKey: queryKeys.trends(client.scope, times, name),
     queryFn: ({ signal }) => client.getTrends({ ...times, name, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, signal),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** What the project's cassette tests came to in CI, page by page. */
+export function useTestRuns() {
+  const client = useApiClient();
+  return useInfiniteQuery({
+    queryKey: queryKeys.testRuns(client.scope),
+    queryFn: ({ pageParam, signal }) => client.listTestRuns(pageParam, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: ({ testRuns, more }) => (more ? testRuns.at(-1)?.id : undefined),
+  });
+}
+
+export function useTestRun(id: string) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.testRun(client.scope, id),
+    queryFn: ({ signal }) => client.getTestRun(id, signal),
+    // What it came to does not change.
+    staleTime: Infinity,
   });
 }
 

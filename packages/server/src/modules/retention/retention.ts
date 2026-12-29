@@ -290,6 +290,8 @@ export function startRetention({
     const cutoff = retentionCutoff(days, now());
     try {
       const result = await pruneTraces(pool, { cutoff });
+      // What failed quotes what was recorded, so it is not kept longer.
+      await pool.query("DELETE FROM test_runs WHERE created_at < $1", [cutoff]);
       const line = describeSweep(result, cutoff);
       if (line !== null) {
         log(line);

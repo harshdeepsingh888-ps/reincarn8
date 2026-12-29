@@ -1,7 +1,8 @@
 name: Reincarn8 replay tests
 description: >-
   Run your cassette tests offline (REINCARN8_RECORD=none), write a summary
-  of every replay to the job summary, and upload the JSON reports.
+  of every replay to the job summary, upload the JSON reports, and keep
+  their history on your Reincarn8 server.
 inputs:
   command:
     description: The command that runs the tests, such as "npm test".
@@ -18,6 +19,16 @@ inputs:
     description: The name of the uploaded reports artifact. Give each use of the action in a job its own.
     required: false
     default: "reincarn8-replay-reports"
+  server:
+    description: >-
+      The address of your Reincarn8 server, which then keeps the results: its
+      Tests page shows them, run after run. Needs api-key.
+    required: false
+    default: ""
+  api-key:
+    description: An API key of the project to keep them in, from a secret. Without it nothing is sent.
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -46,6 +57,15 @@ runs:
       env:
         REINCARN8_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
       run: node "$GITHUB_ACTION_PATH/summary.mjs" "$REINCARN8_REPORT_DIR"
+
+    - name: Send the results to the server
+      if: always() && inputs.server != ''
+      shell: bash
+      env:
+        REINCARN8_REPORT_DIR: ${{ steps.paths.outputs.report-dir }}
+        REINCARN8_BASE_URL: ${{ inputs.server }}
+        REINCARN8_API_KEY: ${{ inputs.api-key }}
+      run: node "$GITHUB_ACTION_PATH/upload.mjs" "$REINCARN8_REPORT_DIR"
 
     - name: Upload the reports
       if: always()

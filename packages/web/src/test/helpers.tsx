@@ -17,6 +17,8 @@ import { routes } from "../routes";
 import "../pages/DiffPage";
 import "../pages/SharedRunPage";
 import "../pages/settings/SettingsPage";
+import "../pages/TestRunPage";
+import "../pages/TestRunsPage";
 import "../pages/TraceDetailPage";
 
 export const TEST_BASE_URL = "http://reincarn8.test";

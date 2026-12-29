@@ -10,6 +10,8 @@ written here is not part of the contract.
 - [POST /v1/spans](#post-v1spans): send spans
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/trends](#get-v1trends): how many traces there were, failed, cost and how long they took
+- [POST /v1/test-runs](#post-v1test-runs): records what cassette tests came to
+- [GET /v1/test-runs](#get-v1test-runs): lists them, and shows one
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
 - [GET /v1/traces/{traceId}/spans/{spanId}](#get-v1tracestraceidspansspanid): one span with its payloads
 - [GET /v1/traces/{traceId}/cassette](#get-v1tracestraceidcassette): the trace as a cassette, to replay
@@ -665,6 +667,85 @@ Anything else in them is `400 VALIDATION_ERROR`.
   not arrived has the name `null`.
 - **`replays`** counts the replays in that time. No other number has them:
   they are tries at a fix, with most of their steps from a recording.
+
+## POST /v1/test-runs
+
+Records what a project's cassette tests came to when they ran, mostly in CI.
+The [replay-tests action](TESTING.md#keep-the-results) sends it. **Tests** in
+the web UI shows it.
+
+```json
+{
+  "branch": "fix-refunds",
+  "commit": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+  "title": "Refund in pence (#12)",
+  "url": "https://github.com/acme/agent/actions/runs/123456",
+  "tests": [
+    {
+      "name": "refund",
+      "status": "failed",
+      "durationMs": 38,
+      "calls": { "cached": 2, "live": 1, "blocked": 0 },
+      "divergenceCount": 1,
+      "failure": "input of refund: amount 10 became 12"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `tests` | Required: 1 to 500 tests. Each needs a `name` and a `status`: `passed`, `failed` or `recorded` |
+| `durationMs`, `calls`, `divergenceCount`, `failure` | Of each test, as in [its report](TESTING.md#reports-for-ci). Left out or `null` when not known |
+| `branch`, `commit`, `title` | What the tests ran on |
+| `url` | The CI job, an `http` or `https` address of at most 1,000 characters |
+
+Any other field is ignored. Long texts are cut: names, branches and titles at
+300 characters, a failure at 4,000, and all failures together at 60,000. The
+body is at most 2 MB.
+
+**201 Created**, with the new test run's id: `{ "id": "6f1c…" }`. A test run is
+recorded each time it is sent: there is no retry key.
+
+A workspace keeps about 5 MB of them, some 1,500 runs of 20 tests that pass.
+After that the oldest go. They count towards no limit of the workspace. With `REINCARN8_RETENTION_DAYS`, they go with the
+traces of their time.
+
+## GET /v1/test-runs
+
+The newest first.
+
+| Query parameter | Meaning |
+| --- | --- |
+| `limit` | 1 to 100. Default: 20 |
+| `before` | The id of a test run: only those older than it |
+
+**200 OK.** `more` says whether there are older ones:
+
+```json
+{
+  "testRuns": [
+    {
+      "id": "6f1c0d5e-8f0b-4c55-9d0e-2b7f3a1c9e11",
+      "createdAt": "2026-01-15T09:30:00.120Z",
+      "branch": "fix-refunds",
+      "commit": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b",
+      "title": "Refund in pence (#12)",
+      "url": "https://github.com/acme/agent/actions/runs/123456",
+      "passed": 11,
+      "failed": 1
+    }
+  ],
+  "more": false
+}
+```
+
+`GET /v1/test-runs/{id}` answers with one of them, with two more fields:
+- **`tests`**, as they were sent, those that failed first;
+- **`previous`**, the test run before it on the same branch, or else the last one before it in the project: its `id`,
+  `createdAt`, `branch` and `commit`, and in `failed` the names of the tests that failed there. `null` for the first.
+
+A test run of another project is `404 NOT_FOUND`, as one that does not exist.
 
 ## GET /v1/traces/{traceId}
 

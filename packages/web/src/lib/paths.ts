@@ -8,6 +8,7 @@ export const PATHS = {
   /** For a server or a project with no runs yet. */
   start: "/start",
   trends: "/trends",
+  tests: "/tests",
   settings: "/settings",
   keys: "/settings/keys",
   people: "/settings/people",

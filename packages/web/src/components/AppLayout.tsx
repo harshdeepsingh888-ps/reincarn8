@@ -59,13 +59,17 @@ function MainNav({ className, signedIn = false }: { className: string; signedIn?
   const { pathname } = useLocation();
   const inSettings = pathname.startsWith(PATHS.settings);
   const inTrends = pathname === PATHS.trends;
+  const inTests = pathname.startsWith(PATHS.tests);
   return (
     <nav aria-label="Main" className={className}>
-      <MainNavLink to={LIST_PATH} current={!inSettings && !inTrends}>
+      <MainNavLink to={LIST_PATH} current={!inSettings && !inTrends && !inTests}>
         Traces
       </MainNavLink>
       <MainNavLink to={PATHS.trends} current={inTrends}>
         Trends
+      </MainNavLink>
+      <MainNavLink to={PATHS.tests} current={inTests}>
+        Tests
       </MainNavLink>
       {signedIn && (
         <MainNavLink to={PATHS.keys} current={inSettings}>

@@ -21,6 +21,7 @@ import { createPeopleService } from "../../src/modules/accounts/people.service";
 import { createRunsService } from "../../src/modules/accounts/runs.service";
 import { createSharedRunsService } from "../../src/modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
+import { createTestRunsService } from "../../src/modules/test-runs/test-runs.service";
 import { createTracingRepository } from "../../src/modules/tracing/tracing.repo";
 import { getSpan, getTraceOutline, ingestSpans } from "../../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../../src/modules/tracing/types";
@@ -179,6 +180,7 @@ export async function start(t: TestContext, {
   const alertChecks = createAlertChecks({ pool, webhooks, afterMs: 3_600_000 });
   const app = createApp({
     v1,
+    testRuns: createTestRunsService(pool),
     accounts: {
       accounts: createAccountsService(repository),
       keys: createKeysService(pool),

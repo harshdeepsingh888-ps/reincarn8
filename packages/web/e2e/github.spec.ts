@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -135,6 +136,23 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   await page.getByRole("button", { name: "Add the alert" }).click();
   await expect(page.getByText("The alert is on. Its first message is in Slack.")).toBeVisible();
   await expect(page.getByRole("rowheader", { name: "A run of weather-agent fails" })).toBeVisible();
+
+  // What the example's cassette test comes to in CI, sent as the replay-tests action sends it.
+  const reports = await mkdtemp(path.join(tmpdir(), "reincarn8-e2e-"));
+  const env = { ...process.env, ...Object.fromEntries(lines.trim().split("\n").map((line) => line.split("=") as [string, string])), REINCARN8_REPORT_DIR: reports, REINCARN8_RECORD: "none" };
+  const inCi = (cwd: string, ...args: string[]) => {
+    const { stdout, stderr } = spawnSync(process.execPath, args, { cwd, env, encoding: "utf8" });
+    return `${stdout}${stderr}`;
+  };
+  const tested = inCi(path.join(REPO_ROOT, "examples", "basic-agent"), "--import", "tsx", "--test", "test/weather.cassette.test.ts");
+  const sent = inCi(REPO_ROOT, "actions/replay-tests/upload.mjs", reports);
+  await rm(reports, { recursive: true, force: true });
+  expect(sent, tested).toMatch(/^The results are at http/);
+  await page.getByRole("link", { name: "Tests" }).first().click();
+  await page.getByRole("row").nth(1).click();
+  await expect(page.getByRole("heading", { name: "The test passed" })).toBeVisible();
+  expect(sent).toContain(new URL(page.url()).pathname);
+  await expect(page.getByRole("rowheader", { name: "weather" })).toBeVisible();
 
   // Out, and a link to the run leads over GitHub to the run.
   await page.getByRole("button", { name: "Asha, your account" }).click();

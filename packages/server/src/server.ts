@@ -27,6 +27,7 @@ import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirs
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
 import { createRunSearch } from "./modules/tracing/run-search";
+import { createTestRunsService } from "./modules/test-runs/test-runs.service";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
 import { createTrends } from "./modules/tracing/trends";
 import {
@@ -270,6 +271,7 @@ function startServer(config: ServerConfig): void {
       ingestMaxBodyBytes,
       checkRoom: usage.checkRoom,
     },
+    testRuns: createTestRunsService(pool),
     accounts: {
       accounts: createAccountsService(createAccountsRepository(pool)),
       keys: createKeysService(pool),

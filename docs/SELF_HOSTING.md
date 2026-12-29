@@ -247,7 +247,7 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_ESTIMATE_COSTS` | `true` | `false` stops estimating the cost of LLM calls that report none. See [COSTS.md](COSTS.md) |
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
 | `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [Quick start](#quick-start) |
-| `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
+| `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago, and test runs as old. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
 | `REINCARN8_WORKSPACE_STEPS_PER_MONTH` | unset (no limit) | The most steps (spans) a workspace records in a calendar month. See [Limits for a workspace](#limits-for-a-workspace) |
 | `REINCARN8_WORKSPACE_STORAGE_MB` | unset (no limit) | The most a workspace keeps at a time, in MB of 1,000,000 bytes |
 | `REINCARN8_STORAGE_MB` | unset (no limit) | The most all workspaces keep together, counted the same way. See [Limits for a workspace](#limits-for-a-workspace) |
@@ -384,7 +384,7 @@ A server that several teams share can limit what each records, so that one of th
 
 Traces keep their full prompts and responses, so the database grows for as long as agents send them. Reincarn8 keeps everything by default.
 
-Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans:
+Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 days ago, with their spans, and [test runs](TESTING.md#keep-the-results) as old:
 
 - **When:** the server sweeps a minute after it starts, then every hour.
 - **In batches:** it deletes at most 500 traces per transaction, oldest first, project by project.

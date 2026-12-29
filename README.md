@@ -450,10 +450,12 @@ npx reincarn8 inspect <file>        # the span tree, in the terminal
 from the quickstart). Without `REINCARN8_BASE_URL` it calls
 `http://127.0.0.1` on the `PORT` that `.env` sets, else port 4000.
 
-In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does three things:
+In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) does four things:
 - runs the tests with `REINCARN8_RECORD=none`;
 - writes a summary of every replay to the job summary;
-- uploads the reports.
+- uploads the reports;
+- sends the results to your server, if you give it one, so that its **Tests** page shows what failed and since when
+  ([how](docs/TESTING.md#keep-the-results)).
 
 ```yaml
 - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1

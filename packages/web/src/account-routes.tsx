@@ -31,6 +31,16 @@ export const signedInRoutes: RouteObject[] = [
     errorElement: <RouteErrorPage />,
     lazy: () => lazyPage(() => import("./pages/TrendsPage"), (page) => page.TrendsPage),
   },
+  {
+    path: PATHS.tests,
+    errorElement: <RouteErrorPage />,
+    lazy: () => lazyPage(() => import("./pages/TestRunsPage"), (page) => page.TestRunsPage),
+  },
+  {
+    path: `${PATHS.tests}/:testRunId`,
+    errorElement: <RouteErrorPage />,
+    lazy: () => lazyPage(() => import("./pages/TestRunPage"), (page) => page.TestRunPage),
+  },
   { path: PATHS.start, element: <StartPage /> },
   { path: PATHS.settings, element: <Navigate to={PATHS.keys} replace /> },
   {
