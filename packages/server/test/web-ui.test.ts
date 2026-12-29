@@ -83,6 +83,15 @@ test("pages a browser asks for get index.html, with the security headers", async
   assert.equal(await head.text(), "");
 });
 
+test("a shared run stays out of search engines, and only that", async (t) => {
+  const get = await start(t, { v1: v1Stub, ui: { dir: makeUiDir(t) } });
+  const robots = async (page: string) => (await get(page, { accept: HTML })).headers.get("x-robots-tag");
+  assert.equal(await robots("/shared/MRITw-L-Hdh5_bwVHOdxaw"), "noindex");
+  for (const page of ["/", "/shared-runs", "/traces/4bf92f3577b34da6a3ce929d0e0e4736"]) {
+    assert.equal(await robots(page), null, page);
+  }
+});
+
 test("built files are served, hashed assets cached for good", async (t) => {
   const get = await start(t, { ui: { dir: makeUiDir(t) } });
 

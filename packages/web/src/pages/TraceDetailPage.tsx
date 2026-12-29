@@ -12,6 +12,7 @@ import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { HAS_SERVER, replaysStartOpen, TraceGuide } from "../components/Extras";
 import { MakeTestButton, MakeTestUnavailable } from "../components/MakeTestPanel";
+import { ShareRun } from "../components/ShareRun";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
 import { SpanTree, type ScrollTarget } from "../components/SpanTree";
@@ -89,8 +90,10 @@ export function TraceDetailPage() {
 
 interface TraceViewProps {
   outline: TraceOutline;
-  refreshing: boolean;
-  onRefresh(): void;
+  refreshing?: boolean;
+  onRefresh?(): void;
+  /** For someone who has a link to this run and nothing else: to read, without what leads to other runs or needs an account or a key. */
+  shared?: boolean;
 }
 
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
@@ -219,7 +222,7 @@ function ReplayList({ traceId }: { traceId: string }) {
   );
 }
 
-function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
+export function TraceView({ outline, refreshing = false, onRefresh, shared = false }: TraceViewProps) {
   const { trace, spans, orphans } = outline;
   const [searchParams, setSearchParams] = useSearchParams();
   const selectedId = searchParams.get("span");
@@ -260,8 +263,8 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
   );
   const selected = selectedId === null ? null : (index.get(selectedId)?.span ?? null);
   const plan = useMemo(
-    () => (selected === null ? undefined : replayPlan({ spans, orphans }, selected.spanId)),
-    [spans, orphans, selected],
+    () => (selected === null || shared ? undefined : replayPlan({ spans, orphans }, selected.spanId)),
+    [spans, orphans, selected, shared],
   );
   /** The span whose replay dialog is open. */
   const [replayingFrom, setReplayingFrom] = useState<string | null>(null);
@@ -344,15 +347,17 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
     <div className="flex flex-col gap-3 lg:h-[calc(100dvh-var(--header)-2rem)]">
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <Link to={LIST_PATH} className="key">
-            ← Traces
-          </Link>
+          {!shared && (
+            <Link to={LIST_PATH} className="key">
+              ← Traces
+            </Link>
+          )}
           <h1 className="min-w-0 break-words text-[24px]">
             {trace.name ?? <span className="italic text-gray-500 dark:text-gray-400">(unnamed trace)</span>}
           </h1>
           <StatusBadge status={trace.status} />
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            <MakeTestButton outline={outline} reasonId={testReasonId} />
+            {!shared && <MakeTestButton outline={outline} reasonId={testReasonId} />}
             {jump !== null && (
               <button
                 type="button"
@@ -362,7 +367,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 {jump.label}
               </button>
             )}
-            {HAS_SERVER && (
+            {HAS_SERVER && onRefresh !== undefined && (
               <button
                 type="button"
                 onClick={onRefresh}
@@ -372,11 +377,20 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 {refreshing ? "Refreshing…" : "Refresh"}
               </button>
             )}
-            <DeleteRun traceId={trace.traceId} />
+            {!shared && (
+              <>
+                <ShareRun traceId={trace.traceId} />
+                <DeleteRun traceId={trace.traceId} />
+              </>
+            )}
           </div>
         </div>
-        <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />
-        <TraceGuide outline={outline} onOpenSpan={jumpTo} onReplayFrom={replayFrom} />
+        {!shared && (
+          <>
+            <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />
+            <TraceGuide outline={outline} onOpenSpan={jumpTo} onReplayFrom={replayFrom} />
+          </>
+        )}
         <dl aria-label="Trace summary" className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
           <Stat label="Started">
             <time dateTime={trace.startTime}>{formatTimestamp(trace.startTime)}</time>
@@ -400,8 +414,15 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
             </span>
           </Stat>
         </dl>
-        {trace.replayOf !== null && <ReplayBanner traceId={trace.traceId} replayOf={trace.replayOf} />}
-        <ReplayList traceId={trace.traceId} />
+        {trace.replayOf !== null &&
+          (shared ? (
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+              <ReplayBadge /> A replay of an earlier run{trace.replayOf.spanId !== null && ", from one of its steps on"}.
+            </p>
+          ) : (
+            <ReplayBanner traceId={trace.traceId} replayOf={trace.replayOf} />
+          ))}
+        {!shared && <ReplayList traceId={trace.traceId} />}
         {trace.status === "ok" && trace.errorCount > 0 && (
           <p className="text-xs text-gray-600 dark:text-gray-400">
             The run finished, but {trace.errorCount} {trace.errorCount === 1 ? "span" : "spans"} failed along the

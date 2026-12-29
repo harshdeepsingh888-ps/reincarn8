@@ -45,6 +45,9 @@ export const securityHeaders: RequestHandler = (_request, response, next) => {
 /** Paths that belong to the API: never answered with the UI. */
 const API_PREFIXES = ["/v1", "/api", "/otlp", "/health", "/healthz", "/runs"];
 
+/** Pages that anyone with the link can open. A search engine that found one would show it to everyone. */
+const SHARED_RUNS = "/shared/";
+
 export function isApiPath(requestPath: string): boolean {
   return API_PREFIXES.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));
 }
@@ -102,6 +105,9 @@ export function createUiRouter(uiDir: string): Router {
       return;
     }
     response.setHeader("Cache-Control", "no-cache");
+    if (request.path.startsWith(SHARED_RUNS)) {
+      response.setHeader("X-Robots-Tag", "noindex");
+    }
     response.sendFile(indexFile, (error) => {
       if (error !== undefined && !response.headersSent) {
         next(error);

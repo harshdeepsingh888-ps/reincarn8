@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 
 import { fakeFetch, jsonResponse, TEST_BASE_URL, TEST_KEY } from "../test/helpers";
-import { ApiError, createApiClient, normalizeBaseUrl } from "./client";
+import { exampleOutline } from "../test/spans";
+import { ApiError, createApiClient, createSharedRunClient, normalizeBaseUrl } from "./client";
 
 const PAGE = { traces: [], nextCursor: null };
 
@@ -46,6 +47,26 @@ describe("the API client", () => {
     expect(call?.init.credentials).toBe("same-origin");
     // Two projects of one server share no cached answer.
     expect(createApiClient({ baseUrl: TEST_BASE_URL, projectId: "p2" }, fetchImpl).scope).not.toBe(api.scope);
+  });
+
+  test("for a shared link, reads that one run, as nobody", async () => {
+    const outline = exampleOutline();
+    const fetchImpl = fakeFetch({ "/api/shared/t1": () => jsonResponse(outline) });
+    const api = createSharedRunClient(TEST_BASE_URL, "t1", fetchImpl);
+
+    expect(await api.getTraceOutline("whichever")).toEqual(outline);
+
+    const [call] = fetchImpl.calls;
+    expect(new Headers(call?.init.headers).has("authorization")).toBe(false);
+    expect(new Headers(call?.init.headers).has("x-reincarn8-project")).toBe(false);
+    expect(call?.init.credentials).toBe("omit");
+    // There is nothing else to read, so nothing else is asked for.
+    expect((await failure(api.listTraces({}))).kind).toBe("not_found");
+    expect((await failure(api.getDiff("a", "b"))).kind).toBe("not_found");
+    expect((await failure(api.getPricing())).kind).toBe("not_found");
+    expect(fetchImpl.calls).toHaveLength(1);
+    // Two links share no cached answer.
+    expect(createSharedRunClient(TEST_BASE_URL, "t2", fetchImpl).scope).not.toBe(api.scope);
   });
 
   test("a 401 is an unauthorized error that does not repeat the key", async () => {

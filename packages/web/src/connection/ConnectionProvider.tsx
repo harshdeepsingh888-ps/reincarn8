@@ -92,9 +92,13 @@ export function useConnection(): ConnectionContextValue {
   return value;
 }
 
-/** The API client of the current connection. Only for screens behind RequireConnection. */
+/** What the pages inside it read with, instead of the current connection: the client of a shared link. */
+export const ReadWith = createContext<ApiClient | null>(null);
+
+/** The API client of the current connection. Only for screens behind RequireConnection, or inside ReadWith. */
 export function useApiClient(): ApiClient {
-  const { client } = useConnection();
+  const connected = useConnection().client;
+  const client = useContext(ReadWith) ?? connected;
   if (client === null) {
     throw new Error("useApiClient needs a connection");
   }

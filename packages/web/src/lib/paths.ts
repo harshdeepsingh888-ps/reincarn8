@@ -11,7 +11,10 @@ export const PATHS = {
   keys: "/settings/keys",
   people: "/settings/people",
   usage: "/settings/usage",
+  sharedRuns: "/settings/shared-runs",
   workspace: "/settings/workspace",
   account: "/settings/account",
   connect: "/connect",
+  /** With a link's token after it. */
+  shared: "/shared",
 } as const;

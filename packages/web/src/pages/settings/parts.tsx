@@ -1,12 +1,9 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { runsFileUrl, type Contents, type Workspace } from "../../api/account";
-import { helpLinkClass } from "../../components/AuthPage";
 import { CodePanel } from "../../components/CodePanel";
 import { Dialog } from "../../components/Dialog";
-import { formatRelativeTime, formatTimestamp } from "../../lib/format";
-import { SITE_URL } from "../../lib/site";
-import { useNow } from "../../lib/use-now";
+import { OnlyHere } from "../../components/OnlyHere";
 import { amount, listed } from "../../lib/words";
 
 /** A section's name, what it is about, and its main button. */
@@ -73,16 +70,6 @@ export function RowGone({ children }: { children: string }) {
   );
 }
 
-/** A time in words, in full on hover. Never ahead of now, should the server's clock be. */
-export function Ago({ time }: { time: string }) {
-  const now = Math.max(useNow(), Date.parse(time));
-  return (
-    <time dateTime={time} title={formatTimestamp(time)}>
-      {formatRelativeTime(time, now)}
-    </time>
-  );
-}
-
 /** The cells of a settings table. Below md what is in the other columns goes under the name. */
 export const headCell = "py-2.5 pr-3 font-semibold";
 export const cell = "py-3 pr-3";
@@ -107,26 +94,14 @@ export function inWords(contents: Omit<Contents, "people"> | undefined): string 
     : listed([amount(contents.projects, "project"), amount(contents.runs, "run"), amount(contents.keys, "key")]);
 }
 
-/** Addresses that mean the computer the browser is on, to every computer. */
-const THIS_COMPUTER = /^(localhost|.+\.localhost|127(\.\d+){3}|\[::1\])$/;
-
 /** A link to send to someone, shown once. */
 export function LinkDialog({ title, path, token, children, onClose }: { title: string; path: string; token: string; children: ReactNode; onClose(): void }) {
-  const { origin, hostname } = window.location;
   return (
     <Dialog title={title} onClose={onClose} keepOpen>
       <div className="flex flex-col gap-4">
         <p className="text-gray-600 dark:text-gray-400">{children}</p>
-        <CodePanel title="Link" text={`${origin}${path}#${token}`} copy="Copy" copyLabel="Copy the link" />
-        {THIS_COMPUTER.test(hostname) && (
-          <p className="text-[15px] text-gray-600 dark:text-gray-400">
-            It has the address of this page, <code>{hostname}</code>, which opens only on this computer. To let others in, see{" "}
-            <a href={`${SITE_URL}docs/self-hosting`} target="_blank" rel="noreferrer" className={helpLinkClass}>
-              Self-hosting
-            </a>
-            .
-          </p>
-        )}
+        <CodePanel title="Link" text={`${window.location.origin}${path}#${token}`} copy="Copy" copyLabel="Copy the link" />
+        <OnlyHere />
         <div>
           <button type="button" onClick={onClose} className="key go">
             Done

@@ -51,6 +51,7 @@ async function otherTeam(pool: Pool, browser: () => Browser) {
   const made = (await ravi.send("POST", `/api/projects/${ids.project}/keys`, { name: "ci" })).body as unknown as { listed: { id: string } };
   await ravi.send("POST", `/api/workspaces/${ids.workspace}/invites`);
   const { invites } = (await ravi.send("GET", `/api/workspaces/${ids.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
+  assert.equal((await ravi.send("POST", `/api/projects/${ids.project}/traces/${TRACE}/link`)).status, 200);
   return { ...ids, browser: ravi, key: made.listed.id, invite: invites[0]?.id ?? "" };
 }
 
@@ -74,7 +75,7 @@ describe(
           .replace(/\/traces$/, "/traces?olderThanDays=0");
 
       const withIds = routesWithIds({});
-      assert.equal(withIds.length, 14, "every route about a thing with an id");
+      assert.equal(withIds.length, 20, "every route about a thing with an id");
 
       const state = async () =>
         JSON.stringify([
@@ -83,6 +84,7 @@ describe(
           (await other.browser.send("GET", `/api/workspaces/${other.workspace}/people`)).body.invites,
           (await pool.query("SELECT user_id, role FROM workspace_members ORDER BY user_id, role")).rows,
           (await pool.query("SELECT project_id, trace_id FROM traces ORDER BY project_id, trace_id")).rows,
+          (await other.browser.send("GET", `/api/workspaces/${other.workspace}/shared-runs`)).body.sharedRuns,
         ]);
       const before = await state();
       for (const who of [asha, dev]) {

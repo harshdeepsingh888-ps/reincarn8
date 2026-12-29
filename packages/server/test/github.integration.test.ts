@@ -391,7 +391,7 @@ describe(
       const { invites } = (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
       const ashaId = (await asha.browser.send("GET", "/api/session")).body.user?.id ?? "";
       const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
-      assert.equal(routes.length, 17, "every route about a thing with an id");
+      assert.equal(routes.length, 23, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([
           await listed(asha.browser),

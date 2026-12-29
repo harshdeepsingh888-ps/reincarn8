@@ -115,6 +115,24 @@ export interface Usage {
   projects: ProjectUsage[];
 }
 
+/** The link to a run, which shows it to anyone. */
+export interface SharedRun {
+  /** The last part of the link. */
+  token: string;
+  /** Null when that person's account is deleted. */
+  sharedBy: string | null;
+  sharedAt: string;
+}
+
+/** One in the list of all that a workspace shares. */
+export interface ListedSharedRun extends SharedRun {
+  projectId: string;
+  project: string;
+  traceId: string;
+  /** The run's own name; null for one without. */
+  name: string | null;
+}
+
 /** The other browsers signed in to an account. */
 export interface OtherSessions {
   count: number;
@@ -170,6 +188,13 @@ export interface AccountApi {
   deleteRun(projectId: string, traceId: string): Promise<void>;
   /** The runs that started more than so many days ago; all of them, with 0. Answers how many. */
   deleteRuns(projectId: string, olderThanDays: number): Promise<number>;
+  /** The link to a run; null while it is not shared. */
+  linkOf(projectId: string, traceId: string): Promise<SharedRun | null>;
+  /** Makes a link to a run, or answers the one it has. */
+  share(projectId: string, traceId: string): Promise<SharedRun>;
+  stopSharing(projectId: string, traceId: string): Promise<void>;
+  /** All that a workspace shares, the newest link first. */
+  sharedRuns(workspaceId: string): Promise<ListedSharedRun[]>;
   account(): Promise<Account>;
   /** The email only of someone who signs in with a password: GitHub's is not ours to change. */
   updateAccount(form: { name: string; email?: string }): Promise<User>;
@@ -256,6 +281,7 @@ function isContents(value: unknown): value is Contents {
 }
 
 const isNumber = (value: unknown): value is number => typeof value === "number";
+const isStringOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
 
 function isProjectUsage(value: unknown): value is ProjectUsage {
   return isObject(value) && typeof value.id === "string" && typeof value.name === "string" && ["runs", "steps", "bytes"].every((name) => isNumber(value[name]));
@@ -281,6 +307,14 @@ function isUsage(value: unknown): value is Usage {
     typeof value.serverFull === "boolean" &&
     listOf(isProjectUsage)(value.projects)
   );
+}
+
+function isSharedRun(value: unknown): value is SharedRun {
+  return isObject(value) && typeof value.token === "string" && isStringOrNull(value.sharedBy) && typeof value.sharedAt === "string";
+}
+
+function isListedSharedRun(value: unknown): value is ListedSharedRun {
+  return isSharedRun(value) && isObject(value) && ["projectId", "project", "traceId"].every((name) => typeof value[name] === "string") && isStringOrNull(value.name);
 }
 
 function isOtherSessions(value: unknown): value is OtherSessions {
@@ -364,6 +398,8 @@ export function createAccountApi(
 
   const inWorkspace = (workspaceId: string, route: string) => `/workspaces/${inPath(workspaceId)}${route}`;
 
+  const linkTo = (projectId: string, traceId: string) => `/projects/${inPath(projectId)}/traces/${inPath(traceId)}/link`;
+
   const isString = (value: unknown): value is string => typeof value === "string";
 
   return {
@@ -435,6 +471,13 @@ export function createAccountApi(
       }
       return deleted;
     },
+    linkOf: (projectId, traceId) =>
+      part(call("GET", linkTo(projectId, traceId)), "link", (value): value is SharedRun | null => value === null || isSharedRun(value)),
+    share: (projectId, traceId) => part(call("POST", linkTo(projectId, traceId)), "link", isSharedRun),
+    async stopSharing(projectId, traceId) {
+      await call("DELETE", linkTo(projectId, traceId));
+    },
+    sharedRuns: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "/shared-runs")), "sharedRuns", listOf(isListedSharedRun)),
     async account() {
       const body = await call("GET", "/account");
       return {

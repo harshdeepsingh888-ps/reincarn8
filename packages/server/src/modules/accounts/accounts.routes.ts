@@ -20,6 +20,8 @@ import { addPasswordRoutes } from "./password.routes";
 import type { PeopleService } from "./people.service";
 import type { RunsService } from "./runs.service";
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from "./session-cookie";
+import { addSharedRunRoutes } from "./shared-runs.routes";
+import type { SharedRunsService } from "./shared-runs.service";
 import { SignInLimits, type SignInLimitSettings } from "./sign-in-limits";
 import type { WorkspacesService } from "./workspaces.service";
 
@@ -32,6 +34,7 @@ export interface AccountsRouterDeps {
   people: PeopleService;
   workspaces: WorkspacesService;
   runs: RunsService;
+  sharedRuns: SharedRunsService;
   usage: Pick<UsageService, "of">;
   /** Set, people sign in with GitHub. Absent, with a password. */
   github?: GitHubSignIn | undefined;
@@ -64,7 +67,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, runs, usage, github, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, sharedRuns, usage, github, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -107,6 +110,7 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
   } else {
     addGitHubRoutes(tools, github, { accounts, people, workspaces });
   }
+  addSharedRunRoutes(tools, sharedRuns);
 
   /**
    * Who is signed in; and when nobody is, whether the server still has to be

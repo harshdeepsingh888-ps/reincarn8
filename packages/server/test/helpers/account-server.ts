@@ -16,9 +16,10 @@ import { createKeysService } from "../../src/modules/accounts/keys.service";
 import { createGitHubAccountsService } from "../../src/modules/accounts/github-accounts.service";
 import { createPeopleService } from "../../src/modules/accounts/people.service";
 import { createRunsService } from "../../src/modules/accounts/runs.service";
+import { createSharedRunsService } from "../../src/modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
 import { createTracingRepository } from "../../src/modules/tracing/tracing.repo";
-import { ingestSpans } from "../../src/modules/tracing/tracing.service";
+import { getSpan, getTraceOutline, ingestSpans } from "../../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../../src/modules/tracing/types";
 import { createUsageRepository } from "../../src/modules/usage/usage.repo";
 import { createUsageService } from "../../src/modules/usage/usage.service";
@@ -156,6 +157,10 @@ export async function start(t: TestContext, {
       people: createPeopleService(pool),
       workspaces: createWorkspacesService(pool),
       runs: createRunsService(pool),
+      sharedRuns: createSharedRunsService(pool, {
+        getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository: tracing }),
+        getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository: tracing }),
+      }),
       usage,
       github:
         signUp === undefined

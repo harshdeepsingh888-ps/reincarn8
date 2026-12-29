@@ -17,6 +17,7 @@ import { createKeysService } from "./modules/accounts/keys.service";
 import { createPeopleService } from "./modules/accounts/people.service";
 import { createRunsService } from "./modules/accounts/runs.service";
 import { setupLinkMessage } from "./modules/accounts/setup-link";
+import { createSharedRunsService, type RunReader } from "./modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "./modules/accounts/workspaces.service";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
@@ -233,6 +234,10 @@ function startServer(config: ServerConfig): void {
   }
 
   const github = config.github === undefined ? undefined : gitHubSignIn(config.github);
+  const reader: RunReader = {
+    getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
+    getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
+  };
 
   // The real PostgreSQL repositories; API keys use their service's default.
   const app = createApp({
@@ -241,8 +246,7 @@ function startServer(config: ServerConfig): void {
       ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
       listTraces: (projectId, query) => listTraces(projectId, query, tracing),
       getTraceDetail: (projectId, traceId) => getTraceDetail(projectId, traceId, tracing),
-      getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
-      getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
+      ...reader,
       getCassette: (projectId, traceId) => getCassette(projectId, traceId, tracing),
       getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
       pricing: pricing.info,
@@ -255,6 +259,7 @@ function startServer(config: ServerConfig): void {
       people: createPeopleService(pool),
       workspaces: createWorkspacesService(pool, { mostOwned: config.workspacesPerPerson }),
       runs: createRunsService(pool),
+      sharedRuns: createSharedRunsService(pool, reader),
       usage,
       github,
     },

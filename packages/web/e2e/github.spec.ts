@@ -78,7 +78,7 @@ function watch(page: Page): string[] {
   return problems;
 }
 
-test("signing up with GitHub, a first run, an invite, a second workspace, and deleting it and the account", async ({ page, browser }) => {
+test("signing up with GitHub, a first run, sharing it, an invite, a second workspace, and deleting it and the account", async ({ page, browser }) => {
   const problems = watch(page);
 
   // There and back, first turning back at GitHub.
@@ -100,6 +100,27 @@ test("signing up with GitHub, a first run, an invite, a second workspace, and de
   const { lines, traceId, output } = await runExample(page);
   expect(traceId, output).toBeDefined();
   await expect(page.locator(`a[href="/traces/${traceId}"]`)).toBeVisible();
+
+  // Shared, anyone with the link reads the run, with no account and no cookie, until the link is stopped.
+  await page.goto(`/traces/${traceId}`);
+  await page.getByRole("button", { name: "Share" }).click();
+  await page.getByRole("button", { name: "Make a link" }).click();
+  const shared = await page.getByRole("dialog", { name: "Share this run" }).locator("pre").innerText();
+  expect(shared).toMatch(new RegExp(`^${BASE_URL}/shared/[\\w-]{22}$`));
+  const visitor = await browser.newContext({ baseURL: BASE_URL });
+  const seen = await visitor.newPage();
+  const seenProblems = watch(seen);
+  await seen.goto(shared);
+  await seen.getByRole("tree", { name: "Spans" }).getByRole("treeitem", { name: /recovered/ }).click();
+  await expect(seen.getByText("weather API timed out for Oslo", { exact: true })).toBeVisible();
+  expect(await visitor.cookies()).toEqual([]);
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await expect(page.getByText("The link has stopped working.")).toBeVisible();
+  await seen.reload();
+  await expect(seen.getByRole("heading", { name: "Nothing is shared here" })).toBeVisible();
+  expect(seenProblems).toEqual([]);
+  await visitor.close();
+  await page.getByRole("button", { name: "Done" }).click();
 
   // Out, and a link to the run leads over GitHub to the run.
   await page.getByRole("button", { name: "Asha, your account" }).click();

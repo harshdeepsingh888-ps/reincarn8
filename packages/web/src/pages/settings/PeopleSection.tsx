@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import type { Invite, Person } from "../../api/account";
 import { usePeople } from "../../api/queries";
+import { Ago } from "../../components/Ago";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ErrorState";
 import { FormProblem } from "../../components/TextField";
@@ -12,7 +13,7 @@ import { firstName } from "../../lib/label-name";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction } from "../../lib/use-form";
-import { Ago, cell, fromMd, headCell, LinkDialog, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, fromMd, headCell, LinkDialog, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
 
 type Open =
   | { dialog: "invite"; token: string }
