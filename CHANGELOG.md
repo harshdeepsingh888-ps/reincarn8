@@ -55,6 +55,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - **Share** on a run's page, and **Settings**, **Shared runs**, with every link of the workspace.
 - **Delete** on a run's page, for the owner.
 - A notice over the list of runs while a workspace is at its limit.
+- The website has **Sign in**, for people with an account on the hosted Reincarn8.
 
 #### Changed
 

@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { ThemeButton } from "../../components/ThemeButton";
 import { REPO_URL } from "../../lib/repo";
+import { APP_URL } from "../../lib/site";
 
 /** The site's pages outside the viewer. */
 export type Page = "landing" | "setup" | "docs";
@@ -51,6 +52,9 @@ export function Header({ base, page }: { base: string; page: Page }) {
               ))}
             </div>
             <ThemeButton />
+            <a className="key signin" href={APP_URL}>
+              Sign in
+            </a>
             <button
               type="button"
               className="key menubtn needs-js"
@@ -63,6 +67,9 @@ export function Header({ base, page }: { base: string; page: Page }) {
         </div>
         {menuOpen && (
           <div className="menu">
+            <a className="nav" href={APP_URL}>
+              Sign in
+            </a>
             {links(base, page).map(({ href, name }) => (
               <a key={href} className="nav" href={href} onClick={() => setMenuOpen(false)}>
                 {name}
