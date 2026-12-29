@@ -50,7 +50,7 @@ test("anchors: a repeated heading gets -1, -2; setext headings, <a id> and <a na
 });
 
 test("checkedFile: the READMEs, docs/**/*.md and actions/**/*.md", () => {
-  for (const file of ["README.md", "python/README.md", "packages/sdk/README.md", "examples/basic-agent/README.md", "docs/TESTING.md", "docs/launch/blog-draft.md", "actions/replay-tests/README.md"]) {
+  for (const file of ["README.md", "CONTRIBUTING.md", "SECURITY.md", "python/README.md", "packages/sdk/README.md", "examples/basic-agent/README.md", "docs/TESTING.md", "docs/launch/blog-draft.md", "actions/replay-tests/README.md"]) {
     assert.equal(checkedFile(file), true, file);
   }
   for (const file of ["CHANGELOG.md", "python/RELEASING.md", "packages/sdk/docs/x.md", "examples/basic-agent/docs/x.md"]) {

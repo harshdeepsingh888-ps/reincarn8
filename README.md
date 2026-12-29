@@ -824,6 +824,10 @@ The server source is under `packages/server/src/`.
 Migrations live in `packages/server/migrations/`. `002_create_tracing_tables.sql` maps
 every span column to its OpenTelemetry GenAI attribute.
 
+## Contributing
+
+Bug reports, questions and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

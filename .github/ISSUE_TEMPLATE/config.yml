@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/harshdeepsingh888-ps/reincarn8/security
+    about: Please report it privately, not in an issue.
+  - name: Set up Reincarn8
+    url: https://harshdeepsingh888-ps.github.io/reincarn8/setup
+    about: The steps to run the server and record your first agent.
