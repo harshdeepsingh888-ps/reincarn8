@@ -8,6 +8,7 @@ import type { AccountsService } from "../src/modules/accounts/accounts.service";
 import { fields, parseForm } from "../src/modules/accounts/accounts.validation";
 import type { KeysService } from "../src/modules/accounts/keys.service";
 import type { PeopleService } from "../src/modules/accounts/people.service";
+import type { WorkspacesService } from "../src/modules/accounts/workspaces.service";
 import { hashPassword, verifyAgainstNoAccount, verifyPassword } from "../src/modules/accounts/password";
 import { createToken, hashToken, isWellFormedToken } from "../src/modules/accounts/tokens";
 import { RateLimitedError, UnauthorizedError, ValidationError } from "../src/shared/errors";
@@ -28,7 +29,7 @@ const unused = async (): Promise<never> => {
 };
 
 /** Keys and people, which only accounts.integration.test.ts uses. */
-const NONE = new Proxy({} as KeysService & PeopleService, { get: () => unused });
+const NONE = new Proxy({} as KeysService & PeopleService & WorkspacesService, { get: () => unused });
 
 interface Harness {
   url: string;
@@ -83,7 +84,7 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     getDiff: unused,
     ingestMaxBodyBytes: 100_000,
   } as unknown as V1Deps;
-  const server = createApp({ ...deps, v1, accounts: { accounts, keys: NONE, people: NONE, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
+  const server = createApp({ ...deps, v1, accounts: { accounts, keys: NONE, people: NONE, workspaces: NONE, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   t.after(() => {
     server.close();
@@ -233,7 +234,7 @@ test("signing in sets a cookie no script or other site can use, Secure and __Hos
 test("a cookie that is no session any more is cleared", async (t) => {
   const { url } = await start(t);
   const response = await fetch(`${url}/api/session`, { headers: { cookie: `reincarn8_session=${createToken().token}` } });
-  assert.deepEqual(await response.json(), { user: null, setupNeeded: false });
+  assert.deepEqual(await response.json(), { user: null, setupNeeded: false, github: null });
   assert.match(response.headers.getSetCookie().join("\n"), /^reincarn8_session=; Path=\/; Expires=Thu, 01 Jan 1970/);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });

@@ -1,6 +1,7 @@
 import { Navigate, type RouteObject } from "react-router";
 
 import { PATHS } from "./lib/paths";
+import { PasswordOnly } from "./pages/account/AccessGate";
 import { CreateAccountPage } from "./pages/account/CreateAccountPage";
 import { ForgotPage } from "./pages/account/ForgotPage";
 import { JoinPage } from "./pages/account/JoinPage";
@@ -13,9 +14,9 @@ import { lazyPage, RouteErrorPage } from "./pages/RouteErrorPage";
 export const accountRoutes: RouteObject[] = [
   { path: PATHS.createAccount, element: <CreateAccountPage />, errorElement: <RouteErrorPage /> },
   { path: PATHS.signIn, element: <SignInPage />, errorElement: <RouteErrorPage /> },
-  { path: PATHS.forgot, element: <ForgotPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.forgot, element: <PasswordOnly><ForgotPage /></PasswordOnly>, errorElement: <RouteErrorPage /> },
   { path: PATHS.join, element: <JoinPage />, errorElement: <RouteErrorPage /> },
-  { path: PATHS.reset, element: <ResetPage />, errorElement: <RouteErrorPage /> },
+  { path: PATHS.reset, element: <PasswordOnly><ResetPage /></PasswordOnly>, errorElement: <RouteErrorPage /> },
 ];
 
 /** The pages of someone who is, in the layout of the runs. */

@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import type { Project } from "../api/account";
-import type { SignedInAccess } from "../connection/access";
+import { isWholeServer, type SignedInAccess } from "../connection/access";
 import { useConnection } from "../connection/ConnectionProvider";
 import { LIST_PATH } from "../lib/list-path";
 import { PATHS } from "../lib/paths";
@@ -76,15 +76,8 @@ const option = ({ id, name }: Project) => (
   </option>
 );
 
-function NewProjectDialog({
-  access: { workspaces, workspace },
-  onClose,
-  onMade,
-}: {
-  access: SignedInAccess;
-  onClose(): void;
-  onMade?(): void;
-}) {
+function NewProjectDialog({ access, onClose, onMade }: { access: SignedInAccess; onClose(): void; onMade?(): void }) {
+  const { workspace } = access;
   const { accountApi, makeKey, openProject } = useConnection();
   const navigate = useNavigate();
   const [name, setName] = useState("");
@@ -98,7 +91,7 @@ function NewProjectDialog({
     onMade?.();
   });
   return (
-    <Dialog title={workspaces.length === 1 ? "New project" : `New project in ${workspace.name}`} onClose={onClose}>
+    <Dialog title={isWholeServer(access) ? "New project" : `New project in ${workspace.name}`} onClose={onClose}>
       <form ref={form.ref} onSubmit={form.onSubmit} noValidate className="flex flex-col gap-4">
         <FormProblem>{form.problem}</FormProblem>
         <TextField

@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
+import type { Contents } from "./account";
 import type { SpanStatus } from "./types";
 
 export const TRACE_PAGE_SIZE = 50;
@@ -28,7 +29,8 @@ export const queryKeys = {
   // Of the person signed in: signing out empties the cache.
   keys: (projectId: string) => ["account", "keys", projectId] as const,
   people: (workspaceId: string) => ["account", "people", workspaceId] as const,
-  otherSessions: ["account", "sessions"] as const,
+  account: ["account", "self"] as const,
+  contents: (workspaceIds: readonly string[]) => ["account", "contents", ...workspaceIds] as const,
 };
 
 /** At most this many of a trace's replays are listed on its page. */
@@ -152,8 +154,22 @@ export function usePeople(workspaceId: string) {
   return useQuery({ queryKey: queryKeys.people(workspaceId), queryFn: () => accountApi.people(workspaceId), staleTime: 0 });
 }
 
-/** The other browsers signed in to the person's account. */
-export function useOtherSessions() {
+/** The person's own account: how they sign in, and the other browsers where they are. */
+export function useAccount() {
   const { accountApi } = useConnection();
-  return useQuery({ queryKey: queryKeys.otherSessions, queryFn: () => accountApi.otherSessions(), staleTime: 0 });
+  return useQuery({ queryKey: queryKeys.account, queryFn: () => accountApi.account(), staleTime: 0 });
+}
+
+/** How much is in some workspaces of the person's own, together. */
+export function useContents(workspaceIds: readonly string[]) {
+  const { accountApi } = useConnection();
+  return useQuery({
+    queryKey: queryKeys.contents(workspaceIds),
+    queryFn: async () => {
+      const all = await Promise.all(workspaceIds.map((id) => accountApi.contents(id)));
+      const sum = (of: keyof Contents) => all.reduce((total, contents) => total + contents[of], 0);
+      return { projects: sum("projects"), runs: sum("runs"), keys: sum("keys") };
+    },
+    staleTime: 0,
+  });
 }

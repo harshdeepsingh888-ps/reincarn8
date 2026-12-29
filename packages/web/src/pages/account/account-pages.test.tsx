@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import { API_KEY_STORAGE_KEY, PROJECT_STORAGE_KEY, SERVER_URL_STORAGE_KEY } from "../../connection/storage";
-import { accountServer, ASHA, DEV, NEW_KEY, PASSWORD, project, refusal, run, type AccountServer } from "../../test/account-server";
+import { accountServer, ASHA, DEV, NEW_KEY, NEW_LINES, PASSWORD, project, refusal, run, type AccountServer } from "../../test/account-server";
 import { connectedStorage, memoryStorage, renderApp } from "../../test/helpers";
 
 function open(path: string, server: AccountServer, storage = memoryStorage()) {
@@ -106,7 +106,7 @@ describe("creating the owner's account", () => {
     expect(router.state.location.pathname).toBe("/start");
     expect(server.sent("/api/setup")).toEqual([{ code: "the-code", name: "Asha Rao", email: ASHA.email, password: PASSWORD }]);
     expect(server.sent("/api/projects/p-default/keys")).toEqual([{ name: "first run" }]);
-    expect(screen.getByText(NEW_KEY)).toBeInTheDocument();
+    expect(screen.getByText(NEW_LINES)).toBeInTheDocument();
     // From now on the person, not the key this browser had; and the new key is only on the page.
     expect(storage.data.has(API_KEY_STORAGE_KEY)).toBe(false);
     expect([...storage.data.values()]).not.toContain(NEW_KEY);
@@ -242,7 +242,7 @@ describe("an invite", () => {
   });
 
   test("one that has ended, or that lost its token on the way, says what to do", async () => {
-    const ended = open("/join#old", accountServer({ answers: { "/api/join/check": () => Response.json({ invitedBy: null }) } }));
+    const ended = open("/join#old", accountServer({ answers: { "/api/join/check": () => Response.json({ invitedBy: null, workspace: null }) } }));
     expect(await heading("This invite has ended")).toBeInTheDocument();
     ended.unmount();
     const server = accountServer();
@@ -268,7 +268,7 @@ describe("an invite", () => {
   });
 
   test("another link pasted over an ended one is asked about afresh", async () => {
-    const server = accountServer({ answers: { "/api/join/check": () => Response.json({ invitedBy: null }) } });
+    const server = accountServer({ answers: { "/api/join/check": () => Response.json({ invitedBy: null, workspace: null }) } });
     const { router } = open("/join#old", server);
     await heading("This invite has ended");
     server.answers = {};
@@ -323,15 +323,15 @@ describe("the first run", () => {
     const server = accountServer({ user: ASHA });
     const { user } = open("/start", server);
     await heading("Record your first run");
-    expect(screen.queryByText(NEW_KEY)).not.toBeInTheDocument();
+    expect(screen.queryByText(NEW_LINES)).not.toBeInTheDocument();
 
     server.answers["/api/projects/p-default/keys"] = () => refusal(500, "Internal error.");
     await user.click(screen.getByRole("button", { name: "Make a key" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not make a key. Try again.");
     server.answers = {};
     await user.click(screen.getByRole("button", { name: "Make a key" }));
-    expect(await screen.findByText(NEW_KEY)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy your API key" })).toBeInTheDocument();
+    expect(await screen.findByText(NEW_LINES)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy both lines" })).toBeInTheDocument();
   });
 
   test("with an API key the empty list says what to do, so this page is not needed", async () => {
@@ -379,7 +379,7 @@ describe("the header of someone signed in", () => {
     expect(await heading("Record your first run")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("p-agents");
-    expect(screen.getByText(NEW_KEY)).toBeInTheDocument();
+    expect(screen.getByText(NEW_LINES)).toBeInTheDocument();
     expect(server.sent("/api/projects/p-agents/keys")).toHaveLength(1);
   });
 

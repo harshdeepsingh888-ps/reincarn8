@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
+import type { Contents } from "../../api/account";
 import { helpLinkClass } from "../../components/AuthPage";
 import { CodePanel } from "../../components/CodePanel";
 import { Dialog } from "../../components/Dialog";
@@ -8,6 +9,7 @@ import { formatRelativeTime, formatTimestamp } from "../../lib/format";
 import { SITE_URL } from "../../lib/site";
 import { useForm } from "../../lib/use-form";
 import { useNow } from "../../lib/use-now";
+import { amount, listed } from "../../lib/words";
 
 /** A section's name, what it is about, and its main button. */
 export function SectionHead({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
@@ -19,6 +21,25 @@ export function SectionHead({ title, children, action }: { title: string; childr
       </div>
       {action}
     </div>
+  );
+}
+
+/** One thing in a section, with a line over it. */
+export function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex max-w-[460px] flex-col gap-4 border-t border-gray-200 pt-5 dark:border-gray-800">
+      <h2 className="text-[22px]">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Said beside the button that did it, and read out. Rendered empty before, so that screen readers notice the change. */
+export function Done({ children }: { children: string }) {
+  return (
+    <span role="status" className="text-[15px] font-semibold text-emerald-700 dark:text-emerald-400">
+      {children}
+    </span>
   );
 }
 
@@ -70,6 +91,13 @@ export function SettingsTable({ caption, head, children }: { caption: string; he
       <tbody className="divide-y divide-gray-200 border-b border-gray-200 dark:divide-gray-800 dark:border-gray-800">{children}</tbody>
     </table>
   );
+}
+
+/** What is deleted with a workspace: how much, once the server has said. */
+export function inWords(contents: Omit<Contents, "people"> | undefined): string {
+  return contents === undefined
+    ? "every project, run and key"
+    : listed([amount(contents.projects, "project"), amount(contents.runs, "run"), amount(contents.keys, "key")]);
 }
 
 interface ConfirmDialogProps {

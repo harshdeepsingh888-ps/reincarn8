@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import type { SignedInAccess } from "../connection/access";
+import { isWholeServer, type SignedInAccess } from "../connection/access";
 import { useConnection } from "../connection/ConnectionProvider";
 import { firstName } from "../lib/label-name";
 import { PATHS } from "../lib/paths";
@@ -15,7 +15,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const { user, workspaces, workspace } = access;
+  const { user, workspace } = access;
   const name = firstName(user.name);
 
   useEffect(() => {
@@ -70,7 +70,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
             <div className="font-semibold [overflow-wrap:anywhere] text-gray-900 dark:text-gray-100">{user.name}</div>
             <div className="[overflow-wrap:anywhere]">{user.email}</div>
             <div className="[overflow-wrap:anywhere]">
-              {workspace.role === "owner" ? "Owner" : "Member"} of {workspaces.length === 1 ? "this server" : workspace.name}
+              {workspace.role === "owner" ? "Owner" : "Member"} of {isWholeServer(access) ? "this server" : workspace.name}
             </div>
           </div>
           <ProjectPicker access={access} className="flex lg:hidden" onDone={() => setOpen(false)} />

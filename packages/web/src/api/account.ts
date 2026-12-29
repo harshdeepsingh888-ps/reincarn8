@@ -12,6 +12,16 @@ export interface User {
   email: string;
 }
 
+/** Who can make an account on a server that signs people in with GitHub: anyone, or someone with an invite. */
+export type SignUp = "open" | "invited";
+
+export interface Session {
+  user: User | null;
+  setupNeeded: boolean;
+  /** Null on a server that signs people in with a password. */
+  github: { signUp: SignUp } | null;
+}
+
 /** What keeps one team's projects and people apart from another's. A server a team runs for itself has one. */
 export interface Workspace {
   id: string;
@@ -59,10 +69,30 @@ export interface Invite {
   expiresAt: string;
 }
 
+/** Who sent an invite, and to where. */
+export interface Invitation {
+  invitedBy: string;
+  workspace: string;
+}
+
+/** How much is in a workspace. */
+export interface Contents {
+  people: number;
+  projects: number;
+  runs: number;
+  keys: number;
+}
+
 /** The other browsers signed in to an account. */
 export interface OtherSessions {
   count: number;
   lastUsedAt: string | null;
+}
+
+export interface Account {
+  otherSessions: OtherSessions;
+  /** What GitHub calls the person; null for one who signs in with a password. */
+  githubLogin: string | null;
 }
 
 /** A failed call. The message is for a person to read: the server's own, where it sent one. */
@@ -82,15 +112,16 @@ export class AccountError extends Error {
 }
 
 export interface AccountApi {
-  session(): Promise<{ user: User | null; setupNeeded: boolean }>;
+  session(): Promise<Session>;
   setup(form: { code: string; name: string; email: string; password: string }): Promise<User>;
   signIn(form: { email: string; password: string }): Promise<User>;
   signOut(): Promise<void>;
   /** Whether a reset link still works. */
   resetWorks(token: string): Promise<boolean>;
   reset(form: { token: string; password: string }): Promise<User>;
-  /** Who sent an invite; null when it no longer works. */
-  invitedBy(token: string): Promise<string | null>;
+  /** Null when the invite no longer works. */
+  invitation(token: string): Promise<Invitation | null>;
+  /** Makes an account with a password. */
   join(form: { token: string; name: string; email: string; password: string }): Promise<User>;
   /** The person's workspaces, and every project in them. */
   workspaces(): Promise<{ workspaces: Workspace[]; projects: Project[] }>;
@@ -102,8 +133,9 @@ export interface AccountApi {
   revokeKey(keyId: string): Promise<void>;
   /** The project a run is in; null when none of the person's has it. */
   projectOfTrace(traceId: string): Promise<string | null>;
-  otherSessions(): Promise<OtherSessions>;
-  updateAccount(form: { name: string; email: string }): Promise<User>;
+  account(): Promise<Account>;
+  /** The email only of someone who signs in with a password: GitHub's is not ours to change. */
+  updateAccount(form: { name: string; email?: string }): Promise<User>;
   /** Signs every other browser of the account out. */
   changePassword(form: { currentPassword: string; newPassword: string }): Promise<void>;
   signOutEverywhere(): Promise<void>;
@@ -116,6 +148,22 @@ export interface AccountApi {
   /** The token of a link that lets one person make an account: the only time the server shows it. */
   invite(workspaceId: string): Promise<string>;
   cancelInvite(workspaceId: string, inviteId: string): Promise<void>;
+
+  // From here on, only where people sign in with GitHub.
+
+  /** The page on GitHub to go to, which leads back here. It asks someone signed in here which account to use. */
+  gitHubUrl(invite?: string): Promise<string>;
+  /** Uses an invite as the person signed in. Answers the workspace they are in now. */
+  acceptInvite(token: string): Promise<string>;
+  /** With a first project in it. Answers its id. */
+  makeWorkspace(name: string): Promise<string>;
+  /** For its owner, as are the two below. */
+  renameWorkspace(workspaceId: string, name: string): Promise<void>;
+  contents(workspaceId: string): Promise<Contents>;
+  deleteWorkspace(workspaceId: string): Promise<void>;
+  leaveWorkspace(workspaceId: string): Promise<void>;
+  /** With every workspace the person owns. */
+  deleteAccount(): Promise<void>;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -164,6 +212,10 @@ function isPerson(value: unknown): value is Person {
 
 function isInvite(value: unknown): value is Invite {
   return isObject(value) && typeof value.id === "string" && typeof value.createdAt === "string" && typeof value.expiresAt === "string";
+}
+
+function isContents(value: unknown): value is Contents {
+  return isObject(value) && ["people", "projects", "runs", "keys"].every((name) => typeof value[name] === "number");
 }
 
 function isOtherSessions(value: unknown): value is OtherSessions {
@@ -252,7 +304,12 @@ export function createAccountApi(
       if (!isObject(body) || typeof body.setupNeeded !== "boolean" || !(body.user === null || isUser(body.user))) {
         throw new AccountError("This server has no accounts.", 200, {}, false);
       }
-      return { user: body.user, setupNeeded: body.setupNeeded };
+      const { github } = body;
+      return {
+        user: body.user,
+        setupNeeded: body.setupNeeded,
+        github: isObject(github) ? { signUp: github.signUp === "open" ? "open" : "invited" } : null,
+      };
     },
     setup: (form) => part(call("POST", "/setup", form), "user", isUser),
     signIn: (form) => part(call("POST", SIGNS_IN, form), "user", isUser),
@@ -262,8 +319,11 @@ export function createAccountApi(
     resetWorks: (token) =>
       part(call("POST", "/reset/check", { token }), "works", (value) => typeof value === "boolean"),
     reset: (form) => part(call("POST", "/reset", form), "user", isUser),
-    invitedBy: (token) =>
-      part(call("POST", "/join/check", { token }), "invitedBy", (value) => value === null || typeof value === "string"),
+    async invitation(token) {
+      const body = await call("POST", "/join/check", { token });
+      const invitedBy = partOf(body, "invitedBy", (value) => value === null || isString(value));
+      return invitedBy === null ? null : { invitedBy, workspace: partOf(body, "workspace", isString) };
+    },
     join: (form) => part(call("POST", "/join", form), "user", isUser),
     async workspaces() {
       const body = await call("GET", "/workspaces");
@@ -286,7 +346,13 @@ export function createAccountApi(
         throw error;
       }
     },
-    otherSessions: () => part(call("GET", "/account"), "otherSessions", isOtherSessions),
+    async account() {
+      const body = await call("GET", "/account");
+      return {
+        otherSessions: partOf(body, "otherSessions", isOtherSessions),
+        githubLogin: isObject(body) && isString(body.githubLogin) ? body.githubLogin : null,
+      };
+    },
     updateAccount: (form) => part(call("PATCH", "/account", form), "user", isUser),
     async changePassword(form) {
       await call("POST", "/account/password", form);
@@ -306,6 +372,25 @@ export function createAccountApi(
     invite: (workspaceId) => part(call("POST", inWorkspace(workspaceId, "/invites")), "token", isString),
     async cancelInvite(workspaceId, inviteId) {
       await call("DELETE", `${inWorkspace(workspaceId, "/invites")}/${inPath(inviteId)}`);
+    },
+    gitHubUrl: (invite) => part(call("POST", "/github", { invite }), "url", isString),
+    acceptInvite: (token) => part(call("POST", "/join", { token }), "workspaceId", isString),
+    async makeWorkspace(name) {
+      const isMade = (value: unknown): value is { id: string } => isObject(value) && isString(value.id);
+      return (await part(call("POST", "/workspaces", { name }), "workspace", isMade)).id;
+    },
+    async renameWorkspace(workspaceId, name) {
+      await call("PATCH", inWorkspace(workspaceId, ""), { name });
+    },
+    contents: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "")), "contents", isContents),
+    async deleteWorkspace(workspaceId) {
+      await call("DELETE", inWorkspace(workspaceId, ""));
+    },
+    async leaveWorkspace(workspaceId) {
+      await call("POST", inWorkspace(workspaceId, "/leave"));
+    },
+    async deleteAccount() {
+      await call("DELETE", "/account");
     },
   };
 }

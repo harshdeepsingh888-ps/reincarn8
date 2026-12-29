@@ -17,6 +17,8 @@ interface Sample {
   install: string;
   code: string;
   docs: string;
+  /** Its part about what is kept out of a recording. */
+  masking: string;
 }
 
 /** The fewest lines that record a run, as each SDK's README has them. Both also trace Anthropic and Gemini clients. */
@@ -35,6 +37,7 @@ def agent(question):
 
 agent("Do I need an umbrella today?")`,
     docs: "docs/python",
+    masking: "docs/python#hiding-secrets",
   },
   typescript: {
     install: "npm install @reincarn8/sdk",
@@ -53,6 +56,7 @@ async function main() {
 
 void main();`,
     docs: "docs/typescript",
+    masking: "docs/typescript#mask",
   },
 };
 
@@ -71,7 +75,12 @@ function FirstRun({ project }: { project: Project }) {
   const arrived = useFirstRun();
   const [language, setLanguage] = useState<Language>("python");
   const sample = SAMPLES[language];
+  const { newKey, access } = useConnection();
+  const apiKey = newKey?.projectId === project.id ? newKey.key : null;
   const server = cliBaseUrl(window.location.origin);
+  // Both at once, to paste into one place. The server at the SDKs' own default address needs only the key.
+  const lines = apiKey === null || server === null ? null : `REINCARN8_BASE_URL=${server}\nREINCARN8_API_KEY=${apiKey}`;
+  const isElsewhere = access.state === "signed-in" && access.github !== null;
 
   if (arrived) {
     return <Navigate to={LIST_PATH} replace />;
@@ -83,17 +92,22 @@ function FirstRun({ project }: { project: Project }) {
         <p className="text-gray-600 dark:text-gray-400">Three steps, and this page turns into the list of your runs.</p>
       </div>
       <ol className="flex flex-col gap-8">
-        <Step number={1} title="Keep your API key">
-          <KeyStep project={project} />
+        <Step number={1} title={lines === null ? "Keep your API key" : "Put these two lines where your agent runs"}>
+          <KeyStep project={project} apiKey={apiKey} lines={lines} />
         </Step>
         <Step number={2} title="Add these lines to your agent">
           <LanguageTabs language={language} onLanguage={setLanguage}>
             <p className="text-gray-600 dark:text-gray-400">
-              Install the SDK with <code>{sample.install}</code>, and set <code>REINCARN8_API_KEY</code> to your key
-              {server !== null && (
+              Install the SDK with <code>{sample.install}</code>
+              {lines === null && (
                 <>
-                  {" "}
-                  and <code>REINCARN8_BASE_URL</code> to <code>{server}</code>
+                  , and set <code>REINCARN8_API_KEY</code> to your key
+                  {server !== null && (
+                    <>
+                      {" "}
+                      and <code>REINCARN8_BASE_URL</code> to <code>{server}</code>
+                    </>
+                  )}
                 </>
               )}
               .
@@ -106,6 +120,15 @@ function FirstRun({ project }: { project: Project }) {
               See the docs
             </a>
           </p>
+          {isElsewhere && (
+            <p className="text-[15px] text-gray-600 dark:text-gray-400">
+              A run holds what your agent said and was told. Personal details in there?{" "}
+              <a href={`${SITE_URL}${sample.masking}`} target="_blank" rel="noreferrer" className={helpLinkClass}>
+                Mask them
+              </a>{" "}
+              before they leave your computer.
+            </p>
+          )}
         </Step>
         <Step number={3} title="Run your agent">
           <div role="status" className="flex items-center gap-3.5 rounded bg-[#66d3e8] px-4 py-3.5 font-semibold text-ink">
@@ -137,18 +160,36 @@ function Step({ number, title, children }: { number: number; title: string; chil
   );
 }
 
-function KeyStep({ project }: { project: Project }) {
-  const { newKey, makeKey } = useConnection();
+interface KeyStepProps {
+  project: Project;
+  /** Null when this page does not have one to show. */
+  apiKey: string | null;
+  /** The key and the server's address, where the SDKs need to be told both. */
+  lines: string | null;
+}
+
+function KeyStep({ project, apiKey, lines }: KeyStepProps) {
+  const { makeKey } = useConnection();
   const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
-  if (newKey?.projectId === project.id) {
+  if (lines !== null) {
+    return (
+      <>
+        <p className="text-gray-600 dark:text-gray-400">
+          The second is your API key. It is shown only now; if you lose it, this page makes you another.
+        </p>
+        <CodePanel title="Your agent’s environment, such as its .env file" text={lines} copy="Copy both" copyLabel="Copy both lines" />
+      </>
+    );
+  }
+  if (apiKey !== null) {
     return (
       <>
         <p className="text-gray-600 dark:text-gray-400">
           Your agent sends its runs with it. It is shown only now; if you lose it, this page makes you another.
         </p>
-        <CodePanel title="Your API key" text={newKey.key} copy="Copy" copyLabel="Copy your API key" />
+        <CodePanel title="Your API key" text={apiKey} copy="Copy" copyLabel="Copy your API key" />
       </>
     );
   }

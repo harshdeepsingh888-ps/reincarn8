@@ -9,10 +9,15 @@ import { createApp, type V1Deps } from "../../src/app";
 import { runMigrations } from "../../src/config/migrate";
 import { createApiKeysRepository } from "../../src/modules/auth/api-keys.repo";
 import { findProjectIdByApiKey } from "../../src/modules/auth/api-keys.service";
+import { createAccountsRouter, type AccountsRouterDeps } from "../../src/modules/accounts/accounts.routes";
 import { createAccountsRepository, type AccountsRepository } from "../../src/modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "../../src/modules/accounts/accounts.service";
 import { createKeysService } from "../../src/modules/accounts/keys.service";
+import { createGitHubAccountsService } from "../../src/modules/accounts/github-accounts.service";
 import { createPeopleService } from "../../src/modules/accounts/people.service";
+import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
+import type { SignUp } from "../../src/config/github-settings";
+import { FakeGitHub, type Person } from "./fake-github";
 
 /** For the tests of accounts on PostgreSQL: a server on a database of its own, and browsers that use it. */
 
@@ -22,13 +27,30 @@ export const OWNER = { name: "Asha", email: "asha@example.com", password: "corre
 
 export interface Reply {
   status: number;
+  /** Where a redirect goes. */
+  location: string | null;
   body: { user?: { id: string; name: string; email: string } | null; error?: { code: string; message: string; details?: Array<{ field: string }> } } & Record<string, unknown>;
 }
 
-/** One browser: it keeps the session's cookie, as the server sets and clears it. */
+/** One browser: it keeps the cookies the server sets, until it clears them. */
 export class Browser {
-  cookie: string | undefined;
-  constructor(private readonly url: string) {}
+  private readonly cookies = new Map<string, string>();
+  constructor(
+    private readonly url: string,
+    private readonly github?: FakeGitHub,
+  ) {}
+
+  /** The cookies it sends, as in the header; undefined while it has none. */
+  get cookie(): string | undefined {
+    return this.cookies.size === 0 ? undefined : [...this.cookies].map(([name, value]) => `${name}=${value}`).join("; ");
+  }
+
+  set cookie(header: string | undefined) {
+    this.cookies.clear();
+    for (const pair of header?.split("; ") ?? []) {
+      this.cookies.set(pair.slice(0, pair.indexOf("=")), pair.slice(pair.indexOf("=") + 1));
+    }
+  }
 
   async send(method: string, route: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
     const response = await fetch(`${this.url}${route}`, {
@@ -39,13 +61,31 @@ export class Browser {
         ...headers,
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: "manual",
     });
     for (const set of response.headers.getSetCookie()) {
       const pair = set.split(";")[0] ?? "";
-      this.cookie = pair.endsWith("=") ? undefined : pair;
+      const name = pair.slice(0, pair.indexOf("="));
+      if (pair.endsWith("=")) {
+        this.cookies.delete(name);
+      } else {
+        this.cookies.set(name, pair.slice(name.length + 1));
+      }
     }
     const text = await response.text();
-    return { status: response.status, body: text === "" ? {} : (JSON.parse(text) as Reply["body"]) };
+    return {
+      status: response.status,
+      location: response.headers.get("location"),
+      body: text.startsWith("{") ? (JSON.parse(text) as Reply["body"]) : {},
+    };
+  }
+
+  /** Goes to GitHub, says yes there as `who`, and comes back: where to. */
+  async throughGitHub(who: Person, invite?: string): Promise<string | null> {
+    assert.ok(this.github !== undefined);
+    const begun = await this.send("POST", "/api/github", invite === undefined ? {} : { invite });
+    assert.equal(begun.status, 200, JSON.stringify(begun.body));
+    return (await this.send("GET", this.github.yes(String(begun.body.url), who))).location;
   }
 
   /** Under which the routes about the person's workspace are: their own, or the one they are in. */
@@ -68,10 +108,12 @@ export interface Harness {
   owner: () => Promise<Browser>;
   /** With a member's account made, from an invite of `owner`'s. */
   member: (owner: Browser, name: string) => Promise<Browser>;
+  /** With `signUp`: what people sign in with. */
+  github: FakeGitHub;
 }
 
 /** The app on a database of its own: whether a server has an account at all is the whole database's. */
-export async function start(t: TestContext): Promise<Harness> {
+export async function start(t: TestContext, { signUp, wrongPerMinute = 100 }: { signUp?: SignUp; wrongPerMinute?: number } = {}): Promise<Harness> {
   const admin = new Pool({ connectionString: TEST_DATABASE_URL });
   const database = `reincarn8_accounts_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE DATABASE ${database}`);
@@ -87,13 +129,24 @@ export async function start(t: TestContext): Promise<Harness> {
     listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
     ingestMaxBodyBytes: 100_000,
   } as unknown as V1Deps;
+  const github = new FakeGitHub();
   const app = createApp({
     v1,
     accounts: {
       accounts: createAccountsService(repository),
       keys: createKeysService(pool),
       people: createPeopleService(pool),
-      signInLimits: { wrongPerMinute: 100 },
+      workspaces: createWorkspacesService(pool),
+      github:
+        signUp === undefined
+          ? undefined
+          : {
+              github: github.client,
+              accounts: createGitHubAccountsService(pool, { signUp }),
+              publicUrl: "https://app.example.com",
+              signUp,
+            },
+      signInLimits: { wrongPerMinute },
     },
   });
   const server = app.listen(0, "127.0.0.1");
@@ -105,11 +158,12 @@ export async function start(t: TestContext): Promise<Harness> {
     await admin.query(`DROP DATABASE ${database}`);
     await admin.end();
   });
-  const browser = () => new Browser(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  const browser = () => new Browser(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, github);
   return {
     databaseUrl: databaseUrl.href,
     pool,
     repository,
+    github,
     browser,
     owner: async () => {
       const first = browser();
@@ -132,3 +186,12 @@ export const count = async (pool: Pool, table: "users" | "sessions" | "account_l
   Number((await pool.query<{ count: string }>(`SELECT count(*) FROM ${table}`)).rows[0]?.count);
 
 export const fieldsOf = (reply: Reply) => reply.body.error?.details?.map(({ field }) => field);
+
+/** From the router's own list, every route about a thing with an id, so that one added later is tried, too. */
+export function routesWithIds(deps: Partial<AccountsRouterDeps>) {
+  return createAccountsRouter(deps as AccountsRouterDeps)
+    .stack.flatMap(({ route }) =>
+      route === undefined ? [] : route.stack.map(({ method }) => ({ method: method.toUpperCase(), path: route.path })),
+    )
+    .filter(({ path }) => path.includes(":"));
+}

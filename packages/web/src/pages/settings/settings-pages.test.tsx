@@ -11,6 +11,7 @@ import {
   listedKey,
   MAIN,
   NEW_KEY,
+  NEW_LINES,
   NEW_TOKEN,
   PASSWORD,
   project,
@@ -248,7 +249,7 @@ describe("API keys", () => {
     await user.type(screen.getByRole("textbox", { name: "Email" }), ASHA.email);
     await user.type(screen.getByLabelText("Password", { selector: "input" }), PASSWORD);
     await user.click(button("Create account"));
-    expect(await screen.findByText(NEW_KEY)).toBeInTheDocument();
+    expect(await screen.findByText(NEW_LINES)).toBeInTheDocument();
 
     await router.navigate("/settings/keys");
     await user.click(await screen.findByRole("button", { name: "Revoke first run" }));
@@ -257,7 +258,7 @@ describe("API keys", () => {
     await router.navigate("/start");
     await heading("Record your first run");
     expect(button("Make a key")).toBeInTheDocument();
-    expect(screen.queryByText(NEW_KEY)).not.toBeInTheDocument();
+    expect(screen.queryByText(NEW_LINES)).not.toBeInTheDocument();
   });
 
   test("a list that can't be loaded says why, and is asked for again", async () => {

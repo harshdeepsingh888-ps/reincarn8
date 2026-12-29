@@ -24,7 +24,7 @@ function options(secure: boolean): CookieOptions {
   return { httpOnly: true, sameSite: "strict", secure, path: "/" };
 }
 
-function readCookie(header: string | undefined, name: string): string | undefined {
+export function readCookie(header: string | undefined, name: string): string | undefined {
   for (const pair of header?.split(";") ?? []) {
     const equals = pair.indexOf("=");
     if (equals !== -1 && pair.slice(0, equals).trim() === name) {
@@ -41,8 +41,8 @@ export function sessionTokenOf(request: Request): string | undefined {
   return readCookie(header, SECURE_NAME) ?? (request.secure ? undefined : readCookie(header, PLAIN_NAME));
 }
 
-export function setSessionCookie(request: Request, response: Response, token: string): void {
-  const secure = overHttps(request);
+/** `secure`: for a request that does not tell, such as a browser's coming back from another site. */
+export function setSessionCookie(request: Request, response: Response, token: string, secure = overHttps(request)): void {
   response.cookie(secure ? SECURE_NAME : PLAIN_NAME, token, { ...options(secure), maxAge: SESSION_TTL_MS });
 }
 

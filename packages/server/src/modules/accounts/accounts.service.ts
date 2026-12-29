@@ -37,7 +37,8 @@ export interface AccountsService {
   findUser(sessionToken: string): Promise<User | null>;
   /** How many other browsers are signed in to the account, and when one was last used. */
   otherSessions(user: User, sessionToken: string): Promise<{ count: number; lastUsedAt: Date | null }>;
-  updateAccount(user: User, form: { name: string; email: string }): Promise<User>;
+  /** Without `email` it stays as it is. */
+  updateAccount(user: User, form: { name: string; email?: string }): Promise<User>;
   changePassword(user: User, sessionToken: string, form: { currentPassword: string; newPassword: string }): Promise<void>;
   /** Whether a reset link still works. */
   resetLinkWorks(token: string): Promise<boolean>;

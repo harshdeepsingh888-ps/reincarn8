@@ -1,5 +1,5 @@
-import { ValidationError } from "../../shared/errors";
-import { isRecord } from "../../shared/validation";
+import { NotFoundError, ValidationError } from "../../shared/errors";
+import { isRecord, isUuid } from "../../shared/validation";
 
 /** What a form sent, checked. A field that is wrong is named, so the form can say so beside it. */
 
@@ -93,4 +93,12 @@ export function parseForm<const Shape extends Record<string, FieldParser>>(
     throw new ValidationError(problems.map(({ message }) => message).join(" "), problems);
   }
   return values as { [Field in keyof Shape]: string };
+}
+
+/** An id from the path, or a 404: what is not a UUID is no id of ours. */
+export function idIn(value: unknown, message: string): string {
+  if (!isUuid(value)) {
+    throw new NotFoundError(message);
+  }
+  return value;
 }

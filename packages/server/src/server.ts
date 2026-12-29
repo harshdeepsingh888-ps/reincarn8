@@ -4,14 +4,19 @@ import type { AddressInfo } from "node:net";
 
 import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
+import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
 import { parseIngestMaxBodyBytes } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "./modules/accounts/accounts.service";
+import { createGitHub } from "./modules/accounts/github";
+import { createGitHubAccountsService } from "./modules/accounts/github-accounts.service";
+import { GITHUB_CALLBACK_PATH, type GitHubSignIn } from "./modules/accounts/github.routes";
 import { createKeysService } from "./modules/accounts/keys.service";
 import { createPeopleService } from "./modules/accounts/people.service";
 import { setupLinkMessage } from "./modules/accounts/setup-link";
+import { createWorkspacesService } from "./modules/accounts/workspaces.service";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
@@ -88,14 +93,16 @@ interface ServerConfig {
   trustProxyHops: number;
   /** REINCARN8_CORS_ORIGINS: other origins allowed to call the API from a browser. */
   corsOrigins: "*" | string[] | undefined;
+  /** REINCARN8_GITHUB_CLIENT_ID and the settings beside it; undefined to sign in with a password. */
+  github: GitHubSettings | undefined;
 }
 
 /**
  * Every setting read from the environment, checked before anything else
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
- * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY and
- * REINCARN8_CORS_ORIGINS included: a mistake in any of them throws, with a
+ * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
+ * REINCARN8_CORS_ORIGINS and those of github-settings.ts included: a mistake in any of them throws, with a
  * message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
@@ -110,6 +117,7 @@ function loadConfig(): ServerConfig {
     ingestPerMinute: parseIngestRateLimit(process.env.REINCARN8_INGEST_RATE_LIMIT),
     trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
     corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
+    github: parseGitHubSettings(process.env),
   };
 }
 
@@ -154,6 +162,26 @@ async function printFirstSteps(host: string, port: number, { firstKey, uiServed 
   }
 }
 
+function gitHubSignIn({ clientId, clientSecret, publicUrl, signUp }: GitHubSettings): GitHubSignIn {
+  return {
+    github: createGitHub({ clientId, clientSecret, callbackUrl: `${publicUrl}${GITHUB_CALLBACK_PATH}` }),
+    accounts: createGitHubAccountsService(pool, { signUp }),
+    publicUrl,
+    signUp,
+  };
+}
+
+/** Once a server that uses GitHub listens: what its OAuth app needs, and whether anyone can get in. */
+async function printGitHub({ publicUrl, signUp }: GitHubSettings, { accounts }: GitHubSignIn): Promise<void> {
+  printLines([
+    `People sign in with GitHub, at ${publicUrl}. ${signUp === "open" ? "Anyone can make an account." : "Only someone with an invite can make an account."}`,
+    `The OAuth app's authorization callback URL has to be ${publicUrl}${GITHUB_CALLBACK_PATH}`,
+  ]);
+  if (signUp === "invited" && !(await accounts.hasAccounts().catch(() => true))) {
+    console.warn("Nobody can sign in yet: there is no account that could invite one. Start once with REINCARN8_SIGN_UP=open and make yours.");
+  }
+}
+
 function startServer(config: ServerConfig): void {
   const { host, port, ingestMaxBodyBytes, pricing, retentionDays, firstKey } = config;
   console.log(describePricing(pricing));
@@ -177,6 +205,8 @@ function startServer(config: ServerConfig): void {
     );
   }
 
+  const github = config.github === undefined ? undefined : gitHubSignIn(config.github);
+
   // The real PostgreSQL repositories; API keys use their service's default.
   const app = createApp({
     v1: {
@@ -195,6 +225,8 @@ function startServer(config: ServerConfig): void {
       accounts: createAccountsService(createAccountsRepository(pool)),
       keys: createKeysService(pool),
       people: createPeopleService(pool),
+      workspaces: createWorkspacesService(pool),
+      github,
     },
     ui: { dir: ui.dir, built: ui.built },
     health: { ping: checkDatabaseConnection },
@@ -215,7 +247,12 @@ function startServer(config: ServerConfig): void {
     }
     const bound = server.address() as AddressInfo;
     console.log(`Reincarn8 listening on ${describeAddress(bound)} (${ui.built ? "UI and API" : "API only"})`);
-    void printFirstSteps(host, bound.port, { firstKey, uiServed: ui.built });
+    if (config.github !== undefined && github !== undefined) {
+      // No first key and no setup link: everyone makes their own.
+      void printGitHub(config.github, github);
+    } else {
+      void printFirstSteps(host, bound.port, { firstKey, uiServed: ui.built });
+    }
   });
 }
 
