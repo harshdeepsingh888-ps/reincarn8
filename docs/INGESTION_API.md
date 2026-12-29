@@ -529,7 +529,8 @@ searched as text, as it is stored, with or without the backslashes in front
 of quotes. Two things differ from the other filters:
 
 - **Each trace has a `match`:** of the spans with the text, the one that
-  ended first, which is where it came up.
+  ended first, which is where it came up. Of a span and its parent that
+  ended in the same millisecond, that is the span.
 
   | Field | Type | Meaning |
   | --- | --- | --- |

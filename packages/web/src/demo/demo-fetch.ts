@@ -14,22 +14,40 @@ function notFound(message: string): Response {
 
 const PARTS = ["name", "input", "output", "error", "model", "attributes"] as const;
 
-/** The step of a recorded run that has the text, as the server's search finds it (packages/server's run-search.ts). */
-function matchIn(data: DemoData, traceId: string, sought: string): TraceMatch | undefined {
-  const spans = Object.values(data.spans[traceId] ?? {}).map((body) => (body as { span: SpanDetail }).span);
-  for (const span of spans.sort((a, b) => a.endTime.localeCompare(b.endTime) || (a.sequence ?? 0) - (b.sequence ?? 0))) {
-    for (const part of PARTS) {
-      const value = span[part];
-      const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? "")).replace(/\\+[nrt]/g, " ").replace(/\\+"/g, '"');
-      const at = text.toLowerCase().indexOf(sought);
-      if (at !== -1) {
-        const start = Math.max(0, at - 40);
-        const end = start + 180;
-        return { spanId: span.spanId, name: span.name, kind: span.kind, in: part, text: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}` };
-      }
+/** Where a step has the text, and what it says there. */
+function matchOf(span: SpanDetail, sought: string): TraceMatch[] {
+  for (const part of PARTS) {
+    const value = span[part];
+    const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? "")).replace(/\\+[nrt]/g, " ").replace(/\\+"/g, '"');
+    const at = text.toLowerCase().indexOf(sought);
+    if (at !== -1) {
+      const start = Math.max(0, at - 40);
+      const end = start + 180;
+      return [{ spanId: span.spanId, name: span.name, kind: span.kind, in: part, text: `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}` }];
     }
   }
-  return undefined;
+  return [];
+}
+
+/**
+ * The step of a recorded run that has the text, as the server's search finds
+ * it (packages/server's run-search.ts): the first to end with it, and of those
+ * that ended together one with none of the others inside it.
+ */
+function matchIn(data: DemoData, traceId: string, sought: string): TraceMatch | undefined {
+  const spans = Object.values(data.spans[traceId] ?? {}).map((body) => (body as { span: SpanDetail }).span);
+  const found = spans
+    .sort((a, b) => a.endTime.localeCompare(b.endTime) || (a.sequence ?? 0) - (b.sequence ?? 0))
+    .flatMap((span) => matchOf(span, sought).map((match) => ({ match, endTime: span.endTime })));
+  const together = found.filter(({ endTime }) => endTime === found[0]?.endTime).map(({ match }) => match);
+  const parents = new Map(spans.map(({ spanId, parentSpanId }) => [spanId, parentSpanId]));
+  const around = new Set<string>();
+  for (const { spanId } of together) {
+    for (let parent = parents.get(spanId); parent != null && !around.has(parent); parent = parents.get(parent)) {
+      around.add(parent);
+    }
+  }
+  return together.find(({ spanId }) => !around.has(spanId)) ?? together[0];
 }
 
 /** The list as GET /v1/traces filters it: status, a text in the name or in one of the steps (any case), replays of one trace. */

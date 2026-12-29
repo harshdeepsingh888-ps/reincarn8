@@ -139,6 +139,28 @@ describe("finding a run by what one of its steps says", { skip: TEST_DATABASE_UR
     });
   });
 
+  test("of steps that ended in the same millisecond, shows the inner one, and else the first", async () => {
+    const project = await newProject();
+    const search = createRunSearch(pool);
+    const id = (index: number) => (index + 1).toString(16).padStart(16, "0");
+    const now = "2026-12-20T10:00:00.000Z";
+    const failed = { startTime: now, endTime: now, status: "error", error: { type: "Error", message: "timed out for Oslo" } } as const;
+    const shown = async (steps: Array<Partial<IngestSpan>>, root: Partial<IngestSpan> = failed) => {
+      const traceId = await record(project, 0, steps, root);
+      const { traces } = await find(search, project, "oslo");
+      return traces.find((trace) => trace.traceId === traceId)?.match?.name;
+    };
+    assert.equal(await shown([{ ...failed, name: "get_weather" }]), "get_weather");
+    // Neither the sequence nor the id says which was inside, nor does a step between them that has not the text.
+    const between = { startTime: now, endTime: now, parentSpanId: id(0), sequence: null };
+    assert.equal(await shown([{ ...between, name: "between" }, { ...failed, name: "get_weather", parentSpanId: id(1), sequence: null }], { ...failed, sequence: null }), "get_weather");
+    // Of two beside each other the first, though the second has a step inside it.
+    const said = { startTime: now, endTime: now, output: "Oslo" };
+    assert.equal(await shown([{ ...said, name: "plan" }, { ...said, name: "look up" }, { ...said, name: "ask", parentSpanId: id(2) }], { ...said }), "plan");
+    // Each inside the other, as no SDK sends them: one of them all the same.
+    assert.equal(await shown([{ ...said, name: "a", parentSpanId: id(2) }, { ...said, name: "b", parentSpanId: id(1) }], { endTime: now, startTime: now }), "a");
+  });
+
   test("only the project's own runs, and with the other filters", async () => {
     const [project, other] = [await newProject(), await newProject()];
     const search = createRunSearch(pool);
