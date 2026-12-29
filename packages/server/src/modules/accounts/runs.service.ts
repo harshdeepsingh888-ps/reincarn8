@@ -15,7 +15,7 @@ const CALL_MS = 10_000;
 const AFTER_ALL = new Date("9999-12-31T23:59:59.999Z");
 
 /**
- * What a person does with runs in Settings. The owner of a workspace deletes
+ * What a person does with the runs of a workspace. The owner of one deletes
  * its runs, for good; to someone who is not in it, neither the project nor
  * the run exists. A span that comes later for a deleted run starts it again.
  */

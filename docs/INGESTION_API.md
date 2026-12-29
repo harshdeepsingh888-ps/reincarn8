@@ -54,7 +54,7 @@ Authorization: Bearer at_<43 characters>
 - **The first key:** when the database has never had a key, the server
   makes one for the project `default` once it listens, and prints it once
   (`REINCARN8_FIRST_KEY=off` turns this off).
-- **Creating a key:** in the viewer, under **Settings**, or with
+- **Creating a key:** in the viewer, under **API keys**, or with
   `npm run keys:create -- --project "<name>"`, which
   creates the project if it does not exist yet. The key is shown once and
   cannot be shown again.

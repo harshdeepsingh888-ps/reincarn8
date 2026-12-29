@@ -6,6 +6,7 @@ import { Ago } from "../../components/Ago";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
 import { ErrorState } from "../../components/ErrorState";
+import { PageHead } from "../../components/PageHead";
 import { SelectField } from "../../components/SelectField";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
@@ -14,7 +15,7 @@ import { alertInWords } from "../../lib/alerts";
 import { usePageTitle } from "../../lib/page-title";
 import { trendTimes } from "../../lib/trends";
 import { useForm } from "../../lib/use-form";
-import { cell, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts";
 
 type Open = { dialog: "make" } | { dialog: "delete"; alert: ListedAlert } | null;
 
@@ -33,7 +34,7 @@ export function AlertsSection({ person: { workspace, project } }: { person: Sign
 
   return (
     <>
-      <SectionHead
+      <PageHead
         title="Alerts"
         action={
           owns && (
@@ -45,7 +46,7 @@ export function AlertsSection({ person: { workspace, project } }: { person: Sign
       >
         A message in Slack or Discord when runs fail or cost too much, within a minute or two. While it goes on, you hear once an hour, or once a day.
         {!owns && " The owner of this workspace adds and deletes them."}
-      </SectionHead>
+      </PageHead>
       {done !== null && <RowGone>{done}</RowGone>}
       {alerts.data !== undefined ? (
         alerts.data.length === 0 ? (

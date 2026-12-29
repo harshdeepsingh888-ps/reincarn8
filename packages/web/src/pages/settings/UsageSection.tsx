@@ -5,6 +5,7 @@ import { useForgetRuns, useUsage } from "../../api/queries";
 import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ErrorState";
+import { PageHead } from "../../components/PageHead";
 import { isWholeServer, type SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { formatBytes } from "../../lib/format";
@@ -13,7 +14,7 @@ import { SITE_URL } from "../../lib/site";
 import { nextMonth, reachedLimit } from "../../lib/usage";
 import { amount } from "../../lib/words";
 import { PlanOfWorkspace, PlanPart } from "./PlanPart";
-import { cell, DownloadRuns, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, DownloadRuns, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts";
 
 const number = (value: number) => value.toLocaleString("en-US");
 
@@ -28,9 +29,9 @@ export function UsageSection({ person }: { person: SignedInAccess }) {
 
   return (
     <>
-      <SectionHead title="Usage">
+      <PageHead title="Usage">
         What {isWholeServer(person) ? "this server" : workspace.name} records and keeps. A step is one model call, tool call or other part of a run.
-      </SectionHead>
+      </PageHead>
       {usage.data !== undefined ? (
         <>
           {usage.data.serverFull && (

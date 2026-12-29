@@ -5,6 +5,7 @@ import { usePeople } from "../../api/queries";
 import { Ago } from "../../components/Ago";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ErrorState";
+import { PageHead } from "../../components/PageHead";
 import { FormProblem } from "../../components/TextField";
 import { isWholeServer, type SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
@@ -13,7 +14,7 @@ import { firstName } from "../../lib/label-name";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction } from "../../lib/use-form";
-import { cell, fromMd, headCell, LinkDialog, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { cell, fromMd, headCell, LinkDialog, Loading, RowGone, SettingsTable } from "./parts";
 
 type Open =
   | { dialog: "invite"; token: string }
@@ -61,7 +62,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
 
   return (
     <>
-      <SectionHead
+      <PageHead
         title="People"
         action={
           <button type="button" onClick={invite} aria-disabled={action.busy} className="key go">
@@ -70,7 +71,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
         }
       >
         Everyone here can see every run {where}{withGitHub && workspaces.length > 1 && ", and nothing in your others"}.
-      </SectionHead>
+      </PageHead>
       <FormProblem>{action.problem}</FormProblem>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {people.data !== undefined ? (

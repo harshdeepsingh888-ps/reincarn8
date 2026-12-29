@@ -10,6 +10,7 @@ import { HAS_SERVER } from "../components/Extras";
 import { GettingStarted } from "../components/GettingStarted";
 import { LimitNotice } from "../components/LimitNotice";
 import { MatchLine } from "../components/MatchLine";
+import { PageHead } from "../components/PageHead";
 import { StatusBadge } from "../components/StatusBadge";
 import { TimeFilter } from "../components/TimeFilter";
 import { useConnection } from "../connection/ConnectionProvider";
@@ -163,35 +164,29 @@ export function TraceListPage() {
   return (
     <div>
       <LimitNotice />
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="mr-auto text-[28px]">Traces</h1>
-
-        <div role="group" aria-label="Filter by status" className="flex gap-1">
-          {STATUS_OPTIONS.map((option) => (
+      <PageHead
+        title="Traces"
+        action={
+          HAS_SERVER && (
             <button
-              key={option.label}
               type="button"
-              aria-pressed={status === option.value}
-              title={option.hint}
-              onClick={() =>
-                updateParams((params) => {
-                  if (option.value === null) {
-                    params.delete("status");
-                  } else {
-                    params.set("status", option.value);
-                  }
-                })
-              }
+              aria-pressed={live}
+              aria-disabled={searchingInside}
+              onClick={() => !searchingInside && setLive((value) => !value)}
+              title={searchingInside ? "Not while you search every step" : "Check for new traces every 3 seconds while this tab is visible"}
               className="key"
             >
-              {option.label}
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
+              />
+              Live
             </button>
-          ))}
-        </div>
-
-        {HAS_SERVER && <TimeFilter range={range} onChange={(next) => updateParams((params) => writeTimeRange(params, next))} />}
-
-        <div className="flex max-sm:order-1 max-sm:w-full">
+          )
+        }
+      />
+      <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2.5">
+        <div className="flex w-full sm:w-auto sm:max-w-[460px] sm:flex-1">
           <select
             aria-label="Search in"
             value={inside ? INSIDE : ""}
@@ -212,26 +207,32 @@ export function TraceListPage() {
             placeholder={inside ? "Prompts, answers, errors…" : "Search names…"}
             maxLength={200}
             spellCheck={false}
-            className="h-9 w-56 min-w-0 rounded-r-md border border-gray-500 bg-white px-3 text-sm focus-visible:z-10 max-sm:flex-1 dark:bg-gray-900"
+            className="h-9 min-w-0 flex-1 rounded-r-md border border-gray-500 bg-white px-3 text-sm focus-visible:z-10 dark:bg-gray-900"
           />
         </div>
-
-        {HAS_SERVER && (
-          <button
-            type="button"
-            aria-pressed={live}
-            aria-disabled={searchingInside}
-            onClick={() => !searchingInside && setLive((value) => !value)}
-            title={searchingInside ? "Not while you search every step" : "Check for new traces every 3 seconds while this tab is visible"}
-            className="key"
-          >
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
-            />
-            Live
-          </button>
-        )}
+        <div role="group" aria-label="Filter by status" className="segments">
+          {STATUS_OPTIONS.map((option) => (
+            <button
+              key={option.label}
+              type="button"
+              aria-pressed={status === option.value}
+              title={option.hint}
+              onClick={() =>
+                updateParams((params) => {
+                  if (option.value === null) {
+                    params.delete("status");
+                  } else {
+                    params.set("status", option.value);
+                  }
+                })
+              }
+              className="segment"
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+        {HAS_SERVER && <TimeFilter range={range} onChange={(next) => updateParams((params) => writeTimeRange(params, next))} />}
       </div>
 
       {live && head.isError && (

@@ -28,8 +28,8 @@ function open(path: string, server: AccountServer) {
 const heading = (name: string | RegExp) => screen.findByRole("heading", { level: 1, name });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const dialog = (name: string | RegExp) => screen.findByRole("dialog", { name });
-const settingsLinks = () =>
-  within(screen.getByRole("navigation", { name: "Settings" }))
+const menu = () =>
+  within(screen.getByRole("navigation", { name: "Main" }))
     .getAllByRole("link")
     .map(({ textContent }) => textContent);
 const listed = () => within(screen.getByRole("main")).getAllByRole("listitem").map(({ textContent }) => textContent);
@@ -37,20 +37,20 @@ const listed = () => within(screen.getByRole("main")).getAllByRole("listitem").m
 describe("Workspace", () => {
   test("is there only where people have workspaces of their own", async () => {
     const mine = open("/settings/workspace", shared());
-    expect(await heading("Workspace")).toBeInTheDocument();
-    expect(settingsLinks()).toEqual(["API keys", "People", "Usage", "Alerts", "Shared runs", "Workspace", "Your account"]);
+    expect(await heading("Workspace settings")).toBeInTheDocument();
+    expect(menu()).toEqual(["Traces", "Trends", "Tests", "API keys", "Alerts", "Shared runs", "Usage", "People", "Settings"]);
     expect(listed()).toEqual(["Asha’s workspaceOwner, open now", "Ravi and coMemberOpenLeave"]);
     mine.unmount();
 
     const { router } = open("/settings/workspace", accountServer({ user: ASHA }));
     expect(await heading("API keys")).toBeInTheDocument();
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(settingsLinks()).not.toContain("Workspace");
+    expect(menu()).not.toContain("Settings");
   });
 
   test("a new name shows wherever the workspace is named", async () => {
     const { user } = open("/settings/workspace", shared());
-    await heading("Workspace");
+    await heading("Workspace settings");
     const name = screen.getByRole("textbox", { name: "Workspace name" });
     await user.clear(name);
     await user.type(name, " Rao Labs ");
@@ -64,13 +64,13 @@ describe("Workspace", () => {
 
   test("another one opens on its runs; there a member can rename and delete nothing", async () => {
     const { user, router } = open("/settings/workspace", shared());
-    await heading("Workspace");
+    await heading("Workspace settings");
     await user.click(button("Open Ravi and co"));
     expect(await heading("Traces")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("p-support-bot");
     await router.navigate("/settings/workspace");
-    await heading("Workspace");
-    expect(settingsLinks()).toEqual(["API keys", "Usage", "Alerts", "Shared runs", "Workspace", "Your account"]);
+    await heading("Workspace settings");
+    expect(menu()).toEqual(["Traces", "Trends", "Tests", "API keys", "Alerts", "Shared runs", "Usage", "Settings"]);
     expect(screen.queryByRole("textbox", { name: "Workspace name" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete the workspace" })).not.toBeInTheDocument();
 
@@ -84,7 +84,7 @@ describe("Workspace", () => {
   test("a new one starts with its first run", async () => {
     const server = shared();
     const { user } = open("/settings/workspace", server);
-    await heading("Workspace");
+    await heading("Workspace settings");
     await user.click(button("New workspace"));
     await user.type(within(await dialog("New workspace")).getByRole("textbox", { name: "Name" }), "Client work");
     await user.click(button("Make the workspace"));
@@ -97,7 +97,7 @@ describe("Workspace", () => {
   test("the server's limit is said in the dialog", async () => {
     const server = shared();
     const { user } = open("/settings/workspace", server);
-    await heading("Workspace");
+    await heading("Workspace settings");
     server.answers["/api/workspaces"] = () => refusal(409, "You own 10 workspaces, which is the most one person can.");
     await user.click(button("New workspace"));
     await user.type(within(await dialog("New workspace")).getByRole("textbox", { name: "Name" }), "One more");
@@ -108,7 +108,7 @@ describe("Workspace", () => {
   test("deleting says how much goes, and wants the name, with whichever apostrophe a keyboard has", async () => {
     const server = shared();
     const { user } = open("/settings/workspace", server);
-    await heading("Workspace");
+    await heading("Workspace settings");
     await user.click(button("Delete the workspace"));
     const asking = within(await dialog("Delete Asha’s workspace?"));
     expect(await asking.findByText(/Its 2 projects, 1,275 runs and 1 key are deleted for everyone in it/)).toBeInTheDocument();
@@ -128,12 +128,12 @@ describe("Workspace", () => {
 
   test("the only one stays, and can't be left", async () => {
     const only = open("/settings/workspace", shared({ workspaces: [OWN], projects: [project("default")] }));
-    await heading("Workspace");
+    await heading("Workspace settings");
     expect(screen.queryByRole("button", { name: "Delete the workspace" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "delete your account" })).toHaveAttribute("href", "/settings/account");
     only.unmount();
     open("/settings/workspace", shared({ user: DEV, workspaces: [RAVIS], projects: [project("support-bot", null, RAVIS.id)] }));
-    await heading("Workspace");
+    await heading("Workspace settings");
     expect(listed()).toEqual(["Ravi and coMember, open now"]);
   });
 });

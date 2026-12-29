@@ -138,7 +138,7 @@ const DELETE_WORKSPACES = "DELETE FROM workspaces WHERE id = ANY($1::uuid[]) AND
 async function requireNoRenewal(client: PoolClient, userId: string, what: string): Promise<void> {
   const plan = await client.query("SELECT 1 FROM plans WHERE user_id = $1 AND paid AND NOT ends", [userId]);
   if (plan.rows.length > 0) {
-    throw new ConflictError("PAYS", `You have a paid plan, which would go on. Cancel it first in Settings, under Usage, then ${what}.`);
+    throw new ConflictError("PAYS", `You have a paid plan, which would go on. Cancel it first under Usage, then ${what}.`);
   }
 }
 

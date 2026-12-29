@@ -62,7 +62,7 @@ What happens on start:
 - If they fail, it exits without starting, and Compose restarts it.
 - Once it listens, if the database has never had an API key (none, not even a revoked one), it makes one for the project `default` and prints it. Servers starting at once against one database make one key between them. Restarts print nothing, so a lost key is not shown again: make another in the viewer's **Settings**, or with `docker compose -f docker-compose.full.yml exec server npm run keys:create -- --project <name>` (without Docker, `npm run keys:create -- --project <name>` in the clone).
 - If nobody has made the owner's account yet, it prints the link that makes it. Each start prints one more until somebody does, and the ones before keep working for their 7 days. Making the account ends them all.
-- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. On a shared machine, or wherever others can read your logs, replace it: make another key in **Settings**, move your clients to it, then revoke the first key (see [Revoking a key](#revoking-a-key)).
+- That key stays in the container's log (`docker compose logs`) for as long as the log is kept. On a shared machine, or wherever others can read your logs, replace it: make another key under **API keys** in the viewer, move your clients to it, then revoke the first key (see [Revoking a key](#revoking-a-key)).
 - Whoever uses the account's link first owns the server, so make your account soon after the first start.
 
 `npm run self-host:smoke` runs the whole path, the same as CI does:
@@ -160,14 +160,14 @@ The first account, made with the link in the server's log, is the owner's. There
 
 **Everyone with an account can see every project on the server.** To keep runs from some people, give them a server of their own, or an API key of one project instead of an account.
 
-In the viewer's **Settings**:
+In the viewer's menu, below the runs:
 
-- **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. You can copy a key once, when it is made; it is on your screen only if you press **Show**.
+- **API keys** lists the keys of the project chosen at the top of the menu: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. You can copy a key once, when it is made; it is on your screen only if you press **Show**.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
 - **Usage** shows what each project recorded this month and what it keeps, and [downloads every run](#moving-runs-to-another-server) in one file. The owner also deletes a project's runs there. See [Limits for a workspace](#limits-for-a-workspace).
 - **Alerts** [writes in Slack or Discord](#alerts) when runs fail or cost too much.
 - **Shared runs** lists every run that [anyone with a link](#sharing-a-run) can read, and stops a link.
-- **Your account** changes your name, email and password, and signs you out everywhere.
+- **Your account**, under your name, changes your name, email and password, and signs you out everywhere.
 
 Links have the address you opened the viewer at. One made at `localhost` works on that computer only, so open the viewer at the address others will use before you invite them (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
 
@@ -176,7 +176,7 @@ Links have the address you opened the viewer at. One made at `localhost` works o
 **Share**, on a run's page, makes a link that shows the run to anyone who has it, without an account: in a bug report, or to a colleague outside your team.
 
 - **It shows** that run as it is recorded, with every prompt, answer, tool call and error in it. Check first that it holds no secrets, or keep them out of what is recorded with [`mask`](../packages/sdk/README.md#mask). It shows no other run, and nobody can change or delete anything with it. For a replay it says that it is one, but not of which run.
-- **It works** until someone in the workspace stops it, on the run's page or under **Settings**, **Shared runs**, or until the run is deleted, by hand or by [retention](#retention). Sharing the run again makes a new link.
+- **It works** until someone in the workspace stops it, on the run's page or under **Shared runs**, or until the run is deleted, by hand or by [retention](#retention). Sharing the run again makes a new link.
 - **In a chat** such as Slack, what shows below the link says that it is a run in Reincarn8. It is the same for every link, and names neither the run nor who shared it.
 - **Its address** ends in 128 random bits, so nobody can guess it, and the server asks search engines to leave it out. Whoever gets the link can pass it on.
 - **A workspace** can share 200 runs at a time.
@@ -193,11 +193,11 @@ Without Docker, run `npm run users:reset -- --email you@example.com` in the clon
 
 **How it is kept.** Passwords are stored as salted scrypt hashes, and sessions and links as SHA-256 hashes. A browser stays signed in for 30 days. Its session is in a cookie that scripts can't read and other sites can't send.
 
-**Without an account**, an API key still opens the viewer: on the sign-in page choose **Open its runs without an account**, or use the link under the first key. It shows that key's project and has no Settings.
+**Without an account**, an API key still opens the viewer: on the sign-in page choose **Open its runs without an account**, or use the link under the first key. It shows that key's project: its traces, trends and tests.
 
 ### Alerts
 
-An alert writes in Slack or Discord when a project's runs fail or cost too much, with a link to one of the runs. The owner of a workspace adds and deletes them under **Settings**, **Alerts**; everyone in it sees them.
+An alert writes in Slack or Discord when a project's runs fail or cost too much, with a link to one of the runs. The owner of a workspace adds and deletes them under **Alerts**; everyone in it sees them.
 
 - **It waits for** a number of runs that failed, a share of the runs that failed, or a cost, within an hour or a day: of every agent, or of the one you choose. A share counts once there are 10 runs. Replays are left out.
 - **It writes** within about a minute or two after the runs come in, and at most once an hour, or once a day.
@@ -231,7 +231,7 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 
 **What GitHub tells the server**: your numeric id, username, name and verified main email address, asked for each time you sign in. It asks for no access to code. The server uses GitHub's token once and doesn't keep it.
 
-**Workspaces.** In **Settings**, **Workspace** renames the one you own, makes another and deletes it, with every project, run and key in it. Someone invited joins one workspace as a member. **Your account** deletes your account, with the workspaces you own, for everyone in them. What you made in others' workspaces stays with them.
+**Workspaces.** **Settings**, in the menu, renames the one you own, makes another and deletes it, with every project, run and key in it. Someone invited joins one workspace as a member. **Your account** deletes your account, with the workspaces you own, for everyone in them. What you made in others' workspaces stays with them.
 
 `npm run users:reset` and reset links are for passwords, so there are none here.
 
@@ -303,7 +303,7 @@ The server limits requests in its own memory, per process:
 | --- | --- | --- |
 | Requests with a wrong or missing API key | 30 a minute | address |
 | Wrong passwords, setup codes and links | 10 a minute | address, and account |
-| Everything under `/api`, which the viewer uses for accounts and Settings | 600 a minute | address |
+| Everything under `/api`, which the viewer uses for accounts and everything in its menu but the runs | 600 a minute | address |
 | `POST /v1/spans` and `POST /otlp/v1/traces` together | 1,200 a minute (`REINCARN8_INGEST_RATE_LIMIT`) | API key |
 | `GET /v1/diff`, `/cassette`, and a whole trace with its payloads, together | 120 a minute | API key, or account in the viewer |
 | Every other `GET` under `/v1` | 600 a minute | API key, or account in the viewer |
@@ -316,7 +316,7 @@ Behind a reverse proxy, set `REINCARN8_TRUST_PROXY`, or every client shares the 
 
 ## Revoking a key
 
-An API key can read and write every trace in its project, so revoke one that leaks. In the viewer, open **Settings**, then **API keys**, and press **Revoke** beside it. The list shows how each key starts.
+An API key can read and write every trace in its project, so revoke one that leaks. In the viewer, open **API keys** and press **Revoke** beside it. The list shows how each key starts.
 
 There is a command, too. Give it the key's first 11 characters, which `keys:create` printed as its prefix. Never give it the whole key: npm prints the commands it runs, so the key would end up in your terminal and logs.
 
@@ -356,7 +356,7 @@ A restore also brings back the keys, people and passwords of that day. Revoke ag
 
 ## Moving runs to another server
 
-A backup is of the whole server. To take the runs of one workspace somewhere else, open **Settings**, **Usage** in the viewer and choose **Download the runs**. Everyone in the workspace can. The file holds every run of every project in it, with all their prompts and answers: protect it like a backup.
+A backup is of the whole server. To take the runs of one workspace somewhere else, open **Usage** in the viewer and choose **Download the runs**. Everyone in the workspace can. The file holds every run of every project in it, with all their prompts and answers: protect it like a backup.
 
 To record them on another Reincarn8 server, make an API key there and give the file to the [CLI](../packages/cli/README.md#import):
 
@@ -380,7 +380,7 @@ A server that several teams share can limit what each records, so that one of th
 | `REINCARN8_WORKSPACE_STORAGE_MB=100` | What is kept at a time: the prompts, answers, errors and attributes of every step, and 400 bytes for the rest of each. Deleting runs, or [retention](#retention), makes room |
 
 - **At a limit** the server stores no more spans for the workspace. It answers `403` with what the limit is and when it ends, and exporters drop those spans instead of sending them again. The agents themselves go on, and the runs already recorded stay.
-- **In the viewer** a notice over the list of runs says why none come in, and **Settings**, **Usage** shows both limits, by project.
+- **In the viewer** a notice over the list of runs says why none come in, and **Usage** shows both limits, by project.
 - **The batch that passes a limit** is stored whole, so a run isn't cut in the middle of a batch. A workspace can end a little over its limit.
 - **On disk** PostgreSQL needs more than the number shown, for its indexes and for room between rows.
 
@@ -414,7 +414,7 @@ Try it first in [Polar's sandbox](https://polar.sh/docs/integrate/sandbox), whic
 If a setting is missing, or the paid plan would give no more than a workspace has for free, the server says so and doesn't start.
 
 - **A plan is a person's.** It counts for every workspace they own, and `REINCARN8_WORKSPACES_PER_PERSON` limits how many that is. Leave **Allow multiple subscriptions** off at Polar: one is all a person needs.
-- **They pay, change their card and cancel** at Polar, from **Settings**, **Usage**. The plan starts when Polar says that the payment went through, and goes on until the end of what they paid for.
+- **They pay, change their card and cancel** at Polar, from **Usage**. The plan starts when Polar says that the payment went through, and goes on until the end of what they paid for.
 - **If a payment fails**, Polar tries it again. Until it works their workspaces are back at the free limits, and at a limit the server only stops recording.
 - **When a plan ends**, for that reason or another, the traces that only the paid plan keeps stay for 30 more days, and the **Usage** page says until when. After that `REINCARN8_RETENTION_DAYS` counts for them, too.
 - **Someone who pays** can't delete their account, or the last workspace they own, before they cancel. Otherwise Polar would go on charging them.
@@ -438,7 +438,7 @@ Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 day
 
 With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again, so the server restarts with it.
 
-To delete once, without the setting, the owner can use **Settings**, **Usage** in the viewer, or you the prune command. It runs in the container too:
+To delete once, without the setting, the owner can use **Usage** in the viewer, or you the prune command. It runs in the container too:
 
 ```bash
 npm run traces:prune -- --older-than 90 --dry-run        # says what it would delete
@@ -553,6 +553,6 @@ All of them can run the [published image](#without-a-clone-the-published-image),
 | Fly.io | `fly launch` finds the `Dockerfile`. In `fly.toml`, set `internal_port = 4000` and a check on `/healthz`. `fly postgres attach` sets `DATABASE_URL` |
 | Heroku | An app with the `container` stack and a `heroku.yml` that builds the `Dockerfile`. Heroku Postgres sets `DATABASE_URL`. Set `PGSSLMODE=no-verify` and `REINCARN8_TRUST_PROXY=1` |
 
-**The first start** prints an API key and the link that makes your account in the service's log. The link names `localhost`: put your service's address in place of `http://localhost:<port>`. Make more keys in the viewer's **Settings**.
+**The first start** prints an API key and the link that makes your account in the service's log. The link names `localhost`: put your service's address in place of `http://localhost:<port>`. Make more keys in the viewer, under **API keys**.
 
 **Proxies.** Each platform has some in front of the server. Its first request from a browser logs how many addresses `X-Forwarded-For` had: set [`REINCARN8_TRUST_PROXY`](#behind-a-reverse-proxy) to that number.

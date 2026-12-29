@@ -177,7 +177,6 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
 
   // A second workspace, and someone invited to it.
   await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
-  await page.getByRole("link", { name: "Workspace", exact: true }).click();
   await page.getByRole("button", { name: "New workspace" }).click();
   await page.getByRole("dialog").getByRole("textbox", { name: "Name" }).fill("Client’s shop");
   await page.getByRole("button", { name: "Make the workspace" }).click();
@@ -201,7 +200,7 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   await expect(theirs.getByText("Member of Client’s shop")).toBeVisible();
 
   // Deleted by its name, typed with a keyboard's apostrophe: it is gone, and so is the one who was only there.
-  await page.getByRole("link", { name: "Workspace", exact: true }).click();
+  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "Delete the workspace" }).click();
   const asking = page.getByRole("dialog", { name: "Delete Client’s shop?" });
   await expect(asking.getByText(/Its 1 project, 0 runs and 1 key are deleted/)).toBeVisible();
@@ -214,6 +213,7 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   await other.close();
 
   // The account goes with everything in it.
+  await page.getByRole("button", { name: "Asha, your account" }).click();
   await page.getByRole("link", { name: "Your account", exact: true }).click();
   await page.getByRole("button", { name: "Delete your account" }).click();
   await expect(page.getByText(/It is deleted now, with Asha Rao’s workspace: 1 project, 1 run and 1 key/)).toBeVisible();

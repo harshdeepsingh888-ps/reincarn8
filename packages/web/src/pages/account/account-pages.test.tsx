@@ -385,14 +385,12 @@ describe("the header of someone signed in", () => {
     expect(server.sent("/api/projects/p-agents/keys")).toHaveLength(1);
   });
 
-  test("on a phone the menu has the projects too, and closes once one is chosen", async () => {
+  test("on a phone all of it is behind one key, and closes once a project is chosen", async () => {
     const { user } = open("/", two());
-    await user.click(await screen.findByRole("button", { name: "Asha, your account" }));
-    // jsdom applies no widths: the header's own is there as well.
-    const [, inMenu] = screen.getAllByRole("combobox", { name: "Project" });
-    await user.selectOptions(inMenu as HTMLElement, "quiz");
+    await user.click(await screen.findByRole("button", { name: "Menu" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "quiz");
     expect(await screen.findByRole("heading", { name: "No runs here yet" })).toBeInTheDocument();
-    expect(screen.queryByText("asha@example.com")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveAttribute("aria-expanded", "false");
   });
 
   test("says who is signed in, and signs them out", async () => {

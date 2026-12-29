@@ -6,19 +6,6 @@ import { Dialog } from "../../components/Dialog";
 import { OnlyHere } from "../../components/OnlyHere";
 import { amount, listed } from "../../lib/words";
 
-/** A section's name, what it is about, and its main button. */
-export function SectionHead({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-end justify-between gap-4">
-      <div className="flex flex-[1_1_320px] flex-col gap-1.5">
-        <h1 className="text-[28px] sm:text-[32px]">{title}</h1>
-        <p className="max-w-[62ch] text-[15px] text-gray-600 dark:text-gray-400">{children}</p>
-      </div>
-      {action}
-    </div>
-  );
-}
-
 /** One thing in a section, with a line over it. */
 export function Part({ title, children }: { title: string; children: ReactNode }) {
   return (

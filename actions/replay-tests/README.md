@@ -120,7 +120,7 @@ which failed and why, and what is new since the run before:
           api-key: ${{ secrets.REINCARN8_API_KEY }}
 ```
 
-- **The key** is an API key of the project, from **Settings**, **API keys** in the web UI, saved as a secret of the
+- **The key** is an API key of the project, from **API keys** in the web UI, saved as a secret of the
   repository. GitHub gives no secrets to a pull request from a fork, so nothing is sent for one.
 - **The server** must be one that GitHub's runner can reach, so not `localhost`.
 - **What is sent** is each test's name, status, duration, numbers and first failure, with the branch, the commit, its

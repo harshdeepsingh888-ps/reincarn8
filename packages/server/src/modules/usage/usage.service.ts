@@ -95,7 +95,7 @@ export function createUsageService(
       throw new LimitError(
         "STORAGE_FULL",
         `This workspace keeps ${megabytes(limits.bytes)} MB of runs, the most it can. ` +
-          "It records again once some are deleted, which its owner can do in Settings, under Usage.",
+          "It records again once some are deleted, which its owner can do under Usage.",
       );
     }
   }

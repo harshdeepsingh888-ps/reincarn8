@@ -6,6 +6,7 @@ import { useContents } from "../../api/queries";
 import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
+import { PageHead } from "../../components/PageHead";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
@@ -13,15 +14,15 @@ import { LIST_PATH } from "../../lib/list-path";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
-import { Done, DownloadRuns, inWords, Part, RowGone, SectionHead } from "./parts";
+import { Done, DownloadRuns, inWords, Part, RowGone } from "./parts";
 
 /** The workspace the viewer shows, and the person's others, on a server that many teams share. */
 export function WorkspaceSection({ person: { workspace, workspaces } }: { person: SignedInAccess }) {
-  usePageTitle("Workspace");
+  usePageTitle("Workspace settings");
   const [gone, setGone] = useState<string | null>(null);
   return (
     <>
-      <SectionHead title="Workspace">A workspace keeps its projects, keys and people apart from every other.</SectionHead>
+      <PageHead title="Workspace settings">A workspace keeps its projects, keys and people apart from every other.</PageHead>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {workspace.role === "owner" && <Name key={workspace.id} workspace={workspace} />}
       <Yours workspace={workspace} workspaces={workspaces} onLeft={setGone} />

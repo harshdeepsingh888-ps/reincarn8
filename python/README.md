@@ -993,7 +993,7 @@ bash:
   root because their parents form a cycle is not drawn: `inspect` says so and exits `1`. Both CLIs print the same
   text for the cases in `fixtures/cli-inspect-cases.json`.
 
-- **`import`** records the runs of a file from the viewer's **Settings**, **Usage**, **Download the runs**, in the
+- **`import`** records the runs of a file from the viewer (**Usage**, **Download the runs**) in the
   project of `REINCARN8_API_KEY`. It reads the same settings as `pull`. So runs move from one Reincarn8 server to
   another, or into another project:
 

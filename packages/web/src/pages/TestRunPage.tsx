@@ -52,7 +52,7 @@ function Shown({ run }: { run: TestRun }) {
   return (
     <>
       <header className="flex flex-col gap-1.5">
-        <h1 className="text-[28px] sm:text-[32px]">{resultInWords(run)}</h1>
+        <h1 className="text-[28px]">{resultInWords(run)}</h1>
         {run.title !== null && <p className="text-lg font-semibold [overflow-wrap:anywhere]">{run.title}</p>}
         <p className="flex flex-wrap gap-x-4 gap-y-1 text-[15px] text-gray-600 [overflow-wrap:anywhere] dark:text-gray-400">
           {where !== null && <span>{where}</span>}

@@ -15,7 +15,6 @@ const NEW = "new";
 
 interface ProjectPickerProps {
   access: SignedInAccess;
-  className?: string;
   /** After another project is shown, for the menu it was chosen in. */
   onDone?(): void;
 }
@@ -24,7 +23,7 @@ interface ProjectPickerProps {
  * Which project's runs and keys the pages show, and the way to a new one, in
  * the same workspace. The workspaces are named to someone who is in several.
  */
-export function ProjectPicker({ access, className = "", onDone }: ProjectPickerProps) {
+export function ProjectPicker({ access, onDone }: ProjectPickerProps) {
   const { openProject } = useConnection();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -46,15 +45,23 @@ export function ProjectPicker({ access, className = "", onDone }: ProjectPickerP
   }
 
   return (
-    <div className={`items-center gap-2 ${className}`}>
-      <label htmlFor={id} className="text-sm text-gray-600 dark:text-gray-400">
+    <div className="relative flex flex-none flex-col gap-1 rail:size-10 rail:self-center">
+      <label htmlFor={id} className="px-0.5 text-xs font-semibold text-gray-600 rail:sr-only short:sr-only dark:text-gray-400">
         Project
       </label>
+      {/* Beside the icons, its first letter, with the list itself over it. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-md border border-gray-500 bg-white text-lg font-bold uppercase rail:flex dark:bg-gray-950"
+      >
+        {[...access.project.name][0]}
+      </span>
       <select
         id={id}
         value={access.project.id}
+        title={access.project.name}
         onChange={(event) => choose(event.target.value)}
-        className="h-9 min-w-0 max-w-44 truncate rounded-md border border-gray-500 bg-white px-2 text-sm font-semibold dark:bg-gray-900"
+        className="h-10 w-full min-w-0 truncate rounded-md border border-gray-500 bg-white px-2 text-[15px] font-semibold rail:absolute rail:inset-0 rail:text-transparent rail:bg-transparent dark:bg-gray-950 dark:rail:bg-transparent"
       >
         {access.workspaces.length === 1
           ? access.projects.map(option)

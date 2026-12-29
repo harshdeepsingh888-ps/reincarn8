@@ -314,8 +314,8 @@ npm run dev:web    # viewer on http://localhost:5173, proxying /api and /v1 to :
 
 You sign in with an email and a password that your own server keeps: there is no Reincarn8 account
 elsewhere. The first account, from the link in the server's log, is the owner's. The owner invites others
-under **Settings**, where everyone makes and revokes API keys and changes their own password. What
-members can do, and what to do about a forgotten password, is in
+under **People**. Everyone makes and revokes API keys under **API keys**, and changes their own password in
+their account. What members can do, and what to do about a forgotten password, is in
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#accounts). For a server that several teams share, people can
 [sign in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github) instead, each with a workspace of their own.
 
@@ -556,7 +556,7 @@ docker compose -f docker-compose.full.yml up -d --build --wait
 docker compose -f docker-compose.full.yml logs server
 ```
 
-The server applies its migrations on start. On the first start it prints an API key once, and a link to create your account; you make more keys in the viewer's **Settings**. `GET /healthz` checks the database.
+The server applies its migrations on start. On the first start it prints an API key once, and a link to create your account; you make more keys in the viewer, under **API keys**. `GET /healthz` checks the database.
 
 Without Docker, run it from a clone against your own PostgreSQL 16: set `DATABASE_URL` (in `.env` or
 the environment), then run `npm install`, `npm run build` and `MIGRATE_ON_START=1 npm start` (in

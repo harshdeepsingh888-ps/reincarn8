@@ -77,7 +77,7 @@ Each line ends with the span's id, whole, in brackets: paste it as `fromSpanId` 
 
 ### import
 
-`import` records the runs of a file from the viewer's **Settings**, **Usage**, **Download the runs**, in the project of
+`import` records the runs of a file from the viewer (**Usage**, **Download the runs**) in the project of
 `REINCARN8_API_KEY`. It reads the same settings as `pull`. So runs move from one Reincarn8 server to another, or into
 another project:
 
