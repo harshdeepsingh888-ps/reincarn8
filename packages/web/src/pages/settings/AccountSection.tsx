@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import type { OtherSessions, Workspace } from "../../api/account";
 import { useAccount, useContents } from "../../api/queries";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { GitHubMark } from "../../components/GitHubMark";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
@@ -9,7 +10,7 @@ import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
 import { useAction, useForm } from "../../lib/use-form";
 import { listed } from "../../lib/words";
-import { Ago, ConfirmDialog, Done, inWords, Part, SectionHead } from "./parts";
+import { Ago, Done, inWords, Part, SectionHead } from "./parts";
 
 /** The signed-in person's own account. */
 export function AccountSection({ person }: { person: SignedInAccess }) {

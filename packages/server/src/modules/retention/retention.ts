@@ -3,6 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 
 import { TRACE_LOCK_NAMESPACE } from "../tracing/tracing.repo";
+import { DELETE_SPANS_SQL } from "../usage/usage.repo";
 
 /**
  * Trace retention: deleting traces, with their spans, that started before
@@ -70,6 +71,8 @@ export interface PruneOptions {
   batchSize?: number | undefined;
   /** How long to rest after a batch, as a multiple of the time it took; 0 for no rest. */
   restRatio?: number | undefined;
+  /** Begins no batch after this long, for a caller that waits; a sweep has no end but the last trace. */
+  forMs?: number | undefined;
 }
 
 export interface PruneResult {
@@ -80,6 +83,8 @@ export interface PruneResult {
    * at that moment; the next sweep deletes them.
    */
   busy: number;
+  /** Whether forMs ended it with traces left. */
+  more: boolean;
   durationMs: number;
 }
 
@@ -115,7 +120,6 @@ const DELETE_TRACES_SQL = `
   DELETE FROM traces
   WHERE project_id = $1::uuid AND trace_id = ANY($2::text[]) AND started_at < $3
   RETURNING trace_id`;
-const DELETE_SPANS_SQL = `DELETE FROM spans WHERE project_id = $1::uuid AND trace_id = ANY($2::text[])`;
 
 /** What pruneTraces would delete: traces, and their spans by the summaries' span_count. */
 const COUNT_EXPIRED_SQL = `
@@ -164,7 +168,7 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
     options.projectId === undefined
       ? (await pool.query<{ id: string }>(PROJECT_IDS_SQL)).rows.map((row) => row.id)
       : [options.projectId];
-  const result = { traces: 0, spans: 0, busy: 0 };
+  const result = { traces: 0, spans: 0, busy: 0, more: false };
   for (const projectId of projectIds) {
     const busy = new Set<string>();
     for (;;) {
@@ -192,8 +196,8 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
           // Busy in an earlier batch, free in this one.
           busy.delete(row.trace_id);
         }
-        const spans = await client.query(DELETE_SPANS_SQL, [projectId, traces.rows.map((row) => row.trace_id)]);
-        return { picked: picked.rows.length, traces: traces.rows.length, spans: spans.rowCount ?? 0 };
+        const spans = await client.query<{ spans: number }>(DELETE_SPANS_SQL, [projectId, traces.rows.map((row) => row.trace_id)]);
+        return { picked: picked.rows.length, traces: traces.rows.length, spans: spans.rows[0].spans };
       });
       result.traces += batch.traces;
       result.spans += batch.spans;
@@ -201,6 +205,9 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
       // could be deleted: the busy traces wait for the next sweep.
       if (batch.picked < batchSize || batch.traces === 0) {
         break;
+      }
+      if (options.forMs !== undefined && performance.now() - started >= options.forMs) {
+        return { ...result, busy: result.busy + busy.size, more: true, durationMs: performance.now() - started };
       }
       if (restRatio > 0) {
         await sleep(Math.min((performance.now() - batchStarted) * restRatio, MAX_REST_MS));

@@ -83,6 +83,29 @@ export interface Contents {
   keys: number;
 }
 
+/** What a project recorded this month, and what of all it recorded it still keeps. */
+export interface ProjectUsage {
+  id: string;
+  name: string;
+  runs: number;
+  steps: number;
+  bytes: number;
+}
+
+/** What a workspace did, and the most it can. */
+export interface Usage {
+  /** As 2026-12, in UTC. */
+  month: string;
+  steps: number;
+  bytes: number;
+  /** Null for no limit. */
+  limits: { steps: number | null; bytes: number | null };
+  /** After how many days a run is deleted; null for never. */
+  keptDays: number | null;
+  /** Those with the most steps first. */
+  projects: ProjectUsage[];
+}
+
 /** The other browsers signed in to an account. */
 export interface OtherSessions {
   count: number;
@@ -133,6 +156,11 @@ export interface AccountApi {
   revokeKey(keyId: string): Promise<void>;
   /** The project a run is in; null when none of the person's has it. */
   projectOfTrace(traceId: string): Promise<string | null>;
+  usage(workspaceId: string): Promise<Usage>;
+  /** For good, as below. Both are for the owner of the workspace. */
+  deleteRun(projectId: string, traceId: string): Promise<void>;
+  /** The runs that started more than so many days ago; all of them, with 0. Answers how many. */
+  deleteRuns(projectId: string, olderThanDays: number): Promise<number>;
   account(): Promise<Account>;
   /** The email only of someone who signs in with a password: GitHub's is not ours to change. */
   updateAccount(form: { name: string; email?: string }): Promise<User>;
@@ -218,6 +246,27 @@ function isContents(value: unknown): value is Contents {
   return isObject(value) && ["people", "projects", "runs", "keys"].every((name) => typeof value[name] === "number");
 }
 
+const isNumber = (value: unknown): value is number => typeof value === "number";
+
+function isProjectUsage(value: unknown): value is ProjectUsage {
+  return isObject(value) && typeof value.id === "string" && typeof value.name === "string" && ["runs", "steps", "bytes"].every((name) => isNumber(value[name]));
+}
+
+function isUsage(value: unknown): value is Usage {
+  const isMost = (most: unknown) => most === null || isNumber(most);
+  return (
+    isObject(value) &&
+    typeof value.month === "string" &&
+    isNumber(value.steps) &&
+    isNumber(value.bytes) &&
+    isObject(value.limits) &&
+    isMost(value.limits.steps) &&
+    isMost(value.limits.bytes) &&
+    isMost(value.keptDays) &&
+    listOf(isProjectUsage)(value.projects)
+  );
+}
+
 function isOtherSessions(value: unknown): value is OtherSessions {
   return isObject(value) && typeof value.count === "number" && isTimeOrNull(value.lastUsedAt);
 }
@@ -241,6 +290,9 @@ function errorFrom(status: number, body: unknown): AccountError {
   }
   return new AccountError(error.message, status, fields);
 }
+
+/** An answer that is not this API's: from a server before it, or a proxy. */
+const notOurs = () => new AccountError("The server did not answer like a Reincarn8 server.", 200, {}, false);
 
 /** Its 401 is about what was typed, not about a session that ended. */
 const SIGNS_IN = "/sign-in";
@@ -287,7 +339,7 @@ export function createAccountApi(
   function partOf<T>(body: unknown, name: string, check: (value: unknown) => value is T): T {
     const value = isObject(body) ? body[name] : undefined;
     if (!check(value)) {
-      throw new AccountError("The server did not answer like a Reincarn8 server.", 200, {}, false);
+      throw notOurs();
     }
     return value;
   }
@@ -345,6 +397,25 @@ export function createAccountApi(
         }
         throw error;
       }
+    },
+    async usage(workspaceId) {
+      const usage = await call("GET", inWorkspace(workspaceId, "/usage"));
+      if (!isUsage(usage)) {
+        throw notOurs();
+      }
+      return usage;
+    },
+    async deleteRun(projectId, traceId) {
+      await call("DELETE", `/projects/${inPath(projectId)}/traces/${inPath(traceId)}`);
+    },
+    async deleteRuns(projectId, olderThanDays) {
+      let deleted = 0;
+      for (let more = true; more; ) {
+        const body = await call("DELETE", `/projects/${inPath(projectId)}/traces?olderThanDays=${olderThanDays}`);
+        deleted += partOf(body, "runs", isNumber);
+        more = partOf(body, "more", (value) => typeof value === "boolean");
+      }
+      return deleted;
     },
     async account() {
       const body = await call("GET", "/account");

@@ -1,4 +1,4 @@
-import type { Contents, Invite, ListedKey, OtherSessions, Person, Project, Session, User, Workspace } from "../api/account";
+import type { Contents, Invite, ListedKey, OtherSessions, Person, Project, Session, Usage, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
@@ -43,6 +43,8 @@ export interface AccountServer {
   people: Person[];
   invites: Invite[];
   otherSessions: OtherSessions;
+  /** What every workspace recorded and keeps. */
+  usage: Usage;
   /** How much is in every workspace. */
   contents: Contents;
   /** Answers instead of the route, for a test of a refusal: by path. */
@@ -54,6 +56,9 @@ export interface AccountServer {
   /** Every call that changed something, but signing in and out: "DELETE /api/keys/k1". */
   changes(): string[];
 }
+
+/** Of a server that sets no limits. */
+export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, keptDays: null, projects: [] };
 
 export function listedKey(name: string | null, overrides: Partial<ListedKey> = {}): ListedKey {
   return {
@@ -183,6 +188,22 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
         return jsonResponse({ contents: server.contents });
       },
     ],
+    [/^\/api\/workspaces\/([^/]+)\/usage$/, () => jsonResponse(server.usage)],
+    [
+      /^\/api\/projects\/([^/]+)\/traces$/,
+      (projectId) => {
+        const runs = server.runs[projectId]?.length ?? 0;
+        server.runs[projectId] = [];
+        return jsonResponse({ runs, more: false });
+      },
+    ],
+    [
+      /^\/api\/projects\/([^/]+)\/traces\/[^/]+$/,
+      (projectId) => {
+        server.runs[projectId] = [];
+        return done();
+      },
+    ],
     [/^\/api\/workspaces\/([^/]+)\/leave$/, (workspaceId) => forget(workspaceId)],
     [
       /^\/api\/workspaces\/([^/]+)\/projects$/,
@@ -243,6 +264,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     invites: [],
     otherSessions: { count: 0, lastUsedAt: null },
     contents: { people: 1, projects: 1, runs: 0, keys: 1 },
+    usage: NO_LIMITS,
     answers: {},
     ...state,
     fetchImpl: handled,

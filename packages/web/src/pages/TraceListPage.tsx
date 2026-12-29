@@ -8,6 +8,7 @@ import { ReplayBadge } from "../components/DiffBadges";
 import { describeError, ErrorState } from "../components/ErrorState";
 import { HAS_SERVER } from "../components/Extras";
 import { GettingStarted } from "../components/GettingStarted";
+import { LimitNotice } from "../components/LimitNotice";
 import { StatusBadge } from "../components/StatusBadge";
 import { useConnection } from "../connection/ConnectionProvider";
 import {
@@ -138,6 +139,7 @@ export function TraceListPage() {
 
   return (
     <div>
+      <LimitNotice />
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="mr-auto text-[28px]">Traces</h1>
 

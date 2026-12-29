@@ -8,15 +8,15 @@ import express, {
 
 import { requireSupportedEncoding } from "../../middleware/content-encoding";
 import { describeError } from "../../middleware/error.middleware";
-import { ValidationError } from "../../shared/errors";
+import { LimitError, ValidationError } from "../../shared/errors";
 import { requireProjectId } from "../auth/auth.middleware";
 import { MAX_SPANS_PER_BATCH, validateSpanBatch } from "../tracing/span-validation";
 import type { IngestSpan } from "../tracing/types";
-import type { TracingRouterDeps } from "../tracing/tracing.routes";
+import { requireRoom, type TracingRouterDeps } from "../tracing/tracing.routes";
 import { convertExportRequest, type WireSpan } from "./otlp-convert";
 import { decodeExportRequest, encodeExportResponse, encodeStatus, ProtobufDecodeError, TooManySpansError } from "./otlp-protobuf";
 
-export type OtlpRouterDeps = Pick<TracingRouterDeps, "ingestSpans" | "ingestMaxBodyBytes">;
+export type OtlpRouterDeps = Pick<TracingRouterDeps, "ingestSpans" | "ingestMaxBodyBytes" | "checkRoom">;
 
 /** Rejected spans named in partialSuccess.errorMessage, at most. */
 const MAX_LISTED_REJECTIONS = 10;
@@ -157,6 +157,7 @@ export function createOtlpRouter(auth: RequestHandler, deps: OtlpRouterDeps, ing
     "/v1/traces",
     // Shared with POST /v1/spans; here, so a 429 is a google.rpc.Status too.
     ...(ingestLimit === undefined ? [] : [ingestLimit]),
+    ...requireRoom(deps),
     requireOtlpHttp,
     requireSupportedEncoding,
     express.json({ limit: deps.ingestMaxBodyBytes, type: JSON_TYPE }),
@@ -219,7 +220,7 @@ const otlpErrorHandler: ErrorRequestHandler = (error: unknown, request, response
   const code =
     described.status === 401
       ? GRPC_UNAUTHENTICATED
-      : described.status === 429
+      : described.status === 429 || error instanceof LimitError
         ? GRPC_RESOURCE_EXHAUSTED
         : described.status >= 500
           ? GRPC_INTERNAL

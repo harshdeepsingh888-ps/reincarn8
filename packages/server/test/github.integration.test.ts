@@ -6,7 +6,7 @@ import { createResetToken } from "../src/modules/accounts/accounts.service";
 import { hashPassword } from "../src/modules/accounts/password";
 import { GITHUB_CALLBACK_PATH, type GitHubSignIn } from "../src/modules/accounts/github.routes";
 import { createPeopleService } from "../src/modules/accounts/people.service";
-import { MAX_OWN_WORKSPACES } from "../src/modules/accounts/workspaces.service";
+import { DEFAULT_WORKSPACES_PER_PERSON } from "../src/config/limits";
 import { count, OWNER, routesWithIds, start, TEST_DATABASE_URL, type Browser, type Harness } from "./helpers/account-server";
 import { person } from "./helpers/fake-github";
 
@@ -326,8 +326,8 @@ describe(
     test("one person can own only so many workspaces", async (t) => {
       const harness = await start(t, { signUp: "open" });
       const { browser } = await signUp(harness, ASHA);
-      const answers = await Promise.all(Array.from({ length: MAX_OWN_WORKSPACES + 2 }, (_, index) => browser.send("POST", "/api/workspaces", { name: `w${index}` })));
-      assert.equal(answers.filter(({ status }) => status === 201).length, MAX_OWN_WORKSPACES - 1);
+      const answers = await Promise.all(Array.from({ length: DEFAULT_WORKSPACES_PER_PERSON + 2 }, (_, index) => browser.send("POST", "/api/workspaces", { name: `w${index}` })));
+      assert.equal(answers.filter(({ status }) => status === 201).length, DEFAULT_WORKSPACES_PER_PERSON - 1);
       assert.equal(answers.filter(({ body }) => body.error?.code === "TOO_MANY_WORKSPACES").length, 3);
     });
 
@@ -391,13 +391,14 @@ describe(
       const { invites } = (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
       const ashaId = (await asha.browser.send("GET", "/api/session")).body.user?.id ?? "";
       const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
-      assert.equal(routes.length, 13, "every route about a thing with an id");
+      assert.equal(routes.length, 16, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([
           await listed(asha.browser),
           (await asha.browser.send("GET", `/api/projects/${asha.project}/keys`)).body,
           (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body.invites,
           (await harness.pool.query("SELECT user_id, role FROM workspace_members ORDER BY user_id, role")).rows,
+          (await harness.pool.query("SELECT project_id, trace_id FROM traces")).rows,
         ]);
       const before = await state();
       for (const { method, path } of routes) {
@@ -407,7 +408,8 @@ describe(
           .replace(":personId", ashaId)
           .replace(":inviteId", invites[0]?.id ?? "")
           .replace(":keyId", key.listed.id)
-          .replace(":traceId", TRACE);
+          .replace(":traceId", TRACE)
+          .replace(/\/traces$/, "/traces?olderThanDays=0");
         const refused = await dev.browser.send(method, `/api${route}`, method === "POST" || method === "PATCH" ? { name: "mine now" } : undefined);
         assert.deepEqual([refused.status, refused.body.error?.code], [404, "NOT_FOUND"], `${method} ${path}`);
       }

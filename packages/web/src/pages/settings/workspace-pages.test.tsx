@@ -38,7 +38,7 @@ describe("Workspace", () => {
   test("is there only where people have workspaces of their own", async () => {
     const mine = open("/settings/workspace", shared());
     expect(await heading("Workspace")).toBeInTheDocument();
-    expect(settingsLinks()).toEqual(["API keys", "People", "Workspace", "Your account"]);
+    expect(settingsLinks()).toEqual(["API keys", "People", "Usage", "Workspace", "Your account"]);
     expect(listed()).toEqual(["Asha’s workspaceOwner, open now", "Ravi and coMemberOpenLeave"]);
     mine.unmount();
 
@@ -70,7 +70,7 @@ describe("Workspace", () => {
     expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("p-support-bot");
     await router.navigate("/settings/workspace");
     await heading("Workspace");
-    expect(settingsLinks()).toEqual(["API keys", "Workspace", "Your account"]);
+    expect(settingsLinks()).toEqual(["API keys", "Usage", "Workspace", "Your account"]);
     expect(screen.queryByRole("textbox", { name: "Workspace name" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete the workspace" })).not.toBeInTheDocument();
 

@@ -40,6 +40,21 @@ export class ForbiddenError extends Error {
 }
 
 /**
+ * The workspace has reached what it can record or keep. HTTP 403, not 429:
+ * an exporter would hold its spans and send them again, and there is no
+ * room until spans are deleted or the month ends. `code` says which limit.
+ */
+export class LimitError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = "LimitError";
+    this.code = code;
+  }
+}
+
+/**
  * Too many requests: from one address with a wrong or missing API key or
  * password, or with one key. HTTP 429, with Retry-After saying when to try again.
  */

@@ -4,6 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { AccountError, type Workspace } from "../../api/account";
 import { useContents } from "../../api/queries";
 import { helpLinkClass } from "../../components/AuthPage";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
@@ -12,7 +13,7 @@ import { LIST_PATH } from "../../lib/list-path";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
-import { ConfirmDialog, Done, inWords, Part, RowGone, SectionHead } from "./parts";
+import { Done, inWords, Part, RowGone, SectionHead } from "./parts";
 
 /** The workspace the viewer shows, and the person's others, on a server that many teams share. */
 export function WorkspaceSection({ person: { workspace, workspaces } }: { person: SignedInAccess }) {

@@ -2,6 +2,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { TRANSACTION_SETTINGS } from "../../config/connection-settings";
 import type { JsonObject, JsonValue } from "../../shared/json";
+import { COUNT_STORED_SQL } from "../usage/usage.repo";
 import { toolCallsOf } from "./divergence";
 import { hasMalformedArguments, isTurnLimitSubtype, type SignalFacts } from "./signals";
 import { COST_NOTES } from "./types";
@@ -846,6 +847,7 @@ export function createTracingRepository(pool: Pool): TracingRepository {
         const changedTraceIds = [...new Set(inserted.rows.map((row) => row.trace_id))];
         if (changedTraceIds.length > 0) {
           await client.query(UPSERT_TRACE_SUMMARIES_SQL, [projectId, changedTraceIds]);
+          await client.query(COUNT_STORED_SQL, [projectId, changedTraceIds]);
         }
         await client.query("COMMIT");
 

@@ -154,6 +154,7 @@ The first account, made with the link in the server's log, is the owner's. There
 | Make projects and API keys | yes | yes |
 | Revoke API keys | every key | the keys they made |
 | Invite and remove people, and make a reset link for a member | yes | no |
+| Delete runs | yes | no |
 
 **Everyone with an account can see every project on the server.** To keep runs from some people, give them a server of their own, or an API key of one project instead of an account.
 
@@ -161,6 +162,7 @@ In the viewer's **Settings**:
 
 - **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
+- **Usage** shows what each project recorded this month and what it keeps, and there the owner deletes a project's runs. See [Limits for a workspace](#limits-for-a-workspace).
 - **Your account** changes your name, email and password, and signs you out everywhere.
 
 Links have the address you opened the viewer at. One made at `localhost` works on that computer only, so open the viewer at the address others will use before you invite them (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
@@ -219,6 +221,8 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_PRICES_FILE` | unset | A JSON file of your own prices, laid over the built-in list prices. Checked at startup. See [COSTS.md](COSTS.md#your-own-prices) |
 | `REINCARN8_FIRST_KEY` | `on` | `off` stops the server making and printing a first API key when the database has none. See [Quick start](#quick-start) |
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
+| `REINCARN8_WORKSPACE_STEPS_PER_MONTH` | unset (no limit) | The most steps (spans) a workspace records in a calendar month. See [Limits for a workspace](#limits-for-a-workspace) |
+| `REINCARN8_WORKSPACE_STORAGE_MB` | unset (no limit) | The most a workspace keeps at a time, in MB of 1,000,000 bytes |
 | `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [Rate limits](#rate-limits) |
 | `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together. See [Rate limits](#rate-limits) |
 | `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
@@ -226,9 +230,10 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_GITHUB_CLIENT_SECRET` | unset | The same app's client secret |
 | `REINCARN8_PUBLIC_URL` | unset | The address people open the server at, such as `https://reincarn8.example.com`, without a path. For signing in with GitHub |
 | `REINCARN8_SIGN_UP` | `open` | `invited` lets only someone with an invite make an account with GitHub |
+| `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 
-With Docker Compose, both compose files pass ten of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP` and `REINCARN8_TRUST_PROXY`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass 13 of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
@@ -310,6 +315,22 @@ API keys, passwords, sessions and links are stored as hashes, so a backup holds 
 
 A restore also brings back the keys, people and passwords of that day. Revoke again what you revoked since, and remove again whom you removed.
 
+## Limits for a workspace
+
+A server that several teams share can limit what each records, so that one of them can't fill the disk. A server you run for yourself is one workspace, and has no limits unless you set them.
+
+| Setting | Limits |
+| --- | --- |
+| `REINCARN8_WORKSPACE_STEPS_PER_MONTH=10000` | The steps (spans) recorded in a calendar month, UTC. Deleting runs gives none back |
+| `REINCARN8_WORKSPACE_STORAGE_MB=100` | What is kept at a time: the prompts, answers, errors and attributes of every step, and 400 bytes for the rest of each. Deleting runs, or [retention](#retention), makes room |
+
+- **At a limit** the server stores no more spans for the workspace. It answers `403` with what the limit is and when it ends, and exporters drop those spans instead of sending them again. The agents themselves go on, and the runs already recorded stay.
+- **In the viewer** a notice over the list of runs says why none come in, and **Settings**, **Usage** shows both limits, by project.
+- **The batch that passes a limit** is stored whole, so a run isn't cut in the middle of a batch. A workspace can end a little over its limit.
+- **On disk** PostgreSQL needs more than the number shown, for its indexes and for room between rows.
+
+**To make room**, the owner deletes one run with **Delete** on its page, or a project's runs older than 7, 30 or 90 days, or all of them, under **Usage**.
+
 ## Retention
 
 Traces keep their full prompts and responses, so the database grows for as long as agents send them. Reincarn8 keeps everything by default.
@@ -325,7 +346,7 @@ Set `REINCARN8_RETENTION_DAYS=30` to delete traces that started more than 30 day
 
 With Docker Compose, set it in the shell or in the `.env` file beside the compose file, then run `up -d --wait` again, so the server restarts with it.
 
-To delete once, without the setting, use the prune command. It runs in the container too:
+To delete once, without the setting, the owner can use **Settings**, **Usage** in the viewer, or you the prune command. It runs in the container too:
 
 ```bash
 npm run traces:prune -- --older-than 90 --dry-run        # says what it would delete

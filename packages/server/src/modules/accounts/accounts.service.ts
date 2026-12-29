@@ -55,6 +55,9 @@ export interface AccountsService {
   canReadProject(user: User, projectId: ProjectId): Promise<boolean>;
 }
 
+/** The most projects one workspace can have. */
+export const MAX_PROJECTS = 200;
+
 export const EMAIL_TAKEN = "Another account has this email.";
 export const LINK_ENDED = "This link has been used, or it is too old. Ask for a new one.";
 
@@ -196,6 +199,9 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
     roleIn: (user, workspaceId) => repository.findRole(user.id, workspaceId),
 
     async addProject(workspaceId, name) {
+      if ((await repository.countProjects(workspaceId)) >= MAX_PROJECTS) {
+        throw new ConflictError("TOO_MANY_PROJECTS", `This workspace has ${MAX_PROJECTS} projects, the most one can have.`);
+      }
       const project = await repository.addProject(workspaceId, name);
       if (project === null) {
         throw fieldError("name", "There is a project with this name already.");

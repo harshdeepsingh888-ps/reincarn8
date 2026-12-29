@@ -61,13 +61,13 @@ describe("retention settings", () => {
   test("the cutoff is that many days before now, and a sweep that deletes nothing logs nothing", () => {
     const cutoff = retentionCutoff(30, new Date("2026-12-15T12:00:00.000Z"));
     assert.equal(cutoff.toISOString(), "2026-11-15T12:00:00.000Z");
-    assert.equal(describeSweep({ traces: 0, spans: 0, busy: 3, durationMs: 5 }, cutoff), null);
+    assert.equal(describeSweep({ traces: 0, spans: 0, busy: 3, more: false, durationMs: 5 }, cutoff), null);
     assert.equal(
-      describeSweep({ traces: 1234, spans: 56_789, busy: 0, durationMs: 2340 }, cutoff),
+      describeSweep({ traces: 1234, spans: 56_789, busy: 0, more: false, durationMs: 2340 }, cutoff),
       "Retention: deleted 1,234 traces and 56,789 spans started before 2026-11-15T12:00:00.000Z in 2.3 s.",
     );
     assert.equal(
-      describeSweep({ traces: 1, spans: 1, busy: 1, durationMs: 40 }, cutoff),
+      describeSweep({ traces: 1, spans: 1, busy: 1, more: false, durationMs: 40 }, cutoff),
       "Retention: deleted 1 trace and 1 span started before 2026-11-15T12:00:00.000Z in 0.0 s; 1 trace being written to waits for the next sweep.",
     );
   });

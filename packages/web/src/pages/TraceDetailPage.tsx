@@ -7,6 +7,7 @@ import type { ReplayOf, TraceOutline } from "../api/types";
 import { BackToTree } from "../components/BackToTree";
 import { CopyButton } from "../components/CopyButton";
 import { Cost, UnpricedCalls } from "../components/Cost";
+import { DeleteRun } from "../components/DeleteRun";
 import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { HAS_SERVER, replaysStartOpen, TraceGuide } from "../components/Extras";
@@ -371,6 +372,7 @@ function TraceView({ outline, refreshing, onRefresh }: TraceViewProps) {
                 {refreshing ? "Refreshing…" : "Refresh"}
               </button>
             )}
+            <DeleteRun traceId={trace.traceId} />
           </div>
         </div>
         <MakeTestUnavailable outline={outline} id={testReasonId} className="sm:text-right" />

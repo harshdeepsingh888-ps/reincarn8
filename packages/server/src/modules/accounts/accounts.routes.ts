@@ -3,7 +3,9 @@ import express, { Router, type Request, type Response } from "express";
 import { notFoundHandler } from "../../middleware/error.middleware";
 import { sameOriginOnly } from "../../middleware/same-origin";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/errors";
+import { MAX_RETENTION_DAYS } from "../retention/retention";
 import { isTraceId } from "../tracing/span-validation";
+import type { UsageService } from "../usage/usage.service";
 import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
 import { fieldError, fields, idIn, parseForm } from "./accounts.validation";
@@ -11,6 +13,7 @@ import { addGitHubRoutes, type GitHubSignIn } from "./github.routes";
 import type { KeysService } from "./keys.service";
 import { addPasswordRoutes } from "./password.routes";
 import type { PeopleService } from "./people.service";
+import type { RunsService } from "./runs.service";
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from "./session-cookie";
 import { SignInLimits, type SignInLimitSettings } from "./sign-in-limits";
 import type { WorkspacesService } from "./workspaces.service";
@@ -23,6 +26,8 @@ export interface AccountsRouterDeps {
   keys: KeysService;
   people: PeopleService;
   workspaces: WorkspacesService;
+  runs: RunsService;
+  usage: Pick<UsageService, "of">;
   /** Set, people sign in with GitHub. Absent, with a password. */
   github?: GitHubSignIn | undefined;
   /** The limit on wrong passwords, codes and links. Always on. */
@@ -54,7 +59,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, github, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, usage, github, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -150,6 +155,33 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, githu
     const workspaceId = await requireWorkspace(request);
     const { name } = parseForm(request.body, { name: fields.name });
     response.status(201).json({ project: await accounts.addProject(workspaceId, name) });
+  });
+
+  /** What the workspace recorded this month, what it keeps, and the most it can. */
+  router.get("/workspaces/:workspaceId/usage", async (request, response) => {
+    response.json(await usage.of(await requireWorkspace(request)));
+  });
+
+  router.delete("/projects/:projectId/traces/:traceId", async (request, response) => {
+    const { user } = await requireUser(request);
+    const projectId = idIn(request.params.projectId, "No project has this id");
+    const { traceId } = request.params;
+    if (!isTraceId(traceId)) {
+      throw new NotFoundError("No run has this id");
+    }
+    await runs.delete(user, projectId, traceId);
+    response.status(204).end();
+  });
+
+  /** With ?olderThanDays, in the address for the reason revokeKeys below is. 0 deletes every run. */
+  router.delete("/projects/:projectId/traces", async (request, response) => {
+    const { user } = await requireUser(request);
+    const projectId = idIn(request.params.projectId, "No project has this id");
+    const { olderThanDays } = request.query;
+    if (typeof olderThanDays !== "string" || !/^\d{1,5}$/.test(olderThanDays) || Number(olderThanDays) > MAX_RETENTION_DAYS) {
+      throw fieldError("olderThanDays", `Must be a whole number from 0 to ${MAX_RETENTION_DAYS}.`);
+    }
+    response.json(await runs.deleteOlderThan(user, projectId, Number(olderThanDays)));
   });
 
   /** Which project a run is in: a link to one does not say. */

@@ -4,10 +4,8 @@ import type { Contents } from "../../api/account";
 import { helpLinkClass } from "../../components/AuthPage";
 import { CodePanel } from "../../components/CodePanel";
 import { Dialog } from "../../components/Dialog";
-import { FormProblem } from "../../components/TextField";
 import { formatRelativeTime, formatTimestamp } from "../../lib/format";
 import { SITE_URL } from "../../lib/site";
-import { useForm } from "../../lib/use-form";
 import { useNow } from "../../lib/use-now";
 import { amount, listed } from "../../lib/words";
 
@@ -98,40 +96,6 @@ export function inWords(contents: Omit<Contents, "people"> | undefined): string 
   return contents === undefined
     ? "every project, run and key"
     : listed([amount(contents.projects, "project"), amount(contents.runs, "run"), amount(contents.keys, "key")]);
-}
-
-interface ConfirmDialogProps {
-  title: string;
-  /** What will happen, for someone who has to decide. */
-  children: ReactNode;
-  /** Something more to decide, under it. */
-  choice?: ReactNode;
-  confirm: string;
-  keep: string;
-  onConfirm(): Promise<void>;
-  onClose(): void;
-}
-
-/** Asks before something that can't be undone. */
-export function ConfirmDialog({ title, children, choice, confirm, keep, onConfirm, onClose }: ConfirmDialogProps) {
-  const form = useForm([], onConfirm);
-  return (
-    <Dialog title={title} onClose={onClose}>
-      <form ref={form.ref} onSubmit={form.onSubmit} className="flex flex-col gap-4">
-        <FormProblem>{form.problem}</FormProblem>
-        <p className="text-gray-600 dark:text-gray-400">{children}</p>
-        {choice}
-        <div className="flex flex-wrap gap-3">
-          <button type="submit" aria-disabled={form.busy} className="key fail">
-            {confirm}
-          </button>
-          <button type="button" onClick={onClose} className="key">
-            {keep}
-          </button>
-        </div>
-      </form>
-    </Dialog>
-  );
 }
 
 /** Addresses that mean the computer the browser is on, to every computer. */

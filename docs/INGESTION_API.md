@@ -89,6 +89,7 @@ what is in the way.
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
 | 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says, or the URL path has invalid percent-encoding (`/v1/traces/%ff`) |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
+| 403 | `STEPS_USED_UP`, `STORAGE_FULL` | `POST /v1/spans` only: the workspace is at a [limit the server sets](SELF_HOSTING.md#limits-for-a-workspace). Nothing is stored. The message says when it records again |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than the ingest limit, measured after decompression |
@@ -104,7 +105,7 @@ what is in the way.
   front of the server may send these), honouring `Retry-After`, and never
   retry another `4xx` (`packages/sdk/src/exporter.ts`,
   `python/src/reincarn8/_exporter.py`).
-- Do not retry `400`, `401`, `404`, `413`, `415` or a `409 not_replayable`
+- Do not retry `400`, `401`, `403`, `404`, `413`, `415` or a `409 not_replayable`
   unchanged: they will fail the same way. A `409 trace_incomplete` can
   succeed once the root span arrives.
   - On a `413`, split the batch.
@@ -466,7 +467,7 @@ counts all of them.
   `details`. For example: the body is not an object with a `spans` array,
   or the array has 0 or more than 1000 entries.
 
-**Other responses:** `401`, `413`, `415` and `500` as in [Errors](#errors).
+**Other responses:** `401`, `403`, `413`, `415`, `429` and `500` as in [Errors](#errors).
 
 ## GET /v1/traces
 
