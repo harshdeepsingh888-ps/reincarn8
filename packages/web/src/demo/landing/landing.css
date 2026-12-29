@@ -302,6 +302,7 @@ header {
   display: flex;
   align-items: center;
   gap: 10px;
+  white-space: nowrap;
 }
 
 .links {
@@ -309,6 +310,13 @@ header {
   align-items: center;
   gap: 26px;
   margin-right: 18px;
+}
+
+.signin {
+  min-height: 42px;
+  padding-left: 18px;
+  padding-right: 18px;
+  font-size: 14.5px;
 }
 
 .themebtn {
@@ -1341,7 +1349,8 @@ footer .wrap {
   }
 }
 
-@media (max-width: 1020px) {
+/* Where the header's links and keys no longer fit on one line. */
+@media (max-width: 1060px) {
   .links {
     display: none;
   }
@@ -1353,7 +1362,16 @@ footer .wrap {
   .menu {
     display: block;
   }
+}
 
+/* A phone has Sign in in its menu. */
+@media (max-width: 480px) {
+  .signin {
+    display: none;
+  }
+}
+
+@media (max-width: 1020px) {
   .intro,
   .deck,
   .talk,

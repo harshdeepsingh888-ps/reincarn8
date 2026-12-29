@@ -702,6 +702,19 @@ test.describe("the landing page", () => {
     expect(await theme(page)).toEqual(LIGHT);
   });
 
+  test("every page has a way to sign in: a key, or on a phone the first line of the menu", async ({ page }) => {
+    for (const path of ["", "setup", "docs"]) {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(DEMO_BASE + path);
+      const signIn = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" });
+      await expect(signIn).toHaveAttribute("href", "https://reincarn8.onrender.com/");
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect(signIn).toHaveCount(0);
+      await page.getByRole("button", { name: "Menu" }).click();
+      await expect(signIn).toHaveAttribute("href", "https://reincarn8.onrender.com/");
+    }
+  });
+
   test("on a phone, the menu opens, goes to a section and closes", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(DEMO_BASE);
