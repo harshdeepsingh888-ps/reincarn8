@@ -18,12 +18,22 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - Removing someone can revoke the API keys they made, in the same step: the question before it says how many of them work, and has a box for it. Unless it is ticked, those keys go on working, as before.
 - Signing in with GitHub, for a server that several teams share. Set `REINCARN8_PUBLIC_URL`, `REINCARN8_GITHUB_CLIENT_ID` and `REINCARN8_GITHUB_CLIENT_SECRET`, and people sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, or joins the one they were invited to; `REINCARN8_SIGN_UP=invited` lets in only those with an invite. Without these settings a server signs people in with a password, as before. See [Signing in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github).
 - With GitHub, people make more workspaces, rename, leave and delete them, and delete their account with everything they own.
+- Limits for each workspace, on a server that several teams share: `REINCARN8_WORKSPACE_STEPS_PER_MONTH`, `REINCARN8_WORKSPACE_STORAGE_MB` and `REINCARN8_WORKSPACES_PER_PERSON`. A workspace at a limit gets `403` with the reason, and its agents go on. Without these settings there are no limits, as before. See [Limits for a workspace](docs/SELF_HOSTING.md#limits-for-a-workspace).
+- The owner of a workspace can delete runs: one, or a project's by their age.
 
 #### Changed
 
+- The server counts what each project records and keeps. The first start of an upgraded server reads every span once to count what is there.
+- A workspace can have 200 projects, and a project 100 working API keys. `npm run keys:create` is not limited.
 - Projects, API keys, people and invites belong to a workspace, and a person sees only the workspaces they are in. An upgraded server has one workspace with everything in it, and works as before.
 
 ### Web UI
+
+#### Added
+
+- **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, and a way for the owner to delete a project's older runs.
+- **Delete** on a run's page, for the owner.
+- A notice over the list of runs while a workspace is at its limit.
 
 #### Changed
 

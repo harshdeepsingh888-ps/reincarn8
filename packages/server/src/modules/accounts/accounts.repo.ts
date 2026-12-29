@@ -360,6 +360,12 @@ export function createAccountsRepository(pool: Pool) {
     },
 
     /** The new project, or null when the workspace has one of that name. */
+    async countProjects(workspaceId: string): Promise<number> {
+      const result = await pool.query<{ count: number }>("SELECT count(*)::int AS count FROM projects WHERE workspace_id = $1", [workspaceId]);
+      return result.rows[0].count;
+    },
+
+    /** Null when the workspace has a project with this name. */
     async addProject(workspaceId: string, name: string): Promise<Project | null> {
       const result = await pool.query<{ id: ProjectId; name: string }>(
         "INSERT INTO projects (workspace_id, name) VALUES ($1, $2) ON CONFLICT (workspace_id, name) DO NOTHING RETURNING id, name",

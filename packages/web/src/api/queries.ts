@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
 import type { Contents } from "./account";
@@ -29,6 +29,7 @@ export const queryKeys = {
   // Of the person signed in: signing out empties the cache.
   keys: (projectId: string) => ["account", "keys", projectId] as const,
   people: (workspaceId: string) => ["account", "people", workspaceId] as const,
+  usage: (workspaceId: string) => ["account", "usage", workspaceId] as const,
   account: ["account", "self"] as const,
   contents: (workspaceIds: readonly string[]) => ["account", "contents", ...workspaceIds] as const,
 };
@@ -152,6 +153,22 @@ export function useKeys(projectId: string) {
 export function usePeople(workspaceId: string) {
   const { accountApi } = useConnection();
   return useQuery({ queryKey: queryKeys.people(workspaceId), queryFn: () => accountApi.people(workspaceId), staleTime: 0 });
+}
+
+/** What a workspace recorded and keeps, and its limits. A page that only wants to know whether it is full can do with an older answer. */
+export function useUsage(workspaceId: string, { staleTime = 0 }: { staleTime?: number } = {}) {
+  const { accountApi } = useConnection();
+  return useQuery({ queryKey: queryKeys.usage(workspaceId), queryFn: () => accountApi.usage(workspaceId), staleTime });
+}
+
+/** For after runs were deleted: no list, run or count from before is shown again. */
+export function useForgetRuns(): () => void {
+  const queries = useQueryClient();
+  return () => {
+    // Not what the page shows now: it is about to leave, or has none.
+    queries.removeQueries({ queryKey: ["traces"], type: "inactive" });
+    void queries.invalidateQueries({ queryKey: ["account", "usage"] });
+  };
 }
 
 /** The person's own account: how they sign in, and the other browsers where they are. */

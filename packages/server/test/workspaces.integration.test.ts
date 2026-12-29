@@ -70,10 +70,11 @@ describe(
           .replace(":personId", other.mira)
           .replace(":inviteId", other.invite)
           .replace(":keyId", other.key)
-          .replace(":traceId", TRACE);
+          .replace(":traceId", TRACE)
+          .replace(/\/traces$/, "/traces?olderThanDays=0");
 
       const withIds = routesWithIds({});
-      assert.equal(withIds.length, 10, "every route about a thing with an id");
+      assert.equal(withIds.length, 13, "every route about a thing with an id");
 
       const state = async () =>
         JSON.stringify([
@@ -81,6 +82,7 @@ describe(
           (await other.browser.send("GET", `/api/projects/${other.project}/keys`)).body,
           (await other.browser.send("GET", `/api/workspaces/${other.workspace}/people`)).body.invites,
           (await pool.query("SELECT user_id, role FROM workspace_members ORDER BY user_id, role")).rows,
+          (await pool.query("SELECT project_id, trace_id FROM traces ORDER BY project_id, trace_id")).rows,
         ]);
       const before = await state();
       for (const who of [asha, dev]) {

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
 import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
-import { parseIngestMaxBodyBytes } from "./config/limits";
+import { parseIngestMaxBodyBytes, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
@@ -15,6 +15,7 @@ import { createGitHubAccountsService } from "./modules/accounts/github-accounts.
 import { GITHUB_CALLBACK_PATH, type GitHubSignIn } from "./modules/accounts/github.routes";
 import { createKeysService } from "./modules/accounts/keys.service";
 import { createPeopleService } from "./modules/accounts/people.service";
+import { createRunsService } from "./modules/accounts/runs.service";
 import { setupLinkMessage } from "./modules/accounts/setup-link";
 import { createWorkspacesService } from "./modules/accounts/workspaces.service";
 import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
@@ -31,6 +32,8 @@ import {
   ingestSpans,
   listTraces,
 } from "./modules/tracing/tracing.service";
+import { createUsageRepository } from "./modules/usage/usage.repo";
+import { createUsageService } from "./modules/usage/usage.service";
 import { findUiDir } from "./web/web-ui";
 
 const DEFAULT_PORT = 4000;
@@ -93,6 +96,10 @@ interface ServerConfig {
   trustProxyHops: number;
   /** REINCARN8_CORS_ORIGINS: other origins allowed to call the API from a browser. */
   corsOrigins: "*" | string[] | undefined;
+  /** REINCARN8_WORKSPACE_STEPS_PER_MONTH and REINCARN8_WORKSPACE_STORAGE_MB. */
+  workspaceLimits: WorkspaceLimits;
+  /** REINCARN8_WORKSPACES_PER_PERSON: the most one person can own. */
+  workspacesPerPerson: number;
   /** REINCARN8_GITHUB_CLIENT_ID and the settings beside it; undefined to sign in with a password. */
   github: GitHubSettings | undefined;
 }
@@ -102,7 +109,8 @@ interface ServerConfig {
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
  * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
- * REINCARN8_CORS_ORIGINS and those of github-settings.ts included: a mistake in any of them throws, with a
+ * REINCARN8_CORS_ORIGINS, a workspace's limits and those of
+ * github-settings.ts included: a mistake in any of them throws, with a
  * message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
@@ -117,6 +125,8 @@ function loadConfig(): ServerConfig {
     ingestPerMinute: parseIngestRateLimit(process.env.REINCARN8_INGEST_RATE_LIMIT),
     trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
     corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
+    workspaceLimits: parseWorkspaceLimits(process.env),
+    workspacesPerPerson: parseWorkspacesPerPerson(process.env),
     github: parseGitHubSettings(process.env),
   };
 }
@@ -193,6 +203,15 @@ function startServer(config: ServerConfig): void {
       `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
     );
   }
+  const usage = createUsageService(createUsageRepository(pool), { limits: config.workspaceLimits, keptDays: retentionDays });
+  const { steps, bytes } = config.workspaceLimits;
+  if (steps !== null || bytes !== null) {
+    const most = [
+      ...(steps === null ? [] : [`records ${steps.toLocaleString("en-US")} steps a month`]),
+      ...(bytes === null ? [] : [`keeps ${(bytes / 1_000_000).toLocaleString("en-US")} MB`]),
+    ];
+    console.log(`Limits: a workspace ${most.join(" and ")} at most.`);
+  }
   const tracing = {
     repository: createTracingRepository(pool),
     estimateCosts: pricing.estimateCosts,
@@ -220,12 +239,15 @@ function startServer(config: ServerConfig): void {
       getDiff: (projectId, base, head) => getDiff(projectId, base, head, tracing),
       pricing: pricing.info,
       ingestMaxBodyBytes,
+      checkRoom: usage.checkRoom,
     },
     accounts: {
       accounts: createAccountsService(createAccountsRepository(pool)),
       keys: createKeysService(pool),
       people: createPeopleService(pool),
-      workspaces: createWorkspacesService(pool),
+      workspaces: createWorkspacesService(pool, { mostOwned: config.workspacesPerPerson }),
+      runs: createRunsService(pool),
+      usage,
       github,
     },
     ui: { dir: ui.dir, built: ui.built },

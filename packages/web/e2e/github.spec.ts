@@ -24,6 +24,9 @@ test.beforeAll(async () => {
       REINCARN8_GITHUB_CLIENT_ID: "e2e",
       REINCARN8_GITHUB_CLIENT_SECRET: "e2e-secret",
       REINCARN8_PUBLIC_URL: BASE_URL,
+      // One run of the example.
+      REINCARN8_WORKSPACE_STEPS_PER_MONTH: "5",
+      REINCARN8_WORKSPACE_STORAGE_MB: "100",
     },
     pathToFileURL(path.join(WEB_DIR, "e2e", "fake-github.mjs")).href,
   );
@@ -45,6 +48,21 @@ async function atGitHubAs(page: Page, login: string): Promise<void> {
       body: `<title>GitHub</title><a href="${attribute(back)}">Authorize</a> <a href="${attribute(no)}">Cancel</a>`,
     });
   });
+}
+
+/** Runs the example agent with the two lines the page of a first run has. */
+async function runExample(page: Page): Promise<{ lines: string; output: string; traceId: string | undefined; again(): string }> {
+  const lines = await page.getByText(/^REINCARN8_BASE_URL=/).innerText();
+  const run = () => {
+    const { stdout, stderr } = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: path.join(REPO_ROOT, "examples", "basic-agent"),
+      env: { ...process.env, ...Object.fromEntries(lines.trim().split("\n").map((line) => line.split("=") as [string, string])) },
+      encoding: "utf8",
+    });
+    return `${stdout}${stderr}`;
+  };
+  const output = run();
+  return { lines, output, traceId: /Trace ID: ([0-9a-f]{32})/.exec(output)?.[1], again: run };
 }
 
 function watch(page: Page): string[] {
@@ -76,14 +94,8 @@ test("signing up with GitHub, a first run, an invite, a second workspace, and de
   expect(cookies.map(({ name, httpOnly, sameSite }) => ({ name, httpOnly, sameSite }))).toEqual([
     { name: "reincarn8_session", httpOnly: true, sameSite: "Strict" },
   ]);
-  const lines = await page.getByText(/^REINCARN8_BASE_URL=/).innerText();
-  const example = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
-    cwd: path.join(REPO_ROOT, "examples", "basic-agent"),
-    env: { ...process.env, ...Object.fromEntries(lines.trim().split("\n").map((line) => line.split("=") as [string, string])) },
-    encoding: "utf8",
-  });
-  const traceId = /Trace ID: ([0-9a-f]{32})/.exec(example.stdout)?.[1];
-  expect(traceId, example.stderr).toBeDefined();
+  const { lines, traceId, output } = await runExample(page);
+  expect(traceId, output).toBeDefined();
   await expect(page.locator(`a[href="/traces/${traceId}"]`)).toBeVisible();
 
   // Out, and a link to the run leads over GitHub to the run.
@@ -146,4 +158,40 @@ test("signing up with GitHub, a first run, an invite, a second workspace, and de
   expect(problems).toEqual([]);
   expect(theirProblems).toEqual([]);
   expect(server.output()).not.toContain("e2e-secret");
+});
+
+test("a workspace that used its month up says so, and its owner deletes runs", async ({ page }) => {
+  const problems = watch(page);
+  await atGitHubAs(page, "dev-m");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.getByRole("link", { name: "Authorize" }).click();
+  await expect(page.getByRole("heading", { name: "Record your first run" })).toBeVisible();
+  const example = await runExample(page);
+  const link = page.locator(`a[href="/traces/${example.traceId}"]`);
+  await expect(link).toBeVisible();
+
+  // Five steps were all there were: the agent works on, and is told why nothing is recorded.
+  expect(example.again()).toContain("This workspace has recorded the 5 steps it can in a month.");
+  await page.reload();
+  const notice = page.getByRole("note", { name: "Limit reached" });
+  await expect(notice).toContainText("The 5 steps of this month are used up.");
+  await expect(page.getByRole("row")).toHaveCount(2);
+  await notice.getByRole("link").click();
+  await expect(page.getByText("5 of 5 steps this month")).toBeVisible();
+  await expect(page.getByRole("row", { name: /^default/ })).toContainText(/1\s*5\s*[\d.]+ kB/);
+
+  // One run from its own page, and what is left by its age.
+  await page.goto(`/traces/${example.traceId}`);
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("dialog", { name: "Delete this run?" }).getByRole("button", { name: "Delete the run" }).click();
+  await expect(page.getByRole("heading", { name: "No runs here yet" })).toBeVisible();
+  await page.goto("/settings/usage");
+  await expect(page.getByText("0 B of 100 MB kept")).toBeVisible();
+  await expect(page.getByText("5 of 5 steps this month")).toBeVisible();
+  await page.getByRole("button", { name: "Delete runs of default" }).click();
+  await page.getByRole("combobox", { name: "Which ones" }).selectOption("Every run");
+  await page.getByRole("button", { name: "Delete them" }).click();
+  await expect(page.getByText("default has no runs.")).toBeVisible();
+  expect(problems).toEqual([]);
 });

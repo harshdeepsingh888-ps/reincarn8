@@ -1,12 +1,11 @@
 import type { Pool, PoolClient } from "pg";
 
+import { DEFAULT_WORKSPACES_PER_PERSON } from "../../config/limits";
 import { ConflictError, NotFoundError } from "../../shared/errors";
 import { inTransaction, insertMember, takeLink, type User, type Workspace } from "./accounts.repo";
 import { LINK_ENDED } from "./accounts.service";
 import { hashToken, isWellFormedToken } from "./tokens";
 
-/** The most workspaces one person can own. */
-export const MAX_OWN_WORKSPACES = 10;
 /** What a key says of who made it, once their account is gone. */
 export const DELETED_ACCOUNT = "a deleted account";
 
@@ -141,7 +140,8 @@ export async function isElsewhere(client: PoolClient, userId: string, workspaceI
   return others.rows.length > 0;
 }
 
-export function createWorkspacesService(pool: Pool): WorkspacesService {
+/** `mostOwned`: the most workspaces one person can own. */
+export function createWorkspacesService(pool: Pool, { mostOwned = DEFAULT_WORKSPACES_PER_PERSON } = {}): WorkspacesService {
   return {
     async make(user, name) {
       return inTransaction(pool, async (client) => {
@@ -150,8 +150,8 @@ export function createWorkspacesService(pool: Pool): WorkspacesService {
           "SELECT count(*)::int AS count FROM workspace_members WHERE user_id = $1 AND role = 'owner'",
           [user.id],
         );
-        if ((owned.rows[0]?.count ?? 0) >= MAX_OWN_WORKSPACES) {
-          throw new ConflictError("TOO_MANY_WORKSPACES", `You own ${MAX_OWN_WORKSPACES} workspaces, the most one person can. Delete one first.`);
+        if ((owned.rows[0]?.count ?? 0) >= mostOwned) {
+          throw new ConflictError("TOO_MANY_WORKSPACES", `You own ${mostOwned === 1 ? "a workspace" : `${mostOwned} workspaces`}, the most one person can. Delete one first.`);
         }
         return insertWorkspace(client, name, user.id);
       });

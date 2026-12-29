@@ -51,7 +51,7 @@ describe("the way to Settings", () => {
     expect(router.state.location.pathname).toBe("/settings/keys");
     expect(inHeader().getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
     await waitFor(() => expect(document.title).toBe("API keys · Reincarn8"));
-    expect(settingsLinks()).toEqual(["API keys", "People", "Your account"]);
+    expect(settingsLinks()).toEqual(["API keys", "People", "Usage", "Your account"]);
     await user.click(inHeader().getByRole("link", { name: "Traces" }));
     expect(await heading("Traces")).toBeInTheDocument();
   });
@@ -71,7 +71,7 @@ describe("the way to Settings", () => {
     const { router } = open("/settings/people", server);
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(settingsLinks()).toEqual(["API keys", "Your account"]);
+    expect(settingsLinks()).toEqual(["API keys", "Usage", "Your account"]);
     expect(server.calls.some(({ url }) => url.pathname === "/api/workspaces/w-main/people")).toBe(false);
   });
 
@@ -96,7 +96,7 @@ describe("the way to Settings", () => {
     await user.selectOptions(picker, "quiz");
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
-    expect(settingsLinks()).toEqual(["API keys", "Your account"]);
+    expect(settingsLinks()).toEqual(["API keys", "Usage", "Your account"]);
     await user.click(button("Asha, your account"));
     expect(screen.getByText("Member of Ravi and co")).toBeInTheDocument();
 

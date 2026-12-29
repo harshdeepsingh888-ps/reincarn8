@@ -17,3 +17,41 @@ export function parseIngestMaxBodyBytes(value: string | undefined): number {
 
   return bytes;
 }
+
+/** The most a workspace can record and keep. Null for no limit, as on a server that sets none. */
+export interface WorkspaceLimits {
+  /** In a calendar month, UTC. */
+  steps: number | null;
+  /** Kept at a time. */
+  bytes: number | null;
+}
+
+/** Of 1,000,000 bytes, as the viewer shows them. */
+const MB = 1_000_000;
+
+/** A whole number from 1, or null when the setting is not there. A bad value throws, as every setting's does. */
+function parseCount(env: NodeJS.ProcessEnv, name: string): number | null {
+  const text = env[name]?.trim() ?? "";
+  if (text === "") {
+    return null;
+  }
+  const count = Number(text);
+  if (!/^\d+$/.test(text) || count < 1 || count > 1_000_000_000) {
+    throw new Error(`Invalid ${name} value: ${env[name]} (expected a whole number from 1 to 1000000000; leave it out for no limit)`);
+  }
+  return count;
+}
+
+/** Reads REINCARN8_WORKSPACE_STEPS_PER_MONTH and REINCARN8_WORKSPACE_STORAGE_MB. */
+export function parseWorkspaceLimits(env: NodeJS.ProcessEnv): WorkspaceLimits {
+  const megabytes = parseCount(env, "REINCARN8_WORKSPACE_STORAGE_MB");
+  return { steps: parseCount(env, "REINCARN8_WORKSPACE_STEPS_PER_MONTH"), bytes: megabytes === null ? null : megabytes * MB };
+}
+
+/** The most workspaces one person can own, where the setting is not there. */
+export const DEFAULT_WORKSPACES_PER_PERSON = 10;
+
+/** Reads REINCARN8_WORKSPACES_PER_PERSON. */
+export function parseWorkspacesPerPerson(env: NodeJS.ProcessEnv): number {
+  return parseCount(env, "REINCARN8_WORKSPACES_PER_PERSON") ?? DEFAULT_WORKSPACES_PER_PERSON;
+}

@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { ListedKey, Project } from "../../api/account";
 import { useKeys } from "../../api/queries";
 import { CodePanel } from "../../components/CodePanel";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
 import { ErrorState } from "../../components/ErrorState";
 import { FormProblem, TextField } from "../../components/TextField";
@@ -10,7 +11,7 @@ import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
 import { useForm } from "../../lib/use-form";
-import { Ago, cell, ConfirmDialog, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { Ago, cell, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
 
 type Open = { dialog: "make" } | { dialog: "made"; name: string; key: string } | { dialog: "revoke"; key: ListedKey } | null;
 

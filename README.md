@@ -816,6 +816,7 @@ The server source is under `packages/server/src/`.
 | `modules/otlp/` | `POST /otlp/v1/traces`: OTLP JSON and protobuf, converted to spans |
 | `modules/pricing/` | The price table, your own prices file, and cost estimates |
 | `modules/retention/` | Deleting traces older than `REINCARN8_RETENTION_DAYS` |
+| `modules/usage/` | Counting what each project records and keeps, and a workspace's limits |
 | `middleware/` | The shared JSON error handler |
 | `shared/` | Errors, JSON types and request validators used by every module |
 | `config/` | Database pool, migration runner, limits, and loading the root `.env` |

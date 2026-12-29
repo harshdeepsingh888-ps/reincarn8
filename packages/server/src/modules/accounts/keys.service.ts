@@ -1,6 +1,6 @@
 import type { Pool } from "pg";
 
-import { NotFoundError } from "../../shared/errors";
+import { ConflictError, NotFoundError } from "../../shared/errors";
 import { generateApiKey } from "../auth/api-keys";
 import type { ProjectId } from "../tracing/types";
 import type { Role, User } from "./accounts.repo";
@@ -30,6 +30,9 @@ export interface KeysService {
   revoke(user: User, keyId: string): Promise<void>;
 }
 
+/** The most keys of one project that work at a time. */
+export const MAX_KEYS = 100;
+
 const LISTED = `k.id, k.name, k.key_prefix AS prefix, coalesce(u.name, k.former_maker) AS "madeBy",
   k.created_at AS "createdAt", k.last_used_at AS "lastUsedAt"`;
 
@@ -57,6 +60,15 @@ export function createKeysService(pool: Pool): KeysService {
     },
 
     async make(user, projectId, name) {
+      const working = await pool.query<{ count: number }>(
+        `SELECT count(*)::int AS count
+         FROM api_keys AS k JOIN projects AS p ON p.id = k.project_id JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
+         WHERE k.project_id = $1 AND k.revoked_at IS NULL AND m.user_id = $2`,
+        [projectId, user.id],
+      );
+      if (working.rows[0].count >= MAX_KEYS) {
+        throw new ConflictError("TOO_MANY_KEYS", `This project has ${MAX_KEYS} keys, the most one can have. Revoke one first.`);
+      }
       const { key, keyHash, keyPrefix } = generateApiKey();
       const made = await pool.query<ListedKey>(
         `WITH k AS (

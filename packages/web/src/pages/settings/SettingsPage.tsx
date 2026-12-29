@@ -9,6 +9,7 @@ import { NotFoundPage } from "../NotFoundPage";
 import { AccountSection } from "./AccountSection";
 import { KeysSection } from "./KeysSection";
 import { PeopleSection } from "./PeopleSection";
+import { UsageSection } from "./UsageSection";
 import { WorkspaceSection } from "./WorkspaceSection";
 
 interface Section {
@@ -22,12 +23,13 @@ interface Section {
 const SECTIONS: readonly Section[] = [
   { path: PATHS.keys, name: "API keys", Shown: KeysSection },
   { path: PATHS.people, name: "People", isFor: ({ workspace }) => workspace.role === "owner", Shown: PeopleSection },
+  { path: PATHS.usage, name: "Usage", Shown: UsageSection },
   // A server that signs people in with a password has one workspace, and it is the server's.
   { path: PATHS.workspace, name: "Workspace", isFor: ({ github }) => github !== null, Shown: WorkspaceSection },
   { path: PATHS.account, name: "Your account", Shown: AccountSection },
 ];
 
-/** What a signed-in person can change: a project's keys, who else is here, their workspaces and their own account. */
+/** What a signed-in person can change: a project's keys, who else is here, what is recorded and kept, their workspaces and their own account. */
 export function SettingsPage() {
   const person = useSignedIn();
   const path = `${PATHS.settings}/${useParams().section}`;

@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import type { Invite, Person } from "../../api/account";
 import { usePeople } from "../../api/queries";
+import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { ErrorState } from "../../components/ErrorState";
 import { FormProblem } from "../../components/TextField";
 import { isWholeServer, type SignedInAccess } from "../../connection/access";
@@ -11,7 +12,7 @@ import { firstName } from "../../lib/label-name";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction } from "../../lib/use-form";
-import { Ago, cell, ConfirmDialog, fromMd, headCell, LinkDialog, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
+import { Ago, cell, fromMd, headCell, LinkDialog, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
 
 type Open =
   | { dialog: "invite"; token: string }
@@ -110,7 +111,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
         <Loading />
       )}
       <div className="flex flex-wrap gap-x-8 gap-y-5 pt-2">
-        <Role name="An owner">adds and removes people, and makes and revokes every key.</Role>
+        <Role name="An owner">adds and removes people, deletes runs, and makes and revokes every key.</Role>
         <Role name="A member">sees, replays and compares runs, and makes and revokes their own keys.</Role>
       </div>
       {open?.dialog === "invite" && (

@@ -15,7 +15,14 @@ import { createAccountsService, createSetupCode } from "../../src/modules/accoun
 import { createKeysService } from "../../src/modules/accounts/keys.service";
 import { createGitHubAccountsService } from "../../src/modules/accounts/github-accounts.service";
 import { createPeopleService } from "../../src/modules/accounts/people.service";
+import { createRunsService } from "../../src/modules/accounts/runs.service";
 import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
+import { createTracingRepository } from "../../src/modules/tracing/tracing.repo";
+import { ingestSpans } from "../../src/modules/tracing/tracing.service";
+import type { IngestSpan } from "../../src/modules/tracing/types";
+import { createUsageRepository } from "../../src/modules/usage/usage.repo";
+import { createUsageService } from "../../src/modules/usage/usage.service";
+import type { WorkspaceLimits } from "../../src/config/limits";
 import type { SignUp } from "../../src/config/github-settings";
 import { FakeGitHub, type Person } from "./fake-github";
 
@@ -100,6 +107,7 @@ export class Browser {
 }
 
 export interface Harness {
+  url: string;
   databaseUrl: string;
   pool: Pool;
   repository: AccountsRepository;
@@ -113,7 +121,12 @@ export interface Harness {
 }
 
 /** The app on a database of its own: whether a server has an account at all is the whole database's. */
-export async function start(t: TestContext, { signUp, wrongPerMinute = 100 }: { signUp?: SignUp; wrongPerMinute?: number } = {}): Promise<Harness> {
+export async function start(t: TestContext, {
+    signUp,
+    wrongPerMinute = 100,
+    limits = { steps: null, bytes: null },
+    keptDays = null,
+  }: { signUp?: SignUp; wrongPerMinute?: number; limits?: WorkspaceLimits; keptDays?: number | null } = {}): Promise<Harness> {
   const admin = new Pool({ connectionString: TEST_DATABASE_URL });
   const database = `reincarn8_accounts_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE DATABASE ${database}`);
@@ -124,10 +137,14 @@ export async function start(t: TestContext, { signUp, wrongPerMinute = 100 }: { 
 
   const repository = createAccountsRepository(pool);
   const apiKeys = { repository: createApiKeysRepository(pool) };
+  const tracing = createTracingRepository(pool);
+  const usage = createUsageService(createUsageRepository(pool), { limits, keptDays });
   const v1 = {
     findProjectIdByApiKey: (key: string) => findProjectIdByApiKey(key, apiKeys),
     listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
+    ingestSpans: (projectId: string, spans: readonly IngestSpan[]) => ingestSpans(projectId, spans, { repository: tracing }),
     ingestMaxBodyBytes: 100_000,
+    checkRoom: usage.checkRoom,
   } as unknown as V1Deps;
   const github = new FakeGitHub();
   const app = createApp({
@@ -137,6 +154,8 @@ export async function start(t: TestContext, { signUp, wrongPerMinute = 100 }: { 
       keys: createKeysService(pool),
       people: createPeopleService(pool),
       workspaces: createWorkspacesService(pool),
+      runs: createRunsService(pool),
+      usage,
       github:
         signUp === undefined
           ? undefined
@@ -158,8 +177,10 @@ export async function start(t: TestContext, { signUp, wrongPerMinute = 100 }: { 
     await admin.query(`DROP DATABASE ${database}`);
     await admin.end();
   });
-  const browser = () => new Browser(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, github);
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const browser = () => new Browser(url, github);
   return {
+    url,
     databaseUrl: databaseUrl.href,
     pool,
     repository,

@@ -1,0 +1,67 @@
+import type { Pool } from "pg";
+
+import { ForbiddenError, NotFoundError } from "../../shared/errors";
+import { pruneTraces, retentionCutoff } from "../retention/retention";
+import { lockTraces } from "../tracing/tracing.repo";
+import type { ProjectId, TraceId } from "../tracing/types";
+import { DELETE_SPANS_SQL } from "../usage/usage.repo";
+import { inTransaction, type Role, type User } from "./accounts.repo";
+
+/** About how long one call goes on deleting. */
+const CALL_MS = 10_000;
+
+/** After every run there can be: no span starts later (span-validation.ts). */
+const AFTER_ALL = new Date("9999-12-31T23:59:59.999Z");
+
+/**
+ * Deletes runs for good, for the owner of the workspace they are in. To
+ * someone who is not in it, neither the project nor the run exists.
+ *
+ * A span that comes later for a deleted run starts it again.
+ */
+export interface RunsService {
+  delete(user: User, projectId: ProjectId, traceId: TraceId): Promise<void>;
+  /**
+   * The runs of a project that started more than `days` ago; every run, with
+   * 0. Answers how many it deleted, and whether there are more: one call
+   * takes no longer than a proxy waits for an answer.
+   */
+  deleteOlderThan(user: User, projectId: ProjectId, days: number): Promise<{ runs: number; more: boolean }>;
+}
+
+export function createRunsService(pool: Pool): RunsService {
+  async function requireOwner(user: User, projectId: ProjectId): Promise<void> {
+    const { rows } = await pool.query<{ role: Role }>(
+      `SELECT m.role FROM projects AS p JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
+       WHERE p.id = $1 AND m.user_id = $2`,
+      [projectId, user.id],
+    );
+    if (rows[0] === undefined) {
+      throw new NotFoundError("No project has this id");
+    }
+    if (rows[0].role !== "owner") {
+      throw new ForbiddenError("Only the owner of this workspace can delete runs.");
+    }
+  }
+
+  return {
+    async delete(user, projectId, traceId) {
+      await requireOwner(user, projectId);
+      await inTransaction(pool, async (client) => {
+        await lockTraces(client, projectId, [traceId]);
+        const deleted = await client.query("DELETE FROM traces WHERE project_id = $1 AND trace_id = $2", [projectId, traceId]);
+        if (deleted.rowCount === 0) {
+          throw new NotFoundError("This run is deleted already.");
+        }
+        await client.query(DELETE_SPANS_SQL, [projectId, [traceId]]);
+      });
+    },
+
+    async deleteOlderThan(user, projectId, days) {
+      await requireOwner(user, projectId);
+      const cutoff = days === 0 ? AFTER_ALL : retentionCutoff(days, new Date());
+      const { traces, more } = await pruneTraces(pool, { cutoff, projectId, batchSize: 100, restRatio: 0, forMs: CALL_MS });
+      return { runs: traces, more };
+    },
+  };
+}

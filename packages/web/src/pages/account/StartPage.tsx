@@ -6,6 +6,7 @@ import { useFirstRun } from "../../api/queries";
 import { CodePanel } from "../../components/CodePanel";
 import { helpLinkClass } from "../../components/AuthPage";
 import { LANGUAGE_NAMES, LanguageTabs, type Language } from "../../components/LanguageTabs";
+import { LimitNotice } from "../../components/LimitNotice";
 import { FormProblem } from "../../components/TextField";
 import { useConnection, useSignedIn } from "../../connection/ConnectionProvider";
 import { LIST_PATH } from "../../lib/list-path";
@@ -87,6 +88,7 @@ function FirstRun({ project }: { project: Project }) {
   }
   return (
     <div className="mx-auto flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
+      <LimitNotice />
       <div className="flex flex-col gap-1.5">
         <h1 className="text-[32px] sm:text-[40px]">Record your first run</h1>
         <p className="text-gray-600 dark:text-gray-400">Three steps, and this page turns into the list of your runs.</p>

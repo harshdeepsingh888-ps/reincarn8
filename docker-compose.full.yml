@@ -45,6 +45,9 @@ services:
       REINCARN8_RETENTION_DAYS:
       REINCARN8_SIGN_UP:
       REINCARN8_TRUST_PROXY:
+      REINCARN8_WORKSPACES_PER_PERSON:
+      REINCARN8_WORKSPACE_STEPS_PER_MONTH:
+      REINCARN8_WORKSPACE_STORAGE_MB:
     ports:
       # Only this machine can reach it; put a reverse proxy with TLS in front
       # to serve others (docs/SELF_HOSTING.md).
