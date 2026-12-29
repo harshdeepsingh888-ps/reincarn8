@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 
-import { ConflictError, ForbiddenError, LimitError, NotFoundError, RateLimitedError, UnauthorizedError, ValidationError } from "../shared/errors";
+import { ConflictError, ForbiddenError, LimitError, NotFoundError, RateLimitedError, UnauthorizedError, UnavailableError, ValidationError } from "../shared/errors";
 import type { JsonObject } from "../shared/json";
 
 export interface ErrorDescription {
@@ -52,7 +52,7 @@ function describeTooLargeBody(error: unknown): string {
     : "Request body is too large";
 }
 
-/** Errors that are the client's to fix. Their messages are safe to return. */
+/** Errors whose messages are safe to return: the client's to fix, or to wait out. */
 function describeClientError(error: unknown): ErrorDescription | null {
   if (error instanceof ValidationError) {
     return { status: 400, code: "VALIDATION_ERROR", message: error.message, details: error.details };
@@ -80,6 +80,10 @@ function describeClientError(error: unknown): ErrorDescription | null {
 
   if (error instanceof RateLimitedError) {
     return { status: 429, code: "RATE_LIMITED", message: error.message, retryAfterSeconds: error.retryAfterSeconds };
+  }
+
+  if (error instanceof UnavailableError) {
+    return { status: 502, code: "UNAVAILABLE", message: error.message };
   }
 
   if (hasBodyParserType(error, "entity.parse.failed")) {

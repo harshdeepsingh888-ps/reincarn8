@@ -58,6 +58,7 @@ test("a server that is full records for no workspace, says so once in its log, a
   let at = Date.UTC(2026, 11, 28);
   const repository: UsageRepository = {
     ofWorkspaceWith: async () => assert.fail("a workspace has no limits here"),
+    planOf: async () => ({ paid: false, keepsLonger: false }),
     byProject: async () => [],
     bytesOfAll: async () => {
       sums += 1;

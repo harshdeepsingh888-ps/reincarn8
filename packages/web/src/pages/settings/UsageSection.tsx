@@ -12,6 +12,7 @@ import { usePageTitle } from "../../lib/page-title";
 import { SITE_URL } from "../../lib/site";
 import { nextMonth, reachedLimit } from "../../lib/usage";
 import { amount } from "../../lib/words";
+import { PlanOfWorkspace, PlanPart } from "./PlanPart";
 import { cell, DownloadRuns, fromMd, headCell, Loading, RowGone, SectionHead, SettingsTable } from "./parts";
 
 const number = (value: number) => value.toLocaleString("en-US");
@@ -56,6 +57,7 @@ export function UsageSection({ person }: { person: SignedInAccess }) {
                   : `A run is deleted ${amount(usage.data.keptDays, "day")} after it started.`}
             </Meter>
           </div>
+          {usage.data.paid !== null && (isOwner ? <PlanPart /> : <PlanOfWorkspace paid={usage.data.paid} name={workspace.name} />)}
           <section className="flex flex-col gap-2.5">
             <h2 className="text-[22px]">By project</h2>
             {gone !== null && <RowGone>{gone}</RowGone>}

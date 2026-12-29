@@ -254,7 +254,9 @@ describe(
       const racing = new Proxy(pool, {
         get(target, key) {
           if (key !== "connect") {
-            return Reflect.get(target, key) as unknown;
+            const value: unknown = Reflect.get(target, key);
+            // Its query() connects by itself, which is not to go through here.
+            return typeof value === "function" ? (value.bind(target) as unknown) : value;
           }
           return async () => {
             const client = await target.connect();

@@ -11,6 +11,7 @@ import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/e
 import type { AlertsService } from "../alerts/alerts.service";
 import { MAX_RETENTION_DAYS } from "../retention/retention";
 import { isTraceId } from "../tracing/span-validation";
+import { addPlanRoutes, type Billing } from "../billing/billing.routes";
 import type { UsageService } from "../usage/usage.service";
 import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
@@ -41,6 +42,8 @@ export interface AccountsRouterDeps {
   alerts: AlertsService;
   /** Set, people sign in with GitHub. Absent, with a password. */
   github?: GitHubSignIn | undefined;
+  /** Set, the server sells a paid plan. */
+  billing?: Billing | undefined;
   /** The limit on wrong passwords, codes and links. Always on. */
   signInLimits?: SignInLimitSettings;
 }
@@ -70,7 +73,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, runs, sharedRuns, usage, alerts, github, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, sharedRuns, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -115,6 +118,9 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
   }
   addSharedRunRoutes(tools, sharedRuns);
   addAlertRoutes(tools, alerts, github?.publicUrl);
+  if (billing !== undefined) {
+    addPlanRoutes(tools, billing);
+  }
 
   /**
    * Who is signed in; and when nobody is, whether the server still has to be

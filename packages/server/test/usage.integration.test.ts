@@ -100,6 +100,7 @@ describe(
         steps: 0,
         bytes: 0,
         limits: { steps: null, bytes: null },
+        paid: null,
         keptDays: 14,
         serverFull: false,
         projects: (await usage()).projects.map((project) => ({ ...project, runs: 0, steps: 0, bytes: 0 })),
@@ -233,7 +234,7 @@ describe(
         `WITH w AS (INSERT INTO workspaces (name) VALUES ('Ravi and co') RETURNING id)
          INSERT INTO projects (workspace_id, name) SELECT id, 'default' FROM w RETURNING id`,
       );
-      assert.deepEqual(await createUsageRepository(pool).ofWorkspaceWith(rows[0]?.id ?? ""), { steps: 0, bytes: 0 });
+      assert.deepEqual(await createUsageRepository(pool).ofWorkspaceWith(rows[0]?.id ?? ""), { steps: 0, bytes: 0, paid: false });
     });
 
     test("the migration counts the runs a server had before it", async (t) => {

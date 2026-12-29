@@ -91,7 +91,7 @@ export function formatCost(usd: number | null | undefined): string {
   return `$${text.replace(/(\.\d\d\d*?)0+$/, "$1")}`;
 }
 
-/** 512 B, 12.3 kB, 4.5 MB. */
+/** 512 B, 12.3 kB, 4.5 MB, 5 GB. */
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) {
     return EM_DASH;
@@ -102,7 +102,10 @@ export function formatBytes(bytes: number | null | undefined): string {
   if (bytes < 1_000_000) {
     return `${trimZeros((bytes / 1000).toFixed(1))} kB`;
   }
-  return `${trimZeros((bytes / 1_000_000).toFixed(1))} MB`;
+  if (bytes < 1_000_000_000) {
+    return `${trimZeros((bytes / 1_000_000).toFixed(1))} MB`;
+  }
+  return `${trimZeros((bytes / 1_000_000_000).toFixed(1))} GB`;
 }
 
 /** "just now", "42 s ago", "5 min ago", "3 h ago", "2 d ago", then a date. */

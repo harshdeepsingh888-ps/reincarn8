@@ -42,6 +42,7 @@ export const queryKeys = {
   keys: (projectId: string) => ["account", "keys", projectId] as const,
   people: (workspaceId: string) => ["account", "people", workspaceId] as const,
   usage: (workspaceId: string) => ["account", "usage", workspaceId] as const,
+  plan: ["account", "plan"] as const,
   link: (projectId: string, traceId: string) => ["account", "link", projectId, traceId] as const,
   sharedRuns: (workspaceId: string) => ["account", "shared runs", workspaceId] as const,
   alerts: (workspaceId: string) => ["account", "alerts", workspaceId] as const,
@@ -202,6 +203,28 @@ export function usePeople(workspaceId: string) {
 export function useUsage(workspaceId: string, { staleTime = 0 }: { staleTime?: number } = {}) {
   const { accountApi } = useConnection();
   return useQuery({ queryKey: queryKeys.usage(workspaceId), queryFn: () => accountApi.usage(workspaceId), staleTime });
+}
+
+/** How often Polar is asked whether someone who is back from paying did. */
+const PAID_EVERY_MS = 3000;
+
+/** The person's own plan. `untilPaid`: asked for at Polar, again and again until it is there. */
+export function usePlan({ untilPaid }: { untilPaid: boolean }) {
+  const { accountApi } = useConnection();
+  const queries = useQueryClient();
+  return useQuery({
+    queryKey: queryKeys.plan,
+    queryFn: async () => {
+      const plan = await (untilPaid ? accountApi.checkPlan() : accountApi.plan());
+      if (untilPaid && plan.paid) {
+        // The limits it gives.
+        void queries.invalidateQueries({ queryKey: ["account", "usage"] });
+      }
+      return plan;
+    },
+    staleTime: 0,
+    refetchInterval: ({ state }) => (untilPaid && state.data?.paid !== true ? PAID_EVERY_MS : false),
+  });
 }
 
 /** The link to a run; null while it is not shared. */

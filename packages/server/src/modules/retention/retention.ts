@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Pool, PoolClient } from "pg";
 
 import { TRACE_LOCK_NAMESPACE } from "../tracing/tracing.repo";
-import { DELETE_SPANS_SQL } from "../usage/usage.repo";
+import { DELETE_SPANS_SQL, KEEPS_LONGER } from "../usage/usage.repo";
 
 /**
  * Trace retention: deleting traces, with their spans, that started before
@@ -65,6 +65,8 @@ export function retentionCutoff(days: number, now: Date): Date {
 export interface PruneOptions {
   /** Traces that started before this are deleted. */
   cutoff: Date;
+  /** Earlier than the cutoff, for the projects of a workspace whose owner pays; as for all when absent. */
+  paidCutoff?: Date | undefined;
   /** Only this project's traces; every project's when absent. */
   projectId?: string | undefined;
   /** Traces per transaction. */
@@ -88,7 +90,17 @@ export interface PruneResult {
   durationMs: number;
 }
 
-const PROJECT_IDS_SQL = `SELECT id FROM projects ORDER BY id`;
+const PROJECTS_SQL = `
+  SELECT p.id, ${KEEPS_LONGER} AS "keepsLonger"
+  FROM projects AS p JOIN workspaces AS w ON w.id = p.workspace_id
+  WHERE $1::uuid IS NULL OR p.id = $1::uuid
+  ORDER BY p.id`;
+
+/** What failed in a test run quotes what was recorded, so it is kept no longer than the traces. */
+const DELETE_TEST_RUNS_SQL = `
+  DELETE FROM test_runs AS t
+  USING projects AS p JOIN workspaces AS w ON w.id = p.workspace_id
+  WHERE p.id = t.project_id AND t.created_at < CASE WHEN ${KEEPS_LONGER} THEN $2::timestamptz ELSE $1::timestamptz END`;
 
 /**
  * One batch of a project's expired traces, oldest first: a backward walk
@@ -164,19 +176,17 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
   const started = performance.now();
   const batchSize = options.batchSize ?? RETENTION_BATCH_TRACES;
   const restRatio = options.restRatio ?? RETENTION_REST_RATIO;
-  const projectIds =
-    options.projectId === undefined
-      ? (await pool.query<{ id: string }>(PROJECT_IDS_SQL)).rows.map((row) => row.id)
-      : [options.projectId];
+  const projects = await pool.query<{ id: string; keepsLonger: boolean }>(PROJECTS_SQL, [options.projectId ?? null]);
   const result = { traces: 0, spans: 0, busy: 0, more: false };
-  for (const projectId of projectIds) {
+  for (const { id: projectId, keepsLonger } of projects.rows) {
+    const cutoff = keepsLonger ? (options.paidCutoff ?? options.cutoff) : options.cutoff;
     const busy = new Set<string>();
     for (;;) {
       const batchStarted = performance.now();
       const batch = await inTransaction(pool, async (client) => {
         const picked = await client.query<{ trace_id: string; locked: boolean }>(PICK_BATCH_SQL, [
           projectId,
-          options.cutoff,
+          cutoff,
           batchSize,
           TRACE_LOCK_NAMESPACE,
         ]);
@@ -191,7 +201,7 @@ export async function pruneTraces(pool: Pool, options: PruneOptions): Promise<Pr
         if (free.length === 0) {
           return { picked: picked.rows.length, traces: 0, spans: 0 };
         }
-        const traces = await client.query<{ trace_id: string }>(DELETE_TRACES_SQL, [projectId, free, options.cutoff]);
+        const traces = await client.query<{ trace_id: string }>(DELETE_TRACES_SQL, [projectId, free, cutoff]);
         for (const row of traces.rows) {
           // Busy in an earlier batch, free in this one.
           busy.delete(row.trace_id);
@@ -240,7 +250,7 @@ export function describeCounts(counts: { traces: number; spans: number }): strin
 }
 
 /** The sweep's log line, or null when it deleted nothing. */
-export function describeSweep(result: PruneResult, cutoff: Date): string | null {
+export function describeSweep(result: PruneResult, cutoff: Date, paidCutoff?: Date): string | null {
   if (result.traces === 0) {
     return null;
   }
@@ -248,12 +258,15 @@ export function describeSweep(result: PruneResult, cutoff: Date): string | null 
     result.busy === 0
       ? ""
       : `; ${count(result.busy, "trace", "traces")} being written to ${result.busy === 1 ? "waits" : "wait"} for the next sweep`;
-  return `Retention: deleted ${describeCounts(result)} started before ${cutoff.toISOString()} in ${(result.durationMs / 1000).toFixed(1)} s${busy}.`;
+  const paid = paidCutoff === undefined ? "" : ` (before ${paidCutoff.toISOString()} where the owner pays)`;
+  return `Retention: deleted ${describeCounts(result)} started before ${cutoff.toISOString()}${paid} in ${(result.durationMs / 1000).toFixed(1)} s${busy}.`;
 }
 
 export interface RetentionOptions {
   pool: Pool;
   days: number;
+  /** More than `days`, for the workspaces whose owner pays; null when they are as all others. */
+  paidDays?: number | null;
   log?: (line: string) => void;
   firstSweepMs?: number;
   intervalMs?: number;
@@ -274,6 +287,7 @@ export interface Retention {
 export function startRetention({
   pool,
   days,
+  paidDays = null,
   log = console.log,
   firstSweepMs = RETENTION_FIRST_SWEEP_MS,
   intervalMs = RETENTION_INTERVAL_MS,
@@ -288,11 +302,11 @@ export function startRetention({
     }
     running = true;
     const cutoff = retentionCutoff(days, now());
+    const paidCutoff = paidDays === null ? undefined : retentionCutoff(paidDays, now());
     try {
-      const result = await pruneTraces(pool, { cutoff });
-      // What failed quotes what was recorded, so it is not kept longer.
-      await pool.query("DELETE FROM test_runs WHERE created_at < $1", [cutoff]);
-      const line = describeSweep(result, cutoff);
+      const result = await pruneTraces(pool, { cutoff, paidCutoff });
+      await pool.query(DELETE_TEST_RUNS_SQL, [cutoff, paidCutoff ?? cutoff]);
+      const line = describeSweep(result, cutoff, paidCutoff);
       if (line !== null) {
         log(line);
       }

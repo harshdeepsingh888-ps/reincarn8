@@ -114,6 +114,7 @@ describe("formatBytes", () => {
     [1000, "1 kB"],
     [12_345, "12.3 kB"],
     [4_500_000, "4.5 MB"],
+    [5_000_000_000, "5 GB"],
   ])("%s → %s", (bytes, expected) => {
     expect(formatBytes(bytes)).toBe(expected);
   });

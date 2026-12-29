@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests."
 /** A second server on the same database, which signs people in with GitHub. */
 const PORT = E2E_PORT + 1;
 const BASE_URL = `http://localhost:${PORT}`;
+const POLAR_SECRET = "whsec_of-the-e2e-tests";
 test.use({ baseURL: BASE_URL });
 
 let server: RunningServer;
@@ -30,6 +32,14 @@ test.beforeAll(async () => {
       REINCARN8_WORKSPACE_STEPS_PER_MONTH: "5",
       REINCARN8_WORKSPACE_STORAGE_MB: "100",
       REINCARN8_TERMS_URL: "https://example.com/terms",
+      REINCARN8_POLAR_ACCESS_TOKEN: "e2e",
+      REINCARN8_POLAR_WEBHOOK_SECRET: POLAR_SECRET,
+      REINCARN8_POLAR_PRODUCT_ID: "5f8e2b1c-1111-4111-8111-1234567890ab",
+      REINCARN8_POLAR_SERVER: "sandbox",
+      REINCARN8_PAID_STEPS_PER_MONTH: "200000",
+      REINCARN8_PAID_STORAGE_MB: "5000",
+      REINCARN8_RETENTION_DAYS: "14",
+      REINCARN8_PAID_RETENTION_DAYS: "90",
     },
     pathToFileURL(path.join(WEB_DIR, "e2e", "fake-github.mjs")).href,
   );
@@ -236,6 +246,33 @@ test("a workspace that used its month up says so, and its owner takes the runs a
   await notice.getByRole("link").click();
   await expect(page.getByText("5 of 5 steps this month")).toBeVisible();
   await expect(page.getByRole("row", { name: /^default/ })).toContainText(/1\s*5\s*[\d.]+ kB/);
+
+  // More room, paid for at Polar, whose page sends the browser back before it says that they paid.
+  await page.context().route("https://sandbox.polar.sh/**", async (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    await route.fulfill({ contentType: "text/html", body: `<title>Polar</title><a href="${asked.get("success")}">Pay</a> <a href="${asked.get("back")}">Back</a>` });
+  });
+  await page.getByRole("button", { name: "Upgrade for $9 a month" }).click();
+  await page.getByRole("link", { name: "Pay" }).click();
+  await expect(page.getByText("Thank you! It counts from now on.")).toBeVisible();
+  await expect(page).toHaveURL("/settings/usage");
+  await expect(page.getByText("5 of 200,000 steps this month")).toBeVisible();
+  await expect(page.getByText("You’re on Reincarn8 Pro, which renews on Jan 28, 2027.")).toBeVisible();
+  await page.getByRole("button", { name: "Manage the plan" }).click();
+  await page.getByRole("link", { name: "Back" }).click();
+  await expect(page.getByRole("button", { name: "Manage the plan" })).toBeVisible();
+
+  // It ran out, as Polar tells the server.
+  const message = JSON.stringify({ type: "customer.state_changed", timestamp: new Date().toISOString(), data: { id: "customer-of-dev-m@example.com", active_subscriptions: [] } });
+  const at = String(Math.floor(Date.now() / 1000));
+  const signature = `v1,${createHmac("sha256", POLAR_SECRET).update(`evt.${at}.${message}`).digest("base64")}`;
+  const told = await fetch(`${BASE_URL}/webhooks/polar`, { method: "POST", body: message, headers: { "webhook-id": "evt", "webhook-timestamp": at, "webhook-signature": signature } });
+  expect(told.status).toBe(202);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Upgrade for $9 a month" })).toBeVisible();
+  await expect(page.getByText("5 of 5 steps this month")).toBeVisible();
+  await expect(page.getByText("each run for 90 days")).toBeVisible();
+  await expect(page.getByText(/^The runs that only your last plan kept are deleted on /)).toBeVisible();
 
   // All of them in one file, for another server.
   const downloading = page.waitForEvent("download");
