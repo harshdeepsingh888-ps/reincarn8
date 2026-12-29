@@ -29,6 +29,11 @@ test("a cursor carries the key of the filter it was issued for", () => {
     { status: null, nameContains: "weather" },
     { status: "error" as const, nameContains: "weather" },
     { status: null, nameContains: "x".repeat(200) },
+    { status: null, nameContains: null, replayOf: TRACE_ID },
+    { status: null, nameContains: null, from: POSITION.startTime },
+    { status: null, nameContains: null, to: POSITION.startTime },
+    { status: null, nameContains: null, contains: "weather" },
+    { status: null, nameContains: null, contains: "weather", replayOf: TRACE_ID },
   ];
   const keys = filters.map(traceFilterKey);
 

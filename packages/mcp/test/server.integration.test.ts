@@ -117,6 +117,9 @@ test(
     const traceId = /^([0-9a-f]{32}) {2}weather agent {2}error {2}\S+Z {2}\d+ ms {2}3 spans$/.exec(failed)?.[1] ?? "";
     assert.notEqual(traceId, "", failed);
 
+    const [found = ""] = await call("list_traces", { contains: "TIMED OUT for oslo" });
+    assert.match(found, new RegExp(`^${traceId} [^\\n]*\\n {2}get_weather \\[[0-9a-f]{16}\\], error: .*timed out for Oslo`));
+
     const [failure = ""] = await call("find_failure", { traceId });
     const spanId = /^The run failed at get_weather \[([0-9a-f]{16})\]\./.exec(failure)?.[1] ?? "";
     assert.match(failure, /\nError:\nError: weather API timed out for Oslo\n/);

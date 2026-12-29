@@ -20,6 +20,8 @@ import type {
   SpanOutline,
   SpanStatus,
   StoredSpan,
+  TraceCursor,
+  TraceFilter,
   TraceId,
   TraceListQuery,
   TraceSummary,
@@ -426,7 +428,47 @@ export function buildListTracesQuery(
   projectId: ProjectId,
   { limit, after, filter }: TraceListQuery,
 ): { text: string; values: unknown[] } {
-  const values: unknown[] = [projectId, limit];
+  const { conditions, values, parameter } = traceConditions(projectId, filter, after);
+  return {
+    // The page is chosen first, in a subquery with LIMIT, which PostgreSQL
+    // does not flatten: the counts run for its traces only, whatever the
+    // plan. With them in the same query, a plan made without statistics
+    // worked them out for every trace of the project, then sorted.
+    text: `
+  SELECT ${TRACE_COLUMNS}
+  FROM (
+    SELECT t.*
+    FROM traces AS t
+    WHERE ${conditions.join(" AND ")}
+    ORDER BY t.started_at DESC, t.trace_id DESC
+    LIMIT ${parameter(limit)}
+  ) AS t
+  ${LLM_COUNTS}
+  ORDER BY t.started_at DESC, t.trace_id DESC`,
+    values,
+  };
+}
+
+/** These traces, newest first: those a search found. */
+export function buildFoundTracesQuery(projectId: ProjectId, traceIds: readonly TraceId[]): [text: string, values: unknown[]] {
+  return [
+    `
+  SELECT ${TRACE_COLUMNS}
+  FROM traces AS t
+  ${LLM_COUNTS}
+  WHERE t.project_id = $1::uuid AND t.trace_id = ANY ($2::text[])
+  ORDER BY t.started_at DESC, t.trace_id DESC`,
+    [projectId, traceIds],
+  ];
+}
+
+/**
+ * What a trace `t` has to be to come after `after` in the list with `filter`,
+ * its text in the spans aside (see run-search.ts). `parameter` adds a value
+ * and gives its place in the query.
+ */
+export function traceConditions(projectId: ProjectId, filter: TraceFilter, after: TraceCursor | null) {
+  const values: unknown[] = [projectId];
   const conditions = ["t.project_id = $1::uuid"];
   const parameter = (value: unknown): string => {
     values.push(value);
@@ -452,25 +494,15 @@ export function buildListTracesQuery(
   if (replayOf !== null) {
     conditions.push(`t.source_trace_id = ${parameter(replayOf)}`);
   }
-
-  return {
-    // The page is chosen first, in a subquery with LIMIT, which PostgreSQL
-    // does not flatten: the counts run for its traces only, whatever the
-    // plan. With them in the same query, a plan made without statistics
-    // worked them out for every trace of the project, then sorted.
-    text: `
-  SELECT ${TRACE_COLUMNS}
-  FROM (
-    SELECT t.*
-    FROM traces AS t
-    WHERE ${conditions.join(" AND ")}
-    ORDER BY t.started_at DESC, t.trace_id DESC
-    LIMIT $2
-  ) AS t
-  ${LLM_COUNTS}
-  ORDER BY t.started_at DESC, t.trace_id DESC`,
-    values,
-  };
+  // Both ends of a range of the index.
+  const { from = null, to = null } = filter;
+  if (from !== null) {
+    conditions.push(`t.started_at >= ${parameter(from)}::timestamptz`);
+  }
+  if (to !== null) {
+    conditions.push(`t.started_at < ${parameter(to)}::timestamptz`);
+  }
+  return { conditions, values, parameter };
 }
 
 const GET_TRACE_SQL = `
@@ -573,7 +605,7 @@ export const GET_DIFF_SPANS_SQL = `
   ORDER BY started_at, sequence NULLS LAST, span_id`;
 
 /** As node-postgres returns it: BIGINT and NUMERIC arrive as strings. */
-interface TraceRow {
+export interface TraceRow {
   trace_id: TraceId;
   name: string | null;
   root_span_id: SpanId | null;
@@ -694,7 +726,7 @@ function toCostNote(note: string | null): CostNote | null {
   return COST_NOTES.find((known) => known === note) ?? null;
 }
 
-function toTraceSummary(row: TraceRow): TraceSummary {
+export function toTraceSummary(row: TraceRow): TraceSummary {
   return {
     traceId: row.trace_id,
     name: row.name,

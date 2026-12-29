@@ -75,11 +75,28 @@ export interface TraceSummary {
   updatedAt: string;
   /** Set when the trace is a replay recorded by the SDK's r8.replay. */
   replayOf: ReplayOf | null;
+  /** In a search inside the runs. */
+  match?: TraceMatch;
+}
+
+/** Where a run has the text that was searched for: of its steps that have it, the one that ended first. */
+export interface TraceMatch {
+  spanId: string;
+  name: string;
+  kind: SpanKind;
+  in: "name" | "input" | "output" | "error" | "model" | "attributes";
+  /** What it says there, in one line. */
+  text: string;
 }
 
 export interface TracePage {
   traces: TraceSummary[];
   nextCursor: string | null;
+  /**
+   * Of a search inside the runs that stopped to answer in time: the start of
+   * the last one it looked at. It goes on from there with nextCursor.
+   */
+  searchedBackTo?: string | null;
 }
 
 /** The fields every span has, with or without payloads. */
@@ -217,6 +234,11 @@ export interface ListTracesParams {
   q?: string | null;
   /** Only replays of this trace. */
   replayOf?: string | null;
+  /** Only those that started at this time or later, and before that one. */
+  from?: string | null;
+  to?: string | null;
+  /** Only those with this text in one of their steps. */
+  contains?: string | null;
 }
 
 // GET /v1/diff?base=&head=

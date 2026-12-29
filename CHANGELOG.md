@@ -22,6 +22,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 - Limits for each workspace, on a server that several teams share: `REINCARN8_WORKSPACE_STEPS_PER_MONTH`, `REINCARN8_WORKSPACE_STORAGE_MB` and `REINCARN8_WORKSPACES_PER_PERSON`. A workspace at a limit gets `403` with the reason, and its agents go on. Without these settings there are no limits, as before. See [Limits for a workspace](docs/SELF_HOSTING.md#limits-for-a-workspace).
 - `REINCARN8_STORAGE_MB` limits what all workspaces keep together.
 - The owner of a workspace can delete runs: one, or a project's by their age.
+- `GET /v1/traces` takes `from` and `to`, for the runs of a time, and `contains`, for the runs with a text in one of their steps: in a prompt, an answer, a tool's result or an error. Each run then says in which step, and what is there. See [Searching the spans](docs/INGESTION_API.md#searching-the-spans).
 - Everyone in a workspace can share a run: a link that shows it to anyone who has it, without an account, until someone stops it or the run is deleted. See [Sharing a run](docs/SELF_HOSTING.md#sharing-a-run).
 - Everyone in a workspace can download its runs in one file, and [record them on another server](docs/SELF_HOSTING.md#moving-runs-to-another-server).
 
@@ -36,6 +37,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Added
 
+- The list of runs can be searched by what any step says, with **Every step** beside the search box: each run found shows the step and the words, and opens at that step. It can also be narrowed to when the runs started.
 - **Settings**, **Usage**: what each project recorded this month and what it keeps, against the workspace's limits if the server has some, a way for the owner to delete a project's older runs, and **Download the runs**.
 - **Share** on a run's page, and **Settings**, **Shared runs**, with every link of the workspace.
 - **Delete** on a run's page, for the owner.
@@ -51,6 +53,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - `mask`: hides secrets and personal data in inputs, outputs, attributes and error messages before they are recorded. `createMask()` hides API keys, tokens, passwords, private keys and card numbers, and on request email addresses, the values of property names you give and every match of your own patterns; or pass a function. The agent, its tools and the model get the values as they are, and a replay with the same mask matches.
 - `wrapChatOpenAI(model)`: records and replays LangChain.js's `ChatOpenAI` and `AzureChatOpenAI`, which take no client of yours, and the models `bindTools`, `withConfig` and `withStructuredOutput` make from them.
+- `list_traces`, in `@reincarn8/mcp`, takes `contains`, `from` and `to`, so a coding agent can find the run with a customer's id or an error in it.
 - `reincarn8 import <file>`, in `@reincarn8/cli`: records the runs of a file from **Download the runs** in the project of your API key.
 
 #### Fixed

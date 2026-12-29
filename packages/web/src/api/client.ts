@@ -259,18 +259,25 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
     baseUrl,
     scope: signedIn ? `${baseUrl} ${connection.projectId}` : baseUrl,
 
-    async listTraces({ limit, cursor, status, q, replayOf }, signal) {
+    async listTraces({ limit, cursor, status, q, replayOf, from, to, contains }, signal) {
       const query = new URLSearchParams();
       if (limit !== undefined) query.set("limit", String(limit));
       if (cursor) query.set("cursor", cursor);
       if (status) query.set("status", status);
       if (q && q.trim() !== "") query.set("q", q.trim());
       if (replayOf) query.set("replayOf", replayOf);
+      if (from) query.set("from", from);
+      if (to) query.set("to", to);
+      if (contains && contains.trim() !== "") query.set("contains", contains.trim());
       const search = query.toString();
 
       const body = await getJson(`/v1/traces${search ? `?${search}` : ""}`, signal);
       if (!isTracePage(body)) {
         throw invalid();
+      }
+      // A server before this search leaves the text out, and answers with every run.
+      if (query.has("contains") && body.traces.some(({ match }) => match === undefined)) {
+        throw new ApiError("invalid_response", "This server is too old to search inside the runs. Search their names, or update it.");
       }
       return body;
     },

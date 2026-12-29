@@ -9,7 +9,9 @@ import { describeError, ErrorState } from "../components/ErrorState";
 import { HAS_SERVER } from "../components/Extras";
 import { GettingStarted } from "../components/GettingStarted";
 import { LimitNotice } from "../components/LimitNotice";
+import { MatchLine } from "../components/MatchLine";
 import { StatusBadge } from "../components/StatusBadge";
+import { TimeFilter } from "../components/TimeFilter";
 import { useConnection } from "../connection/ConnectionProvider";
 import {
   formatDuration,
@@ -19,11 +21,14 @@ import {
 } from "../lib/format";
 import { usePageTitle } from "../lib/page-title";
 import { PATHS } from "../lib/paths";
+import { ANY_TIME, boundsOf, readTimeRange, writeTimeRange } from "../lib/time-range";
 import { mergeTraces } from "../lib/traces";
 import { useKeepScrollPosition } from "../lib/use-keep-scroll-position";
 import { useNow } from "../lib/use-now";
 
 const SEARCH_DEBOUNCE_MS = 300;
+/** Of `?in=`: the text is looked for in every step, not in the runs' names. */
+const INSIDE = "steps";
 
 function parseStatus(value: string | null): SpanStatus | null {
   return value === "ok" || value === "error" ? value : null;
@@ -98,9 +103,17 @@ export function TraceListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const status = parseStatus(searchParams.get("status"));
   const q = searchParams.get("q") ?? "";
-  const filter = useMemo<TraceListFilter>(() => ({ status, q: q.trim() }), [status, q]);
-  const filtered = filter.status !== null || filter.q !== "";
-  const [live, setLive] = useState(false);
+  const inside = searchParams.get("in") === INSIDE;
+  const { since, from, to } = readTimeRange(searchParams);
+  const range = useMemo(() => ({ since, from, to }), [since, from, to]);
+  // "The last hour" is counted once, or the pages of one list would each have another.
+  const bounds = useMemo(() => boundsOf(range, Date.now()), [range]);
+  const filter = useMemo<TraceListFilter>(() => ({ status, q: q.trim(), inside, ...bounds }), [status, q, inside, bounds]);
+  const searchingInside = inside && filter.q !== "";
+  const filtered = filter.status !== null || filter.q !== "" || bounds.from !== null || bounds.to !== null;
+  const [turnedLive, setLive] = useState(false);
+  // New runs are looked for every few seconds, which is too often to read through all of them.
+  const live = turnedLive && !searchingInside;
   const searchId = useId();
 
   // The parameters as last written, which can be newer than the last render.
@@ -136,6 +149,16 @@ export function TraceListPage() {
     [head.data, loaded],
   );
   useKeepScrollPosition(traces);
+  /** Set when the search stopped to answer in time: it can go on from there. */
+  const searchedBackTo = list.data?.pages.at(-1)?.searchedBackTo ?? null;
+  const setInside = (value: boolean) =>
+    updateParams((params) => {
+      if (value) {
+        params.set("in", INSIDE);
+      } else {
+        params.delete("in");
+      }
+    });
 
   return (
     <div>
@@ -166,26 +189,40 @@ export function TraceListPage() {
           ))}
         </div>
 
-        <label htmlFor={searchId} className="sr-only">
-          Search trace names
-        </label>
-        <input
-          id={searchId}
-          type="search"
-          value={searchText}
-          onChange={(event) => setSearchText(event.target.value)}
-          placeholder="Search names…"
-          maxLength={200}
-          spellCheck={false}
-          className="h-9 w-56 rounded-md border border-gray-500 bg-white px-3 text-sm dark:bg-gray-900"
-        />
+        {HAS_SERVER && <TimeFilter range={range} onChange={(next) => updateParams((params) => writeTimeRange(params, next))} />}
+
+        <div className="flex max-sm:order-1 max-sm:w-full">
+          <select
+            aria-label="Search in"
+            value={inside ? INSIDE : ""}
+            onChange={(event) => setInside(event.target.value === INSIDE)}
+            className="h-9 rounded-l-md border border-r-0 border-gray-500 bg-white px-2 text-sm font-semibold focus-visible:z-10 dark:bg-gray-900"
+          >
+            <option value="">Names</option>
+            <option value={INSIDE}>Every step</option>
+          </select>
+          <label htmlFor={searchId} className="sr-only">
+            {inside ? "Search every step" : "Search trace names"}
+          </label>
+          <input
+            id={searchId}
+            type="search"
+            value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder={inside ? "Prompts, answers, errors…" : "Search names…"}
+            maxLength={200}
+            spellCheck={false}
+            className="h-9 w-56 min-w-0 rounded-r-md border border-gray-500 bg-white px-3 text-sm focus-visible:z-10 max-sm:flex-1 dark:bg-gray-900"
+          />
+        </div>
 
         {HAS_SERVER && (
           <button
             type="button"
             aria-pressed={live}
-            onClick={() => setLive((value) => !value)}
-            title="Check for new traces every 3 seconds while this tab is visible"
+            aria-disabled={searchingInside}
+            onClick={() => !searchingInside && setLive((value) => !value)}
+            title={searchingInside ? "Not while you search every step" : "Check for new traces every 3 seconds while this tab is visible"}
             className="key"
           >
             <span
@@ -207,7 +244,7 @@ export function TraceListPage() {
       <div className="mt-4">
         {list.isPending ? (
           <p role="status" className="py-12 text-center text-sm text-gray-500 dark:text-gray-400">
-            Loading traces…
+            {searchingInside ? "Reading every step…" : "Loading traces…"}
           </p>
         ) : list.isError && traces.length === 0 ? (
           <ErrorState
@@ -217,9 +254,16 @@ export function TraceListPage() {
             onRetry={() => void list.refetch()}
           />
         ) : traces.length === 0 ? (
-          filtered ? (
-            <div className="py-12 text-center text-sm">
+          list.hasNextPage ? (
+            <SearchGoesOn list={list} searchedBackTo={searchedBackTo} nothingYet />
+          ) : filtered ? (
+            <div className="flex flex-col items-center gap-2 py-12 text-center text-sm">
               <p>No traces match these filters.</p>
+              {filter.q !== "" && !inside && (
+                <button type="button" onClick={() => setInside(true)} className="key">
+                  Search every step for it
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -227,9 +271,11 @@ export function TraceListPage() {
                   updateParams((params) => {
                     params.delete("status");
                     params.delete("q");
+                    params.delete("in");
+                    writeTimeRange(params, ANY_TIME);
                   });
                 }}
-                className="mt-2 text-indigo-600 underline dark:text-indigo-400"
+                className="text-indigo-600 underline dark:text-indigo-400"
               >
                 Clear filters
               </button>
@@ -239,12 +285,14 @@ export function TraceListPage() {
           )
         ) : (
           <>
-            <TraceTable traces={traces} dimmed={list.isPlaceholderData} />
+            <TraceTable traces={traces} dimmed={list.isPlaceholderData} sought={filter.q} />
             <div className="mt-4 flex flex-col items-center gap-2 text-sm">
               {list.isFetchNextPageError && (
                 <ErrorState title="Could not load more traces" error={list.error} what="The trace list" />
               )}
-              {list.hasNextPage ? (
+              {searchedBackTo !== null ? (
+                <SearchGoesOn list={list} searchedBackTo={searchedBackTo} />
+              ) : list.hasNextPage ? (
                 <button
                   type="button"
                   onClick={() => void list.fetchNextPage()}
@@ -266,7 +314,31 @@ export function TraceListPage() {
   );
 }
 
-function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolean }) {
+/** When a search inside the runs has not read them all: how far it got, and a way on. */
+function SearchGoesOn({
+  list,
+  searchedBackTo,
+  nothingYet = false,
+}: {
+  list: ReturnType<typeof useTraceList>;
+  searchedBackTo: string | null;
+  nothingYet?: boolean;
+}) {
+  return (
+    <div className={`flex flex-col items-center gap-2 text-center text-sm ${nothingYet ? "py-12" : ""}`}>
+      <p role="status" className="text-gray-600 dark:text-gray-400">
+        {nothingYet && "Nothing found so far. "}
+        {searchedBackTo !== null && `Read every run back to ${formatTimestamp(searchedBackTo).slice(0, 16)}.`}
+      </p>
+      <button type="button" onClick={() => void list.fetchNextPage()} disabled={list.isFetchingNextPage} className="key">
+        {list.isFetchingNextPage ? "Reading…" : "Look further back"}
+      </button>
+    </div>
+  );
+}
+
+/** `sought` is marked in the runs that a search inside them found. */
+function TraceTable({ traces, dimmed, sought }: { traces: TraceSummary[]; dimmed: boolean; sought: string }) {
   const now = useNow();
   const navigate = useNavigate();
   const cell = "px-2 py-3 whitespace-nowrap md:px-3";
@@ -296,7 +368,7 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
         </thead>
         <tbody className="divide-y divide-gray-200 dark:divide-gray-800">
           {traces.map((trace) => {
-            const href = `/traces/${encodeURIComponent(trace.traceId)}`;
+            const href = `/traces/${encodeURIComponent(trace.traceId)}${trace.match === undefined ? "" : `?span=${trace.match.spanId}`}`;
             return (
               <tr
                 key={trace.traceId}
@@ -327,6 +399,7 @@ function TraceTable({ traces, dimmed }: { traces: TraceSummary[]; dimmed: boolea
                     <Cost usd={trace.costUsd} source={trace.costSource} />
                     <UnpricedCalls trace={trace} compact />
                   </div>
+                  {trace.match !== undefined && <MatchLine match={trace.match} sought={sought} />}
                 </td>
                 <td className={fromLg}>
                   <time dateTime={trace.startTime} title={formatTimestamp(trace.startTime)}>
