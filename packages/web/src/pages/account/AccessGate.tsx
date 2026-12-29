@@ -62,6 +62,12 @@ export function WayIn() {
   }
 }
 
+/** The pages about passwords, on a server that has any. */
+export function PasswordOnly({ children }: { children: ReactNode }) {
+  const access = useAccess();
+  return "github" in access && access.github !== null ? <Navigate to={PATHS.signIn} replace /> : children;
+}
+
 interface SignedOutOnlyProps {
   /** Whether this page is for a server nobody has an account on. */
   setup: boolean;

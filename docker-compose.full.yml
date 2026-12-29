@@ -37,9 +37,13 @@ services:
       # .env file beside this one (docs/SELF_HOSTING.md#environment-variables).
       REINCARN8_CORS_ORIGINS:
       REINCARN8_ESTIMATE_COSTS:
+      REINCARN8_GITHUB_CLIENT_ID:
+      REINCARN8_GITHUB_CLIENT_SECRET:
       REINCARN8_INGEST_RATE_LIMIT:
+      REINCARN8_PUBLIC_URL:
       REINCARN8_RATE_LIMIT:
       REINCARN8_RETENTION_DAYS:
+      REINCARN8_SIGN_UP:
       REINCARN8_TRUST_PROXY:
     ports:
       # Only this machine can reach it; put a reverse proxy with TLS in front

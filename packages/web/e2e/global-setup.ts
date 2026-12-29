@@ -1,11 +1,10 @@
-import { spawn, spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { E2E_BASE_URL, E2E_PORT, e2eEnabled, REPO_ROOT } from "./environment";
+import { SERVER_DIR, startServer, WEB_DIR } from "./server";
 
-const SERVER_DIR = path.join(REPO_ROOT, "packages", "server");
-const WEB_DIR = path.join(REPO_ROOT, "packages", "web");
 const EXAMPLE_DIR = path.join(REPO_ROOT, "examples", "basic-agent");
 
 /** How many times the example agent runs, so the list has more than one row. */
@@ -25,22 +24,6 @@ function check(step: string, result: SpawnSyncReturns<string>): string {
     throw new Error(`${step} failed (exit ${result.status}):\n${result.stderr || result.error?.message || ""}`);
   }
   return result.stdout;
-}
-
-async function waitForHealth(timeoutMs: number, output: () => string): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(`${E2E_BASE_URL}/health`);
-      if (response.ok) {
-        return;
-      }
-    } catch {
-      // Not listening yet.
-    }
-    await sleep(200);
-  }
-  throw new Error(`The server did not start on port ${E2E_PORT}:\n${output()}`);
 }
 
 /**
@@ -101,7 +84,7 @@ function runExample(env: NodeJS.ProcessEnv, serverOutput: () => string): string 
  * keys and trace IDs reach the tests through process.env. Returns the
  * teardown that stops the server.
  */
-export default async function globalSetup(): Promise<(() => Promise<void>) | undefined> {
+export default async function globalSetup(): Promise<(() => void) | undefined> {
   if (!e2eEnabled()) {
     console.log("Skipping the e2e smoke test: set E2E=1 and TEST_DATABASE_URL to run it.");
     return undefined;
@@ -127,37 +110,23 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
   const apiKey = createKey(env, `e2e-${Date.now()}`);
   const replayApiKey = createKey(env, `e2e-replay-${Date.now()}`);
 
-  let output = "";
-  const server = spawn(process.execPath, ["--import", "tsx", "src/server.ts"], {
-    cwd: SERVER_DIR,
-    env: { ...env, PORT: String(E2E_PORT), REINCARN8_UI_DIR: path.join(WEB_DIR, "dist") },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  server.stdout.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  server.stderr.on("data", (chunk: Buffer) => (output += chunk.toString()));
-  const stop = async () => {
-    if (server.exitCode === null) {
-      server.kill();
-    }
-  };
-
+  const { output, stop } = await startServer(E2E_PORT, env);
   try {
-    await waitForHealth(30_000, () => output);
-    const setupLink = await waitForSetupLink(10_000, () => output);
+    const setupLink = await waitForSetupLink(10_000, output);
 
     const exampleEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: E2E_BASE_URL };
     let traceId = "";
     for (let run = 0; run < EXAMPLE_RUNS; run += 1) {
-      traceId = runExample(exampleEnv, () => output);
+      traceId = runExample(exampleEnv, output);
     }
 
     const replayEnv = { ...env, REINCARN8_API_KEY: replayApiKey, REINCARN8_BASE_URL: E2E_BASE_URL };
-    const sourceTraceId = runExample(replayEnv, () => output);
+    const sourceTraceId = runExample(replayEnv, output);
     const replay = check("Replaying the example agent", runTs(EXAMPLE_DIR, "src/replay.ts", [sourceTraceId], replayEnv));
     const replayTraceId = /Replay trace ID: ([0-9a-f]{32}) \(4 spans sent, 0 dropped\)/.exec(replay)?.[1];
     // A served step shows the time serving took, e.g. "(4 ms, $0)".
     if (replayTraceId === undefined || !/served from recording \(\d+ ms, \$0\)/.test(replay)) {
-      throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output}`);
+      throw new Error(`The replay script did not report a replay of 4 spans, one served:\n${replay}\nServer:\n${output()}`);
     }
 
     process.env.E2E_SETUP_LINK = setupLink;
@@ -167,7 +136,7 @@ export default async function globalSetup(): Promise<(() => Promise<void>) | und
     process.env.E2E_REPLAY_SOURCE_ID = sourceTraceId;
     process.env.E2E_REPLAY_TRACE_ID = replayTraceId;
   } catch (error) {
-    await stop();
+    stop();
     throw error;
   }
 

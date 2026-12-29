@@ -49,7 +49,7 @@ test("lists of another shape are errors, not rows", async () => {
   server.people = [{ ...ASHA, role: "owner", lastSeenAt: null, keys: 0 }];
   await expect(api.people("w1")).resolves.toEqual({ people: server.people, invites: [] });
   server.answers["/api/account"] = () => Response.json({ user: ASHA, otherSessions: 2 });
-  await expect(api.otherSessions()).rejects.toMatchObject({ fromApi: false });
+  await expect(api.account()).rejects.toMatchObject({ fromApi: false });
 });
 
 test("a 401 says the session ended, before the call fails; signing in with a wrong password does not", async () => {
@@ -63,7 +63,7 @@ test("a 401 says the session ended, before the call fails; signing in with a wro
   });
   const api = createAccountApi(ORIGIN, server.fetchImpl, () => signedOut.push("out"));
   await expect(api.signIn({ email: "e", password: "p" })).rejects.toMatchObject({ status: 401 });
-  await expect(api.otherSessions()).rejects.toMatchObject({ status: 403 });
+  await expect(api.account()).rejects.toMatchObject({ status: 403 });
   expect(signedOut).toEqual([]);
   await expect(api.people("w1")).rejects.toMatchObject({ status: 401 });
   expect(signedOut).toEqual(["out"]);

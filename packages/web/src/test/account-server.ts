@@ -1,4 +1,4 @@
-import type { Invite, ListedKey, OtherSessions, Person, Project, User, Workspace } from "../api/account";
+import type { Contents, Invite, ListedKey, OtherSessions, Person, Project, Session, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
@@ -9,6 +9,10 @@ export const DEV: User = { id: "u2", name: "Dev Mehta", email: "dev@example.com"
 export const MAIN = "w-main";
 export const PASSWORD = "a long enough passphrase";
 export const NEW_KEY = "at_new_0123456789abcdef";
+/** On the page of a project's first run: with the server's address, which the SDKs would not find by themselves. */
+export const NEW_LINES = /^REINCARN8_BASE_URL=http:\/\/127\.0\.0\.1:3000\s+REINCARN8_API_KEY=at_new_0123456789abcdef$/;
+/** Where the server sends someone who signs in with GitHub. */
+export const GITHUB_URL = "https://github.com/login/oauth/authorize?client_id=Ov23li&state=s";
 /** Of an invite or a reset link just made. */
 export const NEW_TOKEN = "c7Rk2pXw9QmZ";
 export const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -27,6 +31,8 @@ export interface AccountServer {
   /** Who the browser's cookie says it is. Tests change these as a server's state would. */
   user: User | null;
   setupNeeded: boolean;
+  /** Null for a server that signs people in with a password. */
+  github: Session["github"];
   /** Those the person is in; the one a server starts with, unless a test gives others. */
   workspaces?: Workspace[];
   projects: Project[];
@@ -37,6 +43,8 @@ export interface AccountServer {
   people: Person[];
   invites: Invite[];
   otherSessions: OtherSessions;
+  /** How much is in every workspace. */
+  contents: Contents;
   /** Answers instead of the route, for a test of a refusal: by path. */
   answers: Record<string, (url: URL, init: RequestInit) => Response | Promise<Response>>;
   fetchImpl: FetchLike;
@@ -69,8 +77,15 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     return jsonResponse({ user }, status);
   };
   const done = () => new Response(null, { status: 204 });
+  const workspaces = () => server.workspaces ?? [{ id: MAIN, name: "Main", role: server.user?.id === DEV.id ? "member" : "owner" } as const];
+  const forget = (workspaceId: string) => {
+    server.workspaces = workspaces().filter(({ id }) => id !== workspaceId);
+    server.projects = server.projects.filter((candidate) => candidate.workspaceId !== workspaceId);
+    return done();
+  };
   const routes: Parameters<typeof fakeFetch>[0] = {
-    "/api/session": () => jsonResponse({ user: server.user, setupNeeded: server.setupNeeded }),
+    "/api/session": () => jsonResponse({ user: server.user, setupNeeded: server.setupNeeded, github: server.github }),
+    "/api/github": () => jsonResponse({ url: GITHUB_URL }),
     "/api/setup": (_url, init) => signIn({ ...ASHA, name: form(init).name ?? "" }, 201),
     "/api/sign-in": () => signIn(ASHA),
     "/api/sign-out": () => {
@@ -82,25 +97,44 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       return done();
     },
     "/api/account": (_url, init) => {
+      if (init.method === "DELETE") {
+        server.user = null;
+        return done();
+      }
       if (init.method === "PATCH" && server.user !== null) {
-        const { name = "", email = "" } = form(init);
+        const { name = "", email = server.user.email } = form(init);
         server.user = { ...server.user, name: name.trim(), email: email.trim().toLowerCase() };
       }
-      return jsonResponse({ user: server.user, otherSessions: server.otherSessions });
+      return jsonResponse({
+        user: server.user,
+        otherSessions: server.otherSessions,
+        ...(server.github === null ? {} : { githubLogin: "asha-rao" }),
+      });
     },
     "/api/account/password": () => {
       server.otherSessions = { count: 0, lastUsedAt: null };
       return done();
     },
-    "/api/join/check": () => jsonResponse({ invitedBy: "Asha Rao" }),
-    "/api/join": () => signIn(DEV, 201),
+    "/api/join/check": () => jsonResponse({ invitedBy: "Asha Rao", workspace: "Asha Rao’s workspace" }),
+    "/api/join": () => {
+      if (server.github === null) {
+        return signIn(DEV, 201);
+      }
+      server.workspaces = [...workspaces(), { id: "w-asha", name: "Asha Rao’s workspace", role: "member" }];
+      server.projects.push(project("support-bot", null, "w-asha"));
+      return jsonResponse({ workspaceId: "w-asha" });
+    },
     "/api/reset/check": () => jsonResponse({ works: true }),
     "/api/reset": () => signIn(ASHA),
-    "/api/workspaces": () =>
-      jsonResponse({
-        workspaces: server.workspaces ?? [{ id: MAIN, name: "Main", role: server.user?.id === DEV.id ? "member" : "owner" }],
-        projects: server.projects,
-      }),
+    "/api/workspaces": (_url, init) => {
+      if (init.method === "POST") {
+        const made: Workspace = { id: "w-new", name: form(init).name ?? "", role: "owner" };
+        server.workspaces = [...workspaces(), made];
+        server.projects.push({ ...project("default", null, made.id), id: "p-new" });
+        return jsonResponse({ workspace: { id: made.id, name: made.name } }, 201);
+      }
+      return jsonResponse({ workspaces: workspaces(), projects: server.projects });
+    },
     [`/api/traces/${TRACE_ID}`]: () => {
       const found = Object.entries(server.runs).find(([, runs]) => runs.some(({ traceId }) => traceId === TRACE_ID));
       return found === undefined ? refusal(404, "No such run.") : jsonResponse({ projectId: found[0] });
@@ -135,6 +169,21 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
         return done();
       },
     ],
+    [
+      /^\/api\/workspaces\/([^/]+)$/,
+      (workspaceId, init) => {
+        if (init.method === "DELETE") {
+          return forget(workspaceId);
+        }
+        if (init.method === "PATCH") {
+          const name = form(init).name?.trim() ?? "";
+          server.workspaces = workspaces().map((workspace) => (workspace.id === workspaceId ? { ...workspace, name } : workspace));
+          return done();
+        }
+        return jsonResponse({ contents: server.contents });
+      },
+    ],
+    [/^\/api\/workspaces\/([^/]+)\/leave$/, (workspaceId) => forget(workspaceId)],
     [
       /^\/api\/workspaces\/([^/]+)\/projects$/,
       (workspaceId, init) => {
@@ -186,12 +235,14 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
   const server: AccountServer = {
     user: null,
     setupNeeded: false,
+    github: null,
     projects: [project("default")],
     runs: {},
     keys: {},
     people: [],
     invites: [],
     otherSessions: { count: 0, lastUsedAt: null },
+    contents: { people: 1, projects: 1, runs: 0, keys: 1 },
     answers: {},
     ...state,
     fetchImpl: handled,
@@ -200,7 +251,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       handled.calls.filter(({ url, init }) => url.pathname === route && init.method !== "GET").map(({ init }) => form(init)),
     changes: () =>
       handled.calls
-        .filter(({ url, init }) => init.method !== "GET" && !/^\/api\/(sign-|join|reset)/.test(url.pathname))
+        .filter(({ url, init }) => init.method !== "GET" && !/^\/api\/(sign-|join|reset|github)/.test(url.pathname))
         .map(({ url, init }) => `${init.method} ${url.pathname}${url.search}`),
   };
   return server;

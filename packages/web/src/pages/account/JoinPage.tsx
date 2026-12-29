@@ -1,18 +1,21 @@
 import { useCallback, useState } from "react";
-import { Link, Navigate, useLocation } from "react-router";
+import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
-import { AuthPage } from "../../components/AuthPage";
+import type { Invitation } from "../../api/account";
+import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
 import { useAccess, useConnection } from "../../connection/ConnectionProvider";
+import { goTo } from "../../lib/go-to";
 import { labelName } from "../../lib/label-name";
 import { LIST_PATH } from "../../lib/list-path";
 import { PATHS } from "../../lib/paths";
-import { useForm } from "../../lib/use-form";
+import { useAction, useForm } from "../../lib/use-form";
 import { AccessFailed, Opening } from "./AccessGate";
+import { GitHubButton } from "./GitHubButton";
 import { LinkFailed } from "./LinkFailed";
 import { useLink } from "./use-link";
 
-/** An invite, opened from its link: /join#<token>. It makes one member's account. */
+/** An invite, opened from its link: /join#<token>. It lets one person into a workspace. */
 export function JoinPage() {
   // Another link pasted over this one changes only the fragment: it starts afresh.
   const token = useLocation().hash.slice(1);
@@ -23,9 +26,10 @@ function Invite({ token }: { token: string }) {
   const { accountApi } = useConnection();
   const access = useAccess();
   const [joined, setJoined] = useState(false);
-  const [link, retry] = useLink(token, useCallback((value: string) => accountApi.invitedBy(value), [accountApi]));
+  const [link, retry] = useLink(token, useCallback((value: string) => accountApi.invitation(value), [accountApi]));
 
-  if (access.state === "signed-in") {
+  const signedIn = access.state === "signed-in";
+  if (signedIn && access.github === null) {
     return joined ? <Navigate to={LIST_PATH} replace /> : <InviteForSomeoneElse name={access.user.name} />;
   }
   if (access.state === "failed") {
@@ -45,14 +49,21 @@ function Invite({ token }: { token: string }) {
           }}
         >
           <div>
-            <Link to={PATHS.signIn} className="key">
-              ← Sign in
+            <Link to={signedIn ? LIST_PATH : PATHS.signIn} className="key">
+              {signedIn ? "Go to your runs" : "← Sign in"}
             </Link>
           </div>
         </AuthPage>
       );
     case "works":
-      return access.state === "checking" ? <Opening /> : <JoinForm token={token} host={link.answer} onJoin={() => setJoined(true)} />;
+      if (access.state === "checking") {
+        return <Opening />;
+      }
+      return "github" in access && access.github !== null ? (
+        <JoinWithGitHub token={token} invitation={link.answer} name={signedIn ? access.user.name : null} />
+      ) : (
+        <JoinForm token={token} host={link.answer.invitedBy} onJoin={() => setJoined(true)} />
+      );
     default:
       return <Opening />;
   }
@@ -107,6 +118,66 @@ function JoinForm({ token, host, onJoin }: { token: string; host: string; onJoin
           {form.busy ? "Joining…" : "Join"}
         </button>
       </form>
+    </AuthPage>
+  );
+}
+
+interface JoinWithGitHubProps {
+  token: string;
+  invitation: Invitation;
+  /** Who is signed in, if someone is. */
+  name: string | null;
+}
+
+function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name }: JoinWithGitHubProps) {
+  const { accountApi, openWorkspace } = useConnection();
+  const navigate = useNavigate();
+  const action = useAction();
+
+  const join = () =>
+    action.run(async () => {
+      const workspaceId = await accountApi.acceptInvite(token);
+      await openWorkspace(workspaceId);
+      void navigate(`${PATHS.signIn}?joined=${workspaceId}`, { replace: true });
+    });
+
+  const useAnother = () => action.run(async () => goTo(await accountApi.gitHubUrl(token)));
+
+  return (
+    <AuthPage
+      title={`${labelName(invitedBy)} invited you`}
+      lead={
+        <>
+          Join <span className="[overflow-wrap:anywhere]">{workspace}</span> to see, replay and compare its runs.
+          {name !== null && " Your own workspaces stay as they are."}
+        </>
+      }
+      tape={{
+        lines: [`${labelName(invitedBy)}’s runs`, `${name === null ? "You" : labelName(name)} can now watch, replay`, "and turn them into tests"],
+        print: [window.location.host, ""],
+      }}
+    >
+      {name === null ? (
+        <>
+          <GitHubButton invite={token}>Join with GitHub</GitHubButton>
+          <p className="text-[15px] text-gray-600 dark:text-gray-400">
+            GitHub tells us your name and email address. We can’t see your code. This link works once.
+          </p>
+        </>
+      ) : (
+        <>
+          <FormProblem>{action.problem}</FormProblem>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-4">
+            <button type="button" onClick={join} aria-disabled={action.busy} className="key go big max-sm:w-full">
+              {action.busy ? "One moment…" : `Join as ${name}`}
+            </button>
+            <button type="button" onClick={useAnother} aria-disabled={action.busy} className={helpLinkClass}>
+              Use another account
+            </button>
+          </div>
+          <p className="text-[15px] text-gray-600 dark:text-gray-400">This link works once.</p>
+        </>
+      )}
     </AuthPage>
   );
 }

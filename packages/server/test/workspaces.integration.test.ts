@@ -12,12 +12,11 @@ import {
   insertUser,
   type Role,
 } from "../src/modules/accounts/accounts.repo";
-import { createAccountsRouter, type AccountsRouterDeps } from "../src/modules/accounts/accounts.routes";
 import { hashPassword } from "../src/modules/accounts/password";
 import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
 import { createApiKeyForProject } from "../src/modules/auth/api-keys.service";
 import { generateApiKey } from "../src/modules/auth/api-keys";
-import { count, OWNER, start, TEST_DATABASE_URL, type Browser } from "./helpers/account-server";
+import { count, OWNER, routesWithIds, start, TEST_DATABASE_URL, type Browser } from "./helpers/account-server";
 
 const PROJECT_HEADER = "x-reincarn8-project";
 const TRACE = "a".repeat(32);
@@ -73,11 +72,7 @@ describe(
           .replace(":keyId", other.key)
           .replace(":traceId", TRACE);
 
-      // The router's own list, so that a route added later is tried here, too.
-      const routes = createAccountsRouter({} as AccountsRouterDeps).stack.flatMap(({ route }) =>
-        route === undefined ? [] : route.stack.map(({ method }) => ({ method: method.toUpperCase(), path: route.path })),
-      );
-      const withIds = routes.filter(({ path }) => path.includes(":"));
+      const withIds = routesWithIds({});
       assert.equal(withIds.length, 10, "every route about a thing with an id");
 
       const state = async () =>

@@ -1,21 +1,69 @@
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { Link } from "react-router";
 
+import type { SignUp } from "../../api/account";
 import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
-import { useConnection } from "../../connection/ConnectionProvider";
+import { useAccess, useConnection } from "../../connection/ConnectionProvider";
 import { useDestination } from "../../lib/destination";
 import { PATHS } from "../../lib/paths";
+import { SITE_URL } from "../../lib/site";
 import { useForm } from "../../lib/use-form";
 import { SignedOutOnly } from "./AccessGate";
+import { ComeIn } from "./ComeIn";
+import { GitHubButton, Said } from "./GitHubButton";
 import { KeyInstead } from "./KeyInstead";
 
 export function SignInPage() {
   const destination = useDestination();
+  const access = useAccess();
+  if (access.state === "signed-in" && access.github !== null) {
+    return <ComeIn person={access} />;
+  }
   return (
     <SignedOutOnly setup={false} signedInTo={destination}>
-      <SignInForm />
+      {access.state === "signed-out" && access.github !== null ? <WithGitHub signUp={access.github.signUp} /> : <SignInForm />}
     </SignedOutOnly>
+  );
+}
+
+const smallPrint = "text-[15px] text-gray-600 dark:text-gray-400";
+
+function WithGitHub({ signUp }: { signUp: SignUp }) {
+  const tape = {
+    lines: ["Your agent, take 2", "play from step 4,", "keep the first three"],
+    print: [window.location.host, ""],
+  } satisfies ComponentProps<typeof AuthPage>["tape"];
+  if (signUp === "invited") {
+    return (
+      <AuthPage title="Sign in" lead="To see your agents’ runs on this server." tape={tape}>
+        <GitHubButton>Continue with GitHub</GitHubButton>
+        <div className={`flex flex-col gap-2 ${smallPrint}`}>
+          <p>GitHub tells this server your name and email address, and nothing of your code.</p>
+          <p>No account yet? Ask someone who has a workspace here for an invite link.</p>
+          <KeyInstead />
+        </div>
+      </AuthPage>
+    );
+  }
+  return (
+    <AuthPage
+      title="See where your agent went wrong"
+      lead="Record every step, replay from the one that broke, and keep the run as a test."
+      tape={tape}
+    >
+      <GitHubButton>Continue with GitHub</GitHubButton>
+      <p className={smallPrint}>
+        The same button makes your account and signs you in. GitHub tells us your name and email address. We can’t see your code.
+      </p>
+      <p className={`border-t border-gray-200 pt-[18px] dark:border-gray-700 ${smallPrint}`}>
+        Rather keep every run on your own computer?{" "}
+        <a href={`${SITE_URL}setup`} className={helpLinkClass}>
+          Run it yourself
+        </a>
+        . It’s free and has no limits.
+      </p>
+    </AuthPage>
   );
 }
 
@@ -36,9 +84,7 @@ function SignInForm() {
     >
       <form ref={form.ref} onSubmit={form.onSubmit} noValidate className="flex flex-col gap-4">
         {notice?.about === "session" && form.problem === null && (
-          <p role="status" className="rounded-md bg-amber-100 px-3.5 py-2.5 text-[15px] text-amber-900 dark:bg-amber-950 dark:text-amber-100">
-            {notice.text}
-          </p>
+          <Said>{notice.text}</Said>
         )}
         <FormProblem>{form.problem}</FormProblem>
         <TextField

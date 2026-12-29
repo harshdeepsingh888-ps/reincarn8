@@ -10,6 +10,7 @@ export const PATHS = {
   settings: "/settings",
   keys: "/settings/keys",
   people: "/settings/people",
+  workspace: "/settings/workspace",
   account: "/settings/account",
   connect: "/connect",
 } as const;

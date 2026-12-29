@@ -11,14 +11,15 @@ import {
   type ReactNode,
 } from "react";
 
-import { createAccountApi, type AccountApi, type ListedKey, type Project, type User } from "../api/account";
+import { AccountError, createAccountApi, type AccountApi, type ListedKey, type Project, type User } from "../api/account";
 import { createApiClient, type ApiClient, type Connection, type FetchLike, type KeyConnection } from "../api/client";
 import { createQueryClient } from "../api/query-client";
-import { askAccess, showing, signedInAs, type Access, type SignedInAccess } from "./access";
+import { askAccess, pickProject, showing, signedInAs, type Access, type SignedInAccess } from "./access";
 import {
   browserStorage,
   forgetApiKey,
   loadConnection,
+  loadProjectId,
   loadServerUrl,
   saveConnection,
   saveProjectId,
@@ -29,6 +30,7 @@ export const REVOKED_KEY_NOTICE =
   "The server no longer accepts your API key: it may have been revoked. " +
   "Connect again with a valid key.";
 export const SIGNED_OUT_NOTICE = "You were signed out. Sign in again to go on.";
+export const DELETED_NOTICE = "Your account is deleted.";
 
 /** Why the user was sent away from the runs: to Connect about their key, or to Sign in about their session. */
 export interface Notice {
@@ -59,14 +61,20 @@ interface ConnectionContextValue {
   /** Asks the server again. */
   retryAccess(): void;
   accountApi: AccountApi;
-  /** After a form signed the browser in. `makeKey`: with an API key for a server that has no runs yet. */
+  /** After a form signed the browser in with a password. `makeKey`: with an API key for a server that has no runs yet. */
   enter(user: User, options?: { makeKey?: boolean }): Promise<void>;
   /** `everywhere`: every browser that is signed in to the account, not only this one. */
   signOut(options?: { everywhere?: boolean }): Promise<void>;
+  deleteAccount(): Promise<void>;
   /** After the person changed their name or email. */
   updateUser(user: User): void;
   /** Shows a project's runs. `among`: what the person may see by now, for one that `access` does not list yet. */
   openProject(project: Project, among?: Pick<SignedInAccess, "workspaces" | "projects">): void;
+  /**
+   * Asks the server which workspaces the person is in now, and shows one of
+   * them: the one given, or where they were. Answers the project it shows.
+   */
+  openWorkspace(workspaceId?: string): Promise<Project>;
   newKey: NewKey | null;
   /** Makes an API key for a project, and keeps it in newKey. */
   makeKey(projectId: string): Promise<void>;
@@ -194,7 +202,8 @@ export function AppProviders({
   /** The person is out: nothing of theirs stays on the page. */
   const leave = useCallback(
     (message?: string) => {
-      setAccess({ state: "signed-out", setupNeeded: false });
+      // A server that was not asked yet, or did not answer, is asked as before.
+      setAccess((now) => ("github" in now ? { state: "signed-out", setupNeeded: false, github: now.github } : now));
       setNotice(message === undefined ? null : { about: "session", text: message });
       setNewKey(null);
       queryClient.cancelQueries();
@@ -214,7 +223,7 @@ export function AppProviders({
     async (user: User, options: { makeKey?: boolean } = {}) => {
       let next: Access;
       try {
-        next = await signedInAs(user, accountApi, storage);
+        next = await signedInAs({ user, github: null }, accountApi, storage);
         if (options.makeKey === true && next.projects.every(({ lastRunAt }) => lastRunAt === null)) {
           // Without it the page for the first run offers to make one.
           await makeKey(next.project.id).catch(() => undefined);
@@ -242,6 +251,11 @@ export function AppProviders({
     [accountApi, leave],
   );
 
+  const deleteAccount = useCallback(async () => {
+    await accountApi.deleteAccount();
+    leave(DELETED_NOTICE);
+  }, [accountApi, leave]);
+
   const updateUser = useCallback((user: User) => setAccess((now) => (now.state === "signed-in" ? { ...now, user } : now)), []);
 
   const revokeKey = useCallback(
@@ -262,10 +276,24 @@ export function AppProviders({
         const { workspaces, projects } = among ?? now;
         const others = projects.filter(({ id }) => id !== project.id);
         const sorted = [...others, project].sort((a, b) => a.name.localeCompare(b.name));
-        return showing(now.user, { workspaces, projects: sorted }, project) ?? now;
+        return showing(now, { workspaces, projects: sorted }, project) ?? now;
       });
     },
     [storage],
+  );
+
+  const openWorkspace = useCallback(
+    async (workspaceId?: string) => {
+      const theirs = await accountApi.workspaces();
+      const inIt = theirs.projects.filter((project) => workspaceId === undefined || project.workspaceId === workspaceId);
+      const project = pickProject(inIt, loadProjectId(storage));
+      if (project === undefined) {
+        throw new AccountError("You are not in this workspace. Load the page again to see those you are in.", null);
+      }
+      openProject(project, theirs);
+      return project;
+    },
+    [accountApi, openProject, storage],
   );
 
   useLayoutEffect(() => {
@@ -298,8 +326,10 @@ export function AppProviders({
       accountApi,
       enter,
       signOut,
+      deleteAccount,
       updateUser,
       openProject,
+      openWorkspace,
       newKey,
       makeKey,
       revokeKey,
@@ -318,8 +348,10 @@ export function AppProviders({
       accountApi,
       enter,
       signOut,
+      deleteAccount,
       updateUser,
       openProject,
+      openWorkspace,
       newKey,
       makeKey,
       revokeKey,

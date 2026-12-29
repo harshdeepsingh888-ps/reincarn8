@@ -16,10 +16,18 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - Removing someone can revoke the API keys they made, in the same step: the question before it says how many of them work, and has a box for it. Unless it is ticked, those keys go on working, as before.
+- Signing in with GitHub, for a server that several teams share. Set `REINCARN8_PUBLIC_URL`, `REINCARN8_GITHUB_CLIENT_ID` and `REINCARN8_GITHUB_CLIENT_SECRET`, and people sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, or joins the one they were invited to; `REINCARN8_SIGN_UP=invited` lets in only those with an invite. Without these settings a server signs people in with a password, as before. See [Signing in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github).
+- With GitHub, people make more workspaces, rename, leave and delete them, and delete their account with everything they own.
 
 #### Changed
 
 - Projects, API keys, people and invites belong to a workspace, and a person sees only the workspaces they are in. An upgraded server has one workspace with everything in it, and works as before.
+
+### Web UI
+
+#### Changed
+
+- Where the SDKs' own default address is not the server's, **Record your first run** gives the server's address and the key together, to copy in one go.
 
 ### TypeScript SDK
 

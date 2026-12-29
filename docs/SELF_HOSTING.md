@@ -144,7 +144,7 @@ first API key and the account's link as above. Run it under a process manager (s
 
 ## Accounts
 
-People sign in to the viewer with an email and a password. Agents send their runs with an API key, and need no account.
+People sign in to the viewer with an email and a password, or [with GitHub](#signing-in-with-github) if you set that up. Agents send their runs with an API key, and need no account.
 
 The first account, made with the link in the server's log, is the owner's. There is one owner; everyone else is a member.
 
@@ -179,6 +179,32 @@ Without Docker, run `npm run users:reset -- --email you@example.com` in the clon
 
 **Without an account**, an API key still opens the viewer: on the sign-in page choose **Open its runs without an account**, or use the link under the first key. It shows that key's project and has no Settings.
 
+### Signing in with GitHub
+
+For a server that several teams share, people can sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, with its own projects, keys and people, and nobody sees a workspace they are not in.
+
+Choose this before anyone has an account. A server has one way to sign in, and an account belongs to the way it was made with: with GitHub set up, accounts with a password can't sign in, and nothing links the two.
+
+1. On GitHub, open **Settings**, **Developer settings**, **OAuth Apps**, and make a new app. Its **Homepage URL** is the address people open, such as `https://reincarn8.example.com`. Its **Authorization callback URL** is the same address followed by `/api/github/callback`.
+2. Make a client secret for it.
+3. Give the server all three, and restart it:
+
+   ```bash
+   REINCARN8_PUBLIC_URL=https://reincarn8.example.com
+   REINCARN8_GITHUB_CLIENT_ID=<the app's client ID>
+   REINCARN8_GITHUB_CLIENT_SECRET=<its client secret>
+   ```
+
+The address has to begin with `https://`, unless it is `localhost`. If one of the three is missing or wrong, the server says which and doesn't start.
+
+**Who can sign up.** Anyone with a GitHub account who can reach the server. With `REINCARN8_SIGN_UP=invited`, only someone with an invite can. Make your own account before you set that, since a server without accounts has nobody to send an invite.
+
+**What GitHub tells the server**: your numeric id, username, name and verified main email address, asked for each time you sign in. It asks for no access to code. The server uses GitHub's token once and doesn't keep it.
+
+**Workspaces.** In **Settings**, **Workspace** renames the one you own, makes another and deletes it, with every project, run and key in it. Someone invited joins one workspace as a member. **Your account** deletes your account, with the workspaces you own, for everyone in them. What you made in others' workspaces stays with them.
+
+`npm run users:reset` and reset links are for passwords, so there are none here.
+
 ## Environment variables
 
 | Variable | Default | Meaning |
@@ -196,9 +222,13 @@ Without Docker, run `npm run users:reset -- --email you@example.com` in the clon
 | `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [Rate limits](#rate-limits) |
 | `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together. See [Rate limits](#rate-limits) |
 | `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
+| `REINCARN8_GITHUB_CLIENT_ID` | unset | A GitHub OAuth app's client ID. With its secret and `REINCARN8_PUBLIC_URL`, people sign in with GitHub in place of a password. See [Signing in with GitHub](#signing-in-with-github) |
+| `REINCARN8_GITHUB_CLIENT_SECRET` | unset | The same app's client secret |
+| `REINCARN8_PUBLIC_URL` | unset | The address people open the server at, such as `https://reincarn8.example.com`, without a path. For signing in with GitHub |
+| `REINCARN8_SIGN_UP` | `open` | `invited` lets only someone with an invite make an account with GitHub |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 
-With Docker Compose, both compose files pass six of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS` and `REINCARN8_TRUST_PROXY`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass ten of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP` and `REINCARN8_TRUST_PROXY`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.

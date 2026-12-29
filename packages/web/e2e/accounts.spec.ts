@@ -55,7 +55,7 @@ test("the owner's account, a project's first run, signing out and in, and someon
 
   // Its key records a run, which the page waits for.
   await expect(page.getByRole("heading", { name: "Record your first run" })).toBeVisible();
-  const apiKey = await page.getByText(/^at_[\w-]{20,}$/).innerText();
+  const apiKey = /REINCARN8_API_KEY=(\S+)/.exec(await page.getByText(/^REINCARN8_BASE_URL=/).innerText())?.[1] ?? "";
   const example = spawnSync(process.execPath, ["--import", "tsx", "src/main.ts"], {
     cwd: path.join(REPO_ROOT, "examples", "basic-agent"),
     env: { ...process.env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: E2E_BASE_URL },

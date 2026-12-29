@@ -20,7 +20,7 @@ describe(
     test("the first visit makes the owner's account, with a code from the server's log, once", async (t) => {
       const { pool, repository, browser } = await start(t);
       const first = browser();
-      assert.deepEqual((await first.send("GET", "/api/session")).body, { user: null, setupNeeded: true });
+      assert.deepEqual((await first.send("GET", "/api/session")).body, { user: null, setupNeeded: true, github: null });
 
       // Two starts of the server, so two codes; both work until one is used.
       const [earlier, code] = [await createSetupCode(repository), await createSetupCode(repository)];
@@ -51,7 +51,7 @@ describe(
       }
       assert.equal(await createSetupCode(repository), null);
       assert.equal(await count(pool, "account_links"), 0);
-      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false });
+      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false, github: null });
 
       // Nothing in the database signs in or opens a link by itself.
       const everything = JSON.stringify([

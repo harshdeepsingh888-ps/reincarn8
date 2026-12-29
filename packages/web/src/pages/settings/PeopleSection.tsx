@@ -4,7 +4,7 @@ import type { Invite, Person } from "../../api/account";
 import { usePeople } from "../../api/queries";
 import { ErrorState } from "../../components/ErrorState";
 import { FormProblem } from "../../components/TextField";
-import type { SignedInAccess } from "../../connection/access";
+import { isWholeServer, type SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { formatDate } from "../../lib/format";
 import { firstName } from "../../lib/label-name";
@@ -20,8 +20,11 @@ type Open =
   | null;
 
 /** Who is in the workspace, and the invites that were not used yet. For its owner. */
-export function PeopleSection({ person: { user, workspaces, workspace } }: { person: SignedInAccess }) {
-  const where = workspaces.length === 1 ? "on this server" : `in ${workspace.name}`;
+export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) {
+  const { user, workspaces, workspace } = signedIn;
+  const where = isWholeServer(signedIn) ? "on this server" : `in ${workspace.name}`;
+  /** Whoever signs in with GitHub has no password to lose, and may well have an account already. */
+  const withGitHub = signedIn.github !== null;
   usePageTitle("People");
   const { accountApi } = useConnection();
   const people = usePeople(workspace.id);
@@ -64,7 +67,7 @@ export function PeopleSection({ person: { user, workspaces, workspace } }: { per
           </button>
         }
       >
-        Everyone here can see every run {where}.
+        Everyone here can see every run {where}{withGitHub && workspaces.length > 1 && ", and nothing in your others"}.
       </SectionHead>
       <FormProblem>{action.problem}</FormProblem>
       {gone !== null && <RowGone>{gone}</RowGone>}
@@ -88,7 +91,7 @@ export function PeopleSection({ person: { user, workspaces, workspace } }: { per
               person={person}
               you={person.id === user.id}
               busy={action.busy}
-              onReset={() => makeResetLink(person)}
+              onReset={withGitHub ? undefined : () => makeResetLink(person)}
               onRemove={() => {
                 setGone(null);
                 setOpen({ dialog: "remove", person });
@@ -112,7 +115,7 @@ export function PeopleSection({ person: { user, workspaces, workspace } }: { per
       </div>
       {open?.dialog === "invite" && (
         <LinkDialog title="Send this link" path={PATHS.join} token={open.token} onClose={() => setOpen(null)}>
-          It lets one person make an account. It works once, for 7 days, and is shown only now.
+          It lets one person {withGitHub ? `join ${workspace.name}` : "make an account"}. It works once, for 7 days, and is shown only now.
         </LinkDialog>
       )}
       {open?.dialog === "reset" && (
@@ -127,6 +130,7 @@ export function PeopleSection({ person: { user, workspaces, workspace } }: { per
       )}
       {open?.dialog === "remove" && (
         <RemoveDialog
+          withGitHub={withGitHub}
           person={people.data?.people.find(({ id }) => id === open.person.id) ?? open.person}
           onClose={() => setOpen(null)}
           onRemove={async (revokeKeys) => {
@@ -144,7 +148,14 @@ export function PeopleSection({ person: { user, workspaces, workspace } }: { per
   );
 }
 
-function RemoveDialog({ person, onRemove, onClose }: { person: Person; onRemove(revokeKeys: boolean): Promise<void>; onClose(): void }) {
+interface RemoveDialogProps {
+  person: Person;
+  withGitHub: boolean;
+  onRemove(revokeKeys: boolean): Promise<void>;
+  onClose(): void;
+}
+
+function RemoveDialog({ person, withGitHub, onRemove, onClose }: RemoveDialogProps) {
   const id = useId();
   const [revokeKeys, setRevokeKeys] = useState(false);
   const first = firstName(person.name);
@@ -180,7 +191,7 @@ function RemoveDialog({ person, onRemove, onClose }: { person: Person; onRemove(
         )
       }
     >
-      {first} is signed out at once and can’t come back without a new invite.
+      {first} {withGitHub ? "stops seeing this workspace at once," : "is signed out at once"} and can’t come back without a new invite.
     </ConfirmDialog>
   );
 }
@@ -200,7 +211,8 @@ interface PersonRowProps {
   person: Person;
   you: boolean;
   busy: boolean;
-  onReset(): void;
+  /** Undefined where people have no password. */
+  onReset?(): void;
   onRemove(): void;
 }
 
@@ -223,9 +235,11 @@ function PersonRow({ person, you, busy, onReset, onRemove }: PersonRowProps) {
       <td className="py-3">
         {person.role === "member" && (
           <div className="flex justify-end gap-2 max-sm:flex-col">
-            <button type="button" onClick={onReset} aria-disabled={busy} aria-label={`Reset link for ${person.name}`} className="key whitespace-nowrap">
-              Reset link
-            </button>
+            {onReset !== undefined && (
+              <button type="button" onClick={onReset} aria-disabled={busy} aria-label={`Reset link for ${person.name}`} className="key whitespace-nowrap">
+                Reset link
+              </button>
+            )}
             <button type="button" onClick={onRemove} aria-label={`Remove ${person.name}`} className="key">
               Remove
             </button>

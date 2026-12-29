@@ -1,47 +1,59 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
-import type { OtherSessions } from "../../api/account";
-import { useOtherSessions } from "../../api/queries";
+import type { OtherSessions, Workspace } from "../../api/account";
+import { useAccount, useContents } from "../../api/queries";
+import { GitHubMark } from "../../components/GitHubMark";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
 import { useAction, useForm } from "../../lib/use-form";
-import { Ago, SectionHead } from "./parts";
+import { listed } from "../../lib/words";
+import { Ago, ConfirmDialog, Done, inWords, Part, SectionHead } from "./parts";
 
 /** The signed-in person's own account. */
 export function AccountSection({ person }: { person: SignedInAccess }) {
   usePageTitle("Your account");
-  const sessions = useOtherSessions();
+  const account = useAccount();
+  if (person.github !== null) {
+    return (
+      <>
+        <SectionHead title="Your account">You sign in with GitHub, so there is no password here to lose.</SectionHead>
+        <AtGitHub login={account.data?.githubLogin ?? null} email={person.user.email} />
+        <NameAndEmail person={person} nameOnly />
+        <SignedInWhere others={account.data?.otherSessions} />
+        <DeleteAccount person={person} />
+      </>
+    );
+  }
   return (
     <>
       <SectionHead title="Your account">It is kept on this server only.</SectionHead>
       <NameAndEmail person={person} />
-      <Password email={person.user.email} onChanged={() => void sessions.refetch()} />
-      <SignedInWhere others={sessions.data} />
+      <Password email={person.user.email} onChanged={() => void account.refetch()} />
+      <SignedInWhere others={account.data?.otherSessions} />
     </>
   );
 }
 
-function Part({ title, children }: { title: string; children: ReactNode }) {
+/** Who they are there. Both change here at the next sign-in after they change there. */
+function AtGitHub({ login, email }: { login: string | null; email: string }) {
   return (
-    <section className="flex max-w-[460px] flex-col gap-4 border-t border-gray-200 pt-5 dark:border-gray-800">
-      <h2 className="text-[22px]">{title}</h2>
-      {children}
-    </section>
+    <Part title="GitHub">
+      <div className="flex items-center gap-3.5">
+        <span className="flex size-11 shrink-0 items-center justify-center rounded bg-indigo-100 dark:bg-gray-800">
+          <GitHubMark />
+        </span>
+        <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+          {login !== null && <span className="font-semibold">{login}</span>}
+          <span className="text-sm text-gray-600 dark:text-gray-400">{email}</span>
+        </span>
+      </div>
+    </Part>
   );
 }
 
-/** Said beside the button that did it, and read out. Rendered empty before, so that screen readers notice the change. */
-function Done({ children }: { children: string }) {
-  return (
-    <span role="status" className="text-[15px] font-semibold text-emerald-700 dark:text-emerald-400">
-      {children}
-    </span>
-  );
-}
-
-function NameAndEmail({ person: { user } }: { person: SignedInAccess }) {
+function NameAndEmail({ person: { user }, nameOnly = false }: { person: SignedInAccess; nameOnly?: boolean }) {
   const { accountApi, updateUser } = useConnection();
   const [name, setName] = useState(user.name);
   const [email, setEmail] = useState(user.email);
@@ -52,7 +64,7 @@ function NameAndEmail({ person: { user } }: { person: SignedInAccess }) {
   };
   const form = useForm(["name", "email"], async () => {
     setSaved(false);
-    const updated = await accountApi.updateAccount({ name, email });
+    const updated = await accountApi.updateAccount(nameOnly ? { name } : { name, email });
     // As the server stored them: without spaces around, the email in small letters.
     setName(updated.name);
     setEmail(updated.email);
@@ -60,20 +72,29 @@ function NameAndEmail({ person: { user } }: { person: SignedInAccess }) {
     setSaved(true);
   });
   return (
-    <Part title="Name and email">
+    <Part title={nameOnly ? "Name" : "Name and email"}>
       <form ref={form.ref} onSubmit={form.onSubmit} noValidate className="flex flex-col gap-4">
         <FormProblem>{form.problem}</FormProblem>
-        <TextField label="Name" name="name" value={name} onChange={change(setName)} autoComplete="name" problem={form.fieldProblems.name} />
         <TextField
-          label="Email"
-          name="email"
-          type="email"
-          value={email}
-          onChange={change(setEmail)}
-          autoComplete="username"
-          hint="You sign in with it. This server sends no email."
-          problem={form.fieldProblems.email}
+          label={nameOnly ? "Name others see" : "Name"}
+          name="name"
+          value={name}
+          onChange={change(setName)}
+          autoComplete="name"
+          problem={form.fieldProblems.name}
         />
+        {!nameOnly && (
+          <TextField
+            label="Email"
+            name="email"
+            type="email"
+            value={email}
+            onChange={change(setEmail)}
+            autoComplete="username"
+            hint="You sign in with it. This server sends no email."
+            problem={form.fieldProblems.email}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <button type="submit" aria-disabled={form.busy} className="key go">
             {form.busy ? "Saving…" : "Save"}
@@ -160,5 +181,36 @@ function SignedInWhere({ others }: { others: OtherSessions | undefined }) {
         </button>
       </div>
     </Part>
+  );
+}
+
+function DeleteAccount({ person: { workspaces } }: { person: SignedInAccess }) {
+  const [asking, setAsking] = useState(false);
+  const own = workspaces.filter(({ role }) => role === "owner");
+  const names = listed(own.map(({ name }) => name));
+  const one = own.length === 1;
+  const goes = own.length === 0 ? [] : [`${names} ${one ? "is" : "are"} deleted with it, for everyone in ${one ? "it" : "them"}.`];
+  const stays = own.length === workspaces.length ? [] : ["Runs in workspaces of others stay with them."];
+  return (
+    <Part title="Delete your account">
+      <p className="text-gray-600 [overflow-wrap:anywhere] dark:text-gray-400">{[...goes, ...stays].join(" ")}</p>
+      <div>
+        <button type="button" onClick={() => setAsking(true)} className="key">
+          Delete your account
+        </button>
+      </div>
+      {asking && <DeleteAccountDialog own={own} names={names} onClose={() => setAsking(false)} />}
+    </Part>
+  );
+}
+
+function DeleteAccountDialog({ own, names, onClose }: { own: Workspace[]; names: string; onClose(): void }) {
+  const { deleteAccount } = useConnection();
+  const { data } = useContents(own.map(({ id }) => id));
+  return (
+    <ConfirmDialog title="Delete your account?" confirm="Delete my account" keep="Keep it" onClose={onClose} onConfirm={deleteAccount}>
+      {own.length === 0 ? "It is deleted now." : `It is deleted now, with ${names}: ${inWords(data)}. Agents that use the keys stop recording.`}{" "}
+      You can’t undo this.
+    </ConfirmDialog>
   );
 }

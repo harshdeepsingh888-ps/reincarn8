@@ -25,6 +25,7 @@ import {
 import { fieldError } from "./accounts.validation";
 import { hashPassword } from "./password";
 import { createToken, hashToken, isWellFormedToken } from "./tokens";
+import { deleteLeftOver, isElsewhere, removeMember } from "./workspaces.service";
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -69,17 +70,17 @@ export interface PeopleService {
    * working, unless they are to be revoked too.
    */
   remove(workspaceId: string, personId: string, options: { revokeKeys: boolean }): Promise<void>;
-  /** The name of who invited, or null when the invite's link does not work. */
-  invitedBy(token: string): Promise<string | null>;
+  /** Who invited, by name, and to which workspace; null when the invite's link does not work. */
+  inviteOf(token: string): Promise<{ invitedBy: string; workspace: string } | null>;
   join(form: { token: string; name: string; email: string; password: string }): Promise<SignedIn>;
 }
 
 const noMember = () => new NotFoundError("No member of this workspace has this id. They may have been removed already.");
 
 /** A member's account, held until the transaction ends, so that which workspaces they are in cannot change meanwhile. */
-async function holdMember(client: PoolClient, workspaceId: string, personId: string): Promise<{ name: string }> {
-  const member = await client.query<{ name: string }>(
-    `SELECT u.name FROM workspace_members AS m JOIN users AS u ON u.id = m.user_id
+async function holdMember(client: PoolClient, workspaceId: string, personId: string): Promise<{ name: string; hasPassword: boolean }> {
+  const member = await client.query<{ name: string; hasPassword: boolean }>(
+    `SELECT u.name, u.password_hash IS NOT NULL AS "hasPassword" FROM workspace_members AS m JOIN users AS u ON u.id = m.user_id
      WHERE m.workspace_id = $1 AND m.user_id = $2 AND m.role = 'member'
      FOR UPDATE`,
     [workspaceId, personId],
@@ -135,12 +136,11 @@ export function createPeopleService(pool: Pool): PeopleService {
     async resetLink(workspaceId, personId) {
       const { token, tokenHash } = createToken();
       return inTransaction(pool, async (client) => {
-        const { name } = await holdMember(client, workspaceId, personId);
-        const elsewhere = await client.query("SELECT 1 FROM workspace_members WHERE user_id = $1 AND workspace_id <> $2 LIMIT 1", [
-          personId,
-          workspaceId,
-        ]);
-        if (elsewhere.rows.length > 0) {
+        const { name, hasPassword } = await holdMember(client, workspaceId, personId);
+        if (!hasPassword) {
+          throw new ConflictError("NO_PASSWORD", `${name} signs in with GitHub, so there is no password to reset.`);
+        }
+        if (await isElsewhere(client, personId, workspaceId)) {
           throw new ConflictError("IN_OTHER_WORKSPACES", `${name} is in another workspace too, so you can't reset their password.`);
         }
         const added = await client.query<{ expires_at: Date }>(
@@ -154,31 +154,24 @@ export function createPeopleService(pool: Pool): PeopleService {
     async remove(workspaceId, personId, { revokeKeys }) {
       await inTransaction(pool, async (client) => {
         const { name } = await holdMember(client, workspaceId, personId);
-        await client.query(
-          `UPDATE api_keys AS k
-           SET created_by = NULL, former_maker = $3, revoked_at = CASE WHEN $4 THEN coalesce(k.revoked_at, now()) ELSE k.revoked_at END
-           FROM projects AS p
-           WHERE p.id = k.project_id AND p.workspace_id = $1 AND k.created_by = $2`,
-          [workspaceId, personId, name, revokeKeys],
-        );
-        await client.query("DELETE FROM workspace_members WHERE workspace_id = $1 AND user_id = $2", [workspaceId, personId]);
-        // An account is of no use without a workspace. Its sessions and reset links go with it.
-        await client.query("DELETE FROM users WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE user_id = $1)", [personId]);
+        await removeMember(client, workspaceId, personId, { formerMaker: name, revokeKeys });
+        await deleteLeftOver(client, [personId]);
       });
     },
 
-    async invitedBy(token) {
+    async inviteOf(token) {
       if (!isWellFormedToken(token)) {
         return null;
       }
-      const owner = await pool.query<{ name: string }>(
-        `SELECT u.name FROM account_links AS l
-         JOIN workspace_members AS m ON m.workspace_id = l.workspace_id AND m.role = 'owner'
+      const invite = await pool.query<{ invitedBy: string; workspace: string }>(
+        `SELECT u.name AS "invitedBy", w.name AS workspace FROM account_links AS l
+         JOIN workspaces AS w ON w.id = l.workspace_id
+         JOIN workspace_members AS m ON m.workspace_id = w.id AND m.role = 'owner'
          JOIN users AS u ON u.id = m.user_id
          WHERE l.kind = 'invite' AND l.token_hash = $1 AND l.expires_at > now()`,
         [hashToken(token)],
       );
-      return owner.rows[0]?.name ?? null;
+      return invite.rows[0] ?? null;
     },
 
     async join({ token: linkToken, name, email, password }) {

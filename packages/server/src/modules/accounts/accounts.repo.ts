@@ -39,7 +39,7 @@ export interface NewUser {
   passwordHash: string;
 }
 
-/** The one-time links a browser opens (migrations 013 to 015). */
+/** The one-time links a browser opens (migrations 013 to 015). `reset` is for an account with a password alone. */
 export type LinkKind = "setup" | "reset" | "invite";
 
 /** Held while the owner's account is made. Beside the locks of migrate.ts and first-key.ts. */
@@ -149,7 +149,7 @@ export function createAccountsRepository(pool: Pool) {
     /** A link that sets a new password for the account with `email`, or null when none has it. */
     async addResetLink(email: string, tokenHash: string, ttlMs: number): Promise<User | null> {
       const added = await pool.query<User>(
-        `WITH account AS (SELECT ${USER_COLUMNS} FROM users WHERE email = $1),
+        `WITH account AS (SELECT ${USER_COLUMNS} FROM users WHERE email = $1 AND password_hash IS NOT NULL),
               link AS (
                 INSERT INTO account_links (kind, token_hash, user_id, expires_at)
                 SELECT 'reset', $2, id, ${fromNow(3)} FROM account
@@ -189,9 +189,10 @@ export function createAccountsRepository(pool: Pool) {
     },
 
     async findCredentials(email: string): Promise<{ id: string; passwordHash: string } | null> {
-      const result = await pool.query<{ id: string; password_hash: string }>("SELECT id, password_hash FROM users WHERE email = $1", [
-        email,
-      ]);
+      const result = await pool.query<{ id: string; password_hash: string }>(
+        "SELECT id, password_hash FROM users WHERE email = $1 AND password_hash IS NOT NULL",
+        [email],
+      );
       const row = result.rows[0];
       return row === undefined ? null : { id: row.id, passwordHash: row.password_hash };
     },
@@ -262,13 +263,15 @@ export function createAccountsRepository(pool: Pool) {
       await pool.query("DELETE FROM sessions WHERE user_id = $1", [userId]);
     },
 
-    /** Throws a unique violation on users_email_key when another account has the email. */
-    async updateUser(userId: string, { name, email }: { name: string; email: string }): Promise<User | null> {
-      const updated = await pool.query<User>(`UPDATE users SET name = $2, email = $3 WHERE id = $1 RETURNING ${USER_COLUMNS}`, [
-        userId,
-        name,
-        email,
-      ]);
+    /**
+     * Throws a unique violation when another account with a password has the
+     * email. Without `email` it stays, as it is GitHub's to change.
+     */
+    async updateUser(userId: string, { name, email }: { name: string; email?: string }): Promise<User | null> {
+      const updated = await pool.query<User>(
+        `UPDATE users SET name = $2, email = coalesce($3, email) WHERE id = $1 RETURNING ${USER_COLUMNS}`,
+        [userId, name, email ?? null],
+      );
       return updated.rows[0] ?? null;
     },
 
