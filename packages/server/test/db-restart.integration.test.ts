@@ -53,15 +53,13 @@ test(
     const running = () => assert.equal(child.exitCode, null, output);
     const health = async () => (await fetch(`http://127.0.0.1:${port}/healthz`)).status;
     /** What a restarting PostgreSQL does to its connections; `state` picks idle ones or ones in use. */
-    const drop = async (state: "idle" | "active") => {
-      await until(async () => {
-        running();
-        const { rowCount } = await pool.query(
-          "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND state = $2 AND ($2 = 'idle' OR wait_event_type = 'Lock')",
-          [name, state],
-        );
-        return (rowCount ?? 0) > 0;
-      });
+    const drop = async (state: "idle" | "active"): Promise<boolean> => {
+      running();
+      const { rowCount } = await pool.query(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1 AND state = $2 AND ($2 = 'idle' OR wait_event_type = 'Lock')",
+        [name, state],
+      );
+      return (rowCount ?? 0) > 0;
     };
 
     const blocker = await pool.connect();
@@ -72,9 +70,11 @@ test(
       });
       assert.equal(await health(), 200);
 
-      await drop("idle");
-      await until(() => {
-        running();
+      // PostgreSQL also calls a connection idle between two queries of the
+      // server, which then reports the failed query instead: drop another.
+      await until(async () => {
+        await health();
+        await drop("idle");
         return output.includes("PostgreSQL closed an idle connection");
       });
       assert.equal(await health(), 200);
@@ -107,7 +107,7 @@ test(
       await blocker.query("BEGIN");
       await lockTraces(blocker, projectId, [traceId]);
       const waiting = ingest();
-      await drop("active");
+      await until(() => drop("active"));
       assert.equal((await waiting).status, 500);
       await blocker.query("ROLLBACK");
       running();

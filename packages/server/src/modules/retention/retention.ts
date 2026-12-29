@@ -2,6 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { Pool, PoolClient } from "pg";
 
+import { describeError } from "../../shared/describe-error";
 import { TRACE_LOCK_NAMESPACE } from "../tracing/tracing.repo";
 import { DELETE_SPANS_SQL, KEEPS_LONGER } from "../usage/usage.repo";
 
@@ -312,7 +313,7 @@ export function startRetention({
       }
       return result;
     } catch (error) {
-      log(`Retention: the sweep failed and is tried again at the next one: ${error instanceof Error ? error.message : String(error)}`);
+      log(`Retention: the sweep failed and is tried again at the next one: ${describeError(error)}`);
       return null;
     } finally {
       running = false;

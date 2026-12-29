@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 
+import { describeError } from "../../shared/describe-error";
 import { createApiKeyForProject, type ApiKeysServiceDeps, type IssuedApiKey } from "./api-keys.service";
 import { createApiKeysRepository } from "./api-keys.repo";
 import { generateApiKey } from "./api-keys";
@@ -92,5 +93,5 @@ export function describeFirstKeyError(error: unknown): string {
   if (code === "42P01") {
     return "Reincarn8: no first API key: the database has no api_keys table yet. Run the migrations (npm run db:migrate, or MIGRATE_ON_START=1) and restart, or create a key with npm run keys:create.";
   }
-  return `Reincarn8: could not check for a first API key: ${error instanceof Error ? error.message : String(error)}. Create one with npm run keys:create.`;
+  return `Reincarn8: could not check for a first API key: ${describeError(error)}. Create one with npm run keys:create.`;
 }

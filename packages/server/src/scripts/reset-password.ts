@@ -6,6 +6,7 @@ import { pool } from "../config/db";
 import { createAccountsRepository } from "../modules/accounts/accounts.repo";
 import { createResetToken } from "../modules/accounts/accounts.service";
 import { browserOrigin } from "../modules/auth/first-key";
+import { describeError } from "../shared/describe-error";
 
 const USAGE = "Usage: npm run users:reset -- --email asha@example.com";
 
@@ -51,6 +52,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error("Could not make a reset link:", error instanceof Error ? error.message : error);
+  console.error("Could not make a reset link:", describeError(error));
   process.exitCode = 1;
 });

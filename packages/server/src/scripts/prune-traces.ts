@@ -10,6 +10,7 @@ import {
   pruneTraces,
   retentionCutoff,
 } from "../modules/retention/retention";
+import { describeError } from "../shared/describe-error";
 
 const USAGE = "Usage: npm run traces:prune -- --older-than <days> [--project <id>] [--dry-run]";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +43,7 @@ async function main(): Promise<void> {
       dryRun: values["dry-run"],
     };
   } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
+    console.error(describeError(error));
     console.error(USAGE);
     process.exitCode = 1;
     return;
@@ -85,6 +86,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error("Could not prune traces:", error instanceof Error ? error.message : error);
+  console.error("Could not prune traces:", describeError(error));
   process.exitCode = 1;
 });

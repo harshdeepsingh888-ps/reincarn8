@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { pool } from "../config/db";
 import { isApiKeyPrefix } from "../modules/auth/api-keys";
 import { revokeApiKeys } from "../modules/auth/api-keys.repo";
+import { describeError } from "../shared/describe-error";
 
 const USAGE = "Usage: npm run keys:revoke -- --prefix at_XXXXXXXX [--all]";
 
@@ -60,6 +61,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((error: unknown) => {
-  console.error("Could not revoke the API key:", error instanceof Error ? error.message : error);
+  console.error("Could not revoke the API key:", describeError(error));
   process.exitCode = 1;
 });
