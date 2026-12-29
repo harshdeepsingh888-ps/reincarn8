@@ -1,4 +1,4 @@
-import type { Request, Response } from "express";
+import type { NextFunction, Request, Response } from "express";
 
 import { ValidationError } from "../../shared/errors";
 import { parseListLimit } from "../../shared/validation";
@@ -8,6 +8,7 @@ import type { PricingInfo } from "../pricing/pricing.config";
 import { decodeCursor, traceFilterKey } from "./cursor";
 import type { DiffResult } from "./tracing.service";
 import { isSpanId, isTraceId, parseTimestamp, validateSpanBatch } from "./span-validation";
+import { readTrendsQuery, type Trends, type TrendsQuery } from "./trends";
 import {
   SpanNotFoundError,
   TraceNotFoundError,
@@ -36,6 +37,8 @@ export interface TracingControllerDeps {
    * for a test without it).
    */
   searchTraces?: (projectId: ProjectId, query: TraceListQuery, signal: AbortSignal) => Promise<TracePage>;
+  /** The numbers of GET /v1/trends. Absent: that route is not there (an app built for a test without it). */
+  getTrends?: (projectId: ProjectId, query: TrendsQuery) => Promise<Trends>;
   getTraceDetail: (projectId: ProjectId, traceId: TraceId) => Promise<TraceDetail | null>;
   getTraceOutline: (projectId: ProjectId, traceId: TraceId) => Promise<TraceOutline | null>;
   getSpan: (projectId: ProjectId, traceId: TraceId, spanId: SpanId) => Promise<SpanDetail | null>;
@@ -215,6 +218,17 @@ export function createTracingController(deps: TracingControllerDeps) {
       if (!left.signal.aborted) {
         response.status(200).json(page);
       }
+    },
+
+    /** GET /v1/trends?from=&to=&by=&timeZone=&name=. */
+    async getTrends(request: Request, response: Response, next: NextFunction): Promise<void> {
+      if (deps.getTrends === undefined) {
+        next();
+        return;
+      }
+      const projectId = requireProjectId(request);
+      const query = readTrendsQuery(request.query, parseTimeParam(request.query.from, "from"), parseTimeParam(request.query.to, "to"));
+      response.status(200).json(await deps.getTrends(projectId, query));
     },
 
     /**

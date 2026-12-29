@@ -24,8 +24,13 @@ export const accountRoutes: RouteObject[] = [
   },
 ];
 
-/** The pages of someone who is, in the layout of the runs. */
+/** The pages in the layout of the runs that need a server, and mostly someone who is signed in. */
 export const signedInRoutes: RouteObject[] = [
+  {
+    path: PATHS.trends,
+    errorElement: <RouteErrorPage />,
+    lazy: () => lazyPage(() => import("./pages/TrendsPage"), (page) => page.TrendsPage),
+  },
   { path: PATHS.start, element: <StartPage /> },
   { path: PATHS.settings, element: <Navigate to={PATHS.keys} replace /> },
   {

@@ -24,7 +24,7 @@ export function AppLayout() {
         </Link>
         {person !== null ? (
           <>
-            <MainNav className="ml-2 hidden gap-6 md:flex" />
+            <MainNav className="ml-2 hidden gap-6 md:flex" signedIn />
             <div className="ml-auto flex items-center gap-2 sm:gap-3.5">
               <ProjectPicker access={person} className="hidden lg:flex" />
               <ThemeButton />
@@ -33,6 +33,7 @@ export function AppLayout() {
           </>
         ) : (
           <>
+            <MainNav className="ml-2 hidden gap-6 md:flex" />
             {/* On a phone there is room for its first letters only, so there it is for screen readers alone. */}
             <span className="relative ml-auto truncate text-xs text-gray-500 dark:text-gray-400" title="Connected server">
               <span className="max-sm:sr-only">{connection?.baseUrl}</span>
@@ -45,7 +46,7 @@ export function AppLayout() {
         )}
       </PageHeader>
       {/* On a phone they are under the bar, which stays over the page, so that it takes no more of the screen. */}
-      {person !== null && <MainNav className="flex gap-6 px-4 md:hidden" />}
+      <MainNav className="flex gap-6 px-4 md:hidden" signedIn={person !== null} />
       <main ref={pageRef} className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-4 outline-none">
         <Outlet />
       </main>
@@ -53,18 +54,24 @@ export function AppLayout() {
   );
 }
 
-/** The parts of the viewer for someone who is signed in. */
-function MainNav({ className }: { className: string }) {
+/** The parts of the viewer. Settings are those of an account, so not for someone who only has a key. */
+function MainNav({ className, signedIn = false }: { className: string; signedIn?: boolean }) {
   const { pathname } = useLocation();
   const inSettings = pathname.startsWith(PATHS.settings);
+  const inTrends = pathname === PATHS.trends;
   return (
     <nav aria-label="Main" className={className}>
-      <MainNavLink to={LIST_PATH} current={!inSettings}>
+      <MainNavLink to={LIST_PATH} current={!inSettings && !inTrends}>
         Traces
       </MainNavLink>
-      <MainNavLink to={PATHS.keys} current={inSettings}>
-        Settings
+      <MainNavLink to={PATHS.trends} current={inTrends}>
+        Trends
       </MainNavLink>
+      {signedIn && (
+        <MainNavLink to={PATHS.keys} current={inSettings}>
+          Settings
+        </MainNavLink>
+      )}
     </nav>
   );
 }

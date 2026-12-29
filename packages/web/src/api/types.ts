@@ -241,6 +241,47 @@ export interface ListTracesParams {
   contains?: string | null;
 }
 
+// GET /v1/trends?from=&to=&by=&timeZone=&name=
+
+export type TrendsBy = "hour" | "day";
+
+export interface TrendsParams {
+  from: string;
+  /** Null: until now. */
+  to: string | null;
+  by: TrendsBy;
+  /** Whose hours and days, such as Asia/Kolkata. */
+  timeZone: string;
+  /** Only runs with this name. */
+  name: string | null;
+}
+
+export interface RunNumbers {
+  runs: number;
+  failed: number;
+  costUsd: number | null;
+  /** Runs with token counts and no cost, which costUsd leaves out. */
+  runsWithoutCost: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  medianMs: number | null;
+  /** 95 of 100 runs took this long or less. */
+  p95Ms: number | null;
+}
+
+export interface Trends {
+  total: RunNumbers;
+  /** Of the same length of time, right before. */
+  before: RunNumbers;
+  /** Those hours or days that have a run, oldest first. */
+  buckets: Array<RunNumbers & { start: string }>;
+  /** The names with the most runs, whichever name was asked for. */
+  names: Array<RunNumbers & { name: string | null }>;
+  nameCount: number;
+  /** Replays in that time, which none of the numbers count. */
+  replays: number;
+}
+
 // GET /v1/diff?base=&head=
 
 export type DiffRelation = "replay" | "unrelated";

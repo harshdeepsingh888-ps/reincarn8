@@ -1,6 +1,7 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
+import type { TrendTimes } from "../lib/trends";
 import type { Contents, SharedRun } from "./account";
 import type { SpanStatus } from "./types";
 
@@ -26,6 +27,7 @@ export const queryKeys = {
     ["traces", scope, "list", asked(filter)] as const,
   traceListHead: (scope: string, filter: TraceListFilter) =>
     ["traces", scope, "head", asked(filter)] as const,
+  trends: (scope: string, times: TrendTimes, name: string | null) => ["traces", scope, "trends", times, name] as const,
   firstRun: (scope: string) => ["traces", scope, "first"] as const,
   traceOutline: (scope: string, traceId: string) =>
     ["traces", scope, "outline", traceId] as const,
@@ -77,6 +79,16 @@ export function useTraceListHead(filter: TraceListFilter, live: boolean) {
     refetchInterval: live ? LIVE_POLL_MS : false,
     refetchIntervalInBackground: false,
     staleTime: 0,
+  });
+}
+
+/** What the project's runs came to over a while, as days and hours of this browser's time zone. */
+export function useTrends(times: TrendTimes, name: string | null) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.trends(client.scope, times, name),
+    queryFn: ({ signal }) => client.getTrends({ ...times, name, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }, signal),
+    placeholderData: keepPreviousData,
   });
 }
 
