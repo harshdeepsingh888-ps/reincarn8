@@ -59,7 +59,7 @@ for (const { old: OLD, migrations } of RENAMES) {
       await runMigrations(url);
       const pool = new Pool({ connectionString: url });
       try {
-        const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ($1) RETURNING id", [
+        const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, $1 FROM workspaces WHERE is_default RETURNING id", [
           `rename-${randomUUID()}`,
         ]);
         const projectId = (rows[0] as { id: string }).id;
@@ -195,7 +195,7 @@ test(
     url.pathname = `/${database}`;
     await runMigrations(url.href);
     const pool = new Pool({ connectionString: url.href });
-    const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ('old') RETURNING id");
+    const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, 'old' FROM workspaces RETURNING id");
     const projectId = (rows[0] as { id: string }).id;
     const tracing = { repository: createTracingRepository(pool) };
     const notUsed = () => Promise.reject(new Error("not used"));

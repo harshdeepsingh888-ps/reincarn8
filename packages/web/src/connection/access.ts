@@ -1,4 +1,4 @@
-import { AccountError, type AccountApi, type Project, type User } from "../api/account";
+import { AccountError, type AccountApi, type Project, type User, type Workspace } from "../api/account";
 import { loadProjectId, type KeyValueStorage } from "./storage";
 
 /** Who is signed in to the server this page is from. */
@@ -15,10 +15,24 @@ export type Access =
 export interface SignedInAccess {
   state: "signed-in";
   user: User;
-  /** Every project on the server, by name. At least one. */
+  /** Those the person is in, their own first. At least one. */
+  workspaces: Workspace[];
+  /** Every project in them, by name. At least one. */
   projects: Project[];
   /** The one the pages show. */
   project: Project;
+  /** The one that project is in. */
+  workspace: Workspace;
+}
+
+/** Shows a project; undefined when its workspace is not among the person's. */
+export function showing(
+  user: User,
+  { workspaces, projects }: Pick<SignedInAccess, "workspaces" | "projects">,
+  project: Project,
+): SignedInAccess | undefined {
+  const workspace = workspaces.find(({ id }) => id === project.workspaceId);
+  return workspace === undefined ? undefined : { state: "signed-in", user, workspaces, projects, project, workspace };
 }
 
 /** The project looked at last in this browser, else the one with the newest run, else the first. */
@@ -33,12 +47,13 @@ export function pickProject(projects: readonly Project[], lastId: string | null)
 }
 
 export async function signedInAs(user: User, api: AccountApi, storage: KeyValueStorage | null): Promise<SignedInAccess> {
-  const projects = await api.projects();
-  const project = pickProject(projects, loadProjectId(storage));
-  if (project === undefined) {
+  const theirs = await api.workspaces();
+  const project = pickProject(theirs.projects, loadProjectId(storage));
+  const access = project === undefined ? undefined : showing(user, theirs, project);
+  if (access === undefined) {
     throw new AccountError("This server has no project yet. Restart it, then try again.", null);
   }
-  return { state: "signed-in", user, projects, project };
+  return access;
 }
 
 /** Asks the server who is signed in. A failed call is an answer too. */

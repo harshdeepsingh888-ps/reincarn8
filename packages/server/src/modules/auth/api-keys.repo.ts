@@ -18,7 +18,7 @@ export interface CreatedApiKey {
 export interface ApiKeysRepository {
   /** The project a key belongs to, or null if the key is unknown or revoked. Notes when the key was last used. */
   findProjectIdByKeyHash(keyHash: string): Promise<ProjectId | null>;
-  /** Stores a key for `projectName`, creating the project if it does not exist. */
+  /** Stores a key for `projectName` in the server's own workspace, creating the project if it does not exist. */
   createApiKey(projectName: string, key: NewApiKey): Promise<CreatedApiKey>;
 }
 
@@ -58,16 +58,18 @@ export function createApiKeysRepository(pool: Pool): ApiKeysRepository {
         // project concurrently, the insert waits for it, and the SELECT
         // (a new statement) then sees its committed row.
         const inserted = await client.query<{ id: ProjectId }>(
-          `INSERT INTO projects (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING id`,
+          `INSERT INTO projects (workspace_id, name) SELECT id, $1 FROM workspaces WHERE is_default
+           ON CONFLICT (workspace_id, name) DO NOTHING RETURNING id`,
           [projectName],
         );
         const projectCreated = inserted.rows.length === 1;
         const projectId =
           inserted.rows[0]?.id ??
           (
-            await client.query<{ id: ProjectId }>(`SELECT id FROM projects WHERE name = $1`, [
-              projectName,
-            ])
+            await client.query<{ id: ProjectId }>(
+              `SELECT p.id FROM projects AS p JOIN workspaces AS w ON w.id = p.workspace_id WHERE w.is_default AND p.name = $1`,
+              [projectName],
+            )
           ).rows[0]?.id;
 
         if (projectId === undefined) {

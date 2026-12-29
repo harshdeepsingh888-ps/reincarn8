@@ -9,11 +9,19 @@ export interface User {
   id: string;
   name: string;
   email: string;
+}
+
+/** A workspace, as one of its members sees it. */
+export interface Workspace {
+  id: string;
+  name: string;
+  /** What that person is in it. */
   role: Role;
 }
 
 export interface Project {
   id: ProjectId;
+  workspaceId: string;
   name: string;
   /** When its newest run started; null while it has none. */
   lastRunAt: Date | null;
@@ -31,13 +39,15 @@ export interface NewUser {
   passwordHash: string;
 }
 
-/** The one-time links a browser opens (migrations 013 and 014). */
+/** The one-time links a browser opens (migrations 013 to 015). */
 export type LinkKind = "setup" | "reset" | "invite";
 
 /** Held while the owner's account is made. Beside the locks of migrate.ts and first-key.ts. */
 const SETUP_LOCK = 7_241_984_003;
 
-export const USER_COLUMNS = "id, name, email, role";
+export const USER_COLUMNS = "id, name, email";
+const DEFAULT_WORKSPACE = "SELECT id FROM workspaces WHERE is_default";
+const SERVER_HAS_OWNER = `EXISTS (SELECT 1 FROM workspace_members WHERE role = 'owner' AND workspace_id = (${DEFAULT_WORKSPACE}))`;
 /** $n is milliseconds from now. */
 export const fromNow = (parameter: number) => `now() + $${parameter}::bigint * interval '1 millisecond'`;
 
@@ -72,12 +82,29 @@ export function uniqueViolation(error: unknown): string | undefined {
 }
 
 /** Uses up a link: its row, if it is there and in time, is gone when the transaction commits. */
-export async function takeLink(client: PoolClient, kind: LinkKind, tokenHash: string): Promise<{ userId: string | null } | null> {
-  const taken = await client.query<{ user_id: string | null }>(
-    "DELETE FROM account_links WHERE kind = $1 AND token_hash = $2 AND expires_at > now() RETURNING user_id",
+export async function takeLink(
+  client: PoolClient,
+  kind: LinkKind,
+  tokenHash: string,
+): Promise<{ userId: string | null; workspaceId: string | null } | null> {
+  const taken = await client.query<{ userId: string | null; workspaceId: string | null }>(
+    `DELETE FROM account_links WHERE kind = $1 AND token_hash = $2 AND expires_at > now()
+     RETURNING user_id AS "userId", workspace_id AS "workspaceId"`,
     [kind, tokenHash],
   );
-  return taken.rows[0] === undefined ? null : { userId: taken.rows[0].user_id };
+  return taken.rows[0] ?? null;
+}
+
+export async function insertUser(client: PoolClient, user: NewUser): Promise<User> {
+  const inserted = await client.query<User>(
+    `INSERT INTO users (name, email, password_hash, last_seen_at) VALUES ($1, $2, $3, now()) RETURNING ${USER_COLUMNS}`,
+    [user.name, user.email, user.passwordHash],
+  );
+  return inserted.rows[0];
+}
+
+export async function insertMember(client: PoolClient, workspaceId: string, userId: string, role: Role): Promise<void> {
+  await client.query("INSERT INTO workspace_members (workspace_id, user_id, role) VALUES ($1, $2, $3)", [workspaceId, userId, role]);
 }
 
 export async function insertSession(client: PoolClient, userId: string, session: NewSession): Promise<void> {
@@ -93,8 +120,9 @@ export type AccountsRepository = ReturnType<typeof createAccountsRepository>;
 /** Every query on accounts. Takes a Pool so that tests can use a database of their own. */
 export function createAccountsRepository(pool: Pool) {
   return {
-    async hasUsers(): Promise<boolean> {
-      const result = await pool.query<{ found: boolean }>("SELECT EXISTS (SELECT 1 FROM users) AS found");
+    /** Whether the server's own workspace has its owner. */
+    async hasOwner(): Promise<boolean> {
+      const result = await pool.query<{ found: boolean }>(`SELECT ${SERVER_HAS_OWNER} AS found`);
       return result.rows[0]?.found === true;
     },
 
@@ -112,7 +140,7 @@ export function createAccountsRepository(pool: Pool) {
       await pool.query("DELETE FROM account_links WHERE expires_at <= now()");
       const added = await pool.query(
         `INSERT INTO account_links (kind, token_hash, expires_at)
-         SELECT 'setup', $1, ${fromNow(2)} WHERE NOT EXISTS (SELECT 1 FROM users)`,
+         SELECT 'setup', $1, ${fromNow(2)} WHERE NOT ${SERVER_HAS_OWNER}`,
         [tokenHash, ttlMs],
       );
       return added.rowCount === 1;
@@ -133,7 +161,7 @@ export function createAccountsRepository(pool: Pool) {
     },
 
     /**
-     * Makes the owner's account from a setup link and signs it in, all or
+     * Makes the account of the server's owner from a setup link and signs it in, all or
      * nothing; null when the link does not work. One at a time: of two first
      * visits, the second finds its link gone.
      */
@@ -143,16 +171,19 @@ export function createAccountsRepository(pool: Pool) {
         if ((await takeLink(client, "setup", setupTokenHash)) === null) {
           return null;
         }
-        const inserted = await client.query<User>(
-          `INSERT INTO users (name, email, password_hash, role, last_seen_at) VALUES ($1, $2, $3, 'owner', now()) RETURNING ${USER_COLUMNS}`,
-          [user.name, user.email, user.passwordHash],
-        );
-        const owner = inserted.rows[0];
+        const owner = await insertUser(client, user);
+        const workspace = await client.query<{ id: string }>(DEFAULT_WORKSPACE);
+        const workspaceId = workspace.rows[0].id;
+        await insertMember(client, workspaceId, owner.id, "owner");
         await insertSession(client, owner.id, session);
         // Every restart before this printed one.
         await client.query("DELETE FROM account_links WHERE kind = 'setup'");
         // With REINCARN8_FIRST_KEY=off there may be none yet, and the viewer shows one.
-        await client.query("INSERT INTO projects (name) SELECT 'default' WHERE NOT EXISTS (SELECT 1 FROM projects) ON CONFLICT DO NOTHING");
+        await client.query(
+          `INSERT INTO projects (workspace_id, name)
+           SELECT $1, 'default' WHERE NOT EXISTS (SELECT 1 FROM projects WHERE workspace_id = $1) ON CONFLICT DO NOTHING`,
+          [workspaceId],
+        );
         return owner;
       });
     },
@@ -197,7 +228,7 @@ export function createAccountsRepository(pool: Pool) {
     /** The account a session belongs to, or null when it ended. Notes when both were last used. */
     async findUserBySession(tokenHash: string): Promise<User | null> {
       const result = await pool.query<User & { used_lately: boolean }>(
-        `SELECT u.id, u.name, u.email, u.role, s.last_used_at > now() - interval '1 minute' AS used_lately
+        `SELECT u.id, u.name, u.email, s.last_used_at > now() - interval '1 minute' AS used_lately
          FROM sessions AS s JOIN users AS u ON u.id = s.user_id
          WHERE s.token_hash = $1 AND s.expires_at > now()`,
         [tokenHash],
@@ -210,7 +241,7 @@ export function createAccountsRepository(pool: Pool) {
         await pool.query("UPDATE sessions SET last_used_at = now() WHERE token_hash = $1", [tokenHash]);
         await pool.query("UPDATE users SET last_seen_at = now() WHERE id = $1", [row.id]);
       }
-      return { id: row.id, name: row.name, email: row.email, role: row.role };
+      return { id: row.id, name: row.name, email: row.email };
     },
 
     /** The account's sessions besides the one with `tokenHash`. */
@@ -290,38 +321,71 @@ export function createAccountsRepository(pool: Pool) {
       });
     },
 
-    async listProjects(): Promise<Project[]> {
-      const result = await pool.query<Project>(
-        `SELECT p.id, p.name, newest.started_at AS "lastRunAt"
-         FROM projects p
-         LEFT JOIN LATERAL (SELECT started_at FROM traces WHERE project_id = p.id ORDER BY started_at DESC LIMIT 1) newest ON true
-         ORDER BY p.name`,
+    /** The workspaces a person is in, their own first. */
+    async listWorkspaces(userId: string): Promise<Workspace[]> {
+      const result = await pool.query<Workspace>(
+        `SELECT w.id, w.name, m.role
+         FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+         WHERE m.user_id = $1
+         ORDER BY m.role = 'owner' DESC, w.name, w.id`,
+        [userId],
       );
       return result.rows;
     },
 
-    /** The new project, or null when there is one of that name. */
-    async addProject(name: string): Promise<Project | null> {
-      const result = await pool.query<{ id: ProjectId; name: string }>(
-        "INSERT INTO projects (name) VALUES ($1) ON CONFLICT (name) DO NOTHING RETURNING id, name",
-        [name],
-      );
-      return result.rows[0] === undefined ? null : { ...result.rows[0], lastRunAt: null };
+    /** What a person is in a workspace, or null when they are not in it, or it does not exist. */
+    async findRole(userId: string, workspaceId: string): Promise<Role | null> {
+      const result = await pool.query<{ role: Role }>("SELECT role FROM workspace_members WHERE user_id = $1 AND workspace_id = $2", [
+        userId,
+        workspaceId,
+      ]);
+      return result.rows[0]?.role ?? null;
     },
 
-    /** The project a trace is in; the one that stored it last, should two have it. */
-    async findProjectOfTrace(traceId: string): Promise<ProjectId | null> {
+    /** The projects of every workspace a person is in. */
+    async listProjects(userId: string): Promise<Project[]> {
+      const result = await pool.query<Project>(
+        `SELECT p.id, p.workspace_id AS "workspaceId", p.name, newest.started_at AS "lastRunAt"
+         FROM workspace_members m
+         JOIN projects p ON p.workspace_id = m.workspace_id
+         LEFT JOIN LATERAL (SELECT started_at FROM traces WHERE project_id = p.id ORDER BY started_at DESC LIMIT 1) newest ON true
+         WHERE m.user_id = $1
+         ORDER BY p.name, p.id`,
+        [userId],
+      );
+      return result.rows;
+    },
+
+    /** The new project, or null when the workspace has one of that name. */
+    async addProject(workspaceId: string, name: string): Promise<Project | null> {
+      const result = await pool.query<{ id: ProjectId; name: string }>(
+        "INSERT INTO projects (workspace_id, name) VALUES ($1, $2) ON CONFLICT (workspace_id, name) DO NOTHING RETURNING id, name",
+        [workspaceId, name],
+      );
+      return result.rows[0] === undefined ? null : { ...result.rows[0], workspaceId, lastRunAt: null };
+    },
+
+    /** Which project of a person's a trace is in; the one that stored it last, should two have it. */
+    async findProjectOfTrace(userId: string, traceId: string): Promise<ProjectId | null> {
       const result = await pool.query<{ project_id: ProjectId }>(
         // Through projects: the index on traces starts with the project.
-        `SELECT t.project_id FROM projects p JOIN traces t ON t.project_id = p.id AND t.trace_id = $1
+        `SELECT t.project_id
+         FROM workspace_members m
+         JOIN projects p ON p.workspace_id = m.workspace_id
+         JOIN traces t ON t.project_id = p.id AND t.trace_id = $2
+         WHERE m.user_id = $1
          ORDER BY t.updated_at DESC LIMIT 1`,
-        [traceId],
+        [userId, traceId],
       );
       return result.rows[0]?.project_id ?? null;
     },
 
-    async projectExists(projectId: string): Promise<boolean> {
-      const result = await pool.query("SELECT 1 FROM projects WHERE id = $1", [projectId]);
+    /** Whether a project is in a workspace the person is in. */
+    async canReadProject(userId: string, projectId: string): Promise<boolean> {
+      const result = await pool.query(
+        "SELECT 1 FROM projects p JOIN workspace_members m ON m.workspace_id = p.workspace_id WHERE p.id = $2 AND m.user_id = $1",
+        [userId, projectId],
+      );
       return result.rows.length > 0;
     },
   };

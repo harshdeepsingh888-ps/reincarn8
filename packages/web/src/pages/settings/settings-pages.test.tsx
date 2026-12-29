@@ -9,6 +9,7 @@ import {
   ASHA,
   DEV,
   listedKey,
+  MAIN,
   NEW_KEY,
   NEW_TOKEN,
   PASSWORD,
@@ -35,8 +36,8 @@ const row = (name: RegExp) => screen.findByRole("row", { name });
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const HOUR = 3_600_000;
-const owner: Person = { ...ASHA, lastSeenAt: ago(0), keys: 1 };
-const member: Person = { ...DEV, lastSeenAt: ago(3 * HOUR), keys: 0 };
+const owner: Person = { ...ASHA, role: "owner", lastSeenAt: ago(0), keys: 1 };
+const member: Person = { ...DEV, role: "member", lastSeenAt: ago(3 * HOUR), keys: 0 };
 
 describe("the way to Settings", () => {
   test("from the header, to the keys of the project shown; the runs are the other way", async () => {
@@ -70,7 +71,42 @@ describe("the way to Settings", () => {
     await heading("API keys");
     expect(router.state.location.pathname).toBe("/settings/keys");
     expect(settingsLinks()).toEqual(["API keys", "Your account"]);
-    expect(server.calls.some(({ url }) => url.pathname === "/api/people")).toBe(false);
+    expect(server.calls.some(({ url }) => url.pathname === "/api/workspaces/w-main/people")).toBe(false);
+  });
+
+  test("someone in two workspaces: projects by workspace, and People only where they are the owner", async () => {
+    const server = accountServer({
+      user: ASHA,
+      workspaces: [
+        { id: MAIN, name: "Main", role: "owner" },
+        { id: "w2", name: "Ravi and co", role: "member" },
+      ],
+      projects: [project("default"), project("quiz", null, "w2")],
+      people: [owner, member],
+    });
+    const { user, router } = open("/settings/people", server);
+    await heading("People");
+    expect(screen.getByText("Everyone here can see every run in Main.")).toBeInTheDocument();
+    const picker = screen.getByRole("combobox", { name: "Project" });
+    const names = (group: string) =>
+      within(within(picker).getByRole("group", { name: group })).getAllByRole("option").map(({ textContent }) => textContent);
+    expect([names("Main"), names("Ravi and co")]).toEqual([["default"], ["quiz"]]);
+
+    await user.selectOptions(picker, "quiz");
+    await heading("API keys");
+    expect(router.state.location.pathname).toBe("/settings/keys");
+    expect(settingsLinks()).toEqual(["API keys", "Your account"]);
+    await user.click(button("Asha, your account"));
+    expect(screen.getByText("Member of Ravi and co")).toBeInTheDocument();
+
+    // A new project goes into the workspace shown.
+    await user.selectOptions(screen.getAllByRole("combobox", { name: "Project" })[0] as HTMLElement, "New project…");
+    const made = within(await dialog("New project in Ravi and co"));
+    await user.type(made.getByRole("textbox", { name: "Name" }), "agents");
+    await user.click(made.getByRole("button", { name: "Make the project" }));
+    await waitFor(() => expect(server.changes()).toContain("POST /api/workspaces/w2/projects"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/start"));
+    expect(names("Ravi and co")).toEqual(["agents", "quiz"]);
   });
 
   test("with an API key there is no Settings, and no link to it", async () => {
@@ -280,14 +316,14 @@ describe("people", () => {
     await user.click(shown.getByRole("button", { name: "Done" }));
     expect(button("Invite someone")).toHaveFocus();
     expect(await row(/^Invite link/)).toBeInTheDocument();
-    expect(there.changes()).toEqual(["POST /api/invites"]);
+    expect(there.changes()).toEqual(["POST /api/workspaces/w-main/invites"]);
   });
 
   test("an invite can be cancelled, and one that was used meanwhile says so", async () => {
     const there = server();
     const { user } = open("/settings/people", there);
     await row(/^Invite link/);
-    there.answers["/api/invites/i1"] = () => refusal(404, "This invite has been used or cancelled already.");
+    there.answers["/api/workspaces/w-main/invites/i1"] = () => refusal(404, "This invite has been used or cancelled already.");
     await user.click(button("Cancel the invite"));
     expect(await screen.findByRole("alert")).toHaveTextContent("This invite has been used or cancelled already.");
     there.answers = {};
@@ -311,7 +347,7 @@ describe("people", () => {
     await user.click(within(question).getByRole("button", { name: "Remove Dev" }));
     await waitFor(() => expect(screen.queryByRole("row", { name: /^Dev Mehta/ })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByText("Dev Mehta is removed.")).toHaveFocus());
-    expect(there.changes()).toEqual(["POST /api/people/u2/reset-link", "DELETE /api/people/u2"]);
+    expect(there.changes()).toEqual(["POST /api/workspaces/w-main/people/u2/reset-link", "DELETE /api/workspaces/w-main/people/u2"]);
   });
 
   test("the keys a member made keep working after they are removed, unless the owner says to revoke them too", async () => {
@@ -335,7 +371,7 @@ describe("people", () => {
     await user.click(await screen.findByRole("checkbox", { name: "Also revoke the API key Dev made" }));
     await user.click(button("Remove Dev"));
     await waitFor(() => expect(screen.getByText("Dev Mehta is removed, and the API keys they made are revoked.")).toHaveFocus());
-    expect(there.changes()).toEqual(["DELETE /api/people/u2", "DELETE /api/people/u2?revokeKeys=true"]);
+    expect(there.changes()).toEqual(["DELETE /api/workspaces/w-main/people/u2", "DELETE /api/workspaces/w-main/people/u2?revokeKeys=true"]);
   });
 });
 

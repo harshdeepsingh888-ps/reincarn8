@@ -100,7 +100,7 @@ describe(
     let repository: ReturnType<typeof createTracingRepository>;
 
     async function newProject(): Promise<string> {
-      const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ($1) RETURNING id", [
+      const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, $1 FROM workspaces WHERE is_default RETURNING id", [
         `retention-${randomUUID()}`,
       ]);
       return (rows[0] as { id: string }).id;

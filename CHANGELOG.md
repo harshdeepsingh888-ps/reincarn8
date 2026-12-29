@@ -17,6 +17,10 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - Removing someone can revoke the API keys they made, in the same step: the question before it says how many of them work, and has a box for it. Unless it is ticked, those keys go on working, as before.
 
+#### Changed
+
+- Projects, API keys, people and invites belong to a workspace, and a person sees only the workspaces they are in. An upgraded server has one workspace with everything in it, and works as before.
+
 ### TypeScript SDK
 
 #### Added

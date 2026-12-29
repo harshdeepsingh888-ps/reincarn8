@@ -1,134 +1,17 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { describe, test, type TestContext } from "node:test";
+import { describe, test } from "node:test";
 
-import { Pool } from "pg";
-
-import { createApp, type V1Deps } from "../src/app";
-import { runMigrations } from "../src/config/migrate";
 import { createApiKeysRepository } from "../src/modules/auth/api-keys.repo";
-import { createApiKeyForProject, findProjectIdByApiKey } from "../src/modules/auth/api-keys.service";
+import { createApiKeyForProject } from "../src/modules/auth/api-keys.service";
 import { createFirstKeyIfNone } from "../src/modules/auth/first-key";
 import { generateApiKey } from "../src/modules/auth/api-keys";
-import { createAccountsRepository, type AccountsRepository } from "../src/modules/accounts/accounts.repo";
-import { createAccountsService, createResetToken, createSetupCode } from "../src/modules/accounts/accounts.service";
-import { createKeysService } from "../src/modules/accounts/keys.service";
-import { createPeopleService } from "../src/modules/accounts/people.service";
+import { createAccountsRepository } from "../src/modules/accounts/accounts.repo";
+import { createResetToken, createSetupCode } from "../src/modules/accounts/accounts.service";
 import { hashToken } from "../src/modules/accounts/tokens";
-
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL?.trim() || undefined;
-
-const OWNER = { name: "Asha", email: "asha@example.com", password: "correct horse battery" };
-
-interface Reply {
-  status: number;
-  body: { user?: { id: string; name: string; email: string; role: string } | null; error?: { code: string; message: string; details?: Array<{ field: string }> } } & Record<string, unknown>;
-}
-
-/** One browser: it keeps the session's cookie, as the server sets and clears it. */
-class Browser {
-  cookie: string | undefined;
-  constructor(private readonly url: string) {}
-
-  async send(method: string, route: string, body?: unknown, headers: Record<string, string> = {}): Promise<Reply> {
-    const response = await fetch(`${this.url}${route}`, {
-      method,
-      headers: {
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-        ...(this.cookie === undefined ? {} : { cookie: this.cookie }),
-        ...headers,
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    for (const set of response.headers.getSetCookie()) {
-      const pair = set.split(";")[0] ?? "";
-      this.cookie = pair.endsWith("=") ? undefined : pair;
-    }
-    const text = await response.text();
-    return { status: response.status, body: text === "" ? {} : (JSON.parse(text) as Reply["body"]) };
-  }
-
-  async who(): Promise<string | undefined> {
-    return (await this.send("GET", "/api/session")).body.user?.name;
-  }
-}
-
-interface Harness {
-  databaseUrl: string;
-  pool: Pool;
-  repository: AccountsRepository;
-  browser: () => Browser;
-  /** With the owner's account made. */
-  owner: () => Promise<Browser>;
-  /** With a member's account made, from an invite of `owner`'s. */
-  member: (owner: Browser, name: string) => Promise<Browser>;
-}
-
-/** The app on a database of its own: whether a server has an account at all is the whole database's. */
-async function start(t: TestContext): Promise<Harness> {
-  const admin = new Pool({ connectionString: TEST_DATABASE_URL });
-  const database = `reincarn8_accounts_${randomUUID().replaceAll("-", "")}`;
-  await admin.query(`CREATE DATABASE ${database}`);
-  const databaseUrl = new URL(TEST_DATABASE_URL ?? "");
-  databaseUrl.pathname = `/${database}`;
-  const pool = new Pool({ connectionString: databaseUrl.href });
-  await runMigrations(databaseUrl.href);
-
-  const repository = createAccountsRepository(pool);
-  const apiKeys = { repository: createApiKeysRepository(pool) };
-  const v1 = {
-    findProjectIdByApiKey: (key: string) => findProjectIdByApiKey(key, apiKeys),
-    listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
-    ingestMaxBodyBytes: 100_000,
-  } as unknown as V1Deps;
-  const app = createApp({
-    v1,
-    accounts: {
-      accounts: createAccountsService(repository),
-      keys: createKeysService(pool),
-      people: createPeopleService(pool),
-      signInLimits: { wrongPerMinute: 100 },
-    },
-  });
-  const server = app.listen(0, "127.0.0.1");
-  await new Promise<void>((resolve) => server.once("listening", resolve));
-  t.after(async () => {
-    server.close();
-    server.closeAllConnections();
-    await pool.end();
-    await admin.query(`DROP DATABASE ${database}`);
-    await admin.end();
-  });
-  const browser = () => new Browser(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
-  return {
-    databaseUrl: databaseUrl.href,
-    pool,
-    repository,
-    browser,
-    owner: async () => {
-      const first = browser();
-      const made = await first.send("POST", "/api/setup", { ...OWNER, code: await createSetupCode(repository) });
-      assert.equal(made.status, 201, JSON.stringify(made.body));
-      return first;
-    },
-    member: async (owner, name) => {
-      const { token } = (await owner.send("POST", "/api/invites")).body;
-      const joined = browser();
-      const form = { token, name, email: `${name.toLowerCase()}@example.com`, password: OWNER.password };
-      const made = await joined.send("POST", "/api/join", form);
-      assert.equal(made.status, 201, JSON.stringify(made.body));
-      return joined;
-    },
-  };
-}
-
-const count = async (pool: Pool, table: "users" | "sessions" | "account_links") =>
-  Number((await pool.query<{ count: string }>(`SELECT count(*) FROM ${table}`)).rows[0]?.count);
-
-const fieldsOf = (reply: Reply) => reply.body.error?.details?.map(({ field }) => field);
+import { count, fieldsOf, OWNER, start, TEST_DATABASE_URL, type Browser } from "./helpers/account-server";
 
 describe(
   "accounts, on PostgreSQL",
@@ -154,11 +37,12 @@ describe(
       assert.equal(made.status, 201);
       const { id, ...user } = made.body.user ?? { id: "" };
       assert.match(id, /^[0-9a-f-]{36}$/);
-      assert.deepEqual(user, { name: "Asha", email: "asha@example.com", role: "owner" });
+      assert.deepEqual(user, { name: "Asha", email: "asha@example.com" });
       assert.equal(await first.who(), "Asha");
 
-      const projects = (await first.send("GET", "/api/projects")).body.projects as Array<{ name: string }>;
-      assert.deepEqual(projects.map(({ name }) => name), ["default"]);
+      const seen = (await first.send("GET", "/api/workspaces")).body as unknown as Record<string, Array<{ name: string; role?: string }>>;
+      assert.deepEqual(seen.workspaces?.map(({ name, role }) => [name, role]), [["Main", "owner"]]);
+      assert.deepEqual(seen.projects?.map(({ name }) => name), ["default"]);
 
       // Neither code works any more, and the server prints no other.
       for (const used of [code, earlier]) {
@@ -239,18 +123,18 @@ describe(
       await owner();
       const stranger = browser();
       for (const [method, route, body] of [
-        ["GET", "/api/projects", undefined],
-        ["POST", "/api/projects", { name: "x" }],
+        ["GET", "/api/workspaces", undefined],
+        ["POST", `/api/workspaces/${randomUUID()}/projects`, { name: "x" }],
         ["GET", `/api/traces/${"a".repeat(32)}`, undefined],
         ["GET", "/api/account", undefined],
         ["GET", `/api/projects/${randomUUID()}/keys`, undefined],
         ["POST", `/api/projects/${randomUUID()}/keys`, { name: "x" }],
         ["DELETE", `/api/keys/${randomUUID()}`, undefined],
-        ["GET", "/api/people", undefined],
-        ["DELETE", `/api/people/${randomUUID()}`, undefined],
-        ["POST", `/api/people/${randomUUID()}/reset-link`, undefined],
-        ["POST", "/api/invites", undefined],
-        ["DELETE", `/api/invites/${randomUUID()}`, undefined],
+        ["GET", `/api/workspaces/${randomUUID()}/people`, undefined],
+        ["DELETE", `/api/workspaces/${randomUUID()}/people/${randomUUID()}`, undefined],
+        ["POST", `/api/workspaces/${randomUUID()}/people/${randomUUID()}/reset-link`, undefined],
+        ["POST", `/api/workspaces/${randomUUID()}/invites`, undefined],
+        ["DELETE", `/api/workspaces/${randomUUID()}/invites/${randomUUID()}`, undefined],
         ["PATCH", "/api/account", { name: "X", email: "x@example.com" }],
         ["POST", "/api/account/password", { currentPassword: OWNER.password, newPassword: "another password" }],
         ["POST", "/api/sign-out-everywhere", undefined],
@@ -263,7 +147,7 @@ describe(
     test("changing name and email: another account's email is refused", async (t) => {
       const { pool, browser, owner } = await start(t);
       const laptop = await owner();
-      await pool.query("INSERT INTO users (name, email, password_hash, role) VALUES ('Ravi', 'ravi@example.com', 'x', 'member')");
+      await pool.query("INSERT INTO users (name, email, password_hash) VALUES ('Ravi', 'ravi@example.com', 'x')");
       const taken = await laptop.send("PATCH", "/api/account", { name: "Asha S", email: "Ravi@example.com" });
       assert.deepEqual([taken.status, fieldsOf(taken)], [400, ["email"]]);
       assert.equal(await laptop.who(), "Asha");
@@ -404,11 +288,11 @@ describe(
       assert.equal((await browser().send("POST", "/api/setup", { ...OWNER, email: "b@example.com", code: reset?.token })).status, 409);
     });
 
-    test("a session reads every project on the server, by its id, and is seen doing so", async (t) => {
+    test("a session reads every project of its workspace, by its id, and is seen doing so", async (t) => {
       const { pool, owner } = await start(t);
       const laptop = await owner();
-      const added = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ('agent') RETURNING id");
-      const projects = (await laptop.send("GET", "/api/projects")).body.projects as Array<{ id: string; name: string }>;
+      const added = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, 'agent' FROM workspaces RETURNING id");
+      const projects = (await laptop.send("GET", "/api/workspaces")).body.projects as Array<{ id: string; name: string }>;
       assert.deepEqual(projects.map(({ name }) => name), ["agent", "default"]);
       await pool.query("UPDATE users SET last_seen_at = now() - interval '1 hour'");
       await pool.query("UPDATE sessions SET last_used_at = now() - interval '1 hour'");
@@ -424,14 +308,14 @@ describe(
       const { pool, owner, member } = await start(t);
       const laptop = await owner();
       const phone = await member(laptop, "Dev");
-      const made = await phone.send("POST", "/api/projects", { name: " quiz-agent " });
+      const made = await phone.send("POST", `${await phone.workspace()}/projects`, { name: " quiz-agent " });
       const project = made.body.project as { id: string; name: string; lastRunAt: string | null };
       assert.deepEqual([made.status, project.name, project.lastRunAt], [201, "quiz-agent", null]);
-      const twice = await laptop.send("POST", "/api/projects", { name: "quiz-agent" });
+      const twice = await laptop.send("POST", `${await laptop.workspace()}/projects`, { name: "quiz-agent" });
       assert.deepEqual([twice.status, fieldsOf(twice)], [400, ["name"]]);
-      assert.deepEqual(fieldsOf(await laptop.send("POST", "/api/projects", { name: "  " })), ["name"]);
+      assert.deepEqual(fieldsOf(await laptop.send("POST", `${await laptop.workspace()}/projects`, { name: "  " })), ["name"]);
 
-      const listed = async () => (await laptop.send("GET", "/api/projects")).body.projects as Array<{ id: string; name: string; lastRunAt: string | null }>;
+      const listed = async () => (await laptop.send("GET", "/api/workspaces")).body.projects as Array<{ id: string; name: string; lastRunAt: string | null }>;
       const other = (await listed()).find(({ name }) => name === "default")?.id ?? "";
       const [shared, late] = ["a".repeat(32), "b".repeat(32)];
       const addTrace = (projectId: string, traceId: string, startedAt: string) =>
@@ -476,7 +360,7 @@ describe(
       const apiKeys = { repository: createApiKeysRepository(pool), generateKey: () => generateApiKey() };
       await createFirstKeyIfNone(pool);
       const laptop = await owner();
-      const project = ((await laptop.send("GET", "/api/projects")).body.projects as Array<{ id: string }>)[0]?.id ?? "";
+      const project = ((await laptop.send("GET", "/api/workspaces")).body.projects as Array<{ id: string }>)[0]?.id ?? "";
       const route = `/api/projects/${project}/keys`;
       const list = async () => (await laptop.send("GET", route)).body.keys as Array<Record<string, unknown>>;
 
@@ -526,7 +410,7 @@ describe(
       const { pool, browser, owner, member } = await start(t);
       const asha = await owner();
       const dev = await member(asha, "Dev");
-      const route = `/api/projects/${((await dev.send("GET", "/api/projects")).body.projects as Array<{ id: string }>)[0]?.id}/keys`;
+      const route = `/api/projects/${((await dev.send("GET", "/api/workspaces")).body.projects as Array<{ id: string }>)[0]?.id}/keys`;
       const make = async (who: Browser, name: string) =>
         (await who.send("POST", route, { name })).body as unknown as { key: string; listed: { id: string } };
       const ashas = await make(asha, "laptop");
@@ -539,10 +423,10 @@ describe(
       assert.equal((await dev.send("DELETE", `/api/keys/${ashas.listed.id}`)).status, 404);
       assert.equal((await dev.send("DELETE", `/api/keys/${devs[1].listed.id}`)).status, 204);
 
-      const people = (await asha.send("GET", "/api/people")).body.people as Array<{ id: string; name: string }>;
+      const people = (await asha.send("GET", `${await asha.workspace()}/people`)).body.people as Array<{ id: string; name: string }>;
       const devId = people.find(({ name }) => name === "Dev")?.id ?? "";
       await createResetToken(createAccountsRepository(pool), "dev@example.com");
-      assert.equal((await asha.send("DELETE", `/api/people/${devId}`)).status, 204);
+      assert.equal((await asha.send("DELETE", `${await asha.workspace()}/people/${devId}`)).status, 204);
       assert.equal(await dev.who(), undefined, "signed out at once");
       assert.equal((await browser().send("POST", "/api/sign-in", { email: "dev@example.com", password: OWNER.password })).status, 401);
       assert.deepEqual([await count(pool, "users"), await count(pool, "sessions"), await count(pool, "account_links")], [1, 1, 0]);
@@ -559,8 +443,8 @@ describe(
       const { pool, browser, owner, member } = await start(t);
       const asha = await owner();
       const dev = await member(asha, "Dev");
-      const first = ((await dev.send("GET", "/api/projects")).body.projects as Array<{ id: string }>)[0]?.id;
-      const second = ((await dev.send("POST", "/api/projects", { name: "second" })).body.project as { id: string }).id;
+      const first = ((await dev.send("GET", "/api/workspaces")).body.projects as Array<{ id: string }>)[0]?.id;
+      const second = ((await dev.send("POST", `${await dev.workspace()}/projects`, { name: "second" })).body.project as { id: string }).id;
       const make = async (who: Browser, project: string | undefined, name: string) =>
         (await who.send("POST", `/api/projects/${project}/keys`, { name })).body as unknown as { key: string; listed: { id: string } };
       const devs = [await make(dev, first, "one"), await make(dev, second, "two"), await make(dev, first, "old")] as const;
@@ -570,9 +454,9 @@ describe(
         (await pool.query<{ at: Date }>("SELECT revoked_at AS at FROM api_keys WHERE id = $1", [devs[2].listed.id])).rows[0]?.at.getTime();
       const before = await revokedAt();
 
-      const people = (await asha.send("GET", "/api/people")).body.people as Array<{ id: string; name: string; keys: number }>;
+      const people = (await asha.send("GET", `${await asha.workspace()}/people`)).body.people as Array<{ id: string; name: string; keys: number }>;
       assert.deepEqual(people.map(({ name, keys }) => [name, keys]), [["Asha", 1], ["Dev", 2]], "those that work");
-      const route = `/api/people/${people[1]?.id}`;
+      const route = `${await asha.workspace()}/people/${people[1]?.id}`;
       for (const query of ["?revokeKeys=yes", "?revokeKeys=", "?revokeKeys=true&revokeKeys=true"]) {
         const refused = await asha.send("DELETE", route + query);
         assert.deepEqual([refused.status, fieldsOf(refused)], [400, ["revokeKeys"]], query);
@@ -590,10 +474,10 @@ describe(
     test("an invite makes one member's account, once, within 7 days", async (t) => {
       const { pool, browser, owner } = await start(t);
       const asha = await owner();
-      const invite = async () => (await asha.send("POST", "/api/invites")).body as unknown as { token: string; expiresAt: string };
+      const invite = async () => (await asha.send("POST", `${await asha.workspace()}/invites`)).body as unknown as { token: string; expiresAt: string };
       const { token, expiresAt } = await invite();
       assert.ok(Math.abs(Date.parse(expiresAt) - Date.now() - 7 * 86_400_000) < 60_000);
-      const listed = (await asha.send("GET", "/api/people")).body;
+      const listed = (await asha.send("GET", `${await asha.workspace()}/people`)).body;
       assert.equal(JSON.stringify(listed).includes(token), false);
       assert.equal((listed.invites as unknown[]).length, 1);
 
@@ -613,55 +497,56 @@ describe(
         browser().send("POST", "/api/join", { ...form, email: "someone@example.com" }),
       ]);
       assert.deepEqual(both.map(({ status }) => status).sort(), [201, 404]);
-      assert.equal(both.find(({ status }) => status === 201)?.body.user?.role, "member");
       assert.deepEqual([await count(pool, "users"), await invitedBy(token)], [2, null]);
 
       // Cancelled, and too old.
       const cancelled = await invite();
-      const id = ((await asha.send("GET", "/api/people")).body.invites as Array<{ id: string }>)[0]?.id;
-      assert.equal((await asha.send("DELETE", `/api/invites/${id}`)).status, 204);
-      assert.equal((await asha.send("DELETE", `/api/invites/${id}`)).status, 404);
+      const id = ((await asha.send("GET", `${await asha.workspace()}/people`)).body.invites as Array<{ id: string }>)[0]?.id;
+      assert.equal((await asha.send("DELETE", `${await asha.workspace()}/invites/${id}`)).status, 204);
+      assert.equal((await asha.send("DELETE", `${await asha.workspace()}/invites/${id}`)).status, 404);
       const old = await invite();
       await pool.query("UPDATE account_links SET expires_at = now()");
       for (const { token: ended } of [cancelled, old]) {
         assert.equal(await invitedBy(ended), null);
         assert.equal((await browser().send("POST", "/api/join", { ...form, token: ended, email: "late@example.com" })).status, 404);
       }
-      assert.deepEqual((await asha.send("GET", "/api/people")).body.invites, []);
+      assert.deepEqual((await asha.send("GET", `${await asha.workspace()}/people`)).body.invites, []);
     });
 
     test("people are the owner's to manage: a member can do none of it, and the owner cannot be removed", async (t) => {
       const { pool, browser, owner, member } = await start(t);
       const asha = await owner();
       const dev = await member(asha, "Dev");
-      const people = (await asha.send("GET", "/api/people")).body.people as Array<Record<string, string>>;
+      const people = (await asha.send("GET", `${await asha.workspace()}/people`)).body.people as Array<Record<string, string>>;
       assert.deepEqual(people.map(({ name, email, role }) => [name, email, role]), [
         ["Asha", "asha@example.com", "owner"],
         ["Dev", "dev@example.com", "member"],
       ]);
       assert.ok(people.every(({ lastSeenAt }) => Date.now() - Date.parse(lastSeenAt ?? "") < 60_000));
       const [ashaId, devId] = people.map(({ id }) => id);
-      await asha.send("POST", "/api/invites");
+      await asha.send("POST", `${await asha.workspace()}/invites`);
       const { rows } = await pool.query<{ id: string }>("SELECT id FROM account_links WHERE kind = 'invite'");
 
+      const workspace = await asha.workspace();
+      assert.equal(await dev.workspace(), workspace);
       for (const [method, route] of [
-        ["GET", "/api/people"],
-        ["POST", "/api/invites"],
-        ["DELETE", `/api/invites/${rows[0]?.id}`],
-        ["POST", `/api/people/${devId}/reset-link`],
-        ["DELETE", `/api/people/${ashaId}`],
-        ["DELETE", `/api/people/${devId}`],
+        ["GET", "/people"],
+        ["POST", "/invites"],
+        ["DELETE", `/invites/${rows[0]?.id}`],
+        ["POST", `/people/${devId}/reset-link`],
+        ["DELETE", `/people/${ashaId}`],
+        ["DELETE", `/people/${devId}`],
       ] as const) {
-        const refused = await dev.send(method, route);
+        const refused = await dev.send(method, workspace + route);
         assert.deepEqual([refused.status, refused.body.error?.code], [403, "FORBIDDEN"], `${method} ${route}`);
       }
-      for (const route of [`/api/people/${ashaId}`, `/api/people/${randomUUID()}`, "/api/people/x"]) {
-        assert.equal((await asha.send("DELETE", route)).status, 404, route);
+      for (const id of [ashaId, randomUUID(), "x"]) {
+        assert.equal((await asha.send("DELETE", `${workspace}/people/${id}`)).status, 404, id);
       }
-      assert.equal((await asha.send("POST", `/api/people/${ashaId}/reset-link`)).status, 404);
+      assert.equal((await asha.send("POST", `${await asha.workspace()}/people/${ashaId}/reset-link`)).status, 404);
       assert.equal(await count(pool, "users"), 2);
 
-      const link = (await asha.send("POST", `/api/people/${devId}/reset-link`)).body as { token?: string };
+      const link = (await asha.send("POST", `${await asha.workspace()}/people/${devId}/reset-link`)).body as { token?: string };
       const phone = browser();
       const reset = await phone.send("POST", "/api/reset", { token: link.token, password: "a new one for Dev" });
       assert.deepEqual([reset.status, reset.body.user?.name], [200, "Dev"]);

@@ -1,7 +1,7 @@
 import { screen, waitFor } from "@testing-library/react";
 import { describe, expect, test } from "vitest";
 
-import { accountServer, ASHA, project, refusal, run, TRACE_ID, type AccountServer } from "../test/account-server";
+import { accountServer, ASHA, MAIN, project, refusal, run, TRACE_ID, type AccountServer } from "../test/account-server";
 import { connectedStorage, memoryStorage, renderApp } from "../test/helpers";
 import { exampleOutline } from "../test/spans";
 
@@ -37,6 +37,21 @@ describe("a link to a run of another project", () => {
     made.answers[`/api/traces/${TRACE_ID}`] = () => Response.json({ projectId: "p-late" });
     await router.navigate(`/traces/${TRACE_ID}`);
     await waitFor(() => expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("p-late"));
+  });
+
+  test("also in a workspace the person joined since", async () => {
+    const made = server();
+    const { router } = renderApp("/", { fetchImpl: made.fetchImpl, storage: memoryStorage() });
+    await screen.findByRole("heading", { name: "No runs here yet" });
+    made.workspaces = [
+      { id: MAIN, name: "Main", role: "owner" },
+      { id: "w2", name: "Ravi and co", role: "member" },
+    ];
+    made.projects = [...made.projects, project("theirs", null, "w2")];
+    made.answers[`/api/traces/${TRACE_ID}`] = () => Response.json({ projectId: "p-theirs" });
+    await router.navigate(`/traces/${TRACE_ID}`);
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Project" })).toHaveValue("p-theirs"));
+    expect(screen.getByRole("group", { name: "Ravi and co" })).toBeInTheDocument();
   });
 
   test("a comparison too, by its first run", async () => {

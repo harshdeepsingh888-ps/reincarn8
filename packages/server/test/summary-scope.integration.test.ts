@@ -84,7 +84,7 @@ async function freshDatabase(t: { after: (fn: () => Promise<void>) => void }): P
 }
 
 async function newProject(pool: Pool, name: string): Promise<string> {
-  const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ($1) RETURNING id", [name]);
+  const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, $1 FROM workspaces WHERE is_default RETURNING id", [name]);
   return (rows[0] as { id: string }).id;
 }
 

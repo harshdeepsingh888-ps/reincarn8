@@ -23,7 +23,7 @@ If the button isn't there, open an issue that only asks for a private way to rep
 
 ## In scope
 
-- The server: the API, accounts, sessions and links, API keys, and the separation between projects for a key.
+- The server: the API, accounts, sessions and links, API keys, the separation between projects for a key, and between workspaces for a person.
 - The web UI, above all anything in a recorded trace that runs as code, leaks the API key or acts as the person signed in.
 - The TypeScript and Python SDKs, the CLI, the MCP server (`@reincarn8/mcp`) and the GitHub Action.
 - The Dockerfile, the published server image, `docker-compose.full.yml` and `docker-compose.image.yml`.
@@ -33,7 +33,7 @@ If the button isn't there, open an issue that only asks for a private way to rep
 These are how Reincarn8 is meant to work:
 
 - An API key can read and write every trace in its project. Keys have no smaller permissions.
-- Everyone with an account can read every project on the server and make API keys for it. Only the owner manages people and revokes others' keys. See [Accounts](docs/SELF_HOSTING.md#accounts).
+- Everyone in a workspace can read every project in it and make API keys for it, and a server you run yourself has one workspace. Only the owner manages people and revokes others' keys. See [Accounts](docs/SELF_HOSTING.md#accounts).
 - Whoever can read the server's log can use what it prints: the first API key, and the link that makes the owner's account until somebody has made it. Whoever can run commands on the server can read its database.
 - Traces hold whatever the agent sent and received, secrets included, and are stored unencrypted in PostgreSQL. The SDKs' [`mask`](packages/sdk/README.md#mask) option hides secrets and personal data before they leave the agent's process; it is off unless you set it, and finds only what has a known form or name. See [Secrets](docs/TESTING.md#secrets) for what to keep out of recordings.
 - An origin listed in `REINCARN8_CORS_ORIGINS`, or any with `*`, can call the API from a visitor's browser. It still needs an API key: a browser sends the session's cookie to the server's own pages only. By default no other origin can.

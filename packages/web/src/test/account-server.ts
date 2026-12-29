@@ -1,18 +1,20 @@
-import type { Invite, ListedKey, OtherSessions, Person, Project, User } from "../api/account";
+import type { Invite, ListedKey, OtherSessions, Person, Project, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
 
-export const ASHA: User = { id: "u1", name: "Asha Rao", email: "asha@example.com", role: "owner" };
-export const DEV: User = { id: "u2", name: "Dev Mehta", email: "dev@example.com", role: "member" };
+export const ASHA: User = { id: "u1", name: "Asha Rao", email: "asha@example.com" };
+export const DEV: User = { id: "u2", name: "Dev Mehta", email: "dev@example.com" };
+/** The workspace of a server that has one. Asha owns it; Dev is a member. */
+export const MAIN = "w-main";
 export const PASSWORD = "a long enough passphrase";
 export const NEW_KEY = "at_new_0123456789abcdef";
 /** Of an invite or a reset link just made. */
 export const NEW_TOKEN = "c7Rk2pXw9QmZ";
 export const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-export function project(name: string, lastRunAt: string | null = null): Project {
-  return { id: `p-${name}`, name, lastRunAt };
+export function project(name: string, lastRunAt: string | null = null, workspaceId = MAIN): Project {
+  return { id: `p-${name}`, workspaceId, name, lastRunAt };
 }
 
 /** The API's error, with what is wrong with each field. */
@@ -25,6 +27,8 @@ export interface AccountServer {
   /** Who the browser's cookie says it is. Tests change these as a server's state would. */
   user: User | null;
   setupNeeded: boolean;
+  /** Those the person is in; the one a server starts with, unless a test gives others. */
+  workspaces?: Workspace[];
   projects: Project[];
   /** Each project's runs, by the project's id. */
   runs: Record<string, TraceSummary[]>;
@@ -88,23 +92,15 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       server.otherSessions = { count: 0, lastUsedAt: null };
       return done();
     },
-    "/api/people": () => jsonResponse({ people: server.people, invites: server.invites }),
-    "/api/invites": () => {
-      server.invites.push({ id: "i-new", createdAt: new Date().toISOString(), expiresAt: "2027-01-02T12:00:00.000Z" });
-      return jsonResponse({ token: NEW_TOKEN, expiresAt: "2027-01-02T12:00:00.000Z" }, 201);
-    },
     "/api/join/check": () => jsonResponse({ invitedBy: "Asha Rao" }),
     "/api/join": () => signIn(DEV, 201),
     "/api/reset/check": () => jsonResponse({ works: true }),
     "/api/reset": () => signIn(ASHA),
-    "/api/projects": (_url, init) => {
-      if (init.method === "POST") {
-        const made = project(form(init).name ?? "");
-        server.projects.push(made);
-        return jsonResponse({ project: made }, 201);
-      }
-      return jsonResponse({ projects: server.projects });
-    },
+    "/api/workspaces": () =>
+      jsonResponse({
+        workspaces: server.workspaces ?? [{ id: MAIN, name: "Main", role: server.user?.id === DEV.id ? "member" : "owner" }],
+        projects: server.projects,
+      }),
     [`/api/traces/${TRACE_ID}`]: () => {
       const found = Object.entries(server.runs).find(([, runs]) => runs.some(({ traceId }) => traceId === TRACE_ID));
       return found === undefined ? refusal(404, "No such run.") : jsonResponse({ projectId: found[0] });
@@ -140,15 +136,34 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       },
     ],
     [
-      /^\/api\/people\/([^/]+)$/,
+      /^\/api\/workspaces\/([^/]+)\/projects$/,
+      (workspaceId, init) => {
+        const made = project(form(init).name ?? "", null, workspaceId);
+        server.projects.push(made);
+        return jsonResponse({ project: made }, 201);
+      },
+    ],
+    [/^\/api\/workspaces\/([^/]+)\/people$/, () => jsonResponse({ people: server.people, invites: server.invites })],
+    [
+      /^\/api\/workspaces\/[^/]+\/people\/([^/]+)$/,
       (id) => {
         server.people = server.people.filter((person) => person.id !== id);
         return done();
       },
     ],
-    [/^\/api\/people\/([^/]+)\/reset-link$/, () => jsonResponse({ token: NEW_TOKEN, expiresAt: "2026-12-26T13:00:00.000Z" }, 201)],
     [
-      /^\/api\/invites\/([^/]+)$/,
+      /^\/api\/workspaces\/[^/]+\/people\/([^/]+)\/reset-link$/,
+      () => jsonResponse({ token: NEW_TOKEN, expiresAt: "2026-12-26T13:00:00.000Z" }, 201),
+    ],
+    [
+      /^\/api\/workspaces\/([^/]+)\/invites$/,
+      () => {
+        server.invites.push({ id: "i-new", createdAt: new Date().toISOString(), expiresAt: "2027-01-02T12:00:00.000Z" });
+        return jsonResponse({ token: NEW_TOKEN, expiresAt: "2027-01-02T12:00:00.000Z" }, 201);
+      },
+    ],
+    [
+      /^\/api\/workspaces\/[^/]+\/invites\/([^/]+)$/,
       (id) => {
         server.invites = server.invites.filter((invite) => invite.id !== id);
         return done();

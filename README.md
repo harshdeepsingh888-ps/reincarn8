@@ -810,7 +810,7 @@ The server source is under `packages/server/src/`.
 | Path | Contents |
 | --- | --- |
 | `modules/tracing/` | Span validation, ingestion, trace queries, tree building, cursors, cassettes, the trace diff |
-| `modules/accounts/` | Accounts, sessions, invites and reset links, and the viewer's own routes under `/api` |
+| `modules/accounts/` | Accounts, sessions, workspaces, invites and reset links, and the viewer's own routes under `/api` |
 | `modules/auth/` | API keys, the first key, and the middleware that checks a key or a session |
 | `modules/otlp/` | `POST /otlp/v1/traces`: OTLP JSON and protobuf, converted to spans |
 | `modules/pricing/` | The price table, your own prices file, and cost estimates |

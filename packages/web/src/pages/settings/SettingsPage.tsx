@@ -35,13 +35,13 @@ export function SettingsPage() {
   if (section === undefined) {
     return <NotFoundPage />;
   }
-  if (section.ownerOnly && person.user.role !== "owner") {
+  if (section.ownerOnly && person.workspace.role !== "owner") {
     return <Navigate to={PATHS.keys} replace />;
   }
   return (
     <div className="mx-auto flex max-w-[1184px] flex-col gap-6 pb-12 md:flex-row md:gap-14 md:pt-4">
       <nav aria-label="Settings" className="flex flex-wrap gap-1 max-md:-mx-2 md:w-[180px] md:flex-none md:flex-col">
-        {SECTIONS.filter(({ ownerOnly }) => !ownerOnly || person.user.role === "owner").map(({ path: to, name }) => (
+        {SECTIONS.filter(({ ownerOnly }) => !ownerOnly || person.workspace.role === "owner").map(({ path: to, name }) => (
           <Link
             key={to}
             to={to}
