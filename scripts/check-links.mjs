@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks the relative links in the repository's Markdown: README.md,
+// Checks the relative links in the repository's Markdown: README.md, CONTRIBUTING.md, SECURITY.md,
 // python/README.md, packages/*/README.md, examples/*/README.md, docs/**/*.md
 // and actions/**/*.md, as git tracks them.
 //
@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 /** The Markdown files checked, by git path (forward slashes). */
 export function checkedFile(file) {
   return (
-    file === "README.md" ||
+    /^(README|CONTRIBUTING|SECURITY)\.md$/.test(file) ||
     file === "python/README.md" ||
     /^packages\/[^/]+\/README\.md$/.test(file) ||
     /^examples\/[^/]+\/README\.md$/.test(file) ||

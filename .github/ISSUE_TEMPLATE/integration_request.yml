@@ -1,0 +1,24 @@
+name: A framework, provider or feature is missing
+description: Something you would like Reincarn8 to record, replay or show.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [integrations page](https://harshdeepsingh888-ps.github.io/reincarn8/docs/integrations) lists what is recorded and replayed today.
+  - type: textarea
+    id: what
+    attributes:
+      label: What would you like to do?
+      description: What you are building, and where you get stuck without it.
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: The package and its version, if it is about one
+      placeholder: "@langchain/google-genai 2.1.0"
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today instead?

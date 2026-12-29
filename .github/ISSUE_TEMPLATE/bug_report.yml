@@ -1,0 +1,47 @@
+name: Something doesn't work
+description: The server, the viewer, an SDK, the CLI or a replay does something wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Leave out API keys, passwords and real trace data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead. Paste error messages as text.
+    validations:
+      required: true
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Setting up the server
+        - Viewer or sign-in
+        - Recording an agent
+        - Replay or a cassette test
+        - CLI, MCP server or GitHub Action
+        - Docs
+        - I'm not sure
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: The smallest code that shows it
+      description: A few lines are often enough. Say which model provider or framework it uses.
+      render: text
+  - type: textarea
+    id: doctor
+    attributes:
+      label: The output of doctor
+      description: Run `npx @reincarn8/cli doctor` or `python -m reincarn8 doctor` in your project. It checks the setup and names the versions. It never prints your key.
+      render: text
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: Windows 11, Node.js 22.12, openai 7.82.1
