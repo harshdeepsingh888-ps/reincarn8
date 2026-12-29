@@ -1,7 +1,7 @@
 import type { FetchLike } from "./client";
 
 /**
- * The server's /api routes: accounts, who is signed in, projects and keys.
+ * The server's /api routes: accounts, who is signed in, workspaces, projects and keys.
  * A person's session is the credential, in a cookie no script can read, so
  * these calls go to the page's own origin and carry no key.
  */
@@ -10,11 +10,19 @@ export interface User {
   id: string;
   name: string;
   email: string;
+}
+
+/** What keeps one team's projects and people apart from another's. A server a team runs for itself has one. */
+export interface Workspace {
+  id: string;
+  name: string;
+  /** What the person signed in is in it. */
   role: "owner" | "member";
 }
 
 export interface Project {
   id: string;
+  workspaceId: string;
   name: string;
   /** When its newest run started; null while it has none. */
   lastRunAt: string | null;
@@ -31,14 +39,16 @@ export interface ListedKey {
   madeBy: string | null;
   createdAt: string;
   lastUsedAt: string | null;
-  /** Whether the person signed in may revoke it: an owner any key, a member their own. */
+  /** Whether the person signed in may revoke it: the workspace's owner any key, a member their own. */
   canRevoke: boolean;
 }
 
+/** Someone in a workspace, for its owner. */
 export interface Person extends User {
+  role: Workspace["role"];
   /** Null for someone who never came back. */
   lastSeenAt: string | null;
-  /** How many API keys they made that work. */
+  /** How many API keys they made for it that work. */
   keys: number;
 }
 
@@ -82,29 +92,30 @@ export interface AccountApi {
   /** Who sent an invite; null when it no longer works. */
   invitedBy(token: string): Promise<string | null>;
   join(form: { token: string; name: string; email: string; password: string }): Promise<User>;
-  projects(): Promise<Project[]>;
-  makeProject(name: string): Promise<Project>;
+  /** The person's workspaces, and every project in them. */
+  workspaces(): Promise<{ workspaces: Workspace[]; projects: Project[] }>;
+  makeProject(workspaceId: string, name: string): Promise<Project>;
   /** A new API key for a project: the only time the server shows it. */
   makeKey(projectId: string, name: string): Promise<string>;
   /** A project's keys that work, newest first. */
   keys(projectId: string): Promise<ListedKey[]>;
   revokeKey(keyId: string): Promise<void>;
-  /** The project a run is in; null when none on this server has it. */
+  /** The project a run is in; null when none of the person's has it. */
   projectOfTrace(traceId: string): Promise<string | null>;
   otherSessions(): Promise<OtherSessions>;
   updateAccount(form: { name: string; email: string }): Promise<User>;
   /** Signs every other browser of the account out. */
   changePassword(form: { currentPassword: string; newPassword: string }): Promise<void>;
   signOutEverywhere(): Promise<void>;
-  /** For the owner, as are the four below. */
-  people(): Promise<{ people: Person[]; invites: Invite[] }>;
+  /** For the workspace's owner, as are the four below. */
+  people(workspaceId: string): Promise<{ people: Person[]; invites: Invite[] }>;
   /** The keys they made keep working, unless revokeKeys. */
-  removePerson(personId: string, options: { revokeKeys: boolean }): Promise<void>;
+  removePerson(workspaceId: string, personId: string, options: { revokeKeys: boolean }): Promise<void>;
   /** The token of a link that lets a member choose a new password: the only time the server shows it. */
-  makeResetLink(personId: string): Promise<string>;
+  makeResetLink(workspaceId: string, personId: string): Promise<string>;
   /** The token of a link that lets one person make an account: the only time the server shows it. */
-  invite(): Promise<string>;
-  cancelInvite(inviteId: string): Promise<void>;
+  invite(workspaceId: string): Promise<string>;
+  cancelInvite(workspaceId: string, inviteId: string): Promise<void>;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -112,19 +123,20 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 function isUser(value: unknown): value is User {
-  return (
-    isObject(value) &&
-    typeof value.id === "string" &&
-    typeof value.name === "string" &&
-    typeof value.email === "string" &&
-    (value.role === "owner" || value.role === "member")
-  );
+  return isObject(value) && typeof value.id === "string" && typeof value.name === "string" && typeof value.email === "string";
+}
+
+const isRole = (value: unknown): value is Workspace["role"] => value === "owner" || value === "member";
+
+function isWorkspace(value: unknown): value is Workspace {
+  return isObject(value) && typeof value.id === "string" && typeof value.name === "string" && isRole(value.role);
 }
 
 function isProject(value: unknown): value is Project {
   return (
     isObject(value) &&
     typeof value.id === "string" &&
+    typeof value.workspaceId === "string" &&
     typeof value.name === "string" &&
     (value.lastRunAt === null || typeof value.lastRunAt === "string")
   );
@@ -146,8 +158,8 @@ function isListedKey(value: unknown): value is ListedKey {
 }
 
 function isPerson(value: unknown): value is Person {
-  const { lastSeenAt, keys } = value as Partial<Person>;
-  return isUser(value) && isTimeOrNull(lastSeenAt) && typeof keys === "number";
+  const { role, lastSeenAt, keys } = value as Partial<Person>;
+  return isUser(value) && isRole(role) && isTimeOrNull(lastSeenAt) && typeof keys === "number";
 }
 
 function isInvite(value: unknown): value is Invite {
@@ -230,6 +242,8 @@ export function createAccountApi(
 
   const inPath = encodeURIComponent;
 
+  const inWorkspace = (workspaceId: string, route: string) => `/workspaces/${inPath(workspaceId)}${route}`;
+
   const isString = (value: unknown): value is string => typeof value === "string";
 
   return {
@@ -251,8 +265,11 @@ export function createAccountApi(
     invitedBy: (token) =>
       part(call("POST", "/join/check", { token }), "invitedBy", (value) => value === null || typeof value === "string"),
     join: (form) => part(call("POST", "/join", form), "user", isUser),
-    projects: () => part(call("GET", "/projects"), "projects", listOf(isProject)),
-    makeProject: (name) => part(call("POST", "/projects", { name }), "project", isProject),
+    async workspaces() {
+      const body = await call("GET", "/workspaces");
+      return { workspaces: partOf(body, "workspaces", listOf(isWorkspace)), projects: partOf(body, "projects", listOf(isProject)) };
+    },
+    makeProject: (workspaceId, name) => part(call("POST", inWorkspace(workspaceId, "/projects"), { name }), "project", isProject),
     makeKey: (projectId, name) =>
       part(call("POST", `/projects/${inPath(projectId)}/keys`, { name }), "key", isString),
     keys: (projectId) => part(call("GET", `/projects/${inPath(projectId)}/keys`), "keys", listOf(isListedKey)),
@@ -277,17 +294,18 @@ export function createAccountApi(
     async signOutEverywhere() {
       await call("POST", "/sign-out-everywhere");
     },
-    async people() {
-      const body = await call("GET", "/people");
+    async people(workspaceId) {
+      const body = await call("GET", inWorkspace(workspaceId, "/people"));
       return { people: partOf(body, "people", listOf(isPerson)), invites: partOf(body, "invites", listOf(isInvite)) };
     },
-    async removePerson(personId, { revokeKeys }) {
-      await call("DELETE", `/people/${inPath(personId)}${revokeKeys ? "?revokeKeys=true" : ""}`);
+    async removePerson(workspaceId, personId, { revokeKeys }) {
+      await call("DELETE", `${inWorkspace(workspaceId, "/people")}/${inPath(personId)}${revokeKeys ? "?revokeKeys=true" : ""}`);
     },
-    makeResetLink: (personId) => part(call("POST", `/people/${inPath(personId)}/reset-link`), "token", isString),
-    invite: () => part(call("POST", "/invites"), "token", isString),
-    async cancelInvite(inviteId) {
-      await call("DELETE", `/invites/${inPath(inviteId)}`);
+    makeResetLink: (workspaceId, personId) =>
+      part(call("POST", `${inWorkspace(workspaceId, "/people")}/${inPath(personId)}/reset-link`), "token", isString),
+    invite: (workspaceId) => part(call("POST", inWorkspace(workspaceId, "/invites")), "token", isString),
+    async cancelInvite(workspaceId, inviteId) {
+      await call("DELETE", `${inWorkspace(workspaceId, "/invites")}/${inPath(inviteId)}`);
     },
   };
 }

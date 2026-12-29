@@ -15,7 +15,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelId = useId();
-  const { user } = access;
+  const { user, workspaces, workspace } = access;
   const name = firstName(user.name);
 
   useEffect(() => {
@@ -69,7 +69,9 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
           <div className="text-sm text-gray-600 dark:text-gray-400">
             <div className="font-semibold [overflow-wrap:anywhere] text-gray-900 dark:text-gray-100">{user.name}</div>
             <div className="[overflow-wrap:anywhere]">{user.email}</div>
-            <div>{user.role === "owner" ? "Owner of this server" : "Member of this server"}</div>
+            <div className="[overflow-wrap:anywhere]">
+              {workspace.role === "owner" ? "Owner" : "Member"} of {workspaces.length === 1 ? "this server" : workspace.name}
+            </div>
           </div>
           <ProjectPicker access={access} className="flex lg:hidden" onDone={() => setOpen(false)} />
           <Link

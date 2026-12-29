@@ -113,7 +113,7 @@ test(
     await pool.query(`ALTER TABLE spans ${COLUMNS.map((column) => `DROP COLUMN ${column}`).join(", ")}`);
     await pool.query("DELETE FROM schema_migrations WHERE version = $1", [MIGRATION]);
 
-    const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (name) VALUES ('facts') RETURNING id");
+    const { rows } = await pool.query<{ id: string }>("INSERT INTO projects (workspace_id, name) SELECT id, 'facts' FROM workspaces WHERE is_default RETURNING id");
     const projectId = (rows[0] as { id: string }).id;
     const before = randomUUID().replaceAll("-", "");
     const after = randomUUID().replaceAll("-", "");

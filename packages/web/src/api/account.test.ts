@@ -28,7 +28,7 @@ test("a refusal carries the server's words and what is wrong with each field", a
 });
 
 test("an answer of another shape is an error, not a person", async () => {
-  const server = accountServer({ answers: { "/api/sign-in": () => Response.json({ user: { ...ASHA, role: "admin" } }) } });
+  const server = accountServer({ answers: { "/api/sign-in": () => Response.json({ user: { ...ASHA, email: null } }) } });
   await expect(createAccountApi(ORIGIN, server.fetchImpl).signIn({ email: "e", password: "p" })).rejects.toMatchObject({ fromApi: false });
 });
 
@@ -44,10 +44,10 @@ test("lists of another shape are errors, not rows", async () => {
   const server = accountServer({ user: ASHA, keys: { p1: [listedKey("laptop"), { ...listedKey("ci"), canRevoke: undefined as never }] } });
   const api = createAccountApi(ORIGIN, server.fetchImpl);
   await expect(api.keys("p1")).rejects.toMatchObject({ fromApi: false });
-  server.people = [{ ...ASHA, lastSeenAt: 5 as never, keys: 0 }];
-  await expect(api.people()).rejects.toMatchObject({ fromApi: false });
-  server.people = [{ ...ASHA, lastSeenAt: null, keys: 0 }];
-  await expect(api.people()).resolves.toEqual({ people: server.people, invites: [] });
+  server.people = [{ ...ASHA, role: "owner", lastSeenAt: 5 as never, keys: 0 }];
+  await expect(api.people("w1")).rejects.toMatchObject({ fromApi: false });
+  server.people = [{ ...ASHA, role: "owner", lastSeenAt: null, keys: 0 }];
+  await expect(api.people("w1")).resolves.toEqual({ people: server.people, invites: [] });
   server.answers["/api/account"] = () => Response.json({ user: ASHA, otherSessions: 2 });
   await expect(api.otherSessions()).rejects.toMatchObject({ fromApi: false });
 });
@@ -56,7 +56,7 @@ test("a 401 says the session ended, before the call fails; signing in with a wro
   const signedOut: string[] = [];
   const server = accountServer({
     answers: {
-      "/api/people": () => refusal(401, "Sign in first."),
+      "/api/workspaces/w1/people": () => refusal(401, "Sign in first."),
       "/api/account": () => refusal(403, "Not yours."),
       "/api/sign-in": () => refusal(401, "That email and password don't match."),
     },
@@ -65,7 +65,7 @@ test("a 401 says the session ended, before the call fails; signing in with a wro
   await expect(api.signIn({ email: "e", password: "p" })).rejects.toMatchObject({ status: 401 });
   await expect(api.otherSessions()).rejects.toMatchObject({ status: 403 });
   expect(signedOut).toEqual([]);
-  await expect(api.people()).rejects.toMatchObject({ status: 401 });
+  await expect(api.people("w1")).rejects.toMatchObject({ status: 401 });
   expect(signedOut).toEqual(["out"]);
 });
 

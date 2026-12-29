@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { createAccountApi } from "../api/account";
-import { accountServer, ASHA, project, refusal } from "../test/account-server";
+import { accountServer, ASHA, MAIN, project, refusal } from "../test/account-server";
 import { fakeFetch, jsonResponse, memoryStorage } from "../test/helpers";
 import { askAccess, pickProject } from "./access";
 import { PROJECT_STORAGE_KEY } from "./storage";
@@ -25,7 +25,15 @@ describe("askAccess", () => {
 
   test("signed in: who, and the project to show", async () => {
     const { fetchImpl } = accountServer({ user: ASHA, projects: [NEW, OLD] });
-    expect(await ask(fetchImpl, OLD.id)).toEqual({ state: "signed-in", user: ASHA, projects: [NEW, OLD], project: OLD });
+    const workspace = { id: MAIN, name: "Main", role: "owner" };
+    expect(await ask(fetchImpl, OLD.id)).toEqual({
+      state: "signed-in",
+      user: ASHA,
+      workspaces: [workspace],
+      projects: [NEW, OLD],
+      project: OLD,
+      workspace,
+    });
   });
 
   test("signed out, with or without an owner yet", async () => {

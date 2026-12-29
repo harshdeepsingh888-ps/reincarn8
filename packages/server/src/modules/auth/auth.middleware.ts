@@ -111,7 +111,7 @@ async function lookUp<Found>(
 export const PROJECT_HEADER = "X-Reincarn8-Project";
 
 /** What reading with a session needs of the accounts. */
-export type SessionReads = Pick<AccountsService, "findUser" | "projectExists">;
+export type SessionReads = Pick<AccountsService, "findUser" | "canReadProject">;
 
 /**
  * Lets the viewer read with a person's session where it has no API key:
@@ -139,7 +139,8 @@ export function createReadAuth(apiKeyAuth: RequestHandler, sessions: SessionRead
     if (!isUuid(projectId)) {
       throw new ValidationError(`Say which project to read: send its id in ${PROJECT_HEADER}`);
     }
-    if (!(await sessions.projectExists(projectId))) {
+    if (!(await sessions.canReadProject(user, projectId))) {
+      // The same for a project of another workspace as for none: neither is theirs to know of.
       throw new NotFoundError("No project has this id");
     }
     request.projectId = projectId;

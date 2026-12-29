@@ -14,7 +14,7 @@ import {
 import { createAccountApi, type AccountApi, type ListedKey, type Project, type User } from "../api/account";
 import { createApiClient, type ApiClient, type Connection, type FetchLike, type KeyConnection } from "../api/client";
 import { createQueryClient } from "../api/query-client";
-import { askAccess, signedInAs, type Access, type SignedInAccess } from "./access";
+import { askAccess, showing, signedInAs, type Access, type SignedInAccess } from "./access";
 import {
   browserStorage,
   forgetApiKey,
@@ -65,8 +65,8 @@ interface ConnectionContextValue {
   signOut(options?: { everywhere?: boolean }): Promise<void>;
   /** After the person changed their name or email. */
   updateUser(user: User): void;
-  /** Shows a project's runs, one that `access` does not list yet included. */
-  openProject(project: Project): void;
+  /** Shows a project's runs. `among`: what the person may see by now, for one that `access` does not list yet. */
+  openProject(project: Project, among?: Pick<SignedInAccess, "workspaces" | "projects">): void;
   newKey: NewKey | null;
   /** Makes an API key for a project, and keeps it in newKey. */
   makeKey(projectId: string): Promise<void>;
@@ -253,14 +253,16 @@ export function AppProviders({
   );
 
   const openProject = useCallback(
-    (project: Project) => {
+    (project: Project, among?: Pick<SignedInAccess, "workspaces" | "projects">) => {
       saveProjectId(storage, project.id);
       setAccess((now) => {
         if (now.state !== "signed-in") {
           return now;
         }
-        const others = now.projects.filter(({ id }) => id !== project.id);
-        return { ...now, projects: [...others, project].sort((a, b) => a.name.localeCompare(b.name)), project };
+        const { workspaces, projects } = among ?? now;
+        const others = projects.filter(({ id }) => id !== project.id);
+        const sorted = [...others, project].sort((a, b) => a.name.localeCompare(b.name));
+        return showing(now.user, { workspaces, projects: sorted }, project) ?? now;
       });
     },
     [storage],

@@ -1,6 +1,15 @@
 import { ConflictError, NotFoundError, UnauthorizedError } from "../../shared/errors";
 import type { ProjectId } from "../tracing/types";
-import { uniqueViolation, type AccountsRepository, type LinkKind, type NewSession, type Project, type User } from "./accounts.repo";
+import {
+  uniqueViolation,
+  type AccountsRepository,
+  type LinkKind,
+  type NewSession,
+  type Project,
+  type Role,
+  type User,
+  type Workspace,
+} from "./accounts.repo";
 import { fieldError } from "./accounts.validation";
 import { hashPassword, verifyAgainstNoAccount, verifyPassword } from "./password";
 import { createToken, hashToken, isWellFormedToken } from "./tokens";
@@ -18,7 +27,7 @@ export interface SignedIn {
 }
 
 export interface AccountsService {
-  /** Whether no account has been made, so that the first visit makes the owner's. */
+  /** Whether the server has no owner, so that the first visit makes their account. */
   setupNeeded(): Promise<boolean>;
   createOwner(form: { code: string; name: string; email: string; password: string }): Promise<SignedIn>;
   signIn(form: { email: string; password: string }): Promise<SignedIn>;
@@ -33,11 +42,16 @@ export interface AccountsService {
   /** Whether a reset link still works. */
   resetLinkWorks(token: string): Promise<boolean>;
   resetPassword(form: { token: string; password: string }): Promise<SignedIn>;
-  listProjects(): Promise<Project[]>;
-  addProject(name: string): Promise<Project>;
-  /** The project a trace is in, so a link to a run opens whichever project the viewer shows. */
-  findProjectOfTrace(traceId: string): Promise<ProjectId | null>;
-  projectExists(projectId: ProjectId): Promise<boolean>;
+  /** Everything the person may see: their workspaces, and the projects in them. */
+  workspacesOf(user: User): Promise<{ workspaces: Workspace[]; projects: Project[] }>;
+  /** What the person is in a workspace, or null when they are not in it. */
+  roleIn(user: User, workspaceId: string): Promise<Role | null>;
+  /** The caller checks that whoever asked is in the workspace. */
+  addProject(workspaceId: string, name: string): Promise<Project>;
+  /** The project a trace is in, so a link to a run opens whichever of the person's projects the viewer shows. */
+  findProjectOfTrace(user: User, traceId: string): Promise<ProjectId | null>;
+  /** Whether the person may read a project's runs. */
+  canReadProject(user: User, projectId: ProjectId): Promise<boolean>;
 }
 
 export const EMAIL_TAKEN = "Another account has this email.";
@@ -61,12 +75,12 @@ export async function linkWorks(repository: Pick<AccountsRepository, "linkWorks"
 }
 
 export function createAccountsService(repository: AccountsRepository): AccountsService {
-  /** Once there is an account there always is: the owner's cannot be removed. */
-  let hasUsers = false;
+  /** Once there is an owner there always is: nobody can remove them. */
+  let hasOwner = false;
 
   const setupNeeded = async () => {
-    hasUsers ||= await repository.hasUsers();
-    return !hasUsers;
+    hasOwner ||= await repository.hasOwner();
+    return !hasOwner;
   };
 
   return {
@@ -97,7 +111,7 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
         // Another first visit finished during this one, or its code ran out.
         throw (await setupNeeded()) ? wrongCode() : alreadyOwned();
       }
-      hasUsers = true;
+      hasOwner = true;
       return { user, sessionToken: token };
     },
 
@@ -173,24 +187,29 @@ export function createAccountsService(repository: AccountsRepository): AccountsS
       return { user, sessionToken: token };
     },
 
-    listProjects: () => repository.listProjects(),
+    async workspacesOf(user) {
+      const [workspaces, projects] = await Promise.all([repository.listWorkspaces(user.id), repository.listProjects(user.id)]);
+      return { workspaces, projects };
+    },
 
-    async addProject(name) {
-      const project = await repository.addProject(name);
+    roleIn: (user, workspaceId) => repository.findRole(user.id, workspaceId),
+
+    async addProject(workspaceId, name) {
+      const project = await repository.addProject(workspaceId, name);
       if (project === null) {
         throw fieldError("name", "There is a project with this name already.");
       }
       return project;
     },
 
-    findProjectOfTrace: (traceId) => repository.findProjectOfTrace(traceId),
-    projectExists: (projectId) => repository.projectExists(projectId),
+    findProjectOfTrace: (user, traceId) => repository.findProjectOfTrace(user.id, traceId),
+    canReadProject: (user, projectId) => repository.canReadProject(user.id, projectId),
   };
 }
 
 /**
  * The code that makes the owner's account, for the server to print when it
- * starts; null when there is an account. Only someone who can read the
+ * starts; null when there is one. Only someone who can read the
  * server's log has it, so nobody else can claim a server that others can
  * open.
  */

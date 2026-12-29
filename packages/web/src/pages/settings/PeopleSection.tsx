@@ -19,11 +19,12 @@ type Open =
   | { dialog: "remove"; person: Person }
   | null;
 
-/** Who has an account on the server, and the invites that were not used yet. For its owner. */
-export function PeopleSection({ person: { user } }: { person: SignedInAccess }) {
+/** Who is in the workspace, and the invites that were not used yet. For its owner. */
+export function PeopleSection({ person: { user, workspaces, workspace } }: { person: SignedInAccess }) {
+  const where = workspaces.length === 1 ? "on this server" : `in ${workspace.name}`;
   usePageTitle("People");
   const { accountApi } = useConnection();
-  const people = usePeople();
+  const people = usePeople(workspace.id);
   const action = useAction();
   const [open, setOpen] = useState<Open>(null);
   const [gone, setGone] = useState<string | null>(null);
@@ -35,17 +36,17 @@ export function PeopleSection({ person: { user } }: { person: SignedInAccess }) 
 
   const invite = () =>
     act(async () => {
-      setOpen({ dialog: "invite", token: await accountApi.invite() });
+      setOpen({ dialog: "invite", token: await accountApi.invite(workspace.id) });
       void people.refetch();
     });
 
   const makeResetLink = (person: Person) =>
-    act(async () => setOpen({ dialog: "reset", person, token: await accountApi.makeResetLink(person.id) }));
+    act(async () => setOpen({ dialog: "reset", person, token: await accountApi.makeResetLink(workspace.id, person.id) }));
 
   const cancelInvite = ({ id }: Invite) =>
     act(async () => {
       try {
-        await accountApi.cancelInvite(id);
+        await accountApi.cancelInvite(workspace.id, id);
         setGone("The invite is cancelled. Its link no longer works.");
       } finally {
         // An invite that is gone already is why it can fail.
@@ -63,13 +64,13 @@ export function PeopleSection({ person: { user } }: { person: SignedInAccess }) 
           </button>
         }
       >
-        Everyone here can see every run on this server.
+        Everyone here can see every run {where}.
       </SectionHead>
       <FormProblem>{action.problem}</FormProblem>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {people.data !== undefined ? (
         <SettingsTable
-          caption="People on this server, and invites that were not used yet"
+          caption={`People ${where}, and invites that were not used yet`}
           head={
             <>
               <th scope="col" className={headCell}>Name</th>
@@ -130,7 +131,7 @@ export function PeopleSection({ person: { user } }: { person: SignedInAccess }) 
           onClose={() => setOpen(null)}
           onRemove={async (revokeKeys) => {
             try {
-              await accountApi.removePerson(open.person.id, { revokeKeys });
+              await accountApi.removePerson(workspace.id, open.person.id, { revokeKeys });
               setOpen(null);
               setGone(`${open.person.name} is removed${revokeKeys ? ", and the API keys they made are revoked" : ""}.`);
             } finally {

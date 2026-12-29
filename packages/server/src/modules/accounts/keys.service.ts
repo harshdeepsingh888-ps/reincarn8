@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import { NotFoundError } from "../../shared/errors";
 import { generateApiKey } from "../auth/api-keys";
 import type { ProjectId } from "../tracing/types";
-import type { User } from "./accounts.repo";
+import type { Role, User } from "./accounts.repo";
 
 /** An API key as Settings lists it. The key itself was shown once, and is not stored. */
 export interface ListedKey {
@@ -17,10 +17,11 @@ export interface ListedKey {
   createdAt: Date;
   /** To the minute; null when no request came with it yet. */
   lastUsedAt: Date | null;
-  /** Whether the person who asked may revoke it: an owner any key, a member their own. */
+  /** Whether the person who asked may revoke it: the workspace's owner any key, a member their own. */
   canRevoke: boolean;
 }
 
+/** For the projects of the workspaces the person is in. Any other project is "No project has this id", as one that does not exist. */
 export interface KeysService {
   /** The keys that work, of one project, newest first. */
   list(user: User, projectId: ProjectId): Promise<ListedKey[]>;
@@ -32,15 +33,25 @@ export interface KeysService {
 const LISTED = `k.id, k.name, k.key_prefix AS prefix, coalesce(u.name, k.former_maker) AS "madeBy",
   k.created_at AS "createdAt", k.last_used_at AS "lastUsedAt"`;
 
+const noProject = () => new NotFoundError("No project has this id");
+
 export function createKeysService(pool: Pool): KeysService {
   return {
     async list(user, projectId) {
+      const membership = await pool.query<{ role: Role }>(
+        `SELECT m.role FROM projects AS p JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
+         WHERE p.id = $1 AND m.user_id = $2`,
+        [projectId, user.id],
+      );
+      if (membership.rows[0] === undefined) {
+        throw noProject();
+      }
       const result = await pool.query<ListedKey>(
         `SELECT ${LISTED}, ($2 = 'owner' OR k.created_by IS NOT DISTINCT FROM $3::uuid) AS "canRevoke"
          FROM api_keys AS k LEFT JOIN users AS u ON u.id = k.created_by
          WHERE k.project_id = $1 AND k.revoked_at IS NULL
          ORDER BY k.created_at DESC, k.id`,
-        [projectId, user.role, user.id],
+        [projectId, membership.rows[0].role, user.id],
       );
       return result.rows;
     },
@@ -50,7 +61,9 @@ export function createKeysService(pool: Pool): KeysService {
       const made = await pool.query<ListedKey>(
         `WITH k AS (
            INSERT INTO api_keys (project_id, key_hash, key_prefix, name, created_by)
-           SELECT id, $2, $3, $4, $5 FROM projects WHERE id = $1
+           SELECT p.id, $2, $3, $4, m.user_id
+           FROM projects AS p JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
+           WHERE p.id = $1 AND m.user_id = $5
            RETURNING *
          )
          SELECT ${LISTED}, true AS "canRevoke" FROM k JOIN users AS u ON u.id = k.created_by`,
@@ -58,21 +71,21 @@ export function createKeysService(pool: Pool): KeysService {
       );
       const listed = made.rows[0];
       if (listed === undefined) {
-        throw new NotFoundError("No project has this id");
+        throw noProject();
       }
       return { key, listed };
     },
 
     async revoke(user, keyId) {
       const revoked = await pool.query(
-        `UPDATE api_keys SET revoked_at = now()
-         WHERE id = $1 AND revoked_at IS NULL AND ($2 = 'owner' OR created_by = $3)`,
-        [keyId, user.role, user.id],
+        `UPDATE api_keys AS k SET revoked_at = now()
+         FROM projects AS p JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
+         WHERE k.id = $1 AND k.revoked_at IS NULL AND p.id = k.project_id
+           AND m.user_id = $2 AND (m.role = 'owner' OR k.created_by = m.user_id)`,
+        [keyId, user.id],
       );
       if (revoked.rowCount === 0) {
-        throw new NotFoundError(
-          user.role === "owner" ? "This key has been revoked already." : "This key has been revoked already, or someone else made it.",
-        );
+        throw new NotFoundError("This key has been revoked already, or it isn't yours to revoke.");
       }
     },
   };

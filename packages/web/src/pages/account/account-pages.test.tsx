@@ -367,7 +367,7 @@ describe("the header of someone signed in", () => {
     const { user } = open("/", server);
     await user.selectOptions(await screen.findByRole("combobox", { name: "Project" }), "New project…");
     const dialog = screen.getByRole("dialog", { name: "New project" });
-    server.answers["/api/projects"] = () => refusal(400, "Check the form.", { name: "There is a project with this name." });
+    server.answers["/api/workspaces/w-main/projects"] = () => refusal(400, "Check the form.", { name: "There is a project with this name." });
     await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "agents");
     await user.click(within(dialog).getByRole("button", { name: "Make the project" }));
     await waitFor(() =>

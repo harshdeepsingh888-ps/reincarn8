@@ -15,9 +15,10 @@ import { RateLimitedError, UnauthorizedError, ValidationError } from "../src/sha
 /** Accounts without a database: accounts.integration.test.ts has the ones that need it. */
 
 const PROJECT = "3f0f4c9e-6f5d-4d7e-9a51-0f4f6f9f2a10";
+const WORKSPACE = "7d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const KEY = `at_${"k".repeat(43)}`;
 const PASSWORD = "correct horse battery";
-const ASHA: User = { id: "0b8f7a52-3c1e-4b7a-9d51-2f4f6f9f2a11", name: "Asha", email: "asha@example.com", role: "owner" };
+const ASHA: User = { id: "0b8f7a52-3c1e-4b7a-9d51-2f4f6f9f2a11", name: "Asha", email: "asha@example.com" };
 
 /** No count runs down during a test, however slow the machine. */
 const STOPPED = { now: () => 1_000_000 };
@@ -59,10 +60,14 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     changePassword: unused,
     resetLinkWorks: async () => false,
     resetPassword: unused,
-    listProjects: async () => [{ id: PROJECT, name: "default", lastRunAt: null }],
+    workspacesOf: async () => ({
+      workspaces: [{ id: WORKSPACE, name: "Main", role: "owner" }],
+      projects: [{ id: PROJECT, workspaceId: WORKSPACE, name: "default", lastRunAt: null }],
+    }),
+    roleIn: async (_user, id) => (id === WORKSPACE ? "owner" : null),
     addProject: unused,
     findProjectOfTrace: unused,
-    projectExists: async (id) => id === PROJECT,
+    canReadProject: async (_user, id) => id === PROJECT,
   };
   const v1: V1Deps = {
     findProjectIdByApiKey: async (key: string) => (key === KEY ? PROJECT : null),

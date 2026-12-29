@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import type { Project } from "../api/account";
 import { useApiClient, useConnection, useSignedIn } from "./ConnectionProvider";
 
 /**
@@ -20,19 +21,26 @@ export function useOtherProject(traceId: string, missing: boolean): boolean {
       if (person === null || projectId === null || projectId === person.project.id) {
         return null;
       }
+      const isIt = ({ id }: Project) => id === projectId;
+      const known = person.projects.find(isIt);
+      if (known !== undefined) {
+        return { project: known };
+      }
       // Someone else can have made it since this page was opened.
-      return [...person.projects, ...(await accountApi.projects())].find(({ id }) => id === projectId) ?? null;
+      const among = await accountApi.workspaces();
+      const project = among.projects.find(isIt);
+      return project === undefined ? null : { project, among };
     },
     enabled,
     retry: false,
   });
 
-  const project = enabled ? found.data : undefined;
+  const other = enabled ? found.data : undefined;
   useEffect(() => {
-    if (project) {
-      openProject(project);
+    if (other) {
+      openProject(other.project, other.among);
     }
-  }, [project, openProject]);
+  }, [other, openProject]);
 
-  return enabled && (found.isPending || Boolean(project));
+  return enabled && (found.isPending || Boolean(other));
 }

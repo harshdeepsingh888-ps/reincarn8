@@ -27,7 +27,7 @@ export const queryKeys = {
   pricing: (scope: string) => ["pricing", scope] as const,
   // Of the person signed in: signing out empties the cache.
   keys: (projectId: string) => ["account", "keys", projectId] as const,
-  people: ["account", "people"] as const,
+  people: (workspaceId: string) => ["account", "people", workspaceId] as const,
   otherSessions: ["account", "sessions"] as const,
 };
 
@@ -146,10 +146,10 @@ export function useKeys(projectId: string) {
   return useQuery({ queryKey: queryKeys.keys(projectId), queryFn: () => accountApi.keys(projectId), staleTime: 0 });
 }
 
-/** The people on the server and the invites not used yet. For its owner. */
-export function usePeople() {
+/** The people in a workspace and the invites not used yet. For its owner. */
+export function usePeople(workspaceId: string) {
   const { accountApi } = useConnection();
-  return useQuery({ queryKey: queryKeys.people, queryFn: () => accountApi.people(), staleTime: 0 });
+  return useQuery({ queryKey: queryKeys.people(workspaceId), queryFn: () => accountApi.people(workspaceId), staleTime: 0 });
 }
 
 /** The other browsers signed in to the person's account. */

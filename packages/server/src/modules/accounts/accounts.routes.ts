@@ -54,10 +54,22 @@ export function createAccountsRouter({ accounts, keys, people, signInLimits }: A
     return { user, sessionToken };
   };
 
-  const requireOwner = async (request: Request): Promise<void> => {
-    if ((await requireUser(request)).user.role !== "owner") {
-      throw new ForbiddenError("Only the owner of this server can do this.");
+  /**
+   * The workspace in the path, for someone who is in it; its owner alone,
+   * with ownerOnly. To anyone else it does not exist.
+   */
+  const requireWorkspace = async (request: Request, { ownerOnly = false } = {}): Promise<string> => {
+    const { user } = await requireUser(request);
+    const noWorkspace = "No workspace has this id";
+    const workspaceId = idIn(request.params.workspaceId, noWorkspace);
+    const role = await accounts.roleIn(user, workspaceId);
+    if (role === null) {
+      throw new NotFoundError(noWorkspace);
     }
+    if (ownerOnly && role !== "owner") {
+      throw new ForbiddenError("Only the owner of this workspace can do this.");
+    }
+    return workspaceId;
   };
 
   /** Signs the browser in. A session it had until now, of this account or another, ends. */
@@ -145,23 +157,23 @@ export function createAccountsRouter({ accounts, keys, people, signInLimits }: A
     response.json({ user: signedIn.user });
   });
 
-  /** Every project on the server: an account sees them all. */
-  router.get("/projects", async (request, response) => {
-    await requireUser(request);
-    response.json({ projects: await accounts.listProjects() });
+  /** The person's workspaces, with what they are in each, and every project in them. */
+  router.get("/workspaces", async (request, response) => {
+    const { user } = await requireUser(request);
+    response.json(await accounts.workspacesOf(user));
   });
 
-  router.post("/projects", async (request, response) => {
-    await requireUser(request);
+  router.post("/workspaces/:workspaceId/projects", async (request, response) => {
+    const workspaceId = await requireWorkspace(request);
     const { name } = parseForm(request.body, { name: fields.name });
-    response.status(201).json({ project: await accounts.addProject(name) });
+    response.status(201).json({ project: await accounts.addProject(workspaceId, name) });
   });
 
   /** Which project a run is in: a link to one does not say. */
   router.get("/traces/:traceId", async (request, response) => {
-    await requireUser(request);
+    const { user } = await requireUser(request);
     const { traceId } = request.params;
-    const projectId = isTraceId(traceId) ? await accounts.findProjectOfTrace(traceId) : null;
+    const projectId = isTraceId(traceId) ? await accounts.findProjectOfTrace(user, traceId) : null;
     if (projectId === null) {
       throw new NotFoundError("No project has this trace");
     }
@@ -188,36 +200,34 @@ export function createAccountsRouter({ accounts, keys, people, signInLimits }: A
     response.status(204).end();
   });
 
-  router.get("/people", async (request, response) => {
-    await requireOwner(request);
-    response.json(await people.list());
+  router.get("/workspaces/:workspaceId/people", async (request, response) => {
+    response.json(await people.list(await requireWorkspace(request, { ownerOnly: true })));
   });
 
-  router.delete("/people/:personId", async (request, response) => {
-    await requireOwner(request);
+  router.delete("/workspaces/:workspaceId/people/:personId", async (request, response) => {
+    const workspaceId = await requireWorkspace(request, { ownerOnly: true });
     const personId = idIn(request.params.personId, "No one here has this id");
     // In the address, not a body: what is on the way may drop a DELETE's body, and the keys would silently live on.
     const { revokeKeys = "false" } = request.query;
     if (revokeKeys !== "true" && revokeKeys !== "false") {
       throw fieldError("revokeKeys", "Must be true or false.");
     }
-    await people.remove(personId, { revokeKeys: revokeKeys === "true" });
+    await people.remove(workspaceId, personId, { revokeKeys: revokeKeys === "true" });
     response.status(204).end();
   });
 
-  router.post("/people/:personId/reset-link", async (request, response) => {
-    await requireOwner(request);
-    response.status(201).json(await people.resetLink(idIn(request.params.personId, "No one here has this id")));
+  router.post("/workspaces/:workspaceId/people/:personId/reset-link", async (request, response) => {
+    const workspaceId = await requireWorkspace(request, { ownerOnly: true });
+    response.status(201).json(await people.resetLink(workspaceId, idIn(request.params.personId, "No one here has this id")));
   });
 
-  router.post("/invites", async (request, response) => {
-    await requireOwner(request);
-    response.status(201).json(await people.invite());
+  router.post("/workspaces/:workspaceId/invites", async (request, response) => {
+    response.status(201).json(await people.invite(await requireWorkspace(request, { ownerOnly: true })));
   });
 
-  router.delete("/invites/:inviteId", async (request, response) => {
-    await requireOwner(request);
-    await people.cancelInvite(idIn(request.params.inviteId, "No invite has this id"));
+  router.delete("/workspaces/:workspaceId/invites/:inviteId", async (request, response) => {
+    const workspaceId = await requireWorkspace(request, { ownerOnly: true });
+    await people.cancelInvite(workspaceId, idIn(request.params.inviteId, "No invite has this id"));
     response.status(204).end();
   });
 
