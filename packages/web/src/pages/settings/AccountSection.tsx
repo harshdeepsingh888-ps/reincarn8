@@ -1,13 +1,16 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import type { OtherSessions, Workspace } from "../../api/account";
 import { useAccount, useContents } from "../../api/queries";
+import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { GitHubMark } from "../../components/GitHubMark";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
 import { usePageTitle } from "../../lib/page-title";
+import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
 import { listed } from "../../lib/words";
 import { Ago, Done, inWords, Part, SectionHead } from "./parts";
@@ -195,6 +198,15 @@ function DeleteAccount({ person: { workspaces } }: { person: SignedInAccess }) {
   return (
     <Part title="Delete your account">
       <p className="text-gray-600 [overflow-wrap:anywhere] dark:text-gray-400">{[...goes, ...stays].join(" ")}</p>
+      {own.length > 0 && (
+        <p className="text-gray-600 dark:text-gray-400">
+          To keep the runs, download them first, under{" "}
+          <Link to={PATHS.usage} className={helpLinkClass}>
+            Usage
+          </Link>
+          .
+        </p>
+      )}
       <div>
         <button type="button" onClick={() => setAsking(true)} className="key">
           Delete your account

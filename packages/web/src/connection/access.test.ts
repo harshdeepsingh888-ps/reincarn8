@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 import { createAccountApi } from "../api/account";
-import { accountServer, ASHA, MAIN, project, refusal } from "../test/account-server";
+import { accountServer, ASHA, MAIN, project, refusal, signUpBy } from "../test/account-server";
 import { fakeFetch, jsonResponse, memoryStorage } from "../test/helpers";
 import { askAccess, pickProject } from "./access";
 import { PROJECT_STORAGE_KEY } from "./storage";
@@ -40,12 +40,12 @@ describe("askAccess", () => {
   test("signed out, with or without an owner yet", async () => {
     expect(await ask(accountServer().fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, github: null });
     expect(await ask(accountServer({ setupNeeded: true }).fetchImpl)).toEqual({ state: "signed-out", setupNeeded: true, github: null });
-    expect(await ask(accountServer({ github: { signUp: "open" } }).fetchImpl)).toMatchObject({ github: { signUp: "open" } });
+    expect(await ask(accountServer({ github: signUpBy("open") }).fetchImpl)).toMatchObject({ github: signUpBy("open") });
   });
 
   test("a session that ends between the two calls is one that ended", async () => {
-    const server = accountServer({ user: ASHA, github: { signUp: "invited" }, answers: { "/api/workspaces": () => refusal(401, "Sign in first.") } });
-    expect(await ask(server.fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, github: { signUp: "invited" } });
+    const server = accountServer({ user: ASHA, github: signUpBy("invited"), answers: { "/api/workspaces": () => refusal(401, "Sign in first.") } });
+    expect(await ask(server.fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, github: signUpBy("invited") });
   });
 
   test("a server without accounts takes only keys: no such route, or a page in its place", async () => {

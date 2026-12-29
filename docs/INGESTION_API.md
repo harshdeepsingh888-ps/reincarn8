@@ -89,7 +89,7 @@ what is in the way.
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
 | 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says, or the URL path has invalid percent-encoding (`/v1/traces/%ff`) |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
-| 403 | `STEPS_USED_UP`, `STORAGE_FULL` | `POST /v1/spans` only: the workspace is at a [limit the server sets](SELF_HOSTING.md#limits-for-a-workspace). Nothing is stored. The message says when it records again |
+| 403 | `STEPS_USED_UP`, `STORAGE_FULL`, `SERVER_FULL` | `POST /v1/spans` only: the workspace, or the whole server, is at a [limit the server sets](SELF_HOSTING.md#limits-for-a-workspace). Nothing is stored. The message says when it records again |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than the ingest limit, measured after decompression |

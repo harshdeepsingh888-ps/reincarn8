@@ -45,7 +45,7 @@ describe(
     test("the first time makes an account and a workspace of its own; later it is the same one, under a new login too", async (t) => {
       const harness = await start(t, { signUp: "open" });
       const { browser, pool } = harness;
-      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false, github: { signUp: "open" } });
+      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false, github: { signUp: "open", termsUrl: "https://app.example.com/terms", privacyUrl: null } });
 
       const first = browser();
       const begun = await first.send("POST", "/api/github", {});
@@ -254,7 +254,7 @@ describe(
     test("with sign-up for the invited alone, others are turned away and nothing about them is kept", async (t) => {
       const harness = await start(t, { signUp: "invited" });
       const { browser, pool } = harness;
-      assert.deepEqual((await browser().send("GET", "/api/session")).body.github, { signUp: "invited" });
+      assert.deepEqual((await browser().send("GET", "/api/session")).body.github, { signUp: "invited", termsUrl: "https://app.example.com/terms", privacyUrl: null });
       assert.equal(await browser().throughGitHub(ASHA), "/sign-in?problem=closed");
       assert.deepEqual([await count(pool, "users"), await count(pool, "sessions")], [0, 0]);
 
@@ -391,7 +391,7 @@ describe(
       const { invites } = (await asha.browser.send("GET", `/api/workspaces/${asha.workspace}/people`)).body as unknown as { invites: Array<{ id: string }> };
       const ashaId = (await asha.browser.send("GET", "/api/session")).body.user?.id ?? "";
       const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
-      assert.equal(routes.length, 16, "every route about a thing with an id");
+      assert.equal(routes.length, 17, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([
           await listed(asha.browser),

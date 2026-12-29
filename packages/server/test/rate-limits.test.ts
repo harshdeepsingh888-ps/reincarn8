@@ -8,7 +8,7 @@ import { createApp, type AppDeps, type V1Deps } from "../src/app";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "../src/config/security-settings";
 import { addressKey, RecentSet, TokenBuckets } from "../src/middleware/rate-limit";
 import { NotFoundError } from "../src/shared/errors";
-import { FORWARDED_FOR_WARNING, isHeavyRead } from "../src/middleware/request-limits";
+import { forwardedForWarning, isHeavyRead } from "../src/middleware/request-limits";
 
 const PROJECT = "3f0f4c9e-6f5d-4d7e-9a51-0f4f6f9f2a10";
 const KEY = `at_${"a".repeat(43)}`;
@@ -362,10 +362,11 @@ test("a request with X-Forwarded-For and no REINCARN8_TRUST_PROXY logs one warni
   const h = await start(t, { rateLimits: { warn: (message) => warnings.push(message) } });
   await get(`${h.url}/v1/traces`, KEY);
   assert.deepEqual(warnings, [], "not without the header");
-  await get(`${h.url}/v1/traces`, KEY, { "X-Forwarded-For": "198.51.100.77" });
+  await get(`${h.url}/v1/traces`, KEY, { "X-Forwarded-For": "198.51.100.77, 203.0.113.9" });
   await get(`${h.url}/healthz`, undefined, { "X-Forwarded-For": "198.51.100.78" });
-  assert.deepEqual(warnings, [FORWARDED_FOR_WARNING]);
-  assert.doesNotMatch(warnings[0], /198\.51/);
+  assert.deepEqual(warnings, [forwardedForWarning(2)]);
+  assert.doesNotMatch(warnings[0], /198\.51|203\.0/);
+  assert.match(warnings[0], /had 2 addresses/);
   assert.match(warnings[0], /REINCARN8_TRUST_PROXY/);
 
   const trusted: string[] = [];

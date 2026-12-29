@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { API_KEY_STORAGE_KEY } from "../../connection/storage";
 import { goTo } from "../../lib/go-to";
-import { accountServer, ASHA, DEV, GITHUB_URL, listedKey, NEW_LINES, project, refusal, run, type AccountServer } from "../../test/account-server";
+import { accountServer, ASHA, DEV, GITHUB_URL, listedKey, NEW_LINES, project, refusal, run, signUpBy, type AccountServer } from "../../test/account-server";
 import { connectedStorage, memoryStorage, renderApp } from "../../test/helpers";
 
 vi.mock("../../lib/go-to", () => ({ goTo: vi.fn() }));
@@ -14,7 +14,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
 });
 
-const gitHubServer = (state: Parameters<typeof accountServer>[0] = {}) => accountServer({ github: { signUp: "open" }, ...state });
+const gitHubServer = (state: Parameters<typeof accountServer>[0] = {}) => accountServer({ github: signUpBy("open"), ...state });
 
 function open(path: string, server: AccountServer, storage = memoryStorage()) {
   return { user: userEvent.setup(), storage, ...renderApp(path, { fetchImpl: server.fetchImpl, storage }) };
@@ -48,6 +48,27 @@ describe("signing in with GitHub", () => {
     const later = open("/sign-in", server);
     expect(await heading("Traces")).toBeInTheDocument();
     expect(later.router.state.location.search).toBe("");
+  });
+
+  test("what a person agrees to is linked under the button, where the server has such pages", async () => {
+    const plain = open("/sign-in", gitHubServer());
+    await heading("See where your agent went wrong");
+    expect(screen.queryByText(/agree/)).not.toBeInTheDocument();
+    plain.unmount();
+
+    const pages = { termsUrl: "https://example.com/terms", privacyUrl: "https://example.com/privacy" };
+    const both = open("/sign-in", gitHubServer({ github: { signUp: "open", ...pages } }));
+    expect(await screen.findByText(/^By going on/)).toHaveTextContent("By going on you agree to the terms and the privacy policy.");
+    expect(screen.getByRole("link", { name: "terms" })).toHaveAttribute("href", "https://example.com/terms");
+    expect(screen.getByRole("link", { name: "privacy policy" })).toHaveAttribute("href", "https://example.com/privacy");
+    both.unmount();
+
+    const invited = open("/sign-in", gitHubServer({ github: { signUp: "invited", ...pages, privacyUrl: "javascript:alert(1)" } }));
+    expect(await screen.findByText(/^By going on/)).toHaveTextContent("By going on you agree to the terms.");
+    invited.unmount();
+
+    open("/join#the-token", gitHubServer({ github: { signUp: "open", ...pages, termsUrl: null } }));
+    expect(await screen.findByText(/^What this server keeps/)).toHaveTextContent("What this server keeps about you is in its privacy policy.");
   });
 
   test("a kept address that is not a page of the viewer is not gone to", async () => {
@@ -112,7 +133,7 @@ describe("signing in with GitHub", () => {
   });
 
   test("a server for the invited alone says so, and still takes a key", async () => {
-    open("/", gitHubServer({ github: { signUp: "invited" } }));
+    open("/", gitHubServer({ github: signUpBy("invited") }));
     expect(await heading("Sign in")).toBeInTheDocument();
     expect(screen.getByText(/Ask someone who has a workspace here for an invite link/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open its runs without an account" })).toBeInTheDocument();

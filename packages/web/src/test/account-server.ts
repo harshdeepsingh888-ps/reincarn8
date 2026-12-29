@@ -1,4 +1,4 @@
-import type { Contents, Invite, ListedKey, OtherSessions, Person, Project, Session, Usage, User, Workspace } from "../api/account";
+import type { Contents, GitHubServer, Invite, ListedKey, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
@@ -58,7 +58,10 @@ export interface AccountServer {
 }
 
 /** Of a server that sets no limits. */
-export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, keptDays: null, projects: [] };
+/** A server that signs people in with GitHub, without pages of its own about it. */
+export const signUpBy = (signUp: SignUp): GitHubServer => ({ signUp, termsUrl: null, privacyUrl: null });
+
+export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, keptDays: null, serverFull: false, projects: [] };
 
 export function listedKey(name: string | null, overrides: Partial<ListedKey> = {}): ListedKey {
   return {

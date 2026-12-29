@@ -22,7 +22,7 @@ import { ingestSpans } from "../../src/modules/tracing/tracing.service";
 import type { IngestSpan } from "../../src/modules/tracing/types";
 import { createUsageRepository } from "../../src/modules/usage/usage.repo";
 import { createUsageService } from "../../src/modules/usage/usage.service";
-import type { WorkspaceLimits } from "../../src/config/limits";
+import { DEFAULT_INGEST_MAX_BODY_BYTES, type WorkspaceLimits } from "../../src/config/limits";
 import type { SignUp } from "../../src/config/github-settings";
 import { FakeGitHub, type Person } from "./fake-github";
 
@@ -125,8 +125,9 @@ export async function start(t: TestContext, {
     signUp,
     wrongPerMinute = 100,
     limits = { steps: null, bytes: null },
+    serverBytes = null,
     keptDays = null,
-  }: { signUp?: SignUp; wrongPerMinute?: number; limits?: WorkspaceLimits; keptDays?: number | null } = {}): Promise<Harness> {
+  }: { signUp?: SignUp; wrongPerMinute?: number; limits?: WorkspaceLimits; serverBytes?: number | null; keptDays?: number | null } = {}): Promise<Harness> {
   const admin = new Pool({ connectionString: TEST_DATABASE_URL });
   const database = `reincarn8_accounts_${randomUUID().replaceAll("-", "")}`;
   await admin.query(`CREATE DATABASE ${database}`);
@@ -138,12 +139,12 @@ export async function start(t: TestContext, {
   const repository = createAccountsRepository(pool);
   const apiKeys = { repository: createApiKeysRepository(pool) };
   const tracing = createTracingRepository(pool);
-  const usage = createUsageService(createUsageRepository(pool), { limits, keptDays });
+  const usage = createUsageService(createUsageRepository(pool), { limits, serverBytes, keptDays });
   const v1 = {
     findProjectIdByApiKey: (key: string) => findProjectIdByApiKey(key, apiKeys),
     listTraces: async (projectId: string) => ({ traces: [], nextCursor: null, projectId }),
     ingestSpans: (projectId: string, spans: readonly IngestSpan[]) => ingestSpans(projectId, spans, { repository: tracing }),
-    ingestMaxBodyBytes: 100_000,
+    ingestMaxBodyBytes: DEFAULT_INGEST_MAX_BODY_BYTES,
     checkRoom: usage.checkRoom,
   } as unknown as V1Deps;
   const github = new FakeGitHub();
@@ -164,6 +165,8 @@ export async function start(t: TestContext, {
               accounts: createGitHubAccountsService(pool, { signUp }),
               publicUrl: "https://app.example.com",
               signUp,
+              termsUrl: "https://app.example.com/terms",
+              privacyUrl: null,
             },
       signInLimits: { wrongPerMinute },
     },

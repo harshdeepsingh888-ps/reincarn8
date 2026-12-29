@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
 import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
-import { parseIngestMaxBodyBytes, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
+import { parseIngestMaxBodyBytes, parseServerStorage, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
@@ -98,6 +98,8 @@ interface ServerConfig {
   corsOrigins: "*" | string[] | undefined;
   /** REINCARN8_WORKSPACE_STEPS_PER_MONTH and REINCARN8_WORKSPACE_STORAGE_MB. */
   workspaceLimits: WorkspaceLimits;
+  /** REINCARN8_STORAGE_MB: what all workspaces together can keep, in bytes; null for no limit. */
+  serverBytes: number | null;
   /** REINCARN8_WORKSPACES_PER_PERSON: the most one person can own. */
   workspacesPerPerson: number;
   /** REINCARN8_GITHUB_CLIENT_ID and the settings beside it; undefined to sign in with a password. */
@@ -109,7 +111,7 @@ interface ServerConfig {
  * runs. REINCARN8_ESTIMATE_COSTS, REINCARN8_PRICES_FILE,
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
  * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
- * REINCARN8_CORS_ORIGINS, a workspace's limits and those of
+ * REINCARN8_CORS_ORIGINS, the limits on what is recorded and the settings of
  * github-settings.ts included: a mistake in any of them throws, with a
  * message saying what is wrong.
  */
@@ -126,6 +128,7 @@ function loadConfig(): ServerConfig {
     trustProxyHops: parseTrustProxy(process.env.REINCARN8_TRUST_PROXY),
     corsOrigins: parseCorsOrigins(process.env.REINCARN8_CORS_ORIGINS),
     workspaceLimits: parseWorkspaceLimits(process.env),
+    serverBytes: parseServerStorage(process.env),
     workspacesPerPerson: parseWorkspacesPerPerson(process.env),
     github: parseGitHubSettings(process.env),
   };
@@ -172,12 +175,14 @@ async function printFirstSteps(host: string, port: number, { firstKey, uiServed 
   }
 }
 
-function gitHubSignIn({ clientId, clientSecret, publicUrl, signUp }: GitHubSettings): GitHubSignIn {
+function gitHubSignIn({ clientId, clientSecret, publicUrl, signUp, termsUrl, privacyUrl }: GitHubSettings): GitHubSignIn {
   return {
     github: createGitHub({ clientId, clientSecret, callbackUrl: `${publicUrl}${GITHUB_CALLBACK_PATH}` }),
     accounts: createGitHubAccountsService(pool, { signUp }),
     publicUrl,
     signUp,
+    termsUrl,
+    privacyUrl,
   };
 }
 
@@ -203,7 +208,7 @@ function startServer(config: ServerConfig): void {
       `Retention: traces that started more than ${retentionDays} day${retentionDays === 1 ? "" : "s"} ago are deleted hourly, first a minute after start.`,
     );
   }
-  const usage = createUsageService(createUsageRepository(pool), { limits: config.workspaceLimits, keptDays: retentionDays });
+  const usage = createUsageService(createUsageRepository(pool), { limits: config.workspaceLimits, serverBytes: config.serverBytes, keptDays: retentionDays });
   const { steps, bytes } = config.workspaceLimits;
   if (steps !== null || bytes !== null) {
     const most = [
@@ -211,6 +216,9 @@ function startServer(config: ServerConfig): void {
       ...(bytes === null ? [] : [`keeps ${(bytes / 1_000_000).toLocaleString("en-US")} MB`]),
     ];
     console.log(`Limits: a workspace ${most.join(" and ")} at most.`);
+  }
+  if (config.serverBytes !== null) {
+    console.log(`Limits: all workspaces together keep ${(config.serverBytes / 1_000_000).toLocaleString("en-US")} MB at most.`);
   }
   const tracing = {
     repository: createTracingRepository(pool),

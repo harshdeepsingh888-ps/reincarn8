@@ -25,9 +25,13 @@ function WorkspaceNotice({ person: { workspace } }: { person: SignedInAccess }) 
     <div role="note" aria-label="Limit reached" className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded bg-go px-4 py-3 text-ink">
       <p className="min-w-0 flex-[1_1_320px]">
         <strong>New runs are not recorded.</strong>{" "}
-        {reached === "steps"
-          ? `The ${data.limits.steps?.toLocaleString("en-US")} steps of this month are used up. Recording goes on from ${nextMonth(data.month)}.`
-          : `The ${formatBytes(data.limits.bytes)} for runs are full. Recording goes on once ${canDelete ? "you delete" : "the owner deletes"} some.`}
+        {
+          {
+            server: "This server has no room for more. Recording goes on once whoever runs it has made some.",
+            steps: `The ${data.limits.steps?.toLocaleString("en-US")} steps of this month are used up. Recording goes on from ${nextMonth(data.month)}.`,
+            space: `The ${formatBytes(data.limits.bytes)} for runs are full. Recording goes on once ${canDelete ? "you delete" : "the owner deletes"} some.`,
+          }[reached]
+        }
       </p>
       <Link to={PATHS.usage} className="key">
         {reached === "space" && canDelete ? "Delete runs" : "See the usage"}

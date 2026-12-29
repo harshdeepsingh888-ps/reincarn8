@@ -480,17 +480,18 @@ const GET_TRACE_SQL = `
   WHERE t.project_id = $1::uuid AND t.trace_id = $2`;
 
 /**
- * node-postgres turns both SQL NULL and a JSONB null into JS null, so the
- * has_* flags carry the difference between "not recorded" and "recorded
- * as null".
- *
- * The order matches compareSpans in trace-tree.ts.
+ * Of a SpanRow. node-postgres turns both SQL NULL and a JSONB null into JS
+ * null, so the has_* flags carry the difference between "not recorded" and
+ * "recorded as null".
  */
-const GET_SPANS_SQL = `
-  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
+export const SPAN_COLUMNS = `trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
          input IS NOT NULL AS has_input, input,
          output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes
+         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes`;
+
+/** The order matches compareSpans in trace-tree.ts. */
+const GET_SPANS_SQL = `
+  SELECT ${SPAN_COLUMNS}
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2
   ORDER BY started_at, sequence NULLS LAST, span_id`;
@@ -549,10 +550,7 @@ export const GET_SPAN_OUTLINES_SQL = `
 
 /** A primary-key lookup. */
 const GET_SPAN_SQL = `
-  SELECT trace_id, span_id, parent_span_id, name, kind, status, started_at, ended_at, sequence,
-         input IS NOT NULL AS has_input, input,
-         output IS NOT NULL AS has_output, output,
-         error, model, provider, input_tokens, output_tokens, cost_usd, cost_source, cost_note, attributes
+  SELECT ${SPAN_COLUMNS}
   FROM spans
   WHERE project_id = $1::uuid AND trace_id = $2 AND span_id = $3`;
 
@@ -621,7 +619,7 @@ interface DiffSpanRow {
   llm_output: JsonValue | null;
 }
 
-interface SpanRow {
+export interface SpanRow {
   trace_id: TraceId;
   span_id: SpanId;
   parent_span_id: SpanId | null;
@@ -747,7 +745,7 @@ function toDiffSpan(row: DiffSpanRow): DiffSpan {
   };
 }
 
-function toStoredSpan(row: SpanRow): StoredSpan {
+export function toStoredSpan(row: SpanRow): StoredSpan {
   const span: StoredSpan = {
     traceId: row.trace_id,
     spanId: row.span_id,

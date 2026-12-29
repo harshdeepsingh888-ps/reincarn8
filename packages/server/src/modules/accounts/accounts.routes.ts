@@ -1,6 +1,11 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { createGzip } from "node:zlib";
+
 import express, { Router, type Request, type Response } from "express";
 
 import { notFoundHandler } from "../../middleware/error.middleware";
+import { GZIP_LEVEL } from "../../middleware/gzip-responses";
 import { sameOriginOnly } from "../../middleware/same-origin";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/errors";
 import { MAX_RETENTION_DAYS } from "../retention/retention";
@@ -116,7 +121,7 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
     response.json({
       user,
       setupNeeded: user === null && github === undefined && (await accounts.setupNeeded()),
-      github: github === undefined ? null : { signUp: github.signUp },
+      github: github === undefined ? null : { signUp: github.signUp, termsUrl: github.termsUrl, privacyUrl: github.privacyUrl },
     });
   });
 
@@ -160,6 +165,30 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
   /** What the workspace recorded this month, what it keeps, and the most it can. */
   router.get("/workspaces/:workspaceId/usage", async (request, response) => {
     response.json(await usage.of(await requireWorkspace(request)));
+  });
+
+  /** Every run of the workspace, in one file: see runsFile. */
+  router.get("/workspaces/:workspaceId/runs.jsonl", async (request, response) => {
+    const { user } = await requireUser(request);
+    await runs.download(user, await requireWorkspace(request), async (name, lines) => {
+      // With the ' of a keyboard, for whoever types the name in a command.
+      response.attachment(`${name.replaceAll("’", "'")} runs ${new Date().toISOString().slice(0, 10)}.jsonl`);
+      response.type("application/x-ndjson").vary("Accept-Encoding");
+      const text = Readable.from(lines, { highWaterMark: 1 });
+      try {
+        if (request.acceptsEncodings("gzip", "identity") === "gzip") {
+          response.setHeader("Content-Encoding", "gzip");
+          await pipeline(text, createGzip({ level: GZIP_LEVEL }), response);
+        } else {
+          await pipeline(text, response);
+        }
+      } catch (error) {
+        // The browser went away, or the person cancelled it.
+        if (!(error instanceof Error && "code" in error && error.code === "ERR_STREAM_PREMATURE_CLOSE")) {
+          throw error;
+        }
+      }
+    });
   });
 
   router.delete("/projects/:projectId/traces/:traceId", async (request, response) => {

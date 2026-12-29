@@ -1,7 +1,8 @@
 import type { Pool } from "pg";
 
-import { ForbiddenError, NotFoundError } from "../../shared/errors";
+import { ForbiddenError, NotFoundError, RateLimitedError } from "../../shared/errors";
 import { pruneTraces, retentionCutoff } from "../retention/retention";
+import { runsFile } from "../tracing/runs-file";
 import { lockTraces } from "../tracing/tracing.repo";
 import type { ProjectId, TraceId } from "../tracing/types";
 import { DELETE_SPANS_SQL } from "../usage/usage.repo";
@@ -14,12 +15,16 @@ const CALL_MS = 10_000;
 const AFTER_ALL = new Date("9999-12-31T23:59:59.999Z");
 
 /**
- * Deletes runs for good, for the owner of the workspace they are in. To
- * someone who is not in it, neither the project nor the run exists.
- *
- * A span that comes later for a deleted run starts it again.
+ * What a person does with runs in Settings. The owner of a workspace deletes
+ * its runs, for good; to someone who is not in it, neither the project nor
+ * the run exists. A span that comes later for a deleted run starts it again.
  */
 export interface RunsService {
+  /**
+   * Hands `send` every run of the workspace, which `user` is in, as the lines
+   * of runsFile. One at a time for each person: it reads all there is.
+   */
+  download(user: User, workspaceId: string, send: (name: string, lines: AsyncIterable<string>) => Promise<void>): Promise<void>;
   delete(user: User, projectId: ProjectId, traceId: TraceId): Promise<void>;
   /**
    * The runs of a project that started more than `days` ago; every run, with
@@ -30,6 +35,9 @@ export interface RunsService {
 }
 
 export function createRunsService(pool: Pool): RunsService {
+  /** Whose download is on its way. */
+  const downloading = new Set<User["id"]>();
+
   async function requireOwner(user: User, projectId: ProjectId): Promise<void> {
     const { rows } = await pool.query<{ role: Role }>(
       `SELECT m.role FROM projects AS p JOIN workspace_members AS m ON m.workspace_id = p.workspace_id
@@ -45,6 +53,22 @@ export function createRunsService(pool: Pool): RunsService {
   }
 
   return {
+    async download(user, workspaceId, send) {
+      if (downloading.has(user.id)) {
+        throw new RateLimitedError("Your last download is still on its way. Wait until it is there, or cancel it.", 10);
+      }
+      downloading.add(user.id);
+      try {
+        const [workspace, projects] = await Promise.all([
+          pool.query<{ name: string }>("SELECT name FROM workspaces WHERE id = $1", [workspaceId]),
+          pool.query<{ id: ProjectId; name: string }>("SELECT id, name FROM projects WHERE workspace_id = $1 ORDER BY name, id", [workspaceId]),
+        ]);
+        await send(workspace.rows[0].name, runsFile(pool, projects.rows));
+      } finally {
+        downloading.delete(user.id);
+      }
+    },
+
     async delete(user, projectId, traceId) {
       await requireOwner(user, projectId);
       await inTransaction(pool, async (client) => {

@@ -162,7 +162,7 @@ In the viewer's **Settings**:
 
 - **API keys** lists the keys of the project chosen in the header: who made each, and when it was last used. Give each place that records its own key, so you can revoke one without stopping the rest. A key is shown once, when it is made.
 - **People**, for the owner, makes an invite: a link you send yourself, since the server sends no email. It works once, for 7 days, and can be cancelled until then.
-- **Usage** shows what each project recorded this month and what it keeps, and there the owner deletes a project's runs. See [Limits for a workspace](#limits-for-a-workspace).
+- **Usage** shows what each project recorded this month and what it keeps, and [downloads every run](#moving-runs-to-another-server) in one file. The owner also deletes a project's runs there. See [Limits for a workspace](#limits-for-a-workspace).
 - **Your account** changes your name, email and password, and signs you out everywhere.
 
 Links have the address you opened the viewer at. One made at `localhost` works on that computer only, so open the viewer at the address others will use before you invite them (see [Behind a reverse proxy](#behind-a-reverse-proxy)).
@@ -201,6 +201,8 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 
 **Who can sign up.** Anyone with a GitHub account who can reach the server. With `REINCARN8_SIGN_UP=invited`, only someone with an invite can. Make your own account before you set that, since a server without accounts has nobody to send an invite.
 
+**Your terms and privacy policy.** If strangers can sign up, tell them what you keep and for how long. Put both on a page of your own, and set `REINCARN8_TERMS_URL` and `REINCARN8_PRIVACY_URL` to their addresses. The pages where people sign in and join then link to them. You can set either one alone.
+
 **What GitHub tells the server**: your numeric id, username, name and verified main email address, asked for each time you sign in. It asks for no access to code. The server uses GitHub's token once and doesn't keep it.
 
 **Workspaces.** In **Settings**, **Workspace** renames the one you own, makes another and deletes it, with every project, run and key in it. Someone invited joins one workspace as a member. **Your account** deletes your account, with the workspaces you own, for everyone in them. What you made in others' workspaces stays with them.
@@ -223,6 +225,7 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_RETENTION_DAYS` | unset (keep forever) | Delete traces, with their spans, that started more than this many days ago. Checked hourly. `0` or unset keeps everything. See [Retention](#retention) |
 | `REINCARN8_WORKSPACE_STEPS_PER_MONTH` | unset (no limit) | The most steps (spans) a workspace records in a calendar month. See [Limits for a workspace](#limits-for-a-workspace) |
 | `REINCARN8_WORKSPACE_STORAGE_MB` | unset (no limit) | The most a workspace keeps at a time, in MB of 1,000,000 bytes |
+| `REINCARN8_STORAGE_MB` | unset (no limit) | The most all workspaces keep together, counted the same way. See [Limits for a workspace](#limits-for-a-workspace) |
 | `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [Rate limits](#rate-limits) |
 | `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together. See [Rate limits](#rate-limits) |
 | `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
@@ -230,10 +233,12 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_GITHUB_CLIENT_SECRET` | unset | The same app's client secret |
 | `REINCARN8_PUBLIC_URL` | unset | The address people open the server at, such as `https://reincarn8.example.com`, without a path. For signing in with GitHub |
 | `REINCARN8_SIGN_UP` | `open` | `invited` lets only someone with an invite make an account with GitHub |
+| `REINCARN8_TERMS_URL` | unset | The address of your terms, linked where people sign up with GitHub |
+| `REINCARN8_PRIVACY_URL` | unset | The address of your privacy policy, linked in the same places |
 | `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub |
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 
-With Docker Compose, both compose files pass 13 of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass 16 of these on to the server: `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
@@ -315,6 +320,22 @@ API keys, passwords, sessions and links are stored as hashes, so a backup holds 
 
 A restore also brings back the keys, people and passwords of that day. Revoke again what you revoked since, and remove again whom you removed.
 
+## Moving runs to another server
+
+A backup is of the whole server. To take the runs of one workspace somewhere else, open **Settings**, **Usage** in the viewer and choose **Download the runs**. Everyone in the workspace can. The file holds every run of every project in it, with all their prompts and answers: protect it like a backup.
+
+To record them on another Reincarn8 server, make an API key there and give the file to the [CLI](../packages/cli/README.md#import):
+
+```bash
+npx -p @reincarn8/cli reincarn8 import "Main runs 2026-12-28.jsonl"
+```
+
+It reads the server's address and the key from `REINCARN8_BASE_URL` and `REINCARN8_API_KEY`. All runs go into the key's project. With `--project <name>`, only those that were in the project of that name do, so you can give each its own.
+
+The runs keep their ids and times, so the new server's [retention](#retention) and its limits count for them too. Accounts, projects and keys aren't in the file.
+
+Each line of the file is JSON: the name of a project, and `spans` in the form [`POST /v1/spans`](INGESTION_API.md) takes.
+
 ## Limits for a workspace
 
 A server that several teams share can limit what each records, so that one of them can't fill the disk. A server you run for yourself is one workspace, and has no limits unless you set them.
@@ -328,6 +349,8 @@ A server that several teams share can limit what each records, so that one of th
 - **In the viewer** a notice over the list of runs says why none come in, and **Settings**, **Usage** shows both limits, by project.
 - **The batch that passes a limit** is stored whole, so a run isn't cut in the middle of a batch. A workspace can end a little over its limit.
 - **On disk** PostgreSQL needs more than the number shown, for its indexes and for room between rows.
+
+**All workspaces together.** `REINCARN8_STORAGE_MB=500` limits what the whole server keeps, counted the same way, so that many small workspaces can't fill the disk either. Give it about half of the disk. When the server is full, every workspace gets the `403`, the viewer says that the server has no room, and the log has one line. Deleting runs, or retention, makes room.
 
 **To make room**, the owner deletes one run with **Delete** on its page, or a project's runs older than 7, 30 or 90 days, or all of them, under **Usage**.
 
@@ -438,19 +461,29 @@ The server serves the UI and the API from the same origin, so no CORS setup is n
 
 ## Platforms
 
-These notes describe how the pieces map onto each platform. They have not been tested here.
+These notes follow each platform's documentation of December 2026. The server is tested with a database that takes encrypted connections only, as theirs do, but not on the platforms themselves.
 
-- **Render**
-  - Create a Web Service from this repository with the Docker runtime, so it builds the `Dockerfile`.
-  - Add a Render PostgreSQL database and set `DATABASE_URL` to its internal connection string.
-  - Set `MIGRATE_ON_START=1`.
-  - Use `/healthz` as the health check path. Render sets `PORT`, and the server reads it.
-- **Railway**
-  - Deploy the repository; Railway builds the `Dockerfile`.
-  - Add the PostgreSQL plugin and reference its `DATABASE_URL` in the service's variables.
-  - Set `MIGRATE_ON_START=1`, and `/healthz` as the health check path.
-- **Fly.io**
-  - `fly launch` detects the `Dockerfile`. Set `internal_port = 4000` and a check on `/healthz` in `fly.toml`.
-  - Create a Postgres database, attach it (`fly postgres attach`), which sets `DATABASE_URL`, and set `MIGRATE_ON_START=1` as a secret or env value.
+All of them can run the [published image](#without-a-clone-the-published-image), `ghcr.io/harshdeepsingh888-ps/reincarn8-server:latest`, or build the `Dockerfile`. They set `PORT`, which the server reads. Everywhere, set `DATABASE_URL` and `MIGRATE_ON_START=1`.
 
-On each platform, the first start prints an API key and the link that makes your account in the service's log. The links name `localhost`: put your service's address in place of `http://localhost:<port>`. Make more keys in the viewer's **Settings**, or with `npm run keys:create -- --project <name>` in a shell on the running service, from the folder `/app/packages/server`.
+**The database.** Connections have to be encrypted:
+
+- With a certificate that Node.js knows, such as Neon's, end `DATABASE_URL` with `?sslmode=verify-full`.
+- With one it doesn't, such as Heroku's, set `PGSSLMODE=no-verify`: encrypted, but the server isn't checked.
+- If the platform puts a connection pooler in front (Neon's address for it has `-pooler` in it), use the direct address. The server keeps settings and locks on its connections, which a pooler that shares them loses.
+
+**A free server that sleeps.** Some platforms stop a free server that nobody uses, and start it again with the next request:
+
+- **Runs can be lost meanwhile.** Render takes about a minute to start one. The SDKs try for about half a minute, then drop the spans. Have something open `/health` every 10 minutes to keep the server awake, or take a plan that doesn't sleep.
+- **A database can sleep too**, and its free hours then count only while it is awake. Use `/health` for the platform's health check, not `/healthz`: `/healthz` asks the database, every few seconds, so it would never sleep. Neon's 100 free hours of a whole CPU are over after 17 days that way.
+- **Its disk is small.** Set `REINCARN8_STORAGE_MB` to about half of it, and `REINCARN8_RETENTION_DAYS`.
+
+| Platform | How |
+| --- | --- |
+| Render | A Web Service from an existing image, with the health check path `/health`. Its own free database is deleted after 30 days, so use another one, such as Neon's |
+| Railway | Deploy the image or the repository, add PostgreSQL, and refer to its `DATABASE_URL` in the service's variables |
+| Fly.io | `fly launch` finds the `Dockerfile`. In `fly.toml`, set `internal_port = 4000` and a check on `/healthz`. `fly postgres attach` sets `DATABASE_URL` |
+| Heroku | An app with the `container` stack and a `heroku.yml` that builds the `Dockerfile`. Heroku Postgres sets `DATABASE_URL`. Set `PGSSLMODE=no-verify` and `REINCARN8_TRUST_PROXY=1` |
+
+**The first start** prints an API key and the link that makes your account in the service's log. The link names `localhost`: put your service's address in place of `http://localhost:<port>`. Make more keys in the viewer's **Settings**.
+
+**Proxies.** Each platform has some in front of the server. Its first request from a browser logs how many addresses `X-Forwarded-For` had: set [`REINCARN8_TRUST_PROXY`](#behind-a-reverse-proxy) to that number.

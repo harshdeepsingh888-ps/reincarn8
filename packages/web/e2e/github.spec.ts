@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -27,6 +28,7 @@ test.beforeAll(async () => {
       // One run of the example.
       REINCARN8_WORKSPACE_STEPS_PER_MONTH: "5",
       REINCARN8_WORKSPACE_STORAGE_MB: "100",
+      REINCARN8_TERMS_URL: "https://example.com/terms",
     },
     pathToFileURL(path.join(WEB_DIR, "e2e", "fake-github.mjs")).href,
   );
@@ -82,6 +84,7 @@ test("signing up with GitHub, a first run, an invite, a second workspace, and de
   // There and back, first turning back at GitHub.
   await atGitHubAs(page, "asha-rao");
   await page.goto("/");
+  await expect(page.getByRole("link", { name: "terms" })).toHaveAttribute("href", "https://example.com/terms");
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
   await page.getByRole("link", { name: "Cancel" }).click();
   await expect(page.getByRole("status")).toHaveText("You turned back at GitHub, so nothing has changed.");
@@ -160,7 +163,7 @@ test("signing up with GitHub, a first run, an invite, a second workspace, and de
   expect(server.output()).not.toContain("e2e-secret");
 });
 
-test("a workspace that used its month up says so, and its owner deletes runs", async ({ page }) => {
+test("a workspace that used its month up says so, and its owner takes the runs along and deletes them", async ({ page }) => {
   const problems = watch(page);
   await atGitHubAs(page, "dev-m");
   await page.goto("/");
@@ -180,6 +183,14 @@ test("a workspace that used its month up says so, and its owner deletes runs", a
   await notice.getByRole("link").click();
   await expect(page.getByText("5 of 5 steps this month")).toBeVisible();
   await expect(page.getByRole("row", { name: /^default/ })).toContainText(/1\s*5\s*[\d.]+ kB/);
+
+  // All of them in one file, for another server.
+  const downloading = page.waitForEvent("download");
+  await page.getByRole("link", { name: "Download the runs" }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toMatch(/ runs \d{4}-\d\d-\d\d\.jsonl$/);
+  const runs = (await readFile(await download.path(), "utf8")).trimEnd().split("\n").map((line) => JSON.parse(line));
+  expect(runs).toMatchObject([{ project: "default", spans: Array.from({ length: 5 }, () => ({ traceId: example.traceId })) }]);
 
   // One run from its own page, and what is left by its age.
   await page.goto(`/traces/${example.traceId}`);

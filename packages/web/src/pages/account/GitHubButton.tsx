@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
+import type { GitHubServer } from "../../api/account";
+import { helpLinkClass } from "../../components/AuthPage";
 import { GitHubMark } from "../../components/GitHubMark";
 import { FormProblem } from "../../components/TextField";
 import { useConnection } from "../../connection/ConnectionProvider";
@@ -45,6 +47,30 @@ export function GitHubButton({ invite, children }: { invite?: string; children: 
         </button>
       </div>
     </>
+  );
+}
+
+/** What a person agrees to by signing in with GitHub, on a server that has such pages. Nothing on others. */
+export function Rules({ server: { termsUrl, privacyUrl } }: { server: GitHubServer }) {
+  if (termsUrl === null && privacyUrl === null) {
+    return null;
+  }
+  const page = (url: string, name: string) => (
+    <a href={url} target="_blank" rel="noreferrer" className={helpLinkClass}>
+      {name}
+    </a>
+  );
+  return (
+    <p className="text-sm text-gray-600 dark:text-gray-400">
+      {termsUrl === null ? (
+        privacyUrl !== null && <>What this server keeps about you is in its {page(privacyUrl, "privacy policy")}.</>
+      ) : (
+        <>
+          By going on you agree to the {page(termsUrl, "terms")}
+          {privacyUrl !== null && <> and the {page(privacyUrl, "privacy policy")}</>}.
+        </>
+      )}
+    </p>
   );
 }
 

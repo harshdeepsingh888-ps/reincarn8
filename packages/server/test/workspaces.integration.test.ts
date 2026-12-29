@@ -74,7 +74,7 @@ describe(
           .replace(/\/traces$/, "/traces?olderThanDays=0");
 
       const withIds = routesWithIds({});
-      assert.equal(withIds.length, 13, "every route about a thing with an id");
+      assert.equal(withIds.length, 14, "every route about a thing with an id");
 
       const state = async () =>
         JSON.stringify([

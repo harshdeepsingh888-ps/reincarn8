@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test } from "vitest";
 
 import type { ProjectUsage, Usage } from "../../api/account";
-import { accountServer, ASHA, DEV, MAIN, NO_LIMITS, project, refusal, run, TRACE_ID, type AccountServer } from "../../test/account-server";
+import { accountServer, ASHA, DEV, MAIN, NO_LIMITS, project, refusal, run, TRACE_ID, signUpBy, type AccountServer } from "../../test/account-server";
 import { jsonResponse, memoryStorage, renderApp } from "../../test/helpers";
 import { exampleOutline } from "../../test/spans";
 
 const RECENT = "2026-12-20T00:00:00.000Z";
 const HOSTED = {
   user: ASHA,
-  github: { signUp: "open" },
+  github: signUpBy("open"),
   workspaces: [{ id: MAIN, name: "Asha’s workspace", role: "owner" }],
 } as const;
 
@@ -21,6 +21,7 @@ const LIMITED: Usage = {
   bytes: 41_000_000,
   limits: { steps: 10_000, bytes: 100_000_000 },
   keptDays: 14,
+  serverFull: false,
   projects: [used("default", 214, 5108, 33_000_000), used("quiz-agent", 1, 1132, 8_000_000)],
 };
 
@@ -96,6 +97,24 @@ describe("Usage", () => {
     expect(await screen.findByText("quiz-agent has no runs older than 7 days.")).toBeInTheDocument();
   });
 
+  test("the runs are there to download, for a member too, and before the workspace or the account goes", async () => {
+    const file = `/api/workspaces/${MAIN}/runs.jsonl`;
+    const member = server({ user: DEV, workspaces: [{ ...HOSTED.workspaces[0], role: "member" }] });
+    const first = open("/settings/usage", member);
+    const link = await screen.findByRole("link", { name: "Download the runs" });
+    expect(link).toHaveAttribute("href", file);
+    expect(link).toHaveAttribute("download");
+    first.unmount();
+
+    const two = server({ workspaces: [...HOSTED.workspaces, { id: "w-2", name: "Rocket Lab", role: "owner" }] });
+    const second = open("/settings/workspace", two);
+    expect(await screen.findByRole("link", { name: "Download the runs" })).toHaveAttribute("href", file);
+    second.unmount();
+
+    open("/settings/account", two);
+    expect(await screen.findByText(/To keep the runs, download them first, under/)).toBeInTheDocument();
+  });
+
   test("a deletion too long for one answer goes on until all are gone", async () => {
     const from = server({ usage: { ...LIMITED, keptDays: null } });
     const answers = [{ runs: 900, more: true }, { runs: 600, more: false }];
@@ -150,6 +169,18 @@ describe("a full workspace", () => {
     open("/start", server({ user: DEV, workspaces: [{ id: MAIN, name: "Asha’s workspace", role: "member" }], runs: {}, usage: full }));
     expect(await heading("Record your first run")).toBeInTheDocument();
     expect(await notice()).toHaveTextContent("Recording goes on once the owner deletes some.");
+  });
+
+  test("so is one with room on a server that has none", async () => {
+    const full = server({ usage: { ...LIMITED, serverFull: true } });
+    const list = open("/", full);
+    expect(await notice()).toHaveTextContent(
+      "New runs are not recorded. This server has no room for more. Recording goes on once whoever runs it has made some.",
+    );
+    expect(screen.getByRole("link", { name: "See the usage" })).toBeInTheDocument();
+    list.unmount();
+    open("/settings/usage", full);
+    expect(await screen.findByRole("note")).toHaveTextContent("This server has no room for more.");
   });
 
   test("one with room has no notice", async () => {

@@ -22,6 +22,9 @@ export interface GitHubSignIn {
   /** The server's public address, which says whether browsers reach it over HTTPS. */
   publicUrl: string;
   signUp: SignUp;
+  /** What people agree to by signing in; null for nothing. */
+  termsUrl: string | null;
+  privacyUrl: string | null;
 }
 
 /** Why someone came back from GitHub without being signed in, for the viewer to put in words. */
