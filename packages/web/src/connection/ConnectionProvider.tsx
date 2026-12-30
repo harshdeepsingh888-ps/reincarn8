@@ -77,7 +77,7 @@ interface ConnectionContextValue {
   openWorkspace(workspaceId?: string): Promise<Project>;
   newKey: NewKey | null;
   /** Makes an API key for a project, and keeps it in newKey. */
-  makeKey(projectId: string): Promise<void>;
+  makeKey(projectId: string, name?: string): Promise<void>;
   /** Revokes a key, and forgets it if it is newKey. */
   revokeKey(key: ListedKey): Promise<void>;
 }
@@ -217,8 +217,8 @@ export function AppProviders({
   );
 
   const makeKey = useCallback(
-    async (projectId: string) => {
-      setNewKey({ projectId, key: await accountApi.makeKey(projectId, FIRST_RUN_KEY_NAME) });
+    async (projectId: string, name = FIRST_RUN_KEY_NAME) => {
+      setNewKey({ projectId, key: await accountApi.makeKey(projectId, name) });
     },
     [accountApi],
   );

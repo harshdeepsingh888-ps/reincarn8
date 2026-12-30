@@ -1,8 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate } from "react-router";
 
 import type { Project } from "../../api/account";
-import { useFirstRun } from "../../api/queries";
+import { useHasRuns } from "../../api/queries";
 import { CodePanel } from "../../components/CodePanel";
 import { helpLinkClass } from "../../components/AuthPage";
 import { LANGUAGE_NAMES, LanguageTabs, type Language } from "../../components/LanguageTabs";
@@ -62,19 +62,27 @@ void main();`,
   },
 };
 
-/** A project with no runs: a key, the lines to add, and the wait for the first one. */
+/** A key and the lines to add: for a project with no runs with the wait for the first one, and later for its next agent. */
 export function StartPage() {
   const person = useSignedIn();
   if (person === null) {
     // With an API key the empty list says what to do.
     return <Navigate to={LIST_PATH} replace />;
   }
-  return <FirstRun key={person.project.id} project={person.project} />;
+  return <Setup key={person.project.id} project={person.project} />;
 }
 
-function FirstRun({ project }: { project: Project }) {
-  usePageTitle("Record your first run");
-  const arrived = useFirstRun();
+function Setup({ project }: { project: Project }) {
+  const { hasRuns, asked } = useHasRuns(project.lastRunAt !== null);
+  // Only a run that arrives while the page waits for it turns the page into the list.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (asked && !hasRuns) {
+      setWaited(true);
+    }
+  }, [asked, hasRuns]);
+  const title = hasRuns ? "Set up another agent" : "Record your first run";
+  usePageTitle(title);
   const [language, setLanguage] = useState<Language>("python");
   const sample = SAMPLES[language];
   const { newKey, access } = useConnection();
@@ -84,19 +92,28 @@ function FirstRun({ project }: { project: Project }) {
   const lines = apiKey === null || server === null ? null : `REINCARN8_BASE_URL=${server}\nREINCARN8_API_KEY=${apiKey}`;
   const isElsewhere = access.state === "signed-in" && access.github !== null;
 
-  if (arrived) {
+  if (hasRuns && waited) {
     return <Navigate to={LIST_PATH} replace />;
   }
   return (
     <div className="flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
       <LimitNotice />
       <div className="flex flex-col gap-1.5">
-        <h1 className="text-[32px] sm:text-[40px]">Record your first run</h1>
-        <p className="text-gray-600 dark:text-gray-400">Three steps, and this page turns into the list of your runs.</p>
+        <h1 className="text-[32px] sm:text-[40px]">{title}</h1>
+        <p className="text-gray-600 dark:text-gray-400">
+          {hasRuns ? (
+            <>
+              The same three steps as for the first. Its runs join the others in{" "}
+              <b className="[overflow-wrap:anywhere]">{project.name}</b>.
+            </>
+          ) : (
+            "Three steps, and this page turns into the list of your runs."
+          )}
+        </p>
       </div>
       <ol className="flex flex-col gap-8">
         <Step number={1} title={lines === null ? "Keep your API key" : "Put these two lines where your agent runs"}>
-          <KeyStep project={project} apiKey={apiKey} lines={lines} />
+          <KeyStep project={project} apiKey={apiKey} lines={lines} keyName={hasRuns ? "another agent" : undefined} />
         </Step>
         <Step number={2} title="Add these lines to your agent">
           <LanguageTabs language={language} onLanguage={setLanguage}>
@@ -134,13 +151,17 @@ function FirstRun({ project }: { project: Project }) {
           )}
         </Step>
         <Step number={3} title="Run your agent">
-          <div role="status" className="flex items-center gap-3.5 rounded bg-[#66d3e8] px-4 py-3.5 font-semibold text-ink">
-            <Reel />
-            Waiting for your first run. It shows up here by itself.
-          </div>
+          {hasRuns ? (
+            <p className="text-gray-600 dark:text-gray-400">Its run is at the top of the list as soon as it arrives.</p>
+          ) : (
+            <div role="status" className="flex items-center gap-3.5 rounded bg-[#66d3e8] px-4 py-3.5 font-semibold text-ink">
+              <Reel />
+              Waiting for your first run. It shows up here by itself.
+            </div>
+          )}
           <div>
             <Link to={LIST_PATH} className="key">
-              Go to the empty list
+              {hasRuns ? "Go to your runs" : "Go to the empty list"}
             </Link>
           </div>
         </Step>
@@ -169,9 +190,11 @@ interface KeyStepProps {
   apiKey: string | null;
   /** The key and the server's address, where the SDKs need to be told both. */
   lines: string | null;
+  /** What a key made here is called in the list of keys, when it is not for the first run. */
+  keyName: string | undefined;
 }
 
-function KeyStep({ project, apiKey, lines }: KeyStepProps) {
+function KeyStep({ project, apiKey, lines, keyName }: KeyStepProps) {
   const { makeKey } = useConnection();
   const [making, setMaking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -203,7 +226,7 @@ function KeyStep({ project, apiKey, lines }: KeyStepProps) {
     setMaking(true);
     setProblem(null);
     try {
-      await makeKey(project.id);
+      await makeKey(project.id, keyName);
     } catch {
       setProblem("Could not make a key. Try again.");
     } finally {

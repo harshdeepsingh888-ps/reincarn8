@@ -205,7 +205,7 @@ describe("one run", () => {
   test("is deleted by the owner, after a question, and is in no list then", async () => {
     const from = withRun();
     const { user, router } = open("/", from);
-    await user.click(await screen.findByRole("link", { name: /agent/ }));
+    await user.click(await screen.findByRole("link", { name: "weather-agent" }));
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await user.click(button("Keep it"));
     expect(from.changes()).toEqual([]);

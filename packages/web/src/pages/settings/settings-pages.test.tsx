@@ -117,6 +117,8 @@ describe("the way to Settings", () => {
     await heading("Traces");
     expect(router.state.location.pathname).toBe("/");
     expect(menu()).toEqual(["Traces", "Trends", "Tests"]);
+    await screen.findByRole("link", { name: "weather-agent" });
+    expect(screen.queryByRole("link", { name: "Set up an agent" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
     expect(button("Disconnect")).toBeInTheDocument();
   });
@@ -173,6 +175,7 @@ describe("API keys", () => {
     await user.click(within(made).getByRole("button", { name: "Show the key" }));
     expect(within(made).getByText(NEW_KEY)).toBeInTheDocument();
     expect(within(made).getByText("laptop")).toBeInTheDocument();
+    expect(made).toHaveTextContent("REINCARN8_API_KEY is the key, and REINCARN8_BASE_URL is http://127.0.0.1:3000.");
     expect(server.sent("/api/projects/p-default/keys")).toEqual([{ name: " laptop " }]);
     // A click beside it, which would lose the key for good.
     await user.click(made.parentElement as HTMLElement);

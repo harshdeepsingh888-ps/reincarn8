@@ -117,16 +117,23 @@ export function useTestRun(id: string) {
   });
 }
 
-/** Whether the project has a run: asked every few seconds until it does. */
-export function useFirstRun(): boolean {
+/**
+ * Whether the project has runs: asked every few seconds until it does.
+ * `before` is what is known until the server answers. `asked`: it has answered
+ * since the page opened, so this is not what an earlier page was told.
+ */
+export function useHasRuns(before: boolean): { hasRuns: boolean; asked: boolean } {
   const client = useApiClient();
   const runs = useQuery({
     queryKey: queryKeys.firstRun(client.scope),
     queryFn: ({ signal }) => client.listTraces({ limit: 1 }, signal),
-    refetchInterval: LIVE_POLL_MS,
+    refetchInterval: ({ state }) => (state.data !== undefined && state.data.traces.length > 0 ? false : LIVE_POLL_MS),
     staleTime: 0,
   });
-  return runs.data !== undefined && runs.data.traces.length > 0;
+  return {
+    hasRuns: runs.data === undefined ? before : runs.data.traces.length > 0,
+    asked: runs.isSuccess && runs.isFetchedAfterMount,
+  };
 }
 
 /** The trace's tree without payloads: what the detail page draws. */

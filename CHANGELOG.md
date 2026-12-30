@@ -11,6 +11,13 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Web UI
+
+#### Added
+
+- **Set up an agent**, above the list of runs and on the page of API keys: the key and the lines to add for the next agent. The page with them was only there until the first run, and then sent its reader away.
+- A new API key is shown with the server's address, which the SDK needs as well.
+
 ## [0.6.0] - 2026-12-30
 
 ### Server

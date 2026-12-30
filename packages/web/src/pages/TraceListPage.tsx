@@ -82,10 +82,16 @@ const STATUS_OPTIONS: Array<{ value: SpanStatus | null; label: string; hint: str
   { value: "ok", label: "OK", hint: "Traces whose root span succeeded" },
 ];
 
+/** Whether the list is read as a person with an account, who can make keys. An API key can't. */
+function useHasAccount(): boolean {
+  const { connection } = useConnection();
+  return connection !== null && "projectId" in connection;
+}
+
 /** An empty project: for a person with an account, the page with a key and the code; else what to do with the key they have. */
 function NoRunsYet() {
   const { connection } = useConnection();
-  if (connection === null || !("projectId" in connection)) {
+  if (!useHasAccount()) {
     return <GettingStarted baseUrl={connection?.baseUrl ?? window.location.origin} />;
   }
   return (
@@ -152,6 +158,7 @@ export function TraceListPage() {
   useKeepScrollPosition(traces);
   /** Set when the search stopped to answer in time: it can go on from there. */
   const searchedBackTo = list.data?.pages.at(-1)?.searchedBackTo ?? null;
+  const hasAccount = useHasAccount();
   const setInside = (value: boolean) =>
     updateParams((params) => {
       if (value) {
@@ -168,20 +175,27 @@ export function TraceListPage() {
         title="Traces"
         action={
           HAS_SERVER && (
-            <button
-              type="button"
-              aria-pressed={live}
-              aria-disabled={searchingInside}
-              onClick={() => !searchingInside && setLive((value) => !value)}
-              title={searchingInside ? "Not while you search every step" : "Check for new traces every 3 seconds while this tab is visible"}
-              className="key"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
-              />
-              Live
-            </button>
+            <>
+              {hasAccount && (filtered || traces.length > 0) && (
+                <Link to={PATHS.start} title="A key, and the lines to add to your agent" className="key">
+                  Set up an agent
+                </Link>
+              )}
+              <button
+                type="button"
+                aria-pressed={live}
+                aria-disabled={searchingInside}
+                onClick={() => !searchingInside && setLive((value) => !value)}
+                title={searchingInside ? "Not while you search every step" : "Check for new traces every 3 seconds while this tab is visible"}
+                className="key"
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`}
+                />
+                Live
+              </button>
+            </>
           )
         }
       />
