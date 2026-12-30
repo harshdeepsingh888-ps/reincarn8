@@ -17,6 +17,7 @@ import { CodeBlock, ReplayCode } from "./CodeBlock";
 import { Dialog } from "./Dialog";
 import { DocLink } from "./DocLink";
 import { LANGUAGE_NAMES, LanguageTabs, useLanguage, type Language, type LanguageProps } from "./LanguageTabs";
+import { SampleRunHint } from "./SampleRuns";
 
 /**
  * "Make this a test": opens a panel with the command that pulls the trace
@@ -93,6 +94,7 @@ function MakeTestDialog({ outline, onClose }: { outline: TraceOutline; onClose()
         </p>
       }
     >
+      <SampleRunHint traceId={outline.trace.traceId} />
       <TestFiles outline={outline} language={language} onLanguage={onLanguage} />
     </Dialog>
   );
@@ -197,6 +199,7 @@ function FailedRunDialog({ outline, onClose, language, onLanguage }: { outline: 
       onClose={onClose}
       description={<p>This run failed. A test from it can only pass after the fix.</p>}
     >
+      <SampleRunHint traceId={outline.trace.traceId} />
       <ol className="list-decimal space-y-3 pl-5 text-sm">
         <li>Fix the bug.</li>
         <li>

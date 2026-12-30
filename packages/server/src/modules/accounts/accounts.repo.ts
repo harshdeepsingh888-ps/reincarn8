@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 
+import { isSample } from "../samples/sample-runs";
 import type { ProjectId } from "../tracing/types";
 
 export type Role = "owner" | "member";
@@ -23,7 +24,7 @@ export interface Project {
   id: ProjectId;
   workspaceId: string;
   name: string;
-  /** When its newest run started; null while it has none. */
+  /** When its newest run started, but for sample runs; null while it has none. */
   lastRunAt: Date | null;
 }
 
@@ -351,7 +352,9 @@ export function createAccountsRepository(pool: Pool) {
         `SELECT p.id, p.workspace_id AS "workspaceId", p.name, newest.started_at AS "lastRunAt"
          FROM workspace_members m
          JOIN projects p ON p.workspace_id = m.workspace_id
-         LEFT JOIN LATERAL (SELECT started_at FROM traces WHERE project_id = p.id ORDER BY started_at DESC LIMIT 1) newest ON true
+         LEFT JOIN LATERAL (
+           SELECT started_at FROM traces WHERE project_id = p.id AND NOT ${isSample("trace_id")} ORDER BY started_at DESC LIMIT 1
+         ) newest ON true
          WHERE m.user_id = $1
          ORDER BY p.name, p.id`,
         [userId],

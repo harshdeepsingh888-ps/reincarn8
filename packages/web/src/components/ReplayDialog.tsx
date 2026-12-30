@@ -7,6 +7,7 @@ import { Dialog } from "./Dialog";
 import { DocLink } from "./DocLink";
 import { RecordedReplay } from "./Extras";
 import { LanguageTabs, useLanguage } from "./LanguageTabs";
+import { SampleRunHint } from "./SampleRuns";
 
 interface ReplayDialogProps {
   traceId: string;
@@ -90,6 +91,7 @@ export function ReplayDialog({ traceId, span, plan, onClose, onReplayFrom }: Rep
       }
     >
       <RecordedReplay traceId={traceId} span={span} />
+      <SampleRunHint traceId={traceId} />
       {plan.refusal !== null && <RefusalNote refusal={plan.refusal} onReplayFrom={onReplayFrom} />}
       <p className="text-sm font-medium" data-testid="replay-served">
         {plan.steps === 0 ? (

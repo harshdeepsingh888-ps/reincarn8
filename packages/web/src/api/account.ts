@@ -254,6 +254,9 @@ export interface AccountApi {
   deleteRun(projectId: string, traceId: string): Promise<void>;
   /** The runs that started more than so many days ago; all of them, with 0. Answers how many. */
   deleteRuns(projectId: string, olderThanDays: number): Promise<number>;
+  /** Puts four sample runs into a project; none twice. This and the next are for everyone in the workspace. */
+  loadSampleRuns(projectId: string): Promise<void>;
+  deleteSampleRuns(projectId: string): Promise<void>;
   /** The link to a run; null while it is not shared. */
   linkOf(projectId: string, traceId: string): Promise<SharedRun | null>;
   /** Makes a link to a run, or answers the one it has. */
@@ -585,6 +588,12 @@ export function createAccountApi(
         more = partOf(body, "more", (value) => typeof value === "boolean");
       }
       return deleted;
+    },
+    async loadSampleRuns(projectId) {
+      await call("POST", `/projects/${inPath(projectId)}/sample-runs`);
+    },
+    async deleteSampleRuns(projectId) {
+      await call("DELETE", `/projects/${inPath(projectId)}/sample-runs`);
     },
     linkOf: (projectId, traceId) =>
       part(call("GET", linkTo(projectId, traceId)), "link", (value): value is SharedRun | null => value === null || isSharedRun(value)),
