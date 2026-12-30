@@ -131,13 +131,20 @@ describe("the API client", () => {
     expect(error.message).toBe("The server answered HTTP 400: limit must be an integer");
   });
 
-  test("a 500 without a JSON body still says which status it was", async () => {
-    const { api } = client({ "/v1/traces": () => new Response("<h1>oops</h1>", { status: 502 }) });
+  test("an error status without a JSON body still says which it was, and when the server may only be starting", async () => {
+    for (const [status, message] of [
+      [500, "The server answered HTTP 500."],
+      [502, "The server answered HTTP 502: it may still be starting, so try again in a minute."],
+      [503, "The server answered HTTP 503: it may still be starting, so try again in a minute."],
+      [504, "The server answered HTTP 504: it may still be starting, so try again in a minute."],
+    ] as const) {
+      const { api } = client({ "/v1/traces": () => new Response("<h1>oops</h1>", { status }) });
 
-    const error = await failure(api.listTraces({}));
+      const error = await failure(api.listTraces({}));
 
-    expect(error.kind).toBe("http");
-    expect(error.message).toBe("The server answered HTTP 502.");
+      expect(error.kind).toBe("http");
+      expect(error.message).toBe(message);
+    }
   });
 
   test("a 200 that is not JSON, or not this API's JSON, is invalid_response", async () => {

@@ -99,6 +99,12 @@ export function normalizeBaseUrl(input: string): string | null {
 
 const MAX_SERVER_MESSAGE_LENGTH = 300;
 
+/** An error status that came without the server's own words. Its host answers 502, 503 or 504 while it starts. */
+export function statusProblem(status: number): string {
+  const starting = status === 502 || status === 503 || status === 504;
+  return `The server answered HTTP ${status}${starting ? ": it may still be starting, so try again in a minute." : "."}`;
+}
+
 /** The `error.message` of the API's error body, if the body is one. */
 function serverMessage(body: unknown): string | null {
   if (typeof body !== "object" || body === null || !("error" in body)) {
@@ -223,7 +229,7 @@ function createReader({ baseUrl, headers, credentials, unauthorized, fetchImpl =
     if (!response.ok) {
       throw new ApiError(
         "http",
-        `The server answered HTTP ${response.status}${message ? `: ${message}` : "."}`,
+        message ? `The server answered HTTP ${response.status}: ${message}` : statusProblem(response.status),
         response.status,
       );
     }

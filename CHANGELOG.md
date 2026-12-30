@@ -73,6 +73,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Fixed
 
 - A run is no longer lost when the server is still starting: a free host that sleeps when nobody uses it, a restart, a deploy. After a `502`, `503` or `504`, a batch is kept and tried for a minute, where both SDKs gave up after 3 tries in about 3 seconds. A new problem type, `server_unavailable`, says that sending goes on.
+- When a server answers `502`, `503` or `504` without a reason of its own, a replay, `reincarn8 pull`, `reincarn8 import`, `reincarn8 doctor`, the MCP server and the viewer say that it may still be starting, and to try again in a minute. `doctor` asked whether it was a Reincarn8 server.
 - Python: a program that ends without `r8.shutdown()` now says how many spans it could not send when the server has not answered within 5 seconds. They were dropped without a word.
 - TypeScript: `r8.shutdown()` waits for the server also when it is called while a retry is waiting. The process could end during that wait.
 

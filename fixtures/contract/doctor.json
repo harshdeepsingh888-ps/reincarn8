@@ -208,6 +208,15 @@
       "expected": "http://127.0.0.1:4000/health answered 404: is it a Reincarn8 server?"
     },
     {
+      "name": "health_status_detail while the server starts",
+      "builder": "health_status_detail",
+      "args": [
+        "https://reincarn8.example.com",
+        502
+      ],
+      "expected": "https://reincarn8.example.com/health answered 502: the server may still be starting. Try again in a minute"
+    },
+    {
       "name": "start_commands",
       "builder": "start_commands",
       "args": [],

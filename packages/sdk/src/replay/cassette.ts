@@ -268,6 +268,11 @@ function errorCode(text: string): string {
   return "";
 }
 
+/** A host answers these while it starts the server. */
+function starting(status: number): string {
+  return status === 502 || status === 503 || status === 504 ? ": it may still be starting, so try again in a minute" : "";
+}
+
 /**
  * Downloads and validates the cassette of `traceId` from the server.
  * Every failure is a ReplaySetupError: no_server (nothing configured, the
@@ -324,7 +329,7 @@ export async function fetchCassette(
     );
   }
   if (status !== 200) {
-    throw new ReplaySetupError("no_server", `The server answered HTTP ${status} for the cassette${suffix}`);
+    throw new ReplaySetupError("no_server", `The server answered HTTP ${status} for the cassette${suffix || starting(status)}`);
   }
 
   let body: unknown;

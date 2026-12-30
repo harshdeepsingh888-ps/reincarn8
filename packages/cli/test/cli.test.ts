@@ -42,6 +42,7 @@ const answers = new Map<string, { status: number; body: unknown }>([
     "00000000000000000000000000000409",
     { status: 409, body: { error: { code: "trace_incomplete", message: "Trace has no root span yet, so it cannot be replayed." } } },
   ],
+  ["00000000000000000000000000000502", { status: 502, body: {} }],
   ["00000000000000000000000000000503", { status: 503, body: { error: { code: "unavailable", message: "Database is starting" } } }],
   [
     "000000000000000000000000000d0b1e",
@@ -229,6 +230,13 @@ test("pull: another error status names the server it came from", async () => {
   const unavailable = await run(["pull", "00000000000000000000000000000503"]);
   assert.equal(unavailable.code, 1);
   assert.equal(unavailable.stderr.trim(), `reincarn8: The server at ${baseUrl} answered 503: Database is starting`);
+
+  const starting = await run(["pull", "00000000000000000000000000000502"]);
+  assert.equal(starting.code, 1);
+  assert.equal(
+    starting.stderr.trim(),
+    `reincarn8: The server at ${baseUrl} answered 502: it may still be starting, so try again in a minute.`,
+  );
 });
 
 test("pull: an answer whose spans share an id is not a cassette", async () => {

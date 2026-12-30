@@ -13,6 +13,7 @@ import urllib.request
 from collections.abc import Callable
 from typing import Any
 
+from ._exporter import STARTING_STATUSES
 from ._replay_session import ReplaySetupError
 from ._serialize import http_status
 from ._version import USER_AGENT
@@ -244,6 +245,8 @@ def fetch_cassette(
             "not_replayable", f"Trace {trace_id} cannot be replayed{f' ({code})' if code else ''}{suffix}"
         )
     if status != 200:
+        if not suffix and status in STARTING_STATUSES:
+            suffix = ": it may still be starting, so try again in a minute"
         raise ReplaySetupError("no_server", f"The server answered HTTP {status} for the cassette{suffix}")
     try:
         body = json.loads(text)

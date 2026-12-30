@@ -66,7 +66,7 @@ describe("askAccess", () => {
     });
     expect(await ask(fakeFetch({ "/api/session": () => new Response("<h1>Bad gateway</h1>", { status: 502 }) }))).toEqual({
       state: "failed",
-      message: "The server answered HTTP 502.",
+      message: "The server answered HTTP 502: it may still be starting, so try again in a minute.",
     });
     expect(await ask(accountServer({ user: ASHA, projects: [] }).fetchImpl)).toMatchObject({ state: "failed" });
   });

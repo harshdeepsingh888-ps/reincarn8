@@ -1,4 +1,4 @@
-import type { FetchLike } from "./client";
+import { type FetchLike, statusProblem } from "./client";
 
 /**
  * The server's /api routes: accounts, who is signed in, workspaces, projects and keys.
@@ -433,7 +433,7 @@ const listOf =
 function errorFrom(status: number, body: unknown): AccountError {
   const error = isObject(body) ? body.error : undefined;
   if (!isObject(error) || typeof error.message !== "string") {
-    return new AccountError(`The server answered HTTP ${status}.`, status, {}, false);
+    return new AccountError(statusProblem(status), status, {}, false);
   }
   const fields: Record<string, string> = {};
   for (const detail of Array.isArray(error.details) ? error.details : []) {
