@@ -1018,7 +1018,8 @@ Neither the flush timer nor a retry's wait keeps a process alive on its own.
 When the process runs out of work, the `beforeExit` flush tries each batch
 once: if the server cannot be reached, the spans still queued are dropped,
 counted in `stats().droppedSpans`, with one warning, and the process exits.
-`await r8.shutdown()` keeps retrying (each wait at most 30 seconds) instead.
+`await r8.shutdown()` keeps retrying (each wait at most 30 seconds) instead,
+and waits up to about a minute for a server that is starting.
 
 ## How spans are sent
 
@@ -1028,19 +1029,25 @@ counted in `stats().droppedSpans`, with one warning, and the process exits.
   and jitter (1 s base, 30 s cap), honoring `Retry-After`:
   - `408`, `429` and `5xx` responses;
   - network errors and timeouts (10 s per request).
+- **A server that is starting.** After a `502`, `503` or `504` the server, or
+  the host in front of it, is there but not ready: a restart, a deploy, or a
+  free host that sleeps when nobody uses it. The batch is then kept and tried
+  for 60 s, at most 5 s apart (`Retry-After` aside), not 3 times. A
+  `server_unavailable` warning says so after the third try.
 - **Other errors:**
   - `401` stops sending and drops the queue: the key is wrong.
   - `413` splits the batch in two. A single span that is still too large is
     dropped.
   - Any other `4xx` drops the batch and reports the server's message.
 - **A server that cannot be reached.** Once a batch has used up its 3
-  attempts (no answer, a network error, `408`, `429` or `5xx`), the rest
-  of that send is dropped without being tried, with one `export_failed`
-  warning giving both counts, and the next send tries a single request
-  before it retries again. So a server that cannot be reached holds
-  `r8.flush()` for one batch's retries plus one request (about 33 + 10 s),
-  not one batch's retries per batch. Spans queued after the send that gave
-  up are still tried, and once the server answers, full retries resume.
+  attempts (no answer, a network error, `408`, `429` or `5xx`), or the 60 s
+  of a server that is starting, the rest of that send is dropped without
+  being tried, with one `export_failed` warning giving both counts, and the
+  next send tries a single request before it retries again. So a server that
+  cannot be reached holds `r8.flush()` for one batch's retries plus one
+  request (about 33 + 10 s, or 70 + 10 s if it said it was starting), not one
+  batch's retries per batch. Spans queued after the send that gave up are
+  still tried, and once the server answers, full retries resume.
 - **A bounded queue.** When the queue holds `maxQueueSize` spans or
   `maxQueueBytes` bytes of their JSON, the oldest spans are dropped to make
   room, reported once as `queue_full`.
@@ -1102,6 +1109,7 @@ Problems go to `logger`, never to your code. Each has one of these types (`Probl
 | `unauthorized` | The server rejected the API key (`401`) |
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |
+| `server_unavailable` | The server, or its host, answered `502`, `503` or `504` three times, so it may still be starting. The spans are kept, and sending goes on for up to 60 s |
 | `export_failed` | A batch could not be sent after all retries; the rest of that send was dropped without being tried |
 | `other_client` | During a replay, another Reincarn8 client opened a span: its calls run live, unseen by the replay. Reported to the replaying client's logger, at the first such span of each replay |
 | `internal` | A bug in the SDK. Your code was not affected |

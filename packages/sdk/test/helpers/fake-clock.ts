@@ -37,6 +37,9 @@ export class FakeClock implements Clock {
     this.timers.set(timer.id, timer);
     return {
       id: timer.id,
+      ref: () => {
+        timer.unrefed = false;
+      },
       unref: () => {
         timer.unrefed = true;
       },

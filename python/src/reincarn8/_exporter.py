@@ -2,14 +2,15 @@
 
 A port of packages/sdk/src/exporter.ts: a bounded queue, flushed when a
 batch fills or after flush_interval, one request at a time; gzip above
-16 KiB; retries with backoff that honours Retry-After; a 401 stops all
-sending; a 413 splits the batch. When the queue is full (max_queue_size spans,
-or max_queue_bytes of their JSON), the oldest queued spans make room. When a
-batch has used up its retries, the rest of that send is dropped without being
-tried, and the next send tries a single request before it retries again: a
-server that cannot be reached holds a flush for one batch's retries plus one
-request, not one batch's retries per batch. At interpreter exit each batch is tried once, and
-a server that cannot be reached gets the rest of the queue dropped, so a down
+16 KiB; retries with backoff that honours Retry-After, for a minute while the
+server starts (a 502, 503 or 504); a 401 stops all sending; a 413 splits the
+batch. When the queue is full (max_queue_size spans, or max_queue_bytes of
+their JSON), the oldest queued spans make room. When a batch has used up its
+retries, the rest of that send is dropped without being tried, and the next
+send tries a single request before it retries again: a server that cannot be
+reached holds a flush for one batch's retries plus one request, not one
+batch's retries per batch. At interpreter exit each batch is tried once, and a
+server that cannot be reached gets the rest of the queue dropped, so a down
 server never holds the process open. Nothing here raises into the caller.
 """
 
@@ -33,9 +34,18 @@ from ._version import USER_AGENT
 
 GZIP_THRESHOLD_BYTES = 16 * 1024
 REQUEST_TIMEOUT_SECONDS = 10.0
+#: Attempts per batch, the first included; more while the server starts (STARTING_BUDGET_SECONDS).
 MAX_ATTEMPTS = 3
 BASE_RETRY_DELAY_SECONDS = 1.0
 MAX_RETRY_DELAY_SECONDS = 30.0
+#: What a host answers while it starts the server: a free one that sleeps when nobody uses it, a restart, a deploy.
+#: Someone is there, so a batch that gets one of these is tried for STARTING_BUDGET_SECONDS, not MAX_ATTEMPTS times.
+STARTING_STATUSES = frozenset({502, 503, 504})
+STARTING_BUDGET_SECONDS = 60.0
+#: The longest backoff while the server starts: some hosts only wake for requests that come close together.
+MAX_STARTING_DELAY_SECONDS = 5.0
+
+_SHUTDOWN_HINT = "Call shutdown() at the end of your program: it waits for a server that is starting"
 
 _BODY_PREFIX = '{"spans":['
 _BODY_SUFFIX = "]}"
@@ -140,6 +150,8 @@ class Exporter:
         self._gave_up_attempts = MAX_ATTEMPTS
         #: Set when a send gave up, cleared by any answer from the server: until then, a batch gets one attempt.
         self._unreachable = False
+        #: Whether the last failed request may have failed only because the server is starting.
+        self._waitable = False
         self._cond = threading.Condition()
         self._exported = 0
         self._dropped = 0
@@ -231,7 +243,15 @@ class Exporter:
         done = self.flush(timeout)
         with self._cond:
             self._closed = True
+            left = self._accepted - self._settled
             self._cond.notify_all()
+        if exiting and not done and left > 0:
+            # The thread that sends them ends with the process.
+            self._report(
+                "export_failed",
+                f"The process exited before {self._config.endpoint} answered: {left} span(s) were not sent. "
+                f"{_SHUTDOWN_HINT}",
+            )
         return done
 
     def stats(self) -> Stats:
@@ -344,7 +364,7 @@ class Exporter:
             self._settle(dropped=len(batch))
             return
         attempts = 1 if self._unreachable else MAX_ATTEMPTS
-        kind, detail = self._send(batch, attempts)
+        kind, detail, tried = self._send(batch, attempts)
         if kind != "failed":
             self._unreachable = False  # the server answered
         if kind == "ok":
@@ -387,25 +407,27 @@ class Exporter:
                 self._queued_bytes = 0
                 self._full_reported = False
             count = len(batch) + lost
+            hint = f". {_SHUTDOWN_HINT}" if self._waitable else ""
             self._settle(dropped=count)
             self._report(
                 "export_failed",
                 f"Could not send spans to {self._config.endpoint} as the process exited ({detail}); "
-                f"the {count} span(s) still queued were dropped",
+                f"the {count} span(s) still queued were dropped{hint}",
             )
         else:
             # Reported once, at the end of the drain, with the spans it then skips.
             self._settle(dropped=len(batch))
             self._gave_up = detail
             self._gave_up_counts[0] += len(batch)
-            self._gave_up_attempts = attempts
+            self._gave_up_attempts = tried
             self._unreachable = True
 
-    def _backoff(self, attempt: int) -> float:
-        exponential = BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1)
-        return min(MAX_RETRY_DELAY_SECONDS, exponential / 2 + self._jitter() * (exponential / 2))
+    def _backoff(self, attempt: int, longest: float) -> float:
+        exponential = min(longest, BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1))
+        return exponential / 2 + self._jitter() * (exponential / 2)
 
-    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> tuple[str, str]:
+    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> tuple[str, str, int]:
+        """What became of the batch, the detail to report, and how often it was tried."""
         text = _BODY_PREFIX + ",".join(span.json for span in batch) + _BODY_SUFFIX
         body = text.encode("utf-8")
         headers = {
@@ -417,32 +439,56 @@ class Exporter:
             body = gzip.compress(body)
             headers["Content-Encoding"] = "gzip"
         attempt = 1
+        #: Seconds this batch has taken: its requests, and the waits between them.
+        spent = 0.0
+        #: The server, or its host, said that it is starting.
+        starting = False
         while True:
             retry_after: float | None = None
+            timed_out = False
+            began = time.monotonic()
             try:
                 response = self._transport(self._config.endpoint, headers, body)
                 status = response.status
                 if 200 <= status < 300:
-                    return "ok", ""
+                    return "ok", "", attempt
                 if status == 401:
-                    return "unauthorized", ""
+                    return "unauthorized", "", attempt
                 if status == 413:
-                    return "too_large", ""
+                    return "too_large", "", attempt
                 if status not in (408, 429) and status < 500:
-                    return "rejected", f"HTTP {status}: {response.body[:2000]}"
+                    return "rejected", f"HTTP {status}: {response.body[:2000]}", attempt
                 header = next((v for k, v in response.headers.items() if k.lower() == "retry-after"), None)
                 retry_after = parse_retry_after(header, time.time())
                 problem = f"HTTP {status}"
+                starting = starting or status in STARTING_STATUSES
             except Exception as error:
+                timed_out = isinstance(error, TimeoutError)
                 problem = (
                     f"no response within {REQUEST_TIMEOUT_SECONDS:g} s"
-                    if isinstance(error, TimeoutError)
+                    if timed_out
                     else f"{type(error).__name__}: {error}"
                 )
-            if attempt >= attempts or self._exiting:
-                return "failed", problem
-            self._sleep(retry_after if retry_after is not None else self._backoff(attempt))
-            attempt += 1
-            # The exit hook ran during the wait: one last try, then give up.
+            spent += time.monotonic() - began
+            #: The server may only be starting, so waiting longer could have sent the batch.
+            self._waitable = starting or timed_out
             if self._exiting:
-                attempt = attempts
+                return "failed", problem, attempt
+            longest = MAX_STARTING_DELAY_SECONDS if starting else MAX_RETRY_DELAY_SECONDS
+            delay = retry_after if retry_after is not None else self._backoff(attempt, longest)
+            if attempt >= attempts:
+                left = STARTING_BUDGET_SECONDS - spent
+                # attempts is 1 after a send gave up: that one had the time already.
+                if not starting or attempts == 1 or left <= 0:
+                    return "failed", problem, attempt
+                if attempt == attempts:
+                    # shutdown() may wait on this for a minute: say why.
+                    self._report(
+                        "server_unavailable",
+                        f"The server answered {problem}, so it may still be starting. The spans are kept, and "
+                        f"sending them is tried again for up to {STARTING_BUDGET_SECONDS:g} s",
+                    )
+                delay = min(delay, left)
+            self._sleep(delay)
+            spent += delay
+            attempt += 1

@@ -15,12 +15,21 @@ import { USER_AGENT } from "./version";
 /** Bodies larger than this are gzipped; smaller ones are not worth it. */
 export const GZIP_THRESHOLD_BYTES = 16 * 1024;
 export const REQUEST_TIMEOUT_MS = 10_000;
-/** Attempts per batch, the first included. */
+/** Attempts per batch, the first included; more while the server starts (STARTING_BUDGET_MS). */
 export const MAX_ATTEMPTS = 3;
 /** Backoff before the second attempt; it doubles for each one after. */
 export const BASE_RETRY_DELAY_MS = 1000;
 /** Upper bound on any wait, Retry-After included, so shutdown() ends. */
 export const MAX_RETRY_DELAY_MS = 30_000;
+/**
+ * What a host answers while it starts the server: a free one that sleeps
+ * when nobody uses it, a restart, a deploy. Someone is there, so a batch
+ * that gets one of these is tried for STARTING_BUDGET_MS, not MAX_ATTEMPTS times.
+ */
+const STARTING_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
+export const STARTING_BUDGET_MS = 60_000;
+/** The longest backoff while the server starts: some hosts only wake for requests that come close together. */
+export const MAX_STARTING_DELAY_MS = 5000;
 
 const BODY_PREFIX = '{"spans":[';
 const BODY_SUFFIX = "]}";
@@ -76,7 +85,8 @@ type SendOutcome =
   | { kind: "unauthorized" }
   | { kind: "too_large" }
   | { kind: "rejected"; status: number; body: string }
-  | { kind: "failed"; problem: string };
+  /** `waitable`: the server may only be starting, so waiting longer could have sent the batch. */
+  | { kind: "failed"; problem: string; attempts: number; waitable: boolean };
 
 const defaultGzip = promisify(gzipCallback);
 
@@ -132,7 +142,8 @@ function describeFailure(error: unknown): string {
 /**
  * Sends ended spans to POST /v1/spans in the background: a queue bounded in
  * spans and in bytes, flushed when a batch fills or after flushIntervalMs,
- * one request at a time. When a batch has used up its retries, the rest of
+ * one request at a time. While the server starts (a 502, 503 or 504), a batch
+ * is tried for a minute. When a batch has used up its retries, the rest of
  * that drain is dropped without being tried, and the next drain tries a
  * single request before it retries again: a server that cannot be reached
  * holds a flush for one batch's retries plus one request, not one batch's
@@ -180,6 +191,8 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
   let exiting = false;
   /** Ends the current retry wait early, if a drain is waiting to retry. */
   let wakeSleep: (() => void) | undefined;
+  /** Makes the current retry wait keep the process alive: shutdown() was called during it. */
+  let holdSleep: (() => void) | undefined;
   /**
    * Set when a full queue drops a span and reports queue_full; cleared when
    * a drain ends with the queue below maxQueueSize. Each time the queue
@@ -268,6 +281,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
     return new Promise((resolve) => {
       const wake = (): void => {
         wakeSleep = undefined;
+        holdSleep = undefined;
         resolve();
       };
       const handle = clock.setTimeout(wake, ms);
@@ -279,15 +293,20 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       // alone must not keep it alive: at exit, beforeExit wakes it instead.
       if (!closing && typeof handle === "object" && handle !== null && "unref" in handle) {
         handle.unref?.();
+        holdSleep = () => {
+          if ("ref" in handle && typeof handle.ref === "function") {
+            handle.ref();
+          }
+        };
       }
     });
   }
 
-  function backoffMs(attempt: number): number {
-    const exponential = BASE_RETRY_DELAY_MS * 2 ** (attempt - 1);
+  function backoffMs(attempt: number, longest: number): number {
+    const exponential = Math.min(longest, BASE_RETRY_DELAY_MS * 2 ** (attempt - 1));
     // Half fixed, half random: spread out retries from many processes
     // without ever retrying immediately.
-    return Math.min(MAX_RETRY_DELAY_MS, exponential / 2 + random() * (exponential / 2));
+    return exponential / 2 + random() * (exponential / 2);
   }
 
   async function send(batch: readonly QueuedSpan[], attempts: number): Promise<SendOutcome> {
@@ -304,9 +323,13 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       headers["Content-Encoding"] = "gzip";
     }
 
+    const startedAt = clock.now();
+    /** The server, or its host, said that it is starting. */
+    let starting = false;
     for (let attempt = 1; ; attempt += 1) {
       let retryAfterMs: number | undefined;
       let problem: string;
+      let timedOut = false;
 
       try {
         const response = await deps.fetch(config.endpoint, {
@@ -332,14 +355,29 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
         }
         retryAfterMs = parseRetryAfter(readHeader(response, "retry-after"), clock.now());
         problem = `HTTP ${status}`;
+        starting ||= STARTING_STATUSES.has(status);
       } catch (error) {
         problem = describeFailure(error);
+        timedOut = error instanceof Error && error.name === "TimeoutError";
       }
 
-      if (attempt >= (exiting ? 1 : attempts)) {
-        return { kind: "failed", problem };
+      if (exiting) {
+        return { kind: "failed", problem, attempts: attempt, waitable: starting || timedOut };
       }
-      await sleep(retryAfterMs ?? backoffMs(attempt));
+      let delay = retryAfterMs ?? backoffMs(attempt, starting ? MAX_STARTING_DELAY_MS : MAX_RETRY_DELAY_MS);
+      if (attempt >= attempts) {
+        const left = startedAt + STARTING_BUDGET_MS - clock.now();
+        // `attempts` is 1 after a send gave up: that one had the time already.
+        if (!starting || attempts === 1 || left <= 0) {
+          return { kind: "failed", problem, attempts: attempt, waitable: false };
+        }
+        if (attempt === attempts) {
+          // shutdown() may wait on this for a minute: say why.
+          report("server_unavailable", unavailable(problem));
+        }
+        delay = Math.min(delay, left);
+      }
+      await sleep(delay);
     }
   }
 
@@ -406,13 +444,13 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
           report(
             "export_failed",
             `Could not send spans to ${config.endpoint} as the process exited (${outcome.problem}); ` +
-              `the ${count} span(s) still queued were dropped.${unreachableHint(outcome.problem)}`,
+              `the ${count} span(s) still queued were dropped.${unreachableHint(outcome.problem)}${outcome.waitable ? SHUTDOWN_HINT : ""}`,
           );
           return;
         }
         // Reported once, when the drain ends, with the spans it then skips.
         drop(batch.length);
-        gaveUp = { problem: outcome.problem, failed: batch.length, skipped: 0, attempts };
+        gaveUp = { problem: outcome.problem, failed: batch.length, skipped: 0, attempts: outcome.attempts };
         unreachable = true;
         return;
     }
@@ -561,6 +599,8 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       if (shutdownPromise === undefined) {
         closing = true;
         clearTimer();
+        // A drain may be waiting to retry already: now the process waits with it.
+        holdSleep?.();
         shutdownPromise = (async () => {
           await flushAll();
           // Spans that ended while that flush ran: one more pass, then close.
@@ -587,6 +627,17 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       return { queuedSpans: queue.length, exportedSpans: exported, droppedSpans: dropped };
     },
   };
+}
+
+/** Added when the process exits while the server may only be starting: the same words as the Python SDK's. */
+const SHUTDOWN_HINT = " Call shutdown() at the end of your program: it waits for a server that is starting.";
+
+/** What to say when the server is starting: the same words as the Python SDK's. */
+function unavailable(problem: string): string {
+  return (
+    `The server answered ${problem}, so it may still be starting. The spans are kept, and sending them is ` +
+    `tried again for up to ${STARTING_BUDGET_MS / 1000} s`
+  );
 }
 
 /**

@@ -70,6 +70,8 @@ export type ProblemType =
   | "unauthorized"
   | "span_too_large"
   | "export_failed"
+  /** The server is starting, or its host says so (502, 503 or 504): the spans are kept, and sending goes on. */
+  | "server_unavailable"
   /** A replay is running while another Reincarn8 client opens a span: its calls run live, unseen by the replay. */
   | "other_client"
   /** The mask threw, or returned something else than a string: the text was recorded as "[mask failed]". */
@@ -100,8 +102,8 @@ export interface FetchResponseLike {
   text(): Promise<string>;
 }
 
-/** A timer handle; Node's Timeout has unref(), a test clock's need not. */
-export type TimerHandle = { unref?: () => unknown } | number | object;
+/** A timer handle; Node's Timeout has ref() and unref(), a test clock's need not. */
+export type TimerHandle = { ref?: () => unknown; unref?: () => unknown } | number | object;
 
 /**
  * Time source and timers. now() is epoch milliseconds and must not go
