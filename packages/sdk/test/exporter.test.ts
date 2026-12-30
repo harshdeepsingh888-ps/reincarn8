@@ -5,7 +5,9 @@ import {
   createExporter,
   GZIP_THRESHOLD_BYTES,
   MAX_RETRY_DELAY_MS,
+  MAX_STARTING_DELAY_MS,
   parseRetryAfter,
+  STARTING_BUDGET_MS,
   type Exporter,
   type ExporterConfig,
 } from "../src/exporter";
@@ -257,6 +259,122 @@ test("a server that never answers: the message asks whether it is running", asyn
   );
 });
 
+/** Moves the clock a retry at a time until `done`, and returns each wait. */
+async function waits(clock: FakeClock, done: () => boolean): Promise<number[]> {
+  const delays: number[] = [];
+  await settle();
+  while (!done()) {
+    const next = clock.pendingDelays()[0];
+    assert.ok(next !== undefined, "nothing left to wait for");
+    delays.push(next);
+    await clock.advance(next);
+  }
+  return delays;
+}
+
+test("while the server starts (502, 503, 504), the batch is kept and sent once it answers, with one report", async () => {
+  for (const status of [502, 503, 504]) {
+    const { exporter, clock, transport, problems, messages } = setup();
+    transport.thenReply(...Array.from({ length: 8 }, () => reply(status, "<html>starting</html>")));
+
+    exporter.enqueue(span("kept"));
+    let done = false;
+    void exporter.shutdown().then(() => {
+      done = true;
+    });
+    const delays = await waits(clock, () => done);
+
+    assert.equal(transport.requests.length, 9);
+    assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 1, droppedSpans: 0 });
+    // A host may only wake for requests that come close together.
+    assert.ok(delays.every((delay) => delay <= MAX_STARTING_DELAY_MS), delays.join(", "));
+    assert.deepEqual(problems, ["server_unavailable"]);
+    assert.match(messages[0] ?? "", new RegExp(`^The server answered HTTP ${status}, so it may still be starting\\. .* for up to 60 s$`));
+  }
+});
+
+test("a server that does not start within a minute: the batch is dropped, and the next one is tried once", async () => {
+  const { exporter, clock, transport, problems, messages } = setup();
+  transport.fallback = reply(502);
+
+  exporter.enqueue(span("lost"));
+  let done = false;
+  void exporter.flush().then(() => {
+    done = true;
+  });
+  const delays = await waits(clock, () => done);
+
+  assert.equal(delays.reduce((sum, delay) => sum + delay, 0), STARTING_BUDGET_MS);
+  const tries = transport.requests.length;
+  assert.deepEqual(problems, ["server_unavailable", "export_failed"]);
+  assert.match(messages[1] ?? "", new RegExp(`Could not send 1 span\\(s\\) to .* after ${tries} attempts \\(HTTP 502\\)`));
+
+  exporter.enqueue(span("next"));
+  await exporter.flush();
+  assert.equal(transport.requests.length, tries + 1);
+  assert.deepEqual(problems, ["server_unavailable", "export_failed", "export_failed"]);
+});
+
+test("once a host has said 502, other failures count as starting too", async () => {
+  const { exporter, clock, transport } = setup();
+  const timeout = () => new DOMException("The operation timed out", "TimeoutError");
+  transport.thenReply(reply(502), timeout(), reply(500), timeout(), new TypeError("fetch failed"), reply(200));
+
+  exporter.enqueue(span("kept"));
+  const flushed = exporter.flush();
+  await clock.advance(STARTING_BUDGET_MS);
+  assert.equal(await flushed, true);
+  assert.deepEqual(exporter.stats(), { queuedSpans: 0, exportedSpans: 1, droppedSpans: 0 });
+});
+
+test("a Retry-After past the minute is cut to it", async () => {
+  const { exporter, clock, transport } = setup();
+  transport.fallback = reply(503, "", { "Retry-After": "25" });
+
+  exporter.enqueue(span("lost"));
+  let done = false;
+  void exporter.flush().then(() => {
+    done = true;
+  });
+  assert.deepEqual(await waits(clock, () => done), [25_000, 25_000, 10_000]);
+  assert.equal(transport.requests.length, 4);
+});
+
+test("shutdown() during a retry's wait keeps the process alive until the server answers", async () => {
+  const { exporter, clock, transport } = setup();
+  transport.thenReply(reply(502), reply(502), reply(502), reply(502), reply(200));
+
+  exporter.enqueue(span("kept"));
+  await clock.advance(1000);
+  assert.equal(transport.requests.length, 1);
+  assert.ok(clock.allUnrefed(), "the agent may still exit on its own");
+
+  const closed = exporter.shutdown();
+  assert.ok(!clock.allUnrefed(), "the process now waits for the retry");
+  await clock.advance(STARTING_BUDGET_MS);
+  assert.equal(await closed, true);
+  assert.equal(exporter.stats().exportedSpans, 1);
+});
+
+test("at exit, a server that is starting is tried once, and the message says to call shutdown()", async () => {
+  const hint = /Call shutdown\(\) at the end of your program: it waits for a server that is starting\.$/;
+  for (const [answer, hinted] of [
+    [reply(502), true],
+    [new DOMException("The operation timed out", "TimeoutError"), true],
+    [reply(500), false],
+    [new TypeError("fetch failed"), false],
+  ] as const) {
+    const { exporter, transport, problems, messages, beforeExit } = setup();
+    transport.fallback = answer;
+    exporter.enqueue(span("lost"));
+    beforeExit.listener?.();
+    await settle();
+    assert.equal(transport.requests.length, 1);
+    assert.deepEqual(problems, ["export_failed"]);
+    assert.equal(hint.test(messages[0] ?? ""), hinted, messages[0]);
+  }
+});
+
 test("400 is not retried: the batch is dropped with the server's message, later spans still go", async () => {
   const { exporter, transport, problems, messages } = setup();
   transport.thenReply(reply(400, '{"error":{"message":"spans[0].name: must be a non-empty string"}}'));
@@ -348,7 +466,7 @@ test("when the queue is full, the oldest queued spans are dropped, each counted,
 test("queue_full is reported once while the queue keeps filling, and again only after a drain leaves it below its limit", async () => {
   const { exporter, clock, transport, problems } = setup({ maxQueueSize: 5, maxBatchSize: 5 });
   const queueFull = (): number => problems.filter((type) => type === "queue_full").length;
-  transport.fallback = reply(503, "down");
+  transport.fallback = reply(500, "down");
 
   // The server is down. The first 5 spans leave as a batch that keeps
   // failing; the queue fills behind it, and each span after that drops

@@ -187,10 +187,10 @@ def agent(question: str) -> str:
     return reply.choices[0].message.content
 
 agent("Do I need an umbrella?")
-r8.flush()
+r8.shutdown()  # sends what is still queued
 ```
 
-It prints the trace's link in the viewer. Open it once `r8.flush()` has sent the spans.
+It prints the trace's link in the viewer. Open it once `r8.shutdown()` has sent the spans.
 
 **Next:** in the viewer, pick a span and press **Replay from here**. It gives you the
 [`r8.replay`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/python/README.md#replay) call to paste, with the IDs filled in, and
@@ -246,14 +246,19 @@ fetch = r8.wrap(requests_get, name="fetch", kind="tool")
 - **Exporting:**
   - spans are sent from a background thread in batches, gzipped above 16 KiB;
   - retries back off and honour `Retry-After`; a 401 stops sending, and a 413 splits the batch;
-  - once a batch has used up its 3 attempts (no answer, a network error or a 5xx), the rest of that send is dropped
-    without being tried, with one `export_failed` report, and the next send tries a single request before it retries
-    again. So a server that cannot be reached holds `r8.flush()` for one batch's retries plus one request (about
-    33 + 10 s), not one batch's retries per batch. Spans queued after the send that gave up are still tried, and
-    once the server answers, full retries resume;
+  - after a `502`, `503` or `504` the server, or the host in front of it, is there but still starting (a restart, a
+    deploy, a free host that sleeps when nobody uses it). The batch is then kept and tried for 60 s, at most 5 s apart
+    (`Retry-After` aside), not 3 times, and a `server_unavailable` report says so after the third try;
+  - once a batch has used up its 3 attempts (no answer, a network error or a 5xx), or those 60 s, the rest of that
+    send is dropped without being tried, with one `export_failed` report, and the next send tries a single request
+    before it retries again. So a server that cannot be reached holds `r8.flush()` for one batch's retries plus one
+    request (about 33 + 10 s, or 70 + 10 s if it said it was starting), not one batch's retries per batch. Spans
+    queued after the send that gave up are still tried, and once the server answers, full retries resume;
   - when the queue holds `max_queue_size` spans or `max_queue_bytes` bytes of their JSON, the oldest spans are
     dropped to make room (reported once as `queue_full`);
-  - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery, and an exit handler flushes for up to 5 s;
+  - `r8.flush(timeout)` and `r8.shutdown(timeout)` wait for delivery. Without either, an exit handler tries once, for
+    up to 5 s, and says how many spans it could not send: end your program with `r8.shutdown()`, which waits for a
+    server that is starting;
   - `r8.stats()` returns `Stats(queued_spans, exported_spans, dropped_spans)`: spans waiting to be sent, accepted by
     the server, and given up on.
 

@@ -542,7 +542,7 @@ All of them can run the [published image](#without-a-clone-the-published-image),
 
 **A free server that sleeps.** Some platforms stop a free server that nobody uses, and start it again with the next request:
 
-- **Runs can be lost meanwhile.** Render takes about a minute to start one. The SDKs try for about half a minute, then drop the spans. Have something open `/health` every 10 minutes to keep the server awake, or take a plan that doesn't sleep.
+- **Runs can be lost meanwhile.** Render takes up to a minute to start one, and may answer `502` meanwhile. While they get a `502`, `503` or `504`, the SDKs keep a batch and try it for a minute, then drop it. A program that ends sooner loses its last spans, so end it with `r8.shutdown()`, which waits for them. Have something open `/health` every 10 minutes to keep the server awake, or take a plan that doesn't sleep.
 - **A database can sleep too**, and its free hours then count only while it is awake. Use `/health` for the platform's health check, not `/healthz`: `/healthz` asks the database, every few seconds, so it would never sleep. Neon's 100 free hours of a whole CPU are over after 17 days that way.
 - **Its disk is small.** Set `REINCARN8_STORAGE_MB` to about half of it, and `REINCARN8_RETENTION_DAYS`.
 

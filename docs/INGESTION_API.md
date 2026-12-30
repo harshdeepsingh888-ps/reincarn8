@@ -108,6 +108,8 @@ what is in the way.
   front of the server may send these), honouring `Retry-After`, and never
   retry another `4xx` (`packages/sdk/src/exporter.ts`,
   `python/src/reincarn8/_exporter.py`).
+- On a `502`, `503` or `504`, go on for a minute, with at most 5 seconds between
+  two tries: the server, or the host that starts it, may still be starting.
 - Do not retry `400`, `401`, `403`, `404`, `413`, `415` or a `409 not_replayable`
   unchanged: they will fail the same way. A `409 trace_incomplete` can
   succeed once the root span arrives.

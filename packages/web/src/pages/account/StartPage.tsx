@@ -36,7 +36,8 @@ client = wrap_openai(OpenAI(), reincarn8=r8)
 def agent(question):
     ...  # your agent, calling the model with client
 
-agent("Do I need an umbrella today?")`,
+agent("Do I need an umbrella today?")
+r8.shutdown()  # sends what is still queued`,
     docs: "docs/python",
     masking: "docs/python#hiding-secrets",
   },

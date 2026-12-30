@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import gzip
 
+import pytest
+
 from helpers import FakeTransport, make_trace
 from reincarn8 import SDK_VERSION, Response
-from reincarn8._exporter import Exporter, ExporterConfig, Stats, parse_retry_after
+from reincarn8._exporter import STARTING_BUDGET_SECONDS, Exporter, ExporterConfig, Stats, parse_retry_after
 from reincarn8._json import dumps
 
 
@@ -102,6 +104,105 @@ def test_gives_up_after_three_attempts() -> None:
     assert len(transport.requests) == 3
     assert problems == ["export_failed"]
     assert exporter.stats().dropped_spans == 1
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_while_the_server_starts_the_batch_is_kept_and_sent_once_it_answers_with_one_report(status: int) -> None:
+    problems = []
+    sleeps = []
+    transport = FakeTransport(lambda n: Response(status if n <= 8 else 200, {}, "<html>starting</html>"))
+    exporter = Exporter(config(), lambda t, m, e=None: problems.append((t, m)), transport, sleep=sleeps.append)
+    exporter.enqueue(span("kept"))
+    assert exporter.shutdown(5)
+    assert len(transport.requests) == 9
+    assert exporter.stats() == Stats(queued_spans=0, exported_spans=1, dropped_spans=0)
+    assert max(sleeps) <= 5  # a host may only wake for requests that come close together
+    assert [t for t, _m in problems] == ["server_unavailable"]
+    assert problems[0][1].startswith(f"The server answered HTTP {status}, so it may still be starting. ")
+    assert problems[0][1].endswith("for up to 60 s")
+
+
+def test_a_server_that_does_not_start_within_a_minute_the_batch_is_dropped_and_the_next_one_is_tried_once() -> None:
+    problems = []
+    sleeps = []
+    transport = FakeTransport(lambda n: Response(502, {}, ""))
+    exporter = Exporter(config(), lambda t, m, e=None: problems.append((t, m)), transport, sleep=sleeps.append)
+    exporter.enqueue(span("lost"))
+    assert exporter.flush(5)
+    # A little over is rounding: where the clock stands still during a request, the sleeps add up to all of it.
+    assert STARTING_BUDGET_SECONDS - 1 < sum(sleeps) < STARTING_BUDGET_SECONDS + 0.001
+    tries = len(transport.requests)
+    assert [t for t, _m in problems] == ["server_unavailable", "export_failed"]
+    assert f"after {tries} attempts (HTTP 502)" in problems[1][1]
+
+    exporter.enqueue(span("next"))
+    assert exporter.flush(5)
+    assert len(transport.requests) == tries + 1
+    assert [t for t, _m in problems] == ["server_unavailable", "export_failed", "export_failed"]
+
+
+def test_once_a_host_has_said_502_other_failures_count_as_starting_too() -> None:
+    answers = [502, None, 500, None, None, 200]
+
+    def transport(url, headers, body):
+        status = answers.pop(0)
+        if status is None:
+            raise TimeoutError("timed out")
+        return Response(status, {}, "")
+
+    exporter = Exporter(config(), lambda *a: None, transport, sleep=lambda _s: None)
+    exporter.enqueue(span("kept"))
+    assert exporter.flush(5)
+    assert answers == [] and exporter.stats().exported_spans == 1
+
+
+def test_a_retry_after_past_the_minute_is_cut_to_it() -> None:
+    sleeps = []
+    transport = FakeTransport(lambda n: Response(503, {"Retry-After": "25"}, ""))
+    exporter = Exporter(config(), lambda *a: None, transport, sleep=sleeps.append)
+    exporter.enqueue(span("lost"))
+    assert exporter.flush(5)
+    assert sleeps[:2] == [25.0, 25.0] and 9 < sleeps[2] <= 10
+    assert len(transport.requests) == 4
+
+
+@pytest.mark.parametrize("answer, hinted", [(502, True), ("timeout", True), (500, False), ("refused", False)])
+def test_at_exit_a_server_that_is_starting_is_tried_once_and_the_message_says_to_call_shutdown(answer, hinted) -> None:
+    problems = []
+
+    def transport(url, headers, body):
+        if answer == "timeout":
+            raise TimeoutError("timed out")
+        if answer == "refused":
+            raise ConnectionRefusedError("refused")
+        return Response(answer, {}, "")
+
+    exporter = Exporter(config(), lambda t, m, e=None: problems.append((t, m)), transport, sleep=lambda _s: None)
+    exporter.enqueue(span("lost"))
+    assert exporter.shutdown(5, exiting=True)
+    assert [t for t, _m in problems] == ["export_failed"]
+    assert ("Call shutdown() at the end of your program" in problems[0][1]) is hinted
+
+
+def test_at_exit_a_request_still_without_an_answer_is_reported_not_lost_in_silence() -> None:
+    import threading
+
+    problems = []
+    answer = threading.Event()
+
+    def held(url, headers, body):
+        answer.wait(5)
+        return Response(200, {}, "")
+
+    exporter = Exporter(config(), lambda t, m, e=None: problems.append((t, m)), held)
+    exporter.enqueue(span("a"))
+    exporter.enqueue(span("b"))
+    try:
+        assert not exporter.shutdown(0.05, exiting=True)
+    finally:
+        answer.set()
+    assert [t for t, _m in problems] == ["export_failed"]
+    assert problems[0][1].startswith("The process exited before http://x/v1/spans answered: 2 span(s) were not sent. ")
 
 
 def test_network_errors_are_retried() -> None:
