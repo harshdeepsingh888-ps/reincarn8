@@ -129,7 +129,8 @@ def test_a_server_that_does_not_start_within_a_minute_the_batch_is_dropped_and_t
     exporter = Exporter(config(), lambda t, m, e=None: problems.append((t, m)), transport, sleep=sleeps.append)
     exporter.enqueue(span("lost"))
     assert exporter.flush(5)
-    assert STARTING_BUDGET_SECONDS - 1 < sum(sleeps) <= STARTING_BUDGET_SECONDS
+    # A little over is rounding: where the clock stands still during a request, the sleeps add up to all of it.
+    assert STARTING_BUDGET_SECONDS - 1 < sum(sleeps) < STARTING_BUDGET_SECONDS + 0.001
     tries = len(transport.requests)
     assert [t for t, _m in problems] == ["server_unavailable", "export_failed"]
     assert f"after {tries} attempts (HTTP 502)" in problems[1][1]
