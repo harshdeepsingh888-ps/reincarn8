@@ -49,16 +49,26 @@ const API_PREFIXES = ["/v1", "/api", "/otlp", "/health", "/healthz", "/runs"];
 /** Pages that anyone with the link can open. A search engine that found one would show it to everyone. */
 const SHARED_RUNS = "/shared/";
 
-/**
- * What a chat shows below such a link. The same for every link, so that it
- * says neither whose run it is nor whether the link still works.
- */
-const PREVIEW = [
-  '<meta name="description" content="Every step of an AI agent’s run: what it was asked, what it called, and where it went wrong.">',
-  '<meta property="og:site_name" content="Reincarn8">',
-  '<meta property="og:title" content="A run in Reincarn8">',
-  '<meta property="og:description" content="Every step of an AI agent’s run: what it was asked, what it called, and where it went wrong.">',
-].join("");
+/** What a chat shows below a link. */
+function preview(title: string, description: string): string {
+  return [
+    `<meta name="description" content="${description}">`,
+    '<meta property="og:site_name" content="Reincarn8">',
+    `<meta property="og:title" content="${title}">`,
+    `<meta property="og:description" content="${description}">`,
+  ].join("");
+}
+
+/** The same for every such link, so that it says neither whose run it is nor whether the link still works. */
+const SHARED_RUN_PREVIEW = preview(
+  "A run in Reincarn8",
+  "Every step of an AI agent’s run: what it was asked, what it called, and where it went wrong.",
+);
+
+const HOME_PREVIEW = preview(
+  "Reincarn8",
+  "See every step of your AI agent’s runs, run one again from the step that went wrong, and keep it as a test.",
+);
 
 export function isApiPath(requestPath: string): boolean {
   return API_PREFIXES.some((prefix) => requestPath === prefix || requestPath.startsWith(`${prefix}/`));
@@ -89,8 +99,9 @@ export function findUiDir(configured: string | undefined = process.env.REINCARN8
 /**
  * Serves the built UI: its files, and index.html for any other page a
  * browser asks for (GET or HEAD outside the API, with an Accept header
- * that names text/html), so /traces/... links work on reload. A shared run's
- * page is for any Accept header: a chat that looks for a preview sends `*\/*`.
+ * that names text/html), so /traces/... links work on reload. The home page
+ * and a shared run's are for any Accept header: a chat that looks for a
+ * preview sends `*\/*`.
  */
 export function createUiRouter(uiDir: string): Router {
   const router = express.Router();
@@ -110,10 +121,11 @@ export function createUiRouter(uiDir: string): Router {
 
   router.use(async (request, response, next) => {
     const isShared = request.path.startsWith(SHARED_RUNS);
+    const shownInChats = isShared ? SHARED_RUN_PREVIEW : request.path === "/" ? HOME_PREVIEW : null;
     if (
       (request.method !== "GET" && request.method !== "HEAD") ||
       isApiPath(request.path) ||
-      !(isShared || wantsHtml(request.headers.accept))
+      !(shownInChats !== null || wantsHtml(request.headers.accept))
     ) {
       next();
       return;
@@ -121,8 +133,10 @@ export function createUiRouter(uiDir: string): Router {
     response.setHeader("Cache-Control", "no-cache");
     if (isShared) {
       response.setHeader("X-Robots-Tag", "noindex");
+    }
+    if (shownInChats !== null) {
       const page = await readFile(indexFile, "utf8");
-      response.type("html").send(page.replace("</head>", `${PREVIEW}</head>`));
+      response.type("html").send(page.replace("</head>", `${shownInChats}</head>`));
       return;
     }
     response.sendFile(indexFile, (error) => {
