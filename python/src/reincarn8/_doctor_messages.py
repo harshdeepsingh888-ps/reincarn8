@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 
+from ._exporter import STARTING_STATUSES
 from ._replay_messages import dotenv_key_hint
 
 OK = "ok"
@@ -94,6 +95,9 @@ def unreachable_detail(url: str, reason: str) -> str:
 
 
 def health_status_detail(url: str, status: int) -> str:
+    # A host in front of the server answers these while it starts it.
+    if status in STARTING_STATUSES:
+        return f"{url}/health answered {status}: the server may still be starting. Try again in a minute"
     return f"{url}/health answered {status}: is it a Reincarn8 server?"
 
 

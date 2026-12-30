@@ -105,6 +105,10 @@ export function unreachableDetail(url: string, reason: string): string {
 }
 
 export function healthStatusDetail(url: string, status: number): string {
+  // A host in front of the server answers these while it starts it.
+  if (status === 502 || status === 503 || status === 504) {
+    return `${url}/health answered ${status}: the server may still be starting. Try again in a minute`;
+  }
   return `${url}/health answered ${status}: is it a Reincarn8 server?`;
 }
 

@@ -22,6 +22,14 @@ export function unreachable(baseUrl: string, error: unknown): CliError {
   return new CliError(`Could not reach the Reincarn8 server at ${baseUrl}${cause}. Is it running? (REINCARN8_BASE_URL)`, FAILED);
 }
 
+/** What follows an error status: the server's message, or that it may be starting, which its host answers 502, 503 or 504 for. */
+export function afterStatus(status: number, message: string | undefined): string {
+  if (message) {
+    return `: ${message}`;
+  }
+  return status === 502 || status === 503 || status === 504 ? ": it may still be starting, so try again in a minute." : "";
+}
+
 /** The message of the API's error shape. */
 export const serverMessage = (body: unknown) => inError(body, "message");
 /** Its code. */

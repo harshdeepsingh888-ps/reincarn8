@@ -2,7 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { CliError, FAILED, OK, serverCode, serverMessage, unreachable, USAGE, wrongKey } from "./cli-error";
+import { afterStatus, CliError, FAILED, OK, serverCode, serverMessage, unreachable, USAGE, wrongKey } from "./cli-error";
 import { readCassette, renderTree, slug } from "./cassette";
 import { doctor, DoctorUsageError, nodeFetch, readDotEnv } from "./doctor";
 import { WriteInterrupted, writeFileAtomic } from "./atomic-write";
@@ -101,7 +101,7 @@ async function pull(args: string[], env: NodeJS.ProcessEnv): Promise<string> {
           FAILED,
         );
       default:
-        throw new CliError(`The server at ${baseUrl} answered ${response.status}${message ? `: ${message}` : ""}`, FAILED);
+        throw new CliError(`The server at ${baseUrl} answered ${response.status}${afterStatus(response.status, message)}`, FAILED);
     }
   }
   const cassette = readCassette(body);

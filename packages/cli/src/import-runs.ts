@@ -1,7 +1,7 @@
 import { createReadStream } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 
-import { CliError, FAILED, serverMessage, unreachable, wrongKey } from "./cli-error";
+import { afterStatus, CliError, FAILED, serverMessage, unreachable, wrongKey } from "./cli-error";
 
 export interface ImportOptions {
   file: string;
@@ -145,7 +145,7 @@ export async function importRuns({ file, project, baseUrl, apiKey, retryMs = 100
           throw wrongKey(message);
         }
         const lines = first === last ? `line ${first}` : `lines ${first} to ${last}`;
-        problem = stopped(`${file}, ${lines}: the server answered ${response.status}${message ? `: ${message}` : "."}`);
+        problem = stopped(`${file}, ${lines}: the server answered ${response.status}${afterStatus(response.status, message) || "."}`);
         if (response.status !== 429 && response.status < 500) {
           throw problem;
         }

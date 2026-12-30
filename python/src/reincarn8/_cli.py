@@ -19,6 +19,7 @@ from typing import Any
 from ._atomic import write_atomic
 from ._cassette import urllib_cassette_fetch
 from ._dotenv import parse_dotenv
+from ._exporter import STARTING_STATUSES
 from ._version import SDK_VERSION
 
 PROG = "python -m reincarn8"
@@ -472,6 +473,13 @@ def wrong_key(message: str | None) -> CliError:
     )
 
 
+def after_status(status: int, message: str | None) -> str:
+    """What follows an error status: the server's message, or that it may be starting, for which its host answers so."""
+    if message:
+        return f": {message}"
+    return ": it may still be starting, so try again in a minute." if status in STARTING_STATUSES else ""
+
+
 def unreachable(base_url: str, error: BaseException) -> CliError:
     """`error` is urllib's, which has the reason in its `reason`."""
     reason = getattr(error, "reason", error)
@@ -515,7 +523,7 @@ def pull(args: Sequence[str], env: Mapping[str, str], fetch: Fetch) -> str:
                 f"{message or 'the server gave no reason'}",
                 FAILED,
             )
-        raise CliError(f"The server at {base_url} answered {status}{f': {message}' if message else ''}", FAILED)
+        raise CliError(f"The server at {base_url} answered {status}{after_status(status, message)}", FAILED)
     cassette = read_cassette(body)
     if isinstance(cassette, str):
         raise CliError(f"The server's answer is not a cassette: {cassette}", FAILED)

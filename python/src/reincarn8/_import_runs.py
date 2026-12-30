@@ -18,6 +18,7 @@ from ._cli import (
     _js_string,
     _os_reason,
     _server_error,
+    after_status,
     parse_json,
     unreachable,
     wrong_key,
@@ -141,7 +142,7 @@ class _Import:
                 if status == 401:
                     raise wrong_key(message)
                 lines = f"line {self.first}" if self.first == self.last else f"lines {self.first} to {self.last}"
-                why = f": {message}" if message else "."
+                why = after_status(status, message) or "."
                 problem = self.stopped(f"{self.file}, {lines}: the server answered {status}{why}")
                 if status != 429 and status < 500:
                     raise problem

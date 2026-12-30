@@ -355,6 +355,25 @@ def test_cassettes_are_downloaded_from_the_server() -> None:
     assert served["output"]["city"] == "Paris"
 
 
+@pytest.mark.parametrize(
+    "status, body, message",
+    [
+        (500, "", "The server answered HTTP 500 for the cassette"),
+        (
+            502,
+            "<html>",
+            "The server answered HTTP 502 for the cassette: it may still be starting, so try again in a minute",
+        ),
+        (503, '{"error":{"message":"Not now"}}', "The server answered HTTP 503 for the cassette: Not now"),
+    ],
+)
+def test_an_error_status_says_when_the_server_may_only_be_starting(status: int, body: str, message: str) -> None:
+    r8, _transport = make_trace(_deps={"cassette_fetch": lambda url, headers: (status, body)})
+    with pytest.raises(ReplaySetupError) as raised:
+        r8.replay(lambda: None, source_trace_id="b" * 32)
+    assert (raised.value.code, str(raised.value)) == ("no_server", message)
+
+
 def test_no_server_without_an_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("REINCARN8_API_KEY", raising=False)
     r8 = Reincarn8(logger=lambda p: None)

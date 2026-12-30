@@ -53,6 +53,7 @@ ANSWERS = {
     "00000000000000000000000000000409": (
         409, '{"error":{"code":"trace_incomplete","message":"Trace has no root span yet, so it cannot be replayed."}}'
     ),
+    "00000000000000000000000000000502": (502, "<html>Bad Gateway</html>"),
     "00000000000000000000000000000500": (500, '{"error":{"code":"internal","message":"boom"}}'),
     "0000000000000000000000000000bad0": (200, '{"format":"something-else"}'),
     # JSON whose numbers and strings JSON.stringify writes differently from json.dumps.
@@ -200,6 +201,10 @@ def test_pull_401_404_409_and_other_statuses_fail_with_exit_1_and_say_why(run, s
     ))
     failed = run("pull", "00000000000000000000000000000500")
     assert (failed.code, failed.stderr) == (1, f"reincarn8: The server at {server.url} answered 500: boom\n")
+    starting = run("pull", "00000000000000000000000000000502")
+    assert (starting.code, starting.stderr) == (1, (
+        f"reincarn8: The server at {server.url} answered 502: it may still be starting, so try again in a minute.\n"
+    ))
     other = run("pull", "0000000000000000000000000000bad0")
     assert (other.code, other.stderr) == (1, (
         "reincarn8: The server's answer is not a cassette: "
