@@ -69,7 +69,7 @@ test("the policy allows only the server's own origin and no framing", () => {
 test("pages a browser asks for get index.html, with the security headers", async (t) => {
   const get = await start(t, { v1: v1Stub, ui: { dir: makeUiDir(t) } });
 
-  for (const page of ["/", "/connect", "/traces/4bf92f3577b34da6a3ce929d0e0e4736?span=00f067aa0ba902b7"]) {
+  for (const page of ["/connect", "/traces/4bf92f3577b34da6a3ce929d0e0e4736?span=00f067aa0ba902b7"]) {
     const response = await get(page, { accept: HTML });
     assert.equal(response.status, 200, page);
     assert.match(response.headers.get("content-type") ?? "", /^text\/html/);
@@ -104,6 +104,23 @@ test("a chat finds a preview below a shared run's link, which is the same for ev
   assert.equal(html.replace(/<meta (name="description"|property="og:)[^>]*>/g, ""), INDEX_HTML);
   assert.equal(await (await get("/shared/nothing", { accept: HTML })).text(), html);
   assert.equal((await get("/shared/nothing", { method: "POST", accept: "*/*" })).status, 404);
+});
+
+test("a chat finds a preview below the server's own address, whatever it asks for", async (t) => {
+  const get = await start(t, { v1: v1Stub, ui: { dir: makeUiDir(t) } });
+  const html = await (await get("/", { accept: HTML })).text();
+  assert.match(html, /<meta property="og:title" content="Reincarn8">.*<\/head>/);
+  assert.equal(html.replace(/<meta (name="description"|property="og:)[^>]*>/g, ""), INDEX_HTML);
+  for (const [address, init] of [["/", { accept: "*/*" }], ["/", {}], ["/?utm_source=chat", { accept: "*/*" }]] as const) {
+    const page = await get(address, init);
+    assert.equal(page.status, 200, address);
+    assert.match(page.headers.get("content-type") ?? "", /^text\/html/);
+    assert.equal(page.headers.get("cache-control"), "no-cache");
+    assertSecurityHeaders(page);
+    assert.equal(await page.text(), html);
+  }
+  assert.equal((await get("/", { method: "HEAD", accept: "*/*" })).status, 200);
+  assert.equal((await get("/", { method: "POST", accept: "*/*" })).status, 404);
 });
 
 test("built files are served, hashed assets cached for good", async (t) => {

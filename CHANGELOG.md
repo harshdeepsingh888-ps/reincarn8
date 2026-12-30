@@ -11,6 +11,12 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+### Server
+
+#### Changed
+
+- The server's own address, posted in a chat, has a preview. It answered a chat that looked for one with a 404.
+
 ### Web UI
 
 #### Added
