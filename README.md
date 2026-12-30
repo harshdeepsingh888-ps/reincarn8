@@ -458,12 +458,12 @@ In GitHub Actions, the [replay-tests action](actions/replay-tests/action.yml) do
   ([how](docs/TESTING.md#keep-the-results)).
 
 ```yaml
-- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1
+- uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.6.0
   with:
     command: npm test
 ```
 
-`@v0.5.1` is the release the npm packages came from; `@master` follows unreleased changes.
+`@v0.6.0` is the release the npm packages came from; `@master` follows unreleased changes.
 
 ### Turn a failed run into a test
 
