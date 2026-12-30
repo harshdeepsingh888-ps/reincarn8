@@ -1,6 +1,7 @@
 import type { AlertForm, Contents, GitHubServer, Invite, ListedAlert, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
+import { isSampleRun } from "../lib/sample-runs";
 import { fakeFetch, jsonResponse, traceSummary, type FetchCall } from "./helpers";
 
 export const ASHA: User = { id: "u1", name: "Asha Rao", email: "asha@example.com" };
@@ -21,6 +22,20 @@ export const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
 export function project(name: string, lastRunAt: string | null = null, workspaceId = MAIN): Project {
   return { id: `p-${name}`, workspaceId, name, lastRunAt };
+}
+
+/** Of the sample runs, the failed one. */
+export const FAILED_SAMPLE = "5a3b1e5a3b1e01c0ffee00c0ffee00c0";
+export const REPLAYED_SAMPLE = "5a3b1e5a3b1e02c0ffee00c0ffee00c0";
+
+/** The four, newest first. */
+export function sampleRuns(): TraceSummary[] {
+  return [
+    traceSummary({ traceId: REPLAYED_SAMPLE, name: "sample-refund-agent", replayOf: { traceId: FAILED_SAMPLE, spanId: "0000000000000004" } }),
+    traceSummary({ traceId: FAILED_SAMPLE, name: "sample-refund-agent", status: "error" }),
+    traceSummary({ traceId: "5a3b1e5a3b1e03c0ffee00c0ffee00c0", name: "sample-looping-agent" }),
+    traceSummary({ traceId: "5a3b1e5a3b1e04c0ffee00c0ffee00c0", name: "sample-research-agent" }),
+  ];
 }
 
 /** The API's error, with what is wrong with each field. */
@@ -227,6 +242,14 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       },
     ],
     [/^\/api\/workspaces\/([^/]+)\/usage$/, () => jsonResponse(server.usage)],
+    [
+      /^\/api\/projects\/([^/]+)\/sample-runs$/,
+      (projectId, init) => {
+        const own = (server.runs[projectId] ?? []).filter(({ traceId }) => !isSampleRun(traceId));
+        server.runs[projectId] = init.method === "POST" ? [...sampleRuns(), ...own] : own;
+        return done();
+      },
+    ],
     [
       /^\/api\/projects\/([^/]+)\/traces$/,
       (projectId) => {

@@ -1,9 +1,11 @@
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
+import { isSampleRun } from "../lib/sample-runs";
 import type { TrendTimes } from "../lib/trends";
 import type { Contents, SharedRun } from "./account";
-import type { SpanStatus } from "./types";
+import type { SpanStatus, TraceSummary } from "./types";
 
 export const TRACE_PAGE_SIZE = 50;
 export const LIVE_POLL_MS = 3000;
@@ -117,21 +119,26 @@ export function useTestRun(id: string) {
   });
 }
 
+/** Behind four sample runs, a run of the project's own is the fifth at most. */
+const ENOUGH_TO_SEE_ONE = 5;
+const isOwn = ({ traceId }: TraceSummary) => !isSampleRun(traceId);
+
 /**
- * Whether the project has runs: asked every few seconds until it does.
+ * Whether the project has runs of its own: asked every few seconds until it does.
  * `before` is what is known until the server answers. `asked`: it has answered
  * since the page opened, so this is not what an earlier page was told.
  */
-export function useHasRuns(before: boolean): { hasRuns: boolean; asked: boolean } {
+export function useHasRuns(before: boolean): { hasRuns: boolean; hasSamples: boolean; asked: boolean } {
   const client = useApiClient();
   const runs = useQuery({
     queryKey: queryKeys.firstRun(client.scope),
-    queryFn: ({ signal }) => client.listTraces({ limit: 1 }, signal),
-    refetchInterval: ({ state }) => (state.data !== undefined && state.data.traces.length > 0 ? false : LIVE_POLL_MS),
+    queryFn: ({ signal }) => client.listTraces({ limit: ENOUGH_TO_SEE_ONE }, signal),
+    refetchInterval: ({ state }) => (state.data?.traces.some(isOwn) === true ? false : LIVE_POLL_MS),
     staleTime: 0,
   });
   return {
-    hasRuns: runs.data === undefined ? before : runs.data.traces.length > 0,
+    hasRuns: runs.data === undefined ? before : runs.data.traces.some(isOwn),
+    hasSamples: runs.data?.traces.some((run) => !isOwn(run)) === true,
     asked: runs.isSuccess && runs.isFetchedAfterMount,
   };
 }
@@ -266,6 +273,22 @@ export function useForgetRuns(): () => void {
     queries.removeQueries({ queryKey: ["traces"], type: "inactive" });
     void queries.invalidateQueries({ queryKey: ["account", "usage"] });
   };
+}
+
+/**
+ * For when runs came or went: every page reads them again, the one they are on
+ * too. Whether there is a first run keeps its answer until the new one is in:
+ * emptied, it would take the page that waits for one back to waiting.
+ */
+export function useReadRunsAgain(): () => Promise<void> {
+  const queries = useQueryClient();
+  return useCallback(async () => {
+    void queries.invalidateQueries({ queryKey: ["account", "usage"] });
+    await Promise.all([
+      queries.resetQueries({ predicate: ({ queryKey }) => queryKey[0] === "traces" && queryKey[2] !== "first" }),
+      queries.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] === "traces" && queryKey[2] === "first" }),
+    ]);
+  }, [queries]);
 }
 
 /** The person's own account: how they sign in, and the other browsers where they are. */

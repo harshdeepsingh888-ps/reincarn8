@@ -27,6 +27,7 @@ import { findProjectIdByApiKey } from "./modules/auth/api-keys.service";
 import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirstKeySetting } from "./modules/auth/first-key";
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
+import { createSamplesService } from "./modules/samples/samples.service";
 import { createRunSearch } from "./modules/tracing/run-search";
 import { createTestRunsService } from "./modules/test-runs/test-runs.service";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
@@ -322,6 +323,10 @@ function startServer(config: ServerConfig): void {
       people: createPeopleService(pool),
       workspaces: createWorkspacesService(pool, { mostOwned: config.workspacesPerPerson }),
       runs: createRunsService(pool),
+      samples: createSamplesService(pool, {
+        ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, tracing),
+        checkRoom: usage.checkRoom,
+      }),
       sharedRuns: createSharedRunsService(pool, reader),
       usage,
       alerts: createAlertsService(pool, webhooks),

@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 
 import type { Project } from "../../api/account";
-import { useHasRuns } from "../../api/queries";
+import { useHasRuns, useReadRunsAgain } from "../../api/queries";
 import { CodePanel } from "../../components/CodePanel";
 import { helpLinkClass } from "../../components/AuthPage";
 import { LANGUAGE_NAMES, LanguageTabs, type Language } from "../../components/LanguageTabs";
 import { LimitNotice } from "../../components/LimitNotice";
+import { LoadSampleRuns } from "../../components/SampleRuns";
 import { FormProblem } from "../../components/TextField";
 import { useConnection, useSignedIn } from "../../connection/ConnectionProvider";
 import { LIST_PATH } from "../../lib/list-path";
@@ -73,7 +74,8 @@ export function StartPage() {
 }
 
 function Setup({ project }: { project: Project }) {
-  const { hasRuns, asked } = useHasRuns(project.lastRunAt !== null);
+  const navigate = useNavigate();
+  const { hasRuns, hasSamples, asked } = useHasRuns(project.lastRunAt !== null);
   // Only a run that arrives while the page waits for it turns the page into the list.
   const [waited, setWaited] = useState(false);
   useEffect(() => {
@@ -93,7 +95,7 @@ function Setup({ project }: { project: Project }) {
   const isElsewhere = access.state === "signed-in" && access.github !== null;
 
   if (hasRuns && waited) {
-    return <Navigate to={LIST_PATH} replace />;
+    return <ToTheRuns />;
   }
   return (
     <div className="flex max-w-[812px] flex-col gap-8 pt-3 pb-12 sm:pt-6">
@@ -110,6 +112,18 @@ function Setup({ project }: { project: Project }) {
             "Three steps, and this page turns into the list of your runs."
           )}
         </p>
+        {!hasRuns && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2.5">
+            <p>No agent at hand? Look around in four sample runs first.</p>
+            {hasSamples ? (
+              <Link to={LIST_PATH} className="key">
+                Go to the sample runs
+              </Link>
+            ) : (
+              <LoadSampleRuns onLoaded={() => void navigate(LIST_PATH)} />
+            )}
+          </div>
+        )}
       </div>
       <ol className="flex flex-col gap-8">
         <Step number={1} title={lines === null ? "Keep your API key" : "Put these two lines where your agent runs"}>
@@ -161,13 +175,20 @@ function Setup({ project }: { project: Project }) {
           )}
           <div>
             <Link to={LIST_PATH} className="key">
-              {hasRuns ? "Go to your runs" : "Go to the empty list"}
+              {hasRuns ? "Go to your runs" : hasSamples ? "Go to the list" : "Go to the empty list"}
             </Link>
           </div>
         </Step>
       </ol>
     </div>
   );
+}
+
+/** To the list, which may have been read just before the run came. */
+function ToTheRuns() {
+  const readAgain = useReadRunsAgain();
+  useEffect(() => void readAgain(), [readAgain]);
+  return <Navigate to={LIST_PATH} replace />;
 }
 
 function Step({ number, title, children }: { number: number; title: string; children: ReactNode }) {

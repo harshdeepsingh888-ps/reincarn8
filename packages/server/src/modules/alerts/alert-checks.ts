@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
 
 import { describeError } from "../../shared/describe-error";
+import { isSample } from "../samples/sample-runs";
 import type { ProjectId } from "../tracing/types";
 import { describeReached, isReached, PER_MS, type AlertRule, type Counted } from "./alert";
 import type { Webhooks } from "./webhooks";
@@ -30,9 +31,9 @@ interface Waiting extends AlertRule, Counted {
   viewerUrl: string | null;
 }
 
-/** Runs count by when they ended, or a run of two hours would be in no "last hour"; those longer than a day are not looked for. */
+/** Runs count by when they ended, or a run of two hours would be in no "last hour"; those longer than a day are not looked for. A sample run is nobody's agent. */
 const IN_TIME = `t.started_at >= $2::timestamptz - alert.length - interval '1 day' AND t.started_at < $2::timestamptz + interval '1 day'
-  AND t.ended_at >= $2::timestamptz - alert.length AND t.source_trace_id IS NULL AND (alert.agent IS NULL OR t.name = alert.agent)`;
+  AND t.ended_at >= $2::timestamptz - alert.length AND t.source_trace_id IS NULL AND NOT ${isSample("t.trace_id")} AND (alert.agent IS NULL OR t.name = alert.agent)`;
 
 /** The alerts that may send now, and what each one counts. */
 const WAITING_SQL = `

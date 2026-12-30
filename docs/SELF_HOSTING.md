@@ -51,7 +51,7 @@ You need Docker with Compose v2. Run these from a checkout of this repository. T
    (It works once, for 7 days. If you open Reincarn8 at another address, put that address in front of /create-account.)
    ```
 
-   Open the link after `Create your account on this server`, and choose a name, an email and a password. You now own the server, and the next page shows an API key and the lines to add to your agent. If you set `REINCARN8_PORT`, use that port in the link.
+   Open the link after `Create your account on this server`, and choose a name, an email and a password. You now own the server, and the next page shows an API key and the lines to add to your agent. Without an agent at hand, press **Load sample runs** there: four runs to look around in, which **Delete the samples** removes again. If you set `REINCARN8_PORT`, use that port in the link.
 
 Point the SDK at the server with `REINCARN8_BASE_URL=http://127.0.0.1:4000` and `REINCARN8_API_KEY`. [Accounts](#accounts) has the rest: inviting others, and what to do when a password is forgotten.
 
@@ -155,7 +155,7 @@ The first account, made with the link in the server's log, is the owner's. There
 | [Share a run](#sharing-a-run), and stop sharing it | yes | yes |
 | Revoke API keys | every key | the keys they made |
 | Invite and remove people, and make a reset link for a member | yes | no |
-| Delete runs | yes | no |
+| Delete runs | yes | sample runs only |
 | Add and delete alerts | yes | no |
 
 **Everyone with an account can see every project on the server.** To keep runs from some people, give them a server of their own, or an API key of one project instead of an account.

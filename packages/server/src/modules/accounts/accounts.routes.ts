@@ -10,6 +10,7 @@ import { sameOriginOnly } from "../../middleware/same-origin";
 import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/errors";
 import type { AlertsService } from "../alerts/alerts.service";
 import { MAX_RETENTION_DAYS } from "../retention/retention";
+import type { SamplesService } from "../samples/samples.service";
 import { isTraceId } from "../tracing/span-validation";
 import { addPlanRoutes, type Billing } from "../billing/billing.routes";
 import type { UsageService } from "../usage/usage.service";
@@ -37,6 +38,7 @@ export interface AccountsRouterDeps {
   people: PeopleService;
   workspaces: WorkspacesService;
   runs: RunsService;
+  samples: SamplesService;
   sharedRuns: SharedRunsService;
   usage: Pick<UsageService, "of">;
   alerts: AlertsService;
@@ -73,7 +75,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, runs, sharedRuns, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, samples, sharedRuns, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -225,6 +227,18 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
       throw fieldError("olderThanDays", `Must be a whole number from 0 to ${MAX_RETENTION_DAYS}.`);
     }
     response.json(await runs.deleteOlderThan(user, projectId, Number(olderThanDays)));
+  });
+
+  router.post("/projects/:projectId/sample-runs", async (request, response) => {
+    const { user } = await requireUser(request);
+    await samples.load(user, idIn(request.params.projectId, "No project has this id"));
+    response.status(204).end();
+  });
+
+  router.delete("/projects/:projectId/sample-runs", async (request, response) => {
+    const { user } = await requireUser(request);
+    await samples.delete(user, idIn(request.params.projectId, "No project has this id"));
+    response.status(204).end();
   });
 
   /** Which project a run is in: a link to one does not say. */

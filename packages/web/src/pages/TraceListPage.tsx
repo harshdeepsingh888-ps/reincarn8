@@ -11,6 +11,7 @@ import { GettingStarted } from "../components/GettingStarted";
 import { LimitNotice } from "../components/LimitNotice";
 import { MatchLine } from "../components/MatchLine";
 import { PageHead } from "../components/PageHead";
+import { LoadSampleRuns, SampleRunsNote } from "../components/SampleRuns";
 import { StatusBadge } from "../components/StatusBadge";
 import { TimeFilter } from "../components/TimeFilter";
 import { useConnection } from "../connection/ConnectionProvider";
@@ -101,6 +102,8 @@ function NoRunsYet() {
       <Link to={PATHS.start} className="key go mt-1">
         Record your first run
       </Link>
+      <p className="mt-3 text-gray-600 dark:text-gray-400">No agent at hand? Look around in four sample runs first.</p>
+      <LoadSampleRuns />
     </div>
   );
 }
@@ -300,6 +303,7 @@ export function TraceListPage() {
           )
         ) : (
           <>
+            {!filtered && <SampleRunsNote traces={traces} />}
             <TraceTable traces={traces} dimmed={list.isPlaceholderData} sought={filter.q} />
             <div className="mt-4 flex flex-col items-center gap-2 text-sm">
               {list.isFetchNextPageError && (

@@ -21,6 +21,7 @@ import { createPeopleService } from "../../src/modules/accounts/people.service";
 import { createRunsService } from "../../src/modules/accounts/runs.service";
 import { createSharedRunsService } from "../../src/modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
+import { createSamplesService } from "../../src/modules/samples/samples.service";
 import { createTestRunsService } from "../../src/modules/test-runs/test-runs.service";
 import { createTracingRepository } from "../../src/modules/tracing/tracing.repo";
 import { getSpan, getTraceOutline, ingestSpans } from "../../src/modules/tracing/tracing.service";
@@ -196,6 +197,10 @@ export async function start(t: TestContext, {
       people: createPeopleService(pool),
       workspaces: createWorkspacesService(pool),
       runs: createRunsService(pool),
+      samples: createSamplesService(pool, {
+        ingestSpans: (projectId, spans) => ingestSpans(projectId, spans, { repository: tracing }),
+        checkRoom: usage.checkRoom,
+      }),
       sharedRuns: createSharedRunsService(pool, {
         getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository: tracing }),
         getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository: tracing }),
