@@ -11,6 +11,8 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30
+
 ### Server
 
 #### Added
@@ -68,15 +70,6 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - The page that compares two runs no longer scrolls past its own end, and at narrower widths its details keep room for whole words.
 
-### TypeScript and Python SDKs
-
-#### Fixed
-
-- A run is no longer lost when the server is still starting: a free host that sleeps when nobody uses it, a restart, a deploy. After a `502`, `503` or `504`, a batch is kept and tried for a minute, where both SDKs gave up after 3 tries in about 3 seconds. A new problem type, `server_unavailable`, says that sending goes on.
-- When a server answers `502`, `503` or `504` without a reason of its own, a replay, `reincarn8 pull`, `reincarn8 import`, `reincarn8 doctor`, the MCP server and the viewer say that it may still be starting, and to try again in a minute. `doctor` asked whether it was a Reincarn8 server.
-- Python: a program that ends without `r8.shutdown()` now says how many spans it could not send when the server has not answered within 5 seconds. They were dropped without a word.
-- TypeScript: `r8.shutdown()` waits for the server also when it is called while a retry is waiting. The process could end during that wait.
-
 ### TypeScript SDK
 
 #### Added
@@ -89,14 +82,25 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 #### Fixed
 
+- A run is no longer lost when the server is still starting: a free host that sleeps when nobody uses it, a restart, a deploy. After a `502`, `503` or `504`, a batch is kept and tried for a minute. The SDK gave up after 3 tries in about 3 seconds. A new problem type, `server_unavailable`, says that sending goes on.
+- When a server answers `502`, `503` or `504` without a reason of its own, a replay, `reincarn8 pull`, `reincarn8 import`, `reincarn8 doctor`, the MCP server and the viewer say that it may still be starting, and to try again in a minute. `doctor` asked whether it was a Reincarn8 server.
+- `r8.shutdown()` waits for the server also when it is called while a retry is waiting. The process could end during that wait.
 - A replay serves the OpenAI client's `chat.completions.parse()` and `responses.parse()`, and the turns of Anthropic's `beta.messages.toolRunner()` and `beta.messages.thread()`. They were recorded, but a replay of them stopped with "`_thenUnwrap` is not a function" or "`_responseProps` is not a function".
+
+## [python-v0.3.0] - 2026-12-30
 
 ### Python SDK
 
 #### Added
 
-- `mask`, with `create_mask()`: the same option, which hides the same texts as the TypeScript SDK's.
+- `mask`: hides secrets and personal data in inputs, outputs, attributes and error messages before they are recorded. `create_mask()` hides API keys, tokens, passwords, private keys and card numbers, and on request email addresses, the values of names you give and every match of your own patterns; or pass a function. It hides the same texts as the TypeScript SDK's.
 - `python -m reincarn8 import <file>`: records the runs of a file from **Download the runs** in the project of your API key, as the TypeScript command line does.
+
+#### Fixed
+
+- A run is no longer lost when the server is still starting: a free host that sleeps when nobody uses it, a restart, a deploy. After a `502`, `503` or `504`, a batch is kept and tried for a minute. The SDK gave up after 3 tries in about 3 seconds. A new problem type, `server_unavailable`, says that sending goes on.
+- A program that ends without `r8.shutdown()` now says how many spans it could not send when the server has not answered within 5 seconds. They were dropped without a word.
+- When a server answers `502`, `503` or `504` without a reason of its own, a replay, `pull`, `import` and `doctor` say that it may still be starting, and to try again in a minute. `doctor` asked whether it was a Reincarn8 server.
 
 ## [0.5.1] - 2026-12-27
 

@@ -23,7 +23,7 @@ It works for TypeScript tests (`cassetteTest` from `@reincarn8/sdk/testing`) and
 
 The summary and the sending run with the runner's Node.js, so a Python job needs no `setup-node`.
 
-The workflows below pin the action to a release tag, `@v0.5.1`, the release of `@reincarn8/sdk` and
+The workflows below pin the action to a release tag, `@v0.6.0`, the release of `@reincarn8/sdk` and
 `@reincarn8/cli` it shipped with. `@master` follows unreleased changes.
 
 Your project lists the SDK among its dependencies as usual (`@reincarn8/sdk` in `package.json`, `reincarn8` in
@@ -46,7 +46,7 @@ jobs:
           cache: npm
       - run: npm ci
 
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.6.0
         with:
           command: npm test
 ```
@@ -70,7 +70,7 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt
 
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.6.0
         with:
           command: python -m pytest -q
 ```
@@ -113,7 +113,7 @@ With `server` and `api-key`, **Tests** in the web UI of your server lists every 
 which failed and why, and what is new since the run before:
 
 ```yaml
-      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.5.1
+      - uses: harshdeepsingh888-ps/reincarn8/actions/replay-tests@v0.6.0
         with:
           command: npm test
           server: https://reincarn8.example.com
