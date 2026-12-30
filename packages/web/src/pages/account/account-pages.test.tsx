@@ -336,6 +336,37 @@ describe("the first run", () => {
     expect(await navigator.clipboard.readText()).toBe(`REINCARN8_BASE_URL=http://127.0.0.1:3000\nREINCARN8_API_KEY=${NEW_KEY}`);
   });
 
+  test("a project with runs keeps the page, for its next agent: a key of its own, and no wait", async () => {
+    const server = accountServer({ user: ASHA, runs: { "p-default": [run()] } });
+    const { user, router } = open("/", server);
+    await screen.findByRole("link", { name: "weather-agent" });
+    await user.click(screen.getByRole("link", { name: "Set up an agent" }));
+
+    expect(await heading("Set up another agent")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/start");
+    expect(screen.getByText("pip install reincarn8")).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for your first run/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Make a key" }));
+    expect(await screen.findByText(NEW_LINES)).toBeInTheDocument();
+    expect(server.sent("/api/projects/p-default/keys")).toEqual([{ name: "another agent" }]);
+
+    await user.click(screen.getByRole("link", { name: "Go to your runs" }));
+    expect(await screen.findByRole("link", { name: "weather-agent" })).toBeInTheDocument();
+  });
+
+  test("a run that came while the page was closed does not send its reader away", async () => {
+    const server = accountServer({ user: ASHA });
+    const { user, router } = open("/start", server);
+    await heading("Record your first run");
+    await user.click(screen.getByRole("link", { name: "Go to the empty list" }));
+    await screen.findByRole("heading", { name: "No runs here yet" });
+
+    server.runs["p-default"] = [run()];
+    await user.click(screen.getByRole("link", { name: "Record your first run" }));
+    expect(await heading("Set up another agent")).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe("/start");
+  });
+
   test("with an API key the empty list says what to do, so this page is not needed", async () => {
     const server = accountServer({ answers: { "/v1/traces": () => Response.json({ traces: [], nextCursor: null }) } });
     const { router } = open("/start", server, connectedStorage());

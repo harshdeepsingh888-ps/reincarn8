@@ -5,7 +5,7 @@ export const PATHS = {
   forgot: "/forgot",
   join: "/join",
   reset: "/reset",
-  /** For a server or a project with no runs yet. */
+  /** How an agent records into the project: its first one, or another. */
   start: "/start",
   trends: "/trends",
   tests: "/tests",

@@ -1,8 +1,10 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import type { ListedKey, Project } from "../../api/account";
 import { useKeys } from "../../api/queries";
 import { Ago } from "../../components/Ago";
+import { helpLinkClass } from "../../components/AuthPage";
 import { CodePanel } from "../../components/CodePanel";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Dialog } from "../../components/Dialog";
@@ -11,7 +13,9 @@ import { PageHead } from "../../components/PageHead";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
+import { cliBaseUrl } from "../../lib/make-test";
 import { usePageTitle } from "../../lib/page-title";
+import { PATHS } from "../../lib/paths";
 import { useForm } from "../../lib/use-form";
 import { cell, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts";
 
@@ -30,6 +34,8 @@ function ProjectKeys({ project }: { project: Project }) {
   const keys = useKeys(project.id);
   const [open, setOpen] = useState<Open>(null);
   const [gone, setGone] = useState<string | null>(null);
+  /** Null when the SDKs look there by themselves. */
+  const server = cliBaseUrl(window.location.origin);
   const show = (next: Open) => {
     setGone(null);
     setOpen(next);
@@ -46,7 +52,10 @@ function ProjectKeys({ project }: { project: Project }) {
         }
       >
         Agents send their runs with a key. Give each place its own, so you can revoke one without stopping the rest. These
-        record into the project <b className="[overflow-wrap:anywhere]">{project.name}</b>.
+        record into the project <b className="[overflow-wrap:anywhere]">{project.name}</b>.{" "}
+        <Link to={PATHS.start} className={helpLinkClass}>
+          Set up an agent
+        </Link>
       </PageHead>
       {gone !== null && <RowGone>{gone}</RowGone>}
       {keys.data !== undefined ? (
@@ -95,6 +104,12 @@ function ProjectKeys({ project }: { project: Project }) {
               This is the only time you can. The server keeps a fingerprint of it, not the key.
             </p>
             <CodePanel title={open.name} text={open.key} copy="Copy" copyLabel="Copy the key" secret={open.key} />
+            {server !== null && (
+              <p className="text-gray-600 dark:text-gray-400">
+                The agent needs this server’s address too: <code>REINCARN8_API_KEY</code> is the key, and{" "}
+                <code>REINCARN8_BASE_URL</code> is <code className="[overflow-wrap:anywhere]">{server}</code>.
+              </p>
+            )}
             <div>
               <button type="button" onClick={() => setOpen(null)} className="key go">
                 Done
