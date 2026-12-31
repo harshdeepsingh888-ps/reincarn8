@@ -31,16 +31,19 @@ Step N onward runs live, and the old and new runs are compared side by side.
 - **Useful over impressive.** Ship the thing that saves a debugging session
   before the thing that demos well.
 
-## Not built until after replay ships
+## What waited for replay
 
-These are deliberately out of scope until replay works end to end:
+These were left out on purpose until replay worked end to end. Built since:
 
-- dashboards and analytics
-- an evals platform
-- organizations and permissions
-- retention policies (built since: see [SELF_HOSTING.md](SELF_HOSTING.md#retention))
-- alerting
-- billing
+- dashboards and analytics: **Trends** and **Tests** in the viewer
+- organizations and permissions: workspaces, with an owner and members; see
+  [SELF_HOSTING.md](SELF_HOSTING.md#accounts)
+- retention policies; see [SELF_HOSTING.md](SELF_HOSTING.md#retention)
+- alerting; see [SELF_HOSTING.md](SELF_HOSTING.md#alerts)
+- billing, for whoever runs a server and wants to sell a plan; see
+  [SELF_HOSTING.md](SELF_HOSTING.md#selling-a-paid-plan)
+
+Not built: an evals platform.
 
 ## Roadmap
 
@@ -59,9 +62,14 @@ These are deliberately out of scope until replay works end to end:
    ([OTLP.md](OTLP.md)).
 7. **Python SDK** (done). The same spans, LLM wrappers, replay and cassette tests
    as the TypeScript SDK; see [python/README.md](../python/README.md).
-8. **Later.**
-   - evals
-   - hosted cloud
+8. **Accounts and sharing** (done). Signing in, workspaces, links that show one
+   run, and an MCP server that lets a coding agent read the runs; see
+   [SELF_HOSTING.md](SELF_HOSTING.md#accounts) and the
+   [MCP server](../packages/mcp/README.md).
+9. **Hosted server.** It runs, for invited people only.
+10. **Later.**
+    - evals
+    - a hosted server that is open to everyone
 
-Trace and span IDs already use the OpenTelemetry formats (32 and 16 lowercase
-hex characters), so OTLP ingestion can be added without changing the schema.
+Trace and span IDs use the OpenTelemetry formats (32 and 16 lowercase hex
+characters), so a trace that arrives over OTLP keeps its IDs.
