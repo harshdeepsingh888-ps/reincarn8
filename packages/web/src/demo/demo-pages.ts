@@ -10,8 +10,8 @@ import { DOC_PAGES, type DocPage } from "./docs-list";
  * 200 and its own title and preview; with 404.html alone it got the app, but
  * a 404. Each file but the first page's is the built index.html with another
  * head: the app routes itself by the address. The first page is the landing
- * page, /setup the setup page, and /docs and what is under it the docs (all in
- * src/demo/landing/): none is part of the app.
+ * page, /setup the setup page, /open the way to the hosted app, and /docs and
+ * what is under it the docs (all in src/demo/landing/): none is part of the app.
  */
 
 /** Where the demo is served; previews need whole addresses. */
@@ -66,6 +66,15 @@ export const SETUP_PAGE: DemoPage = {
   title: "Set up Reincarn8 on your own machine",
   headline: "Set up Reincarn8 on your own machine",
   description: "Start the server with Docker, open the viewer and record your first run. It needs no LLM key.",
+};
+
+/** Where the site's Sign in leads: it opens the hosted app once that is awake. */
+export const OPEN_PAGE: DemoPage = {
+  route: "open",
+  file: "open.html",
+  title: "Opening Reincarn8",
+  headline: "Sign in to Reincarn8",
+  description: "Opens the hosted Reincarn8, and wakes it up if it sleeps.",
 };
 
 /** The list of the docs. It has two files, like the viewer's list below. */
@@ -130,7 +139,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
-/** The built index.html (or landing.html, setup.html or docs.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
+/** The built index.html (or landing.html, setup.html, open.html or docs.html) with the page's title, description and preview. `base` is the demo's sub-path, "/reincarn8/". */
 export function renderDemoPage(html: string, page: DemoPage, base: string): string {
   const site = `${DEMO_ORIGIN}${base}`;
   const meta = (attribute: "name" | "property", key: string, content: string | number) =>

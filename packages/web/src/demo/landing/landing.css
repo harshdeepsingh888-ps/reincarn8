@@ -1,5 +1,5 @@
 /*
- * The stylesheet of the landing page, the setup page and the docs: plain CSS,
+ * The stylesheet of the landing page, the setup page, the page that opens the app and the docs: plain CSS,
  * no Tailwind, nothing of the viewer's. Each page sets data-theme on <html> before the first paint
  * (public/theme.js); with JavaScript off there is none, and the page is light.
  */
@@ -785,6 +785,7 @@ header {
 
 /* The setup page. */
 .setup a:not(.nav, .key, .home),
+.open .small a,
 .lead a,
 .works a,
 .doc a {
@@ -1338,6 +1339,53 @@ footer .wrap {
   align-items: flex-start;
 }
 
+/* The page that opens the app. The tape's stripes cross what is left of the cassette, so on a wide screen it comes first. */
+.open {
+  min-height: 100vh;
+  overflow-x: clip;
+}
+
+.open main {
+  display: grid;
+  grid-template-columns: minmax(0, 13fr) minmax(0, 11fr);
+  gap: 40px 64px;
+  align-items: start;
+  padding-top: clamp(20px, 3vw, 44px);
+  padding-bottom: 48px;
+}
+
+.open .picture {
+  order: -1;
+}
+
+.open h1 {
+  font-size: clamp(38px, 4.4vw, 60px);
+}
+
+.open h1 + p {
+  max-width: 28em;
+  margin-top: 18px;
+  font-size: 17px;
+}
+
+.open .key.go {
+  margin-top: 22px;
+}
+
+.open .small {
+  margin-top: 22px;
+}
+
+.turning .reel {
+  animation: turn 5s linear infinite;
+}
+
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* From here down to the smallest phone. */
 @media (max-width: 1423px) {
   .cass .bend {
@@ -1375,12 +1423,17 @@ footer .wrap {
   .intro,
   .deck,
   .talk,
+  .open main,
   .fit {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .say {
     min-height: 0;
+  }
+
+  .open .picture {
+    order: 0;
   }
 
   .tape {
@@ -1645,5 +1698,6 @@ footer .wrap {
   .r8,
   .r8 * {
     transition: none !important;
+    animation: none !important;
   }
 }

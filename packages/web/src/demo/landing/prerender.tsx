@@ -5,6 +5,7 @@ import type { DocPage } from "../docs-list";
 import { DocArticle, DocsIndex } from "./Docs";
 import { renderDoc } from "./docs-markdown";
 import { Landing } from "./Landing";
+import { Open } from "./Open";
 import { Setup } from "./Setup";
 import { Header } from "./Site";
 
@@ -37,6 +38,11 @@ export function prerenderLanding(html: string, base: string): string {
 /** The built setup.html, rendered. */
 export function prerenderSetup(html: string, base: string): string {
   return prerender(html, "setup.html", <Setup base={base} />);
+}
+
+/** The built open.html, rendered. */
+export function prerenderOpen(html: string, base: string): string {
+  return prerender(html, "open.html", <Open base={base} />);
 }
 
 /** The built docs.html as the list of all docs. */

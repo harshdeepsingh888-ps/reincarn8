@@ -3,12 +3,13 @@ import { describe, expect, test } from "vitest";
 import docsHtml from "../../docs.html?raw";
 import indexHtml from "../../index.html?raw";
 import landingHtml from "../../landing.html?raw";
+import openHtml from "../../open.html?raw";
 import setupHtml from "../../setup.html?raw";
 import { traceSummary } from "../test/helpers";
 import { OTHER_RUNS } from "./demo-about";
 import { withoutHtmlFile } from "./demo-links";
-import { demoPages, DOCS, DOCS_INDEX, LANDING_PAGE, renderDemoPage, SETUP_PAGE, type DemoPage } from "./demo-pages";
-import { prerenderDoc, prerenderDocsIndex, prerenderLanding, prerenderSetup } from "./landing/prerender";
+import { demoPages, DOCS, DOCS_INDEX, LANDING_PAGE, OPEN_PAGE, renderDemoPage, SETUP_PAGE, type DemoPage } from "./demo-pages";
+import { prerenderDoc, prerenderDocsIndex, prerenderLanding, prerenderOpen, prerenderSetup } from "./landing/prerender";
 
 const SOURCE = "a".repeat(32);
 const REPLAY = "b".repeat(32);
@@ -59,6 +60,14 @@ describe("the demo's pages", () => {
     expect(page.querySelector('meta[property="og:url"]')?.getAttribute("content")).toBe(
       "https://harshdeepsingh888-ps.github.io/reincarn8/setup",
     );
+    expect(page.querySelectorAll("h1")).toHaveLength(1);
+  });
+
+  test("the page that opens the app is served at /open, with a head of its own", () => {
+    expect([OPEN_PAGE.route, OPEN_PAGE.file]).toEqual(["open", "open.html"]);
+    const html = renderDemoPage(prerenderOpen(openHtml, "/reincarn8/"), OPEN_PAGE, "/reincarn8/");
+    const page = new DOMParser().parseFromString(html, "text/html");
+    expect(page.title).toBe(OPEN_PAGE.title);
     expect(page.querySelectorAll("h1")).toHaveLength(1);
   });
 
