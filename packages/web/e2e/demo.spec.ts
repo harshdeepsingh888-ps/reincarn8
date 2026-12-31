@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 
 import { DEMO_BASE } from "../playwright.demo.config";
-import { DOCS, LANDING_PAGE, SETUP_PAGE } from "../src/demo/demo-pages";
+import { DOCS, LANDING_PAGE, OPEN_PAGE, SETUP_PAGE } from "../src/demo/demo-pages";
 
 /**
  * The demo build (npm run demo:ci: record, build:demo, then this), served by
@@ -707,12 +707,34 @@ test.describe("the landing page", () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(DEMO_BASE + path);
       const signIn = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" });
-      await expect(signIn).toHaveAttribute("href", "https://reincarn8.onrender.com/");
+      await expect(signIn).toHaveAttribute("href", `${DEMO_BASE}open`);
       await page.setViewportSize({ width: 375, height: 812 });
       await expect(signIn).toHaveCount(0);
       await page.getByRole("button", { name: "Menu" }).click();
-      await expect(signIn).toHaveAttribute("href", "https://reincarn8.onrender.com/");
+      await expect(signIn).toHaveAttribute("href", `${DEMO_BASE}open`);
     }
+  });
+
+  test("Sign in waits for a sleeping server, then opens it, and Back leads to the page before", async ({ page }) => {
+    // The hosted app, played by the test: its host's error page three times, then the app.
+    let asked = 0;
+    await page.route("https://reincarn8.onrender.com/**", async (route) => {
+      if (new URL(route.request().url()).pathname === "/") {
+        await route.fulfill({ contentType: "text/html", body: "<h1>The app</h1>" });
+      } else if (++asked <= 3) {
+        await route.fulfill({ status: 502, contentType: "text/html", body: "<h1>Bad gateway</h1>" });
+      } else {
+        await route.fulfill({ contentType: "image/png", path: path.join(DIST, "icon-180.png") });
+      }
+    });
+    await page.goto(`${DEMO_BASE}setup`);
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" }).click();
+    await expect(page).toHaveTitle(OPEN_PAGE.title);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("The server is waking up");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("The app", { timeout: 20_000 });
+    expect(asked).toBe(4);
+    await page.goBack();
+    await expect(page).toHaveTitle(SETUP_PAGE.title);
   });
 
   test("on a phone, the menu opens, goes to a section and closes", async ({ page }) => {

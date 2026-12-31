@@ -2,10 +2,9 @@ import { useState } from "react";
 
 import { ThemeButton } from "../../components/ThemeButton";
 import { REPO_URL } from "../../lib/repo";
-import { APP_URL } from "../../lib/site";
 
 /** The site's pages outside the viewer. */
-export type Page = "landing" | "setup" | "docs";
+export type Page = "landing" | "setup" | "docs" | "open";
 
 /** The pages' pictures, next to them: the small one is the viewer's too (public/), and finish-demo.ts brings the large one. */
 export const MARK_SMALL = "mark-216.webp";
@@ -52,7 +51,7 @@ export function Header({ base, page }: { base: string; page: Page }) {
               ))}
             </div>
             <ThemeButton />
-            <a className="key signin" href={APP_URL}>
+            <a className="key signin" href={`${base}open`}>
               Sign in
             </a>
             <button
@@ -67,7 +66,7 @@ export function Header({ base, page }: { base: string; page: Page }) {
         </div>
         {menuOpen && (
           <div className="menu">
-            <a className="nav" href={APP_URL}>
+            <a className="nav" href={`${base}open`}>
               Sign in
             </a>
             {links(base, page).map(({ href, name }) => (
