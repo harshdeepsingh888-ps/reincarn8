@@ -19,10 +19,15 @@ import { amount } from "../lib/words";
 import { cell, fromMd, headCell, SettingsTable } from "./settings/parts";
 
 const number = (value: number) => value.toLocaleString("en-US");
-const share = (failed: number, runs: number) => {
-  const percent = (failed / runs) * 100;
+const share = (some: number, all: number) => {
+  const percent = (some / all) * 100;
   return `${percent === 0 || percent >= 10 ? Math.round(percent) : percent.toFixed(1)}%`;
 };
+
+/** How many of the runs someone or some code said were good or bad. */
+const marked = ({ good = 0, bad = 0 }: RunNumbers) => good + bad;
+/** How many of those were good. */
+const goodShare = (numbers: RunNumbers) => (marked(numbers) === 0 ? "—" : share(numbers.good ?? 0, marked(numbers)));
 
 const linkClass = "text-indigo-600 underline dark:text-indigo-400";
 
@@ -127,6 +132,9 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
     );
   }
   const was = before.runs === 0 ? null : before;
+  // Nothing about good and bad to who does not use it.
+  const withGood = marked(total) > 0;
+  const bad = total.bad ?? 0;
   const alerts = signedIn && (
     <>
       {" "}
@@ -139,7 +147,7 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
   return (
     <>
       <div className="flex flex-col gap-3">
-        <dl className="grid grid-cols-2 gap-x-8 gap-y-5 lg:grid-cols-4">
+        <dl className={`grid grid-cols-2 gap-x-8 gap-y-5 ${withGood ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
           <Figure name="Runs" value={number(total.runs)} was={was && number(was.runs)}>
             <Link to={list(named)} className={linkClass}>
               See the runs
@@ -152,11 +160,21 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
               </Link>
             )}
           </Figure>
+          {withGood && (
+            <Figure name="Good" value={goodShare(total)} was={was !== null && marked(was) > 0 ? goodShare(was) : null}>
+              {bad > 0 && (
+                <Link to={list({ ...named, score: "bad" })} className={linkClass}>
+                  See the {number(bad)} bad
+                </Link>
+              )}
+            </Figure>
+          )}
           <Figure name="Cost" value={formatCost(total.costUsd)} was={was && formatCost(was.costUsd)} />
           <Figure name="Typical time" value={formatDuration(total.medianMs)} was={was && formatDuration(was.medianMs)} />
         </dl>
         <p className="max-w-[75ch] text-[13px] text-gray-600 dark:text-gray-400">
           {was === null ? "There are no runs in the same length of time before this one to compare with." : "“Was” is the same length of time, right before this one."}
+          {withGood && ` Good is of the ${amount(marked(total), "run")} marked as good or bad.`}
           {total.runsWithoutCost > 0 && ` The cost is without ${amount(total.runsWithoutCost, "run")} whose model has no known price.`}
           {left}
           {alerts}
@@ -175,6 +193,7 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
           <NumbersTable
             caption="The runs of each agent"
             first="Agent"
+            withGood={withGood}
             rows={names.map((numbers) => ({
               key: numbers.name ?? "",
               name: numbers.name ?? <span className="italic">Unnamed runs</span>,
@@ -195,6 +214,7 @@ function Shown({ trends, slots, times, range, agent }: { trends: Trends; slots: 
           <NumbersTable
             caption={`The runs of each ${times.by}`}
             first={times.by === "day" ? "Day" : "Hour"}
+            withGood={withGood}
             rows={slots
               .map(({ start, long }, index) => {
                 const day = dayOf(start.getTime());
@@ -233,7 +253,7 @@ interface NumbersTableRow {
   numbers: RunNumbers | undefined;
 }
 
-function NumbersTable({ caption, first, rows }: { caption: string; first: string; rows: readonly NumbersTableRow[] }) {
+function NumbersTable({ caption, first, withGood, rows }: { caption: string; first: string; withGood: boolean; rows: readonly NumbersTableRow[] }) {
   const right = "text-right tabular-nums";
   return (
     <SettingsTable
@@ -243,6 +263,7 @@ function NumbersTable({ caption, first, rows }: { caption: string; first: string
           <th scope="col" className={headCell}>{first}</th>
           <th scope="col" className={`${headCell} ${right}`}>Runs</th>
           <th scope="col" className={`${headCell} ${right}`}>Failed</th>
+          {withGood && <th scope="col" className={`${headCell} ${right}`}>Good</th>}
           <th scope="col" className={`${headCell} ${right}`}>Cost</th>
           <th scope="col" className={`${headCell} ${fromMd} ${right}`}>Typical time</th>
           <th scope="col" className={`${headCell} ${fromMd} ${right}`}>Slow</th>
@@ -262,6 +283,9 @@ function NumbersTable({ caption, first, rows }: { caption: string; first: string
           </th>
           <td className={`${cell} ${right}`}>{number(numbers?.runs ?? 0)}</td>
           <td className={`${cell} ${right}`}>{numbers === undefined ? "—" : numbers.failed === 0 ? "0" : `${number(numbers.failed)} (${share(numbers.failed, numbers.runs)})`}</td>
+          {withGood && (
+            <td className={`${cell} ${right}`}>{numbers === undefined || marked(numbers) === 0 ? "—" : `${goodShare(numbers)} of ${number(marked(numbers))}`}</td>
+          )}
           <td className={`${cell} ${right}`}>{formatCost(numbers?.costUsd)}</td>
           <td className={`${cell} ${fromMd} ${right}`}>{formatDuration(numbers?.medianMs)}</td>
           <td className={`${cell} ${fromMd} ${right}`}>{formatDuration(numbers?.p95Ms)}</td>

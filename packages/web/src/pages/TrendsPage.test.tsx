@@ -111,3 +111,22 @@ test("a server that is too old says so", async () => {
   app("/trends", () => jsonResponse({ error: { code: "NOT_FOUND", message: "No route" } }, 404));
   expect(await screen.findByRole("alert")).toHaveTextContent("This server is too old to count its runs over time. Update it.");
 });
+
+test("how many were good, of those that someone or some code marked", async () => {
+  const scored: Trends = {
+    ...WEEK,
+    total: { ...WEEK.total, good: 30, bad: 10 },
+    before: { ...WEEK.before, good: 0, bad: 0 },
+    buckets: [{ ...WEEK.buckets[0]!, good: 30, bad: 10 }, WEEK.buckets[1]!],
+    names: [{ ...WEEK.names[0]!, good: 30, bad: 10 }, { ...WEEK.names[1]!, good: 0, bad: 0 }],
+  };
+  app("/trends?agent=support+agent", () => jsonResponse(scored));
+  expect(await screen.findByText("75%")).toBeInTheDocument();
+  // None were marked before, so there is nothing to compare with.
+  const figures = screen.getAllByRole("definition").map(({ textContent }) => textContent);
+  expect(figures.slice(4, 6)).toEqual(["75%", "See the 10 bad"]);
+  expect(screen.getByRole("link", { name: "See the 10 bad" })).toHaveAttribute("href", "/?q=support+agent&score=bad&since=7d");
+  expect(screen.getByText(/Good is of the 40 runs marked as good or bad\./)).toBeInTheDocument();
+  const days = within(table("The runs of each day")).getAllByRole("row").slice(1);
+  expect([cells(days[0]!)[2], cells(days[1]!)[2], cells(days[3]!)[2]]).toEqual(["—", "—", "75% of 40"]);
+});

@@ -30,6 +30,17 @@ describe("the demo's fetch", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  it("says which runs were good or bad, and what was said about them", async () => {
+    const data = demoFixture();
+    data.traces = data.traces.map((trace) => ({ ...trace, score: trace.traceId === COST_ID ? "bad" : null }));
+    const said = { name: "review", good: false, value: null, note: "It loops.", by: null, at: "2026-03-02T09:05:00.000Z" };
+    data.scores = { [COST_ID]: { scores: [said] } };
+    const client = createApiClient({ baseUrl: DEMO_SERVER_URL, apiKey: "demo" }, createDemoFetch(async () => data));
+    const ids = async (score: "good" | "bad" | "none") => (await client.listTraces({ score })).traces.map(({ traceId }) => traceId);
+    expect([await ids("bad"), await ids("good"), await ids("none")]).toEqual([[COST_ID], [], [REPLAY_ID, BASE_ID]]);
+    expect([await client.getScores(COST_ID), await client.getScores(BASE_ID)]).toEqual([[said], []]);
+  });
+
   it("finds a run by what one of its steps says, as the server does: the first step to end with it", async () => {
     const data = demoFixture();
     const step = (spanId: string, more: object) => ({ span: { spanId, name: "get_weather", kind: "tool", endTime: `2026-01-01T00:00:0${spanId.at(-1)}.000Z`, input: null, output: null, error: null, model: null, attributes: {}, ...more } });

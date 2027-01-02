@@ -50,15 +50,17 @@ function matchIn(data: DemoData, traceId: string, sought: string): TraceMatch | 
   return together.find(({ spanId }) => !around.has(spanId)) ?? together[0];
 }
 
-/** The list as GET /v1/traces filters it: status, a text in the name or in one of the steps (any case), replays of one trace. */
+/** The list as GET /v1/traces filters it: status, score, a text in the name or in one of the steps (any case), replays of one trace. */
 function listTraces(data: DemoData, query: URLSearchParams): Response {
   const status = query.get("status");
+  const score = query.get("score");
   const q = query.get("q")?.trim().toLowerCase() ?? "";
   const replayOf = query.get("replayOf");
   const contains = query.get("contains")?.trim().toLowerCase() ?? "";
   const listed = data.traces.filter(
     (trace: TraceSummary) =>
       (status === null || trace.status === status) &&
+      (score === null || (trace.score ?? "none") === score) &&
       (q === "" || (trace.name ?? "").toLowerCase().includes(q)) &&
       (replayOf === null || trace.replayOf?.traceId === replayOf),
   );
@@ -106,6 +108,9 @@ export function createDemoFetch(load: () => Promise<DemoData>): FetchLike {
     if (path.length === 3 && path[1] === "traces") {
       const outline = data.outlines[path[2] as string];
       return outline === undefined ? notFound("Trace not found.") : json(outline);
+    }
+    if (path.length === 4 && path[1] === "traces" && path[3] === "scores") {
+      return json(data.scores?.[path[2] as string] ?? { scores: [] });
     }
     if (path.length === 5 && path[1] === "traces" && path[3] === "spans") {
       const span = data.spans[path[2] as string]?.[path[4] as string];

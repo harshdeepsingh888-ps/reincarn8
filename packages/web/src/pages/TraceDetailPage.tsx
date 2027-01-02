@@ -12,6 +12,8 @@ import { ReplayBadge } from "../components/DiffBadges";
 import { ErrorState } from "../components/ErrorState";
 import { HAS_SERVER, replaysStartOpen, TraceGuide } from "../components/Extras";
 import { MakeTestButton, MakeTestUnavailable } from "../components/MakeTestPanel";
+import { useVerdict, VerdictButtons, VerdictDetails } from "../components/RunVerdict";
+import { ScoreBadge } from "../components/ScoreBadge";
 import { ShareRun } from "../components/ShareRun";
 import { SignalsStrip } from "../components/SignalsStrip";
 import { SpanPanel } from "../components/SpanPanel";
@@ -207,6 +209,7 @@ function ReplayList({ traceId }: { traceId: string }) {
           {traces.map((replay) => (
             <li key={replay.traceId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
               <StatusBadge status={replay.status} />
+              {replay.score != null && <ScoreBadge score={replay.score} />}
               <Link to={`/traces/${replay.traceId}`} className={linkClass}>
                 <time dateTime={replay.startTime}>{formatTimestamp(replay.startTime)}</time>
               </Link>
@@ -235,6 +238,7 @@ export function TraceView({ outline, refreshing = false, onRefresh, shared = fal
   const treeRef = useRef<HTMLElement>(null);
   const { panelRef, showDetails } = useDetailsInView(selectedId);
   const testReasonId = useId();
+  const verdict = useVerdict(trace, !shared);
 
   const index = useMemo(() => indexSpans(spans, orphans), [spans, orphans]);
   const rows = useMemo(() => flattenTree(spans, orphans, collapsed), [spans, orphans, collapsed]);
@@ -356,6 +360,7 @@ export function TraceView({ outline, refreshing = false, onRefresh, shared = fal
             {trace.name ?? <span className="italic text-gray-500 dark:text-gray-400">(unnamed trace)</span>}
           </h1>
           <StatusBadge status={trace.status} />
+          {!shared && <VerdictButtons verdict={verdict} />}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {!shared && <MakeTestButton outline={outline} reasonId={testReasonId} />}
             {jump !== null && (
@@ -370,7 +375,10 @@ export function TraceView({ outline, refreshing = false, onRefresh, shared = fal
             {HAS_SERVER && onRefresh !== undefined && (
               <button
                 type="button"
-                onClick={onRefresh}
+                onClick={() => {
+                  onRefresh();
+                  verdict.refresh();
+                }}
                 disabled={refreshing}
                 className="key"
               >
@@ -414,6 +422,7 @@ export function TraceView({ outline, refreshing = false, onRefresh, shared = fal
             </span>
           </Stat>
         </dl>
+        {!shared && <VerdictDetails verdict={verdict} />}
         {trace.replayOf !== null &&
           (shared ? (
             <p className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">

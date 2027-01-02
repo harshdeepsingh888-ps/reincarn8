@@ -4,7 +4,7 @@ import type { SpanOutlineNode, TraceOutline } from "../api/types";
 import { failedStep, testAvailability } from "../lib/make-test";
 import { replayPlan } from "../lib/replay";
 import { exampleOutline, outlineSpan } from "../test/spans";
-import { DEMO_RUNS, REAL_RUNS_AT, syntheticRuns, type DemoSpan } from "./demo-runs";
+import { DEMO_RUNS, DEMO_SCORES, REAL_RUNS_AT, syntheticRuns, type DemoSpan } from "./demo-runs";
 import { scrubFindings } from "./scrub";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
@@ -49,6 +49,12 @@ describe("the demo's synthetic runs", () => {
       endTime: new Date(Date.parse(span.endTime) - day).toISOString(),
     });
     expect(syntheticRuns(START + day).map(back)).toEqual(syntheticRuns(START));
+  });
+
+  it("are said to be good or bad only where they did not fail", () => {
+    for (const { run } of DEMO_SCORES) {
+      expect(spansOf(run)[0]?.status).toBe("ok");
+    }
   });
 
   it.each([...new Set(DEMO_RUNS)].filter((name) => name !== "weather-agent"))(

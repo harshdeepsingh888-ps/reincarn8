@@ -12,6 +12,7 @@ import { LimitNotice } from "../components/LimitNotice";
 import { MatchLine } from "../components/MatchLine";
 import { PageHead } from "../components/PageHead";
 import { LoadSampleRuns, SampleRunsNote } from "../components/SampleRuns";
+import { ScoreBadge } from "../components/ScoreBadge";
 import { StatusBadge } from "../components/StatusBadge";
 import { TimeFilter } from "../components/TimeFilter";
 import { useConnection } from "../connection/ConnectionProvider";
@@ -23,6 +24,7 @@ import {
 } from "../lib/format";
 import { usePageTitle } from "../lib/page-title";
 import { PATHS } from "../lib/paths";
+import { parseScoreFilter } from "../lib/scores";
 import { ANY_TIME, boundsOf, readTimeRange, writeTimeRange } from "../lib/time-range";
 import { mergeTraces } from "../lib/traces";
 import { useKeepScrollPosition } from "../lib/use-keep-scroll-position";
@@ -114,13 +116,14 @@ export function TraceListPage() {
   const status = parseStatus(searchParams.get("status"));
   const q = searchParams.get("q") ?? "";
   const inside = searchParams.get("in") === INSIDE;
+  const score = parseScoreFilter(searchParams.get("score"));
   const { since, from, to } = readTimeRange(searchParams);
   const range = useMemo(() => ({ since, from, to }), [since, from, to]);
   // "The last hour" is counted once, or the pages of one list would each have another.
   const bounds = useMemo(() => boundsOf(range, Date.now()), [range]);
-  const filter = useMemo<TraceListFilter>(() => ({ status, q: q.trim(), inside, ...bounds }), [status, q, inside, bounds]);
+  const filter = useMemo<TraceListFilter>(() => ({ status, q: q.trim(), inside, score, ...bounds }), [status, q, inside, score, bounds]);
   const searchingInside = inside && filter.q !== "";
-  const filtered = filter.status !== null || filter.q !== "" || bounds.from !== null || bounds.to !== null;
+  const filtered = filter.status !== null || score !== null || filter.q !== "" || bounds.from !== null || bounds.to !== null;
   const [turnedLive, setLive] = useState(false);
   // New runs are looked for every few seconds, which is too often to read through all of them.
   const live = turnedLive && !searchingInside;
@@ -249,6 +252,26 @@ export function TraceListPage() {
             </button>
           ))}
         </div>
+        <select
+          aria-label="Filter by score"
+          title="What you, your team or your code said about the runs"
+          value={score ?? ""}
+          onChange={({ target: { value } }) =>
+            updateParams((params) => {
+              if (value === "") {
+                params.delete("score");
+              } else {
+                params.set("score", value);
+              }
+            })
+          }
+          className="h-9 rounded-md border border-gray-500 bg-white px-2 text-sm font-semibold dark:bg-gray-900"
+        >
+          <option value="">Any score</option>
+          <option value="good">Good</option>
+          <option value="bad">Bad</option>
+          <option value="none">No score</option>
+        </select>
         {HAS_SERVER && <TimeFilter range={range} onChange={(next) => updateParams((params) => writeTimeRange(params, next))} />}
       </div>
 
@@ -288,6 +311,7 @@ export function TraceListPage() {
                   setSearchText("");
                   updateParams((params) => {
                     params.delete("status");
+                    params.delete("score");
                     params.delete("q");
                     params.delete("in");
                     writeTimeRange(params, ANY_TIME);
@@ -404,16 +428,24 @@ function TraceTable({ traces, dimmed, sought }: { traces: TraceSummary[]; dimmed
                 </td>
                 {/* Below md the name wraps rather than being cut short; from md it is one line, truncated (in full on hover). */}
                 <td className="px-2 py-3 wrap-anywhere md:max-w-0 md:truncate md:px-3 md:whitespace-nowrap">
-                  {trace.replayOf !== null && (
-                    <span className="mr-2 align-middle">
-                      <ReplayBadge title={`Replay of trace ${trace.replayOf.traceId}`} />
-                    </span>
-                  )}
-                  <Link to={href} title={trace.name ?? undefined} className="font-semibold hover:underline">
-                    {trace.name ?? (
-                      <span className="italic text-gray-500 dark:text-gray-400">unnamed (root span not received yet)</span>
+                  {/* Only a long name is cut, not what is beside it. */}
+                  <div className="md:flex md:items-center">
+                    {trace.replayOf !== null && (
+                      <span className="mr-2 flex-none align-middle">
+                        <ReplayBadge title={`Replay of trace ${trace.replayOf.traceId}`} />
+                      </span>
                     )}
-                  </Link>
+                    <Link to={href} title={trace.name ?? undefined} className="font-semibold hover:underline md:truncate">
+                      {trace.name ?? (
+                        <span className="italic text-gray-500 dark:text-gray-400">unnamed (root span not received yet)</span>
+                      )}
+                    </Link>
+                    {trace.score != null && (
+                      <span className="ml-2 flex-none">
+                        <ScoreBadge score={trace.score} />
+                      </span>
+                    )}
+                  </div>
                   <div data-cost-under-name="" className="mt-0.5 text-xs text-gray-600 md:hidden dark:text-gray-400">
                     <Cost usd={trace.costUsd} source={trace.costSource} />
                     <UnpricedCalls trace={trace} compact />
