@@ -32,7 +32,7 @@ function selling({ now = plan(), role = "owner" as "owner" | "member", answers =
     now,
     server: accountServer({
       user: role === "owner" ? ASHA : DEV,
-      github: signUpBy("open"),
+      shared: signUpBy("open"),
       workspaces: [{ id: MAIN, name: "Asha’s workspace", role }],
       usage: usage(now.paid),
       answers: {

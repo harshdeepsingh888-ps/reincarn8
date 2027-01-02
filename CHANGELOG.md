@@ -17,6 +17,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - Scores: whether a run was good or bad, which its status does not say. `GET` and `POST /v1/traces/:traceId/scores` read and give them, `GET /v1/traces` takes `score=good`, `bad` or `none`, and `GET /v1/trends` counts both. See [docs/SCORES.md](docs/SCORES.md).
 - An alert can wait for runs that are scored bad. See [Alerts](docs/SELF_HOSTING.md#alerts).
+- Signing in with Google, beside GitHub or alone, for a server that several teams share. Set `REINCARN8_GOOGLE_CLIENT_ID` and `REINCARN8_GOOGLE_CLIENT_SECRET`. See [Signing in with GitHub or Google](docs/SELF_HOSTING.md#signing-in-with-github-or-google).
 
 #### Changed
 
@@ -28,6 +29,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - **Good** and **Bad** on a run's page, with a note. The list shows which runs are marked and filters by it, and **Trends** says how many were good. Scores sent from code are shown too.
 - **Alerts** has a new choice, **Runs are scored bad**.
+- **Continue with Google**, on a server that has it set up. **Your account** connects the other of GitHub and Google to the same account, and disconnects it.
 - **Load sample runs**, on the page of the first run, in an empty list and under a list of up to five runs, for someone with an account and no agent at hand: a run that failed, its replay with the fix, one that went in circles and one with many model calls. A note over the list says where to start, and deletes them again. They count towards a workspace's limits as any run does, and set off no alert.
 - **Set up an agent**, above the list of runs and on the page of API keys: the key and the lines to add for the next agent. The page with them was only there until the first run, and then sent its reader away.
 - A new API key is shown with the server's address, which the SDK needs as well.
@@ -70,7 +72,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - Removing someone can revoke the API keys they made, in the same step: the question before it says how many of them work, and has a box for it. Unless it is ticked, those keys go on working, as before.
-- Signing in with GitHub, for a server that several teams share. Set `REINCARN8_PUBLIC_URL`, `REINCARN8_GITHUB_CLIENT_ID` and `REINCARN8_GITHUB_CLIENT_SECRET`, and people sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, or joins the one they were invited to; `REINCARN8_SIGN_UP=invited` lets in only those with an invite. Without these settings a server signs people in with a password, as before. See [Signing in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github).
+- Signing in with GitHub, for a server that several teams share. Set `REINCARN8_PUBLIC_URL`, `REINCARN8_GITHUB_CLIENT_ID` and `REINCARN8_GITHUB_CLIENT_SECRET`, and people sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, or joins the one they were invited to; `REINCARN8_SIGN_UP=invited` lets in only those with an invite. Without these settings a server signs people in with a password, as before. See [Signing in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github-or-google).
 - With GitHub, people make more workspaces, rename, leave and delete them, and delete their account with everything they own.
 - `REINCARN8_TERMS_URL` and `REINCARN8_PRIVACY_URL` link your terms and privacy policy where people sign up with GitHub.
 - Limits for each workspace, on a server that several teams share: `REINCARN8_WORKSPACE_STEPS_PER_MONTH`, `REINCARN8_WORKSPACE_STORAGE_MB` and `REINCARN8_WORKSPACES_PER_PERSON`. A workspace at a limit gets `403` with the reason, and its agents go on. Without these settings there are no limits, as before. See [Limits for a workspace](docs/SELF_HOSTING.md#limits-for-a-workspace).

@@ -156,7 +156,7 @@ export function createPlansService(pool: Pool, { polar, limits, keptDays = null,
           const made = await pool.query("INSERT INTO plans (user_id, customer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [user.id, customerId]);
           // Two clicks at once are one person; another person has had this address before.
           if (made.rowCount === 0 && (await rowOf(user))?.customerId !== customerId) {
-            throw new ConflictError("ADDRESS_TAKEN", `Another account here has a plan with ${user.email}. Change your primary address at GitHub, sign in again, and try once more.`);
+            throw new ConflictError("ADDRESS_TAKEN", `Another account here has a plan with ${user.email}. Change the main address of the account you sign in with, sign in again, and try once more.`);
           }
         }
         // They may have paid in another tab, or before this server knew them.

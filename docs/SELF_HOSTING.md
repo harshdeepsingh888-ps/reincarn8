@@ -144,7 +144,7 @@ first API key and the account's link as above. Run it under a process manager (s
 
 ## Accounts
 
-People sign in to the viewer with an email and a password, or [with GitHub](#signing-in-with-github) if you set that up. Agents send their runs with an API key, and need no account.
+People sign in to the viewer with an email and a password, or [with GitHub or Google](#signing-in-with-github-or-google) if you set that up. Agents send their runs with an API key, and need no account.
 
 The first account, made with the link in the server's log, is the owner's. There is one owner; everyone else is a member.
 
@@ -207,15 +207,17 @@ An alert writes in Slack or Discord when a project's runs fail, are [scored bad]
 
 The server sends to the addresses of Slack and Discord and to nowhere else, so nobody with an account can make it send requests inside your network. For another chat that takes `{"text": "…"}`, as Slack does, such as Mattermost, add its origin to `REINCARN8_ALERT_ORIGINS`.
 
-### Signing in with GitHub
+### Signing in with GitHub or Google
 
-For a server that several teams share, people can sign in with GitHub in place of a password. Everyone who signs up gets a workspace of their own, with its own projects, keys and people, and nobody sees a workspace they are not in.
+For a server that several teams share, people can sign in with GitHub, with Google, or with whichever of the two they like, in place of a password. Everyone who signs up gets a workspace of their own, with its own projects, keys and people, and nobody sees a workspace they are not in.
 
-Choose this before anyone has an account. A server has one way to sign in, and an account belongs to the way it was made with: with GitHub set up, accounts with a password can't sign in, and nothing links the two.
+Choose this before anyone has an account. With one of them set up, accounts with a password can't sign in, and nothing turns one into the other.
+
+**With GitHub**
 
 1. On GitHub, open **Settings**, **Developer settings**, **OAuth Apps**, and make a new app. Its **Homepage URL** is the address people open, such as `https://reincarn8.example.com`. Its **Authorization callback URL** is the same address followed by `/api/github/callback`.
 2. Make a client secret for it.
-3. Give the server all three, and restart it:
+3. Give the server these three, and restart it:
 
    ```bash
    REINCARN8_PUBLIC_URL=https://reincarn8.example.com
@@ -223,13 +225,28 @@ Choose this before anyone has an account. A server has one way to sign in, and a
    REINCARN8_GITHUB_CLIENT_SECRET=<its client secret>
    ```
 
-The address has to begin with `https://`, unless it is `localhost`. If one of the three is missing or wrong, the server says which and doesn't start.
+**With Google**
 
-**Who can sign up.** Anyone with a GitHub account who can reach the server. With `REINCARN8_SIGN_UP=invited`, only someone with an invite can. Make your own account before you set that, since a server without accounts has nobody to send an invite.
+1. In the [Google Cloud console](https://console.cloud.google.com/auth/overview), make a project, and under **Google Auth Platform** say what people see when Google asks them: the app's name and an email address for questions, which everyone who signs in can read. The audience is **External**.
+2. Under **Clients**, make a client of the type **Web application**. Its **Authorized redirect URI** is the address people open followed by `/api/google/callback`. Copy its ID, which ends with `.apps.googleusercontent.com`, and its secret, which Google shows only now.
+3. Under **Audience**, publish the app. Until then it is in testing, for people you list there.
+4. Give the server these three, and restart it. `REINCARN8_PUBLIC_URL` is the same one as for GitHub, if you have both:
+
+   ```bash
+   REINCARN8_PUBLIC_URL=https://reincarn8.example.com
+   REINCARN8_GOOGLE_CLIENT_ID=<the client's ID>
+   REINCARN8_GOOGLE_CLIENT_SECRET=<its secret>
+   ```
+
+The address has to begin with `https://`, unless it is `localhost`. If a setting is missing or wrong, the server says which and doesn't start. Once it runs, its log has the callback address that GitHub or Google has to know.
+
+**With both**, each person uses the one they made their account with, and can connect the other under **Your account**. The same email address at both is not enough: whoever comes with the other one is told which of the two their account has. So if you take one away later, people who have not connected the one that stays can't sign in.
+
+**Who can sign up.** Anyone with an account at GitHub or Google, whichever you set up, who can reach the server. With `REINCARN8_SIGN_UP=invited`, only someone with an invite can. Make your own account before you set that, since a server without accounts has nobody to send an invite.
 
 **Your terms and privacy policy.** If strangers can sign up, tell them what you keep and for how long. Put both on a page of your own, and set `REINCARN8_TERMS_URL` and `REINCARN8_PRIVACY_URL` to their addresses. The pages where people sign in and join then link to them. You can set either one alone.
 
-**What GitHub tells the server**: your numeric id, username, name and verified main email address, asked for each time you sign in. It asks for no access to code. The server uses GitHub's token once and doesn't keep it.
+**What GitHub and Google tell the server**, each time you sign in: your id there, your name and your verified email address, and GitHub your username. The server asks for no access to code, mail or anything else, and doesn't keep their tokens.
 
 **Workspaces.** **Settings**, in the menu, renames the one you own, makes another and deletes it, with every project, run and key in it. Someone invited joins one workspace as a member. **Your account** deletes your account, with the workspaces you own, for everyone in them. What you made in others' workspaces stays with them.
 
@@ -255,13 +272,15 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_RATE_LIMIT` | `on` | `off` turns every rate limit off. See [Rate limits](#rate-limits) |
 | `REINCARN8_INGEST_RATE_LIMIT` | `1200` | Span exports a minute per API key, `POST /v1/spans` and `POST /otlp/v1/traces` together. See [Rate limits](#rate-limits) |
 | `REINCARN8_TRUST_PROXY` | `off` | The number of reverse proxies in front of the server, such as `1`. The server then takes a client's address from `X-Forwarded-For`, as the last of them wrote it. Without it, `X-Forwarded-For` counts for nothing. See [Behind a reverse proxy](#behind-a-reverse-proxy) |
-| `REINCARN8_GITHUB_CLIENT_ID` | unset | A GitHub OAuth app's client ID. With its secret and `REINCARN8_PUBLIC_URL`, people sign in with GitHub in place of a password. See [Signing in with GitHub](#signing-in-with-github) |
+| `REINCARN8_GITHUB_CLIENT_ID` | unset | A GitHub OAuth app's client ID. With its secret and `REINCARN8_PUBLIC_URL`, people sign in with GitHub in place of a password. See [Signing in with GitHub or Google](#signing-in-with-github-or-google) |
 | `REINCARN8_GITHUB_CLIENT_SECRET` | unset | The same app's client secret |
-| `REINCARN8_PUBLIC_URL` | unset | The address people open the server at, such as `https://reincarn8.example.com`, without a path. For signing in with GitHub |
-| `REINCARN8_SIGN_UP` | `open` | `invited` lets only someone with an invite make an account with GitHub |
-| `REINCARN8_TERMS_URL` | unset | The address of your terms, linked where people sign up with GitHub |
+| `REINCARN8_GOOGLE_CLIENT_ID` | unset | The ID of an OAuth client at Google, for signing in with Google: beside GitHub, or alone. It too needs its secret and `REINCARN8_PUBLIC_URL` |
+| `REINCARN8_GOOGLE_CLIENT_SECRET` | unset | The same client's secret |
+| `REINCARN8_PUBLIC_URL` | unset | The address people open the server at, such as `https://reincarn8.example.com`, without a path. For signing in with GitHub or Google |
+| `REINCARN8_SIGN_UP` | `open` | `invited` lets only someone with an invite make an account with GitHub or Google |
+| `REINCARN8_TERMS_URL` | unset | The address of your terms, linked where people sign up with GitHub or Google |
 | `REINCARN8_PRIVACY_URL` | unset | The address of your privacy policy, linked in the same places |
-| `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub |
+| `REINCARN8_WORKSPACES_PER_PERSON` | `10` | The most workspaces one person can own, where people sign in with GitHub or Google |
 | `REINCARN8_POLAR_ACCESS_TOKEN` | unset | An organization access token from Polar. With the two settings below it, people can buy a plan with more room. See [Selling a paid plan](#selling-a-paid-plan) |
 | `REINCARN8_POLAR_WEBHOOK_SECRET` | unset | The secret of the webhook endpoint you make at Polar |
 | `REINCARN8_POLAR_PRODUCT_ID` | unset | The ID of the subscription you sell there |
@@ -272,7 +291,7 @@ The address has to begin with `https://`, unless it is `localhost`. If one of th
 | `REINCARN8_CORS_ORIGINS` | unset (no other origin) | The other origins whose pages may call the API from a browser, comma-separated, such as `https://viewer.example.com`, or `*` for any. Checked at startup. The UI the server serves needs none |
 | `REINCARN8_ALERT_ORIGINS` | unset (Slack and Discord) | Other servers that [alerts](#alerts) can be sent to, comma-separated, such as `https://chat.example.com`. Checked at startup. Whoever owns a workspace can then make this server send a request to any path there |
 
-With Docker Compose, both compose files pass 24 of these on to the server: `REINCARN8_ALERT_ORIGINS`, `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PAID_RETENTION_DAYS`, `REINCARN8_PAID_STEPS_PER_MONTH`, `REINCARN8_PAID_STORAGE_MB`, `REINCARN8_POLAR_ACCESS_TOKEN`, `REINCARN8_POLAR_PRODUCT_ID`, `REINCARN8_POLAR_SERVER`, `REINCARN8_POLAR_WEBHOOK_SECRET`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
+With Docker Compose, both compose files pass 26 of these on to the server: `REINCARN8_ALERT_ORIGINS`, `REINCARN8_CORS_ORIGINS`, `REINCARN8_ESTIMATE_COSTS`, `REINCARN8_GITHUB_CLIENT_ID`, `REINCARN8_GITHUB_CLIENT_SECRET`, `REINCARN8_GOOGLE_CLIENT_ID`, `REINCARN8_GOOGLE_CLIENT_SECRET`, `REINCARN8_INGEST_RATE_LIMIT`, `REINCARN8_PAID_RETENTION_DAYS`, `REINCARN8_PAID_STEPS_PER_MONTH`, `REINCARN8_PAID_STORAGE_MB`, `REINCARN8_POLAR_ACCESS_TOKEN`, `REINCARN8_POLAR_PRODUCT_ID`, `REINCARN8_POLAR_SERVER`, `REINCARN8_POLAR_WEBHOOK_SECRET`, `REINCARN8_PRIVACY_URL`, `REINCARN8_PUBLIC_URL`, `REINCARN8_RATE_LIMIT`, `REINCARN8_RETENTION_DAYS`, `REINCARN8_SIGN_UP`, `REINCARN8_STORAGE_MB`, `REINCARN8_TERMS_URL`, `REINCARN8_TRUST_PROXY`, `REINCARN8_WORKSPACES_PER_PERSON`, `REINCARN8_WORKSPACE_STEPS_PER_MONTH` and `REINCARN8_WORKSPACE_STORAGE_MB`. Set them in the shell or in an `.env` file beside the compose file; one you don't set stays unset in the container. Any other setting goes under the server's `environment:` in the compose file.
 
 Both compose files read two more variables of their own:
 - `POSTGRES_PASSWORD`, default `reincarn8`. Change it.
@@ -390,7 +409,7 @@ A server that several teams share can limit what each records, so that one of th
 
 ### Selling a paid plan
 
-Whoever owns a workspace can pay for more room, on a server where people [sign in with GitHub](#signing-in-with-github) and workspaces have limits. [Polar](https://polar.sh) takes the payments: it asks for the card, adds the tax, sends the invoices and pays you. This server never sees a card. It knows only that someone pays, and until when.
+Whoever owns a workspace can pay for more room, on a server where people [sign in with GitHub or Google](#signing-in-with-github-or-google) and workspaces have limits. [Polar](https://polar.sh) takes the payments: it asks for the card, adds the tax, sends the invoices and pays you. This server never sees a card. It knows only that someone pays, and until when.
 
 Try it first in [Polar's sandbox](https://polar.sh/docs/integrate/sandbox), which has accounts of its own, with `REINCARN8_POLAR_SERVER=sandbox`.
 

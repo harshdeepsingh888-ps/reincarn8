@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import type { Role } from "../src/modules/accounts/accounts.repo";
 import { createResetToken } from "../src/modules/accounts/accounts.service";
 import { hashPassword } from "../src/modules/accounts/password";
-import { GITHUB_CALLBACK_PATH, type GitHubSignIn } from "../src/modules/accounts/github.routes";
+import { callbackPath, type SharedServer } from "../src/modules/accounts/shared-server.routes";
 import { createPeopleService } from "../src/modules/accounts/people.service";
 import { DEFAULT_WORKSPACES_PER_PERSON } from "../src/config/limits";
 import { count, OWNER, routesWithIds, start, TEST_DATABASE_URL, type Browser, type Harness } from "./helpers/account-server";
@@ -45,7 +45,7 @@ describe(
     test("the first time makes an account and a workspace of its own; later it is the same one, under a new login too", async (t) => {
       const harness = await start(t, { signUp: "open" });
       const { browser, pool } = harness;
-      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false, github: { signUp: "open", termsUrl: "https://app.example.com/terms", privacyUrl: null } });
+      assert.deepEqual((await browser().send("GET", "/api/session")).body, { user: null, setupNeeded: false, shared: { signInWith: ["github", "google"], signUp: "open", termsUrl: "https://app.example.com/terms", privacyUrl: null } });
 
       const first = browser();
       const begun = await first.send("POST", "/api/github", {});
@@ -57,7 +57,7 @@ describe(
       assert.match(first.cookie ?? "", /^__Host-reincarn8_session=[\w-]{43}$/, "and what it took to GitHub is gone");
 
       const account = (await first.send("GET", "/api/account")).body;
-      assert.deepEqual([account.user?.name, account.user?.email, account.githubLogin], ["Asha Rao", "asha-rao@example.com", "asha-rao"]);
+      assert.deepEqual([account.user?.name, account.user?.email, account.signIns], ["Asha Rao", "asha-rao@example.com", [{ at: "github", as: "asha-rao" }]]);
       const mine = await listed(first);
       assert.deepEqual(mine.workspaces.map(({ name, role }) => [name, role]), [["Asha Rao’s workspace", "owner"]]);
       assert.deepEqual(mine.projects.map(({ name }) => name), ["default"]);
@@ -67,7 +67,7 @@ describe(
       const later = browser();
       assert.equal(await later.throughGitHub({ ...ASHA, login: "asha", emails: [{ email: "a@new.example", primary: true, verified: true }] }), "/sign-in");
       const again = (await later.send("GET", "/api/account")).body;
-      assert.deepEqual([again.user?.id, again.user?.name, again.user?.email, again.githubLogin], [account.user?.id, "Asha", "a@new.example", "asha"]);
+      assert.deepEqual([again.user?.id, again.user?.name, again.user?.email, again.signIns], [account.user?.id, "Asha", "a@new.example", [{ at: "github", as: "asha" }]]);
       assert.deepEqual(await listed(later), mine);
 
       // The login she gave up is someone else's now. So is the account that comes with it.
@@ -88,9 +88,9 @@ describe(
       const attacker = browser();
       const trap = await begin(attacker);
       const victim = browser();
-      assert.equal((await victim.send("GET", trap)).location, "/sign-in?problem=expired", "with nothing begun");
+      assert.equal((await victim.send("GET", trap)).location, "/sign-in?problem=expired&at=github", "with nothing begun");
       await begin(victim);
-      assert.equal((await victim.send("GET", trap)).location, "/sign-in?problem=expired", "with a sign-in of their own");
+      assert.equal((await victim.send("GET", trap)).location, "/sign-in?problem=expired&at=github", "with a sign-in of their own");
       assert.deepEqual([await victim.who(), victim.cookie], [undefined, undefined]);
 
       // The same link twice, as after the browser's Back.
@@ -98,11 +98,11 @@ describe(
       const path = await begin(mine);
       const held = mine.cookie;
       assert.equal((await mine.send("GET", path)).location, "/sign-in");
-      assert.equal((await mine.send("GET", path)).location, "/sign-in?problem=expired");
+      assert.equal((await mine.send("GET", path)).location, "/sign-in?problem=expired&at=github");
       assert.equal(await mine.who(), "Asha Rao", "which does not sign them out");
       const thief = browser();
       thief.cookie = held;
-      assert.equal((await thief.send("GET", path)).location, "/sign-in?problem=expired", "GitHub takes a code once");
+      assert.equal((await thief.send("GET", path)).location, "/sign-in?problem=expired&at=github", "GitHub takes a code once");
       assert.equal(await count(pool, "sessions"), 1);
 
       // Broken cookies and addresses.
@@ -114,7 +114,7 @@ describe(
       ]) {
         const odd = browser();
         odd.cookie = `__Host-reincarn8_github=${cookie}`;
-        assert.equal((await odd.send("GET", `${GITHUB_CALLBACK_PATH}${query}`)).location, "/sign-in?problem=expired", query);
+        assert.equal((await odd.send("GET", `${callbackPath("github")}${query}`)).location, "/sign-in?problem=expired&at=github", query);
       }
 
       // Another site's page can not begin one.
@@ -130,16 +130,16 @@ describe(
         const who = browser();
         const { url } = (await who.send("POST", "/api/github", {})).body;
         const state = new URL(String(url)).searchParams.get("state") ?? "";
-        return (await who.send("GET", `${GITHUB_CALLBACK_PATH}?${query(state)}`)).location;
+        return (await who.send("GET", `${callbackPath("github")}?${query(state)}`)).location;
       };
-      assert.equal(await back((state) => `error=access_denied&state=${state}`), "/sign-in?problem=cancelled");
+      assert.equal(await back((state) => `error=access_denied&state=${state}`), "/sign-in?problem=cancelled&at=github");
       assert.equal(errors.mock.callCount(), 0);
-      assert.equal(await back((state) => `error=redirect_uri_mismatch&state=${state}`), "/sign-in?problem=unreachable");
-      assert.equal(await back((state) => `error=%0AFake+log+line&state=${state}`), "/sign-in?problem=unreachable");
-      assert.equal(await back((state) => `code=never-one&state=${state}`), "/sign-in?problem=expired");
-      assert.equal(await browser().throughGitHub({ ...ASHA, emails: [] }), "/sign-in?problem=email");
+      assert.equal(await back((state) => `error=redirect_uri_mismatch&state=${state}`), "/sign-in?problem=unreachable&at=github");
+      assert.equal(await back((state) => `error=%0AFake+log+line&state=${state}`), "/sign-in?problem=unreachable&at=github");
+      assert.equal(await back((state) => `code=never-one&state=${state}`), "/sign-in?problem=expired&at=github");
+      assert.equal(await browser().throughGitHub({ ...ASHA, emails: [] }), "/sign-in?problem=email&at=github");
       github.instead = () => new Response("", { status: 503 });
-      assert.equal(await browser().throughGitHub(ASHA), "/sign-in?problem=unreachable");
+      assert.equal(await browser().throughGitHub(ASHA), "/sign-in?problem=unreachable&at=github");
       assert.deepEqual(
         errors.mock.calls.map(({ arguments: [message] }) => String(message).slice(0, 80)),
         [
@@ -156,9 +156,9 @@ describe(
       const guess = async () => {
         const who = browser();
         const { url } = (await who.send("POST", "/api/github", {})).body;
-        return (await who.send("GET", `${GITHUB_CALLBACK_PATH}?code=guess&state=${new URL(String(url)).searchParams.get("state")}`)).location;
+        return (await who.send("GET", `${callbackPath("github")}?code=guess&state=${new URL(String(url)).searchParams.get("state")}`)).location;
       };
-      assert.deepEqual([await guess(), await guess(), await guess()], ["/sign-in?problem=expired", "/sign-in?problem=expired", "/sign-in?problem=limited"]);
+      assert.deepEqual([await guess(), await guess(), await guess()], ["/sign-in?problem=expired&at=github", "/sign-in?problem=expired&at=github", "/sign-in?problem=limited&at=github"]);
       assert.equal(github.asked.length, 2);
     });
 
@@ -238,7 +238,7 @@ describe(
       const { url } = (await late.send("POST", "/api/github", { invite: kept })).body;
       const path = harness.github.yes(String(url), person(11, "kiran", "Kiran"));
       await pool.query("DELETE FROM account_links");
-      assert.equal((await late.send("GET", path)).location, `/join?problem=invite#${kept}`);
+      assert.equal((await late.send("GET", path)).location, `/join?problem=invite&at=github#${kept}`);
       assert.deepEqual([await late.who(), await count(pool, "users")], [undefined, 4]);
     });
 
@@ -254,8 +254,8 @@ describe(
     test("with sign-up for the invited alone, others are turned away and nothing about them is kept", async (t) => {
       const harness = await start(t, { signUp: "invited" });
       const { browser, pool } = harness;
-      assert.deepEqual((await browser().send("GET", "/api/session")).body.github, { signUp: "invited", termsUrl: "https://app.example.com/terms", privacyUrl: null });
-      assert.equal(await browser().throughGitHub(ASHA), "/sign-in?problem=closed");
+      assert.deepEqual((await browser().send("GET", "/api/session")).body.shared, { signInWith: ["github", "google"], signUp: "invited", termsUrl: "https://app.example.com/terms", privacyUrl: null });
+      assert.equal(await browser().throughGitHub(ASHA), "/sign-in?problem=closed&at=github");
       assert.deepEqual([await count(pool, "users"), await count(pool, "sessions")], [0, 0]);
 
       // Someone who was here before still gets in, and can invite.
@@ -374,7 +374,7 @@ describe(
         ]);
         assert.equal(done[0]?.status, 204);
         assert.ok(done.every((reply) => (reply?.status ?? 500) < 500), JSON.stringify(done));
-        assert.notEqual(done[2]?.location, "/sign-in?problem=server");
+        assert.notEqual(done[2]?.location, "/sign-in?problem=server&at=github");
       }
       const without = await pool.query("SELECT name FROM users AS u WHERE NOT EXISTS (SELECT 1 FROM workspace_members WHERE user_id = u.id)");
       assert.deepEqual(without.rows, []);
@@ -393,7 +393,7 @@ describe(
       const webhookUrl = "https://hooks.slack.com/services/T0AB/B0CD/x1Y2z3";
       const { alert } = (await asha.browser.send("POST", `/api/projects/${asha.project}/alerts`, { metric: "failed", atLeast: "1", per: "hour", agent: "", webhookUrl }))
         .body as unknown as { alert: { id: string } };
-      const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
+      const routes = routesWithIds({ shared: { publicUrl: "https://app.example.com", providers: {} } as SharedServer });
       assert.equal(routes.length, 30, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([

@@ -4,6 +4,7 @@ import { createGzip } from "node:zlib";
 
 import express, { Router, type Request, type Response } from "express";
 
+import { PROVIDERS } from "../../config/sign-in-settings";
 import { notFoundHandler } from "../../middleware/error.middleware";
 import { GZIP_LEVEL } from "../../middleware/gzip-responses";
 import { sameOriginOnly } from "../../middleware/same-origin";
@@ -20,13 +21,13 @@ import type { User } from "./accounts.repo";
 import type { AccountsService, SignedIn } from "./accounts.service";
 import { fieldError, fields, idIn, parseForm } from "./accounts.validation";
 import { addAlertRoutes } from "./alerts.routes";
-import { addGitHubRoutes, type GitHubSignIn } from "./github.routes";
 import type { KeysService } from "./keys.service";
 import { addPasswordRoutes } from "./password.routes";
 import type { PeopleService } from "./people.service";
 import type { RunsService } from "./runs.service";
 import { clearSessionCookie, sessionTokenOf, setSessionCookie } from "./session-cookie";
 import { addSharedRunRoutes } from "./shared-runs.routes";
+import { addSharedServerRoutes, type SharedServer } from "./shared-server.routes";
 import type { SharedRunsService } from "./shared-runs.service";
 import { SignInLimits, type SignInLimitSettings } from "./sign-in-limits";
 import type { WorkspacesService } from "./workspaces.service";
@@ -45,8 +46,8 @@ export interface AccountsRouterDeps {
   scores: ScoresService;
   usage: Pick<UsageService, "of">;
   alerts: AlertsService;
-  /** Set, people sign in with GitHub. Absent, with a password. */
-  github?: GitHubSignIn | undefined;
+  /** Set, people sign in with GitHub or Google. Absent, with a password. */
+  shared?: SharedServer | undefined;
   /** Set, the server sells a paid plan. */
   billing?: Billing | undefined;
   /** The limit on wrong passwords, codes and links. Always on. */
@@ -78,7 +79,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, runs, samples, sharedRuns, scores, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, samples, sharedRuns, scores, usage, alerts, shared, billing, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -116,21 +117,21 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
   };
 
   const tools = { router, limits, requireUser, requireWorkspace, startSession };
-  if (github === undefined) {
+  if (shared === undefined) {
     addPasswordRoutes(tools, { accounts, people });
   } else {
-    addGitHubRoutes(tools, github, { accounts, people, workspaces });
+    addSharedServerRoutes(tools, shared, { accounts, people, workspaces });
   }
   addSharedRunRoutes(tools, sharedRuns);
   addReviewRoutes(tools, { scores, accounts });
-  addAlertRoutes(tools, alerts, github?.publicUrl);
+  addAlertRoutes(tools, alerts, shared?.publicUrl);
   if (billing !== undefined) {
     addPlanRoutes(tools, billing);
   }
 
   /**
    * Who is signed in; and when nobody is, whether the server still has to be
-   * set up. `github`: how people sign in, null for with a password.
+   * set up. `shared`: how people sign in, null for with a password.
    */
   router.get("/session", async (request, response) => {
     const sessionToken = sessionTokenOf(request);
@@ -140,8 +141,11 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
     }
     response.json({
       user,
-      setupNeeded: user === null && github === undefined && (await accounts.setupNeeded()),
-      github: github === undefined ? null : { signUp: github.signUp, termsUrl: github.termsUrl, privacyUrl: github.privacyUrl },
+      setupNeeded: user === null && shared === undefined && (await accounts.setupNeeded()),
+      shared:
+        shared === undefined
+          ? null
+          : { signInWith: PROVIDERS.filter((at) => shared.providers[at] !== undefined), signUp: shared.signUp, termsUrl: shared.termsUrl, privacyUrl: shared.privacyUrl },
     });
   });
 
@@ -166,7 +170,7 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
     response.json({
       user,
       otherSessions: await accounts.otherSessions(user, sessionToken),
-      ...(github === undefined ? {} : { githubLogin: await github.accounts.loginOf(user) }),
+      ...(shared === undefined ? {} : { signIns: await shared.identities.waysOf(user) }),
     });
   });
 

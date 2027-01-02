@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { GitHubSettings } from "../src/config/github-settings";
+import type { SignInSettings } from "../src/config/sign-in-settings";
 import { parsePolarSettings, type FreePlan } from "../src/config/polar-settings";
 import { createPolar, isFromPolar, PolarError, readMessage } from "../src/modules/billing/polar";
 import { FakePolar, PRODUCT, sign, WEBHOOK_SECRET } from "./helpers/fake-polar";
@@ -12,12 +12,12 @@ const ALL = {
   REINCARN8_POLAR_PRODUCT_ID: PRODUCT.toUpperCase(),
   REINCARN8_PAID_STEPS_PER_MONTH: "200000",
 };
-const github = { publicUrl: "https://app.example.com" } as GitHubSettings;
+const signIn = { publicUrl: "https://app.example.com" } as SignInSettings;
 const free = { limits: { steps: 10_000, bytes: 50_000_000 }, retentionDays: 14 };
 
 test("a server sells nothing until it has every setting for it", () => {
-  assert.equal(parsePolarSettings({}, github, free), undefined);
-  assert.deepEqual(parsePolarSettings(ALL, github, free), {
+  assert.equal(parsePolarSettings({}, signIn, free), undefined);
+  assert.deepEqual(parsePolarSettings(ALL, signIn, free), {
     accessToken: "polar_oat_token",
     webhookSecret: WEBHOOK_SECRET,
     productId: PRODUCT,
@@ -25,18 +25,18 @@ test("a server sells nothing until it has every setting for it", () => {
     limits: { steps: 200_000, bytes: null },
     retentionDays: null,
   });
-  assert.equal(parsePolarSettings({ ...ALL, REINCARN8_POLAR_SERVER: "Sandbox" }, github, free)?.sandbox, true);
+  assert.equal(parsePolarSettings({ ...ALL, REINCARN8_POLAR_SERVER: "Sandbox" }, signIn, free)?.sandbox, true);
 });
 
 test("settings that would take money and give nothing for it stop startup, and no message repeats a secret", () => {
-  const refused = (env: NodeJS.ProcessEnv, why: RegExp, { hub = github, without = free }: { hub?: GitHubSettings | null; without?: FreePlan } = {}) =>
+  const refused = (env: NodeJS.ProcessEnv, why: RegExp, { signedIn = signIn, without = free }: { signedIn?: SignInSettings | null; without?: FreePlan } = {}) =>
     assert.throws(
-      () => parsePolarSettings(env, hub ?? undefined, without),
+      () => parsePolarSettings(env, signedIn ?? undefined, without),
       (error: Error) => why.test(error.message) && !error.message.includes(WEBHOOK_SECRET) && !error.message.includes("polar_oat"),
     );
   refused({ ...ALL, REINCARN8_POLAR_WEBHOOK_SECRET: "" }, /needs REINCARN8_POLAR_WEBHOOK_SECRET too/);
   refused({ REINCARN8_PAID_STORAGE_MB: "500" }, /needs REINCARN8_POLAR_ACCESS_TOKEN and .* too/);
-  refused(ALL, /sign in with GitHub/, { hub: null });
+  refused(ALL, /sign in with GitHub/, { signedIn: null });
   refused({ ...ALL, REINCARN8_POLAR_ACCESS_TOKEN: "polar_oat token" }, /Invalid REINCARN8_POLAR_ACCESS_TOKEN value/);
   refused({ ...ALL, REINCARN8_POLAR_PRODUCT_ID: "pro" }, /Invalid REINCARN8_POLAR_PRODUCT_ID value/);
   refused({ ...ALL, REINCARN8_POLAR_SERVER: "test" }, /Invalid REINCARN8_POLAR_SERVER value/);
@@ -53,7 +53,7 @@ test("settings that would take money and give nothing for it stop startup, and n
 test("a plan can give no more than longer keeping", () => {
   const sold = parsePolarSettings(
     { ...ALL, REINCARN8_PAID_STEPS_PER_MONTH: "10000", REINCARN8_PAID_STORAGE_MB: "50", REINCARN8_PAID_RETENTION_DAYS: "90" },
-    github,
+    signIn,
     free,
   );
   assert.deepEqual([sold?.limits, sold?.retentionDays], [free.limits, 90]);

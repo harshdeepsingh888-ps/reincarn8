@@ -4,21 +4,22 @@ import type { AddressInfo } from "node:net";
 
 import { createApp } from "./app";
 import { checkDatabaseConnection, pool } from "./config/db";
-import { parseGitHubSettings, type GitHubSettings } from "./config/github-settings";
 import { parseIngestMaxBodyBytes, parseServerStorage, parseWorkspaceLimits, parseWorkspacesPerPerson, type WorkspaceLimits } from "./config/limits";
 import { runMigrations } from "./config/migrate";
 import { parsePolarSettings, type PolarSettings } from "./config/polar-settings";
 import { parseAlertOrigins, parseCorsOrigins, parseIngestRateLimit, parseRateLimitSetting, parseTrustProxy } from "./config/security-settings";
+import { parseSignInSettings, PROVIDER_NAMES, PROVIDERS, type SignInSettings } from "./config/sign-in-settings";
 import { createAccountsRepository } from "./modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "./modules/accounts/accounts.service";
 import { createGitHub } from "./modules/accounts/github";
-import { createGitHubAccountsService } from "./modules/accounts/github-accounts.service";
-import { GITHUB_CALLBACK_PATH, type GitHubSignIn } from "./modules/accounts/github.routes";
+import { createGoogle } from "./modules/accounts/google";
+import { createIdentitiesService } from "./modules/accounts/identities.service";
 import { createKeysService } from "./modules/accounts/keys.service";
 import { createPeopleService } from "./modules/accounts/people.service";
 import { createRunsService } from "./modules/accounts/runs.service";
 import { setupLinkMessage } from "./modules/accounts/setup-link";
 import { createSharedRunsService, type RunReader } from "./modules/accounts/shared-runs.service";
+import { callbackPath, type SharedServer } from "./modules/accounts/shared-server.routes";
 import { createWorkspacesService } from "./modules/accounts/workspaces.service";
 import { createAlertChecks } from "./modules/alerts/alert-checks";
 import { createAlertsService } from "./modules/alerts/alerts.service";
@@ -118,8 +119,8 @@ interface ServerConfig {
   serverBytes: number | null;
   /** REINCARN8_WORKSPACES_PER_PERSON: the most one person can own. */
   workspacesPerPerson: number;
-  /** REINCARN8_GITHUB_CLIENT_ID and the settings beside it; undefined to sign in with a password. */
-  github: GitHubSettings | undefined;
+  /** REINCARN8_GITHUB_CLIENT_ID, REINCARN8_GOOGLE_CLIENT_ID and the settings beside them; undefined to sign in with a password. */
+  signIn: SignInSettings | undefined;
   /** REINCARN8_POLAR_ACCESS_TOKEN and the settings beside it; undefined to sell nothing. */
   polar: PolarSettings | undefined;
 }
@@ -141,12 +142,12 @@ function requireDatabase(env: NodeJS.ProcessEnv): void {
  * REINCARN8_RETENTION_DAYS, REINCARN8_FIRST_KEY, REINCARN8_RATE_LIMIT,
  * REINCARN8_INGEST_RATE_LIMIT, REINCARN8_TRUST_PROXY,
  * REINCARN8_CORS_ORIGINS, REINCARN8_ALERT_ORIGINS, the limits on what is
- * recorded and the settings of github-settings.ts and polar-settings.ts
+ * recorded and the settings of sign-in-settings.ts and polar-settings.ts
  * included: a mistake in any of them throws, with a message saying what is wrong.
  */
 function loadConfig(): ServerConfig {
   requireDatabase(process.env);
-  const github = parseGitHubSettings(process.env);
+  const signIn = parseSignInSettings(process.env);
   const workspaceLimits = parseWorkspaceLimits(process.env);
   const retentionDays = parseRetentionDays(process.env.REINCARN8_RETENTION_DAYS);
   return {
@@ -164,8 +165,8 @@ function loadConfig(): ServerConfig {
     workspaceLimits,
     serverBytes: parseServerStorage(process.env),
     workspacesPerPerson: parseWorkspacesPerPerson(process.env),
-    github,
-    polar: parsePolarSettings(process.env, github, { limits: workspaceLimits, retentionDays }),
+    signIn,
+    polar: parsePolarSettings(process.env, signIn, { limits: workspaceLimits, retentionDays }),
   };
 }
 
@@ -210,15 +211,17 @@ async function printFirstSteps(host: string, port: number, { firstKey, uiServed 
   }
 }
 
-function gitHubSignIn({ clientId, clientSecret, publicUrl, signUp, termsUrl, privacyUrl }: GitHubSettings): GitHubSignIn {
-  return {
-    github: createGitHub({ clientId, clientSecret, callbackUrl: `${publicUrl}${GITHUB_CALLBACK_PATH}` }),
-    accounts: createGitHubAccountsService(pool, { signUp }),
-    publicUrl,
-    signUp,
-    termsUrl,
-    privacyUrl,
-  };
+const PROVIDERS_BY_NAME = { github: createGitHub, google: createGoogle };
+
+function sharedServer({ clients, publicUrl, ...rest }: SignInSettings): SharedServer {
+  const providers: SharedServer["providers"] = {};
+  for (const at of PROVIDERS) {
+    const client = clients[at];
+    if (client !== undefined) {
+      providers[at] = PROVIDERS_BY_NAME[at]({ ...client, callbackUrl: `${publicUrl}${callbackPath(at)}` });
+    }
+  }
+  return { ...rest, providers, identities: createIdentitiesService(pool, rest), publicUrl };
 }
 
 function billingWith({ accessToken, webhookSecret, productId, sandbox, limits, retentionDays }: PolarSettings, publicUrl: string): Billing {
@@ -235,13 +238,14 @@ function describeLimits({ steps, bytes }: WorkspaceLimits): string {
   return most.length === 0 ? "has no limits" : `${most.join(" and ")} at most`;
 }
 
-/** Once a server that uses GitHub listens: what its OAuth app needs, and whether anyone can get in. */
-async function printGitHub({ publicUrl, signUp }: GitHubSettings, { accounts }: GitHubSignIn): Promise<void> {
+/** Once a server that many teams share listens: what its clients at GitHub and Google need, and whether anyone can get in. */
+async function printSharedServer({ clients, publicUrl, signUp }: SignInSettings, { identities }: SharedServer): Promise<void> {
+  const used = PROVIDERS.filter((at) => clients[at] !== undefined);
   printLines([
-    `People sign in with GitHub, at ${publicUrl}. ${signUp === "open" ? "Anyone can make an account." : "Only someone with an invite can make an account."}`,
-    `The OAuth app's authorization callback URL has to be ${publicUrl}${GITHUB_CALLBACK_PATH}`,
+    `People sign in with ${used.map((at) => PROVIDER_NAMES[at]).join(" or ")}, at ${publicUrl}. ${signUp === "open" ? "Anyone can make an account." : "Only someone with an invite can make an account."}`,
+    ...used.map((at) => `${at === "github" ? "The OAuth app's authorization callback URL at GitHub" : "The client's authorized redirect URI at Google"} has to be ${publicUrl}${callbackPath(at)}`),
   ]);
-  if (signUp === "invited" && !(await accounts.hasAccounts().catch(() => true))) {
+  if (signUp === "invited" && !(await identities.hasAccounts().catch(() => true))) {
     console.warn("Nobody can sign in yet: there is no account that could invite one. Start once with REINCARN8_SIGN_UP=open and make yours.");
   }
 }
@@ -286,9 +290,9 @@ function startServer(config: ServerConfig): void {
     );
   }
 
-  const github = config.github === undefined ? undefined : gitHubSignIn(config.github);
-  // parsePolarSettings takes none without GitHub.
-  const billing = config.polar === undefined || config.github === undefined ? undefined : billingWith(config.polar, config.github.publicUrl);
+  const shared = config.signIn === undefined ? undefined : sharedServer(config.signIn);
+  // parsePolarSettings takes none without a shared server.
+  const billing = config.polar === undefined || shared === undefined ? undefined : billingWith(config.polar, shared.publicUrl);
   const reader: RunReader = {
     getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, tracing),
     getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, tracing),
@@ -334,7 +338,7 @@ function startServer(config: ServerConfig): void {
       scores,
       usage,
       alerts: createAlertsService(pool, webhooks),
-      github,
+      shared,
       billing,
     },
     ui: { dir: ui.dir, built: ui.built },
@@ -358,11 +362,11 @@ function startServer(config: ServerConfig): void {
     console.log(`Reincarn8 listening on ${describeAddress(bound)} (${ui.built ? "UI and API" : "API only"})`);
     if (billing !== undefined) {
       startPlanChecks(billing.plans);
-      console.log(`Polar's webhook endpoint has to be ${config.github?.publicUrl}${POLAR_WEBHOOK_PATH}, for the event customer.state_changed`);
+      console.log(`Polar's webhook endpoint has to be ${shared?.publicUrl}${POLAR_WEBHOOK_PATH}, for the event customer.state_changed`);
     }
-    if (config.github !== undefined && github !== undefined) {
+    if (config.signIn !== undefined && shared !== undefined) {
       // No first key and no setup link: everyone makes their own.
-      void printGitHub(config.github, github);
+      void printSharedServer(config.signIn, shared);
     } else {
       void printFirstSteps(host, bound.port, { firstKey, uiServed: ui.built });
     }

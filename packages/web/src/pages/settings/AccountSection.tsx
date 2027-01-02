@@ -1,31 +1,34 @@
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
-import type { OtherSessions, Workspace } from "../../api/account";
+import { PROVIDER_NAMES, PROVIDERS, type OtherSessions, type Provider, type SharedServer, type WayIn, type Workspace } from "../../api/account";
 import { useAccount, useContents } from "../../api/queries";
 import { Ago } from "../../components/Ago";
 import { helpLinkClass } from "../../components/AuthPage";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { GitHubMark } from "../../components/GitHubMark";
 import { PageHead } from "../../components/PageHead";
+import { ProviderMark } from "../../components/ProviderMark";
 import { FormProblem, TextField } from "../../components/TextField";
 import type { SignedInAccess } from "../../connection/access";
 import { useConnection } from "../../connection/ConnectionProvider";
+import { goTo } from "../../lib/go-to";
 import { usePageTitle } from "../../lib/page-title";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
-import { listed } from "../../lib/words";
-import { Done, inWords, Part } from "./parts";
+import { listed, oneOf } from "../../lib/words";
+import { Said, useWayBack } from "../account/SignInButtons";
+import { Done, inWords, Part, RowGone } from "./parts";
 
 /** The signed-in person's own account. */
 export function AccountSection({ person }: { person: SignedInAccess }) {
   usePageTitle("Your account");
   const account = useAccount();
-  if (person.github !== null) {
+  if (person.shared !== null) {
+    const names = oneOf(person.shared.signInWith.map((at) => PROVIDER_NAMES[at]));
     return (
       <>
-        <PageHead title="Your account">You sign in with GitHub, so there is no password here to lose.</PageHead>
-        <AtGitHub login={account.data?.githubLogin ?? null} email={person.user.email} />
+        <PageHead title="Your account">You sign in with {names}, so there is no password here to lose.</PageHead>
+        <WaysIn server={person.shared} signIns={account.data?.signIns} email={person.user.email} />
         <NameAndEmail person={person} nameOnly />
         <SignedInWhere others={account.data?.otherSessions} />
         <DeleteAccount person={person} />
@@ -42,19 +45,78 @@ export function AccountSection({ person }: { person: SignedInAccess }) {
   );
 }
 
-/** Who they are there. Both change here at the next sign-in after they change there. */
-function AtGitHub({ login, email }: { login: string | null; email: string }) {
+/** Where they can sign in. What is said of them there changes here at the next sign-in after it changed there. */
+function WaysIn({ server: { signInWith }, signIns, email }: { server: SharedServer; signIns: WayIn[] | undefined; email: string }) {
+  const { accountApi, updateUser } = useConnection();
+  const account = useAccount();
+  const [params, setParams] = useSearchParams();
+  const back = useWayBack();
+  const action = useAction();
+  const [leaving, setLeaving] = useState<Provider | null>(null);
+  const [gone, setGone] = useState<Provider | null>(null);
+  const connected = signIns?.find(({ at }) => at === params.get("connected"));
+
+  const connect = (at: Provider) => action.run(async () => goTo(await accountApi.signInUrl(at, { connect: true })));
+  const disconnect = async (at: Provider) => {
+    await accountApi.disconnect(at);
+    // What the address says is of the time before.
+    setParams({}, { replace: true });
+    setLeaving(null);
+    setGone(at);
+    const { data } = await account.refetch();
+    if (data !== undefined) {
+      // The address may have been from there.
+      updateUser(data.user);
+    }
+  };
+
   return (
-    <Part title="GitHub">
-      <div className="flex items-center gap-3.5">
-        <span className="flex size-11 shrink-0 items-center justify-center rounded bg-indigo-100 dark:bg-gray-800">
-          <GitHubMark />
-        </span>
-        <span className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
-          {login !== null && <span className="font-semibold">{login}</span>}
-          <span className="text-sm text-gray-600 dark:text-gray-400">{email}</span>
-        </span>
-      </div>
+    <Part title="How you sign in">
+      <FormProblem>{action.problem ?? back.problem}</FormProblem>
+      {back.said !== null && <Said>{back.said}</Said>}
+      <ul className="flex flex-col gap-3.5">
+        {PROVIDERS.map((at) => {
+          const as = signIns?.find((way) => way.at === at)?.as;
+          const name = PROVIDER_NAMES[at];
+          // One that this server no longer has is shown to whoever still has it.
+          return as === undefined && !signInWith.includes(at) ? null : (
+            <li key={at} className="flex items-center gap-3.5">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded border border-gray-200 bg-white text-ink">
+                <ProviderMark of={at} />
+              </span>
+              <span className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
+                <span className="font-semibold">{name}</span>
+                <span className="text-sm text-gray-600 dark:text-gray-400">{signIns === undefined ? "…" : (as ?? "Not connected")}</span>
+              </span>
+              {signIns !== undefined && as === undefined && (
+                <button type="button" onClick={() => connect(at)} aria-disabled={action.busy} aria-label={`Connect ${name}`} className="key small">
+                  Connect
+                </button>
+              )}
+              {signIns !== undefined && as !== undefined && signIns.length > 1 && (
+                <button type="button" onClick={() => setLeaving(at)} aria-label={`Disconnect ${name}`} className="key small">
+                  Disconnect
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {gone !== null && <RowGone>{`${PROVIDER_NAMES[gone]} is disconnected.`}</RowGone>}
+      {connected !== undefined && <Done>{`${PROVIDER_NAMES[connected.at]} is connected. Either one signs you in now.`}</Done>}
+      <p className="text-sm text-gray-600 [overflow-wrap:anywhere] dark:text-gray-400">Your address here is {email}.</p>
+      {leaving !== null && (
+        <ConfirmDialog
+          title={`Disconnect ${PROVIDER_NAMES[leaving]}?`}
+          confirm="Disconnect it"
+          keep="Keep it"
+          onClose={() => setLeaving(null)}
+          onConfirm={() => disconnect(leaving)}
+        >
+          From then on you sign in with {listed((signIns ?? []).filter(({ at }) => at !== leaving).map(({ at }) => PROVIDER_NAMES[at]))} alone. Your runs and workspaces stay
+          as they are.
+        </ConfirmDialog>
+      )}
     </Part>
   );
 }

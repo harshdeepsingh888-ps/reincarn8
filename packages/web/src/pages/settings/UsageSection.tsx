@@ -113,7 +113,7 @@ export function UsageSection({ person }: { person: SignedInAccess }) {
                     ? "until the next month."
                     : `until the next month, or until ${isOwner ? "you delete" : "the owner deletes"} some old ones if it is the space that ran out.`}
               </p>
-              {person.github !== null && (
+              {person.shared !== null && (
                 <p className="text-gray-600 dark:text-gray-400">
                   Need more?{" "}
                   <a href={`${SITE_URL}setup`} target="_blank" rel="noreferrer" className={helpLinkClass}>

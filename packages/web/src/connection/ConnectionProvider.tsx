@@ -207,7 +207,7 @@ export function AppProviders({
   const leave = useCallback(
     (message?: string) => {
       // A server that was not asked yet, or did not answer, is asked as before.
-      setAccess((now) => ("github" in now ? { state: "signed-out", setupNeeded: false, github: now.github } : now));
+      setAccess((now) => ("shared" in now ? { state: "signed-out", setupNeeded: false, shared: now.shared } : now));
       setNotice(message === undefined ? null : { about: "session", text: message });
       setNewKey(null);
       queryClient.cancelQueries();
@@ -227,7 +227,7 @@ export function AppProviders({
     async (user: User, options: { makeKey?: boolean } = {}) => {
       let next: Access;
       try {
-        next = await signedInAs({ user, github: null }, accountApi, storage);
+        next = await signedInAs({ user, shared: null }, accountApi, storage);
         if (options.makeKey === true && next.projects.every(({ lastRunAt }) => lastRunAt === null)) {
           // Without it the page for the first run offers to make one.
           await makeKey(next.project.id).catch(() => undefined);

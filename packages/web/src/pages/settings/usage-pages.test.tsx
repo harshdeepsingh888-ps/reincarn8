@@ -10,7 +10,7 @@ import { exampleOutline } from "../../test/spans";
 const RECENT = "2026-12-20T00:00:00.000Z";
 const HOSTED = {
   user: ASHA,
-  github: signUpBy("open"),
+  shared: signUpBy("open"),
   workspaces: [{ id: MAIN, name: "Asha’s workspace", role: "owner" }],
 } as const;
 

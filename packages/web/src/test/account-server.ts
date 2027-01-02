@@ -1,4 +1,4 @@
-import type { AlertForm, Contents, GitHubServer, Invite, ListedAlert, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Session, SignUp, Usage, User, Workspace } from "../api/account";
+import type { AlertForm, Contents,  Invite, ListedAlert, ListedKey, ListedSharedRun, OtherSessions, Person, Project, Provider, Session, SharedServer, SignUp, Usage, User, WayIn, Workspace } from "../api/account";
 import type { FetchLike } from "../api/client";
 import type { TraceSummary } from "../api/types";
 import { isSampleRun } from "../lib/sample-runs";
@@ -12,7 +12,8 @@ export const PASSWORD = "a long enough passphrase";
 export const NEW_KEY = "at_new_0123456789abcdef";
 /** On the page of a project's first run, with the key's end hidden, and with the server's address, which the SDKs would not find by themselves. */
 export const NEW_LINES = /^REINCARN8_BASE_URL=http:\/\/127\.0\.0\.1:3000\s+REINCARN8_API_KEY=at_new_0123$/;
-/** Where the server sends someone who signs in with GitHub. */
+/** Where the server sends someone who signs in with GitHub, and with Google. */
+export const GOOGLE_URL = "https://accounts.google.com/o/oauth2/v2/auth?client_id=1234&state=s";
 export const GITHUB_URL = "https://github.com/login/oauth/authorize?client_id=Ov23li&state=s";
 /** Of an invite or a reset link just made. */
 export const NEW_TOKEN = "c7Rk2pXw9QmZ";
@@ -49,7 +50,9 @@ export interface AccountServer {
   user: User | null;
   setupNeeded: boolean;
   /** Null for a server that signs people in with a password. */
-  github: Session["github"];
+  shared: Session["shared"];
+  /** Where the person can sign in, on a server that many teams share. */
+  signIns: WayIn[];
   /** Those the person is in; the one a server starts with, unless a test gives others. */
   workspaces?: Workspace[];
   projects: Project[];
@@ -78,8 +81,8 @@ export interface AccountServer {
   changes(): string[];
 }
 
-/** A server that signs people in with GitHub, without pages of its own about it. */
-export const signUpBy = (signUp: SignUp): GitHubServer => ({ signUp, termsUrl: null, privacyUrl: null });
+/** A server that many teams share, without pages of its own about it. */
+export const signUpBy = (signUp: SignUp, signInWith: Provider[] = ["github"]): SharedServer => ({ signInWith, signUp, termsUrl: null, privacyUrl: null });
 
 /** Of a server that sets no limits. */
 export const NO_LIMITS: Usage = { month: "2026-12", steps: 0, bytes: 0, limits: { steps: null, bytes: null }, paid: null, keptDays: null, serverFull: false, projects: [] };
@@ -142,8 +145,18 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     return done();
   };
   const routes: Parameters<typeof fakeFetch>[0] = {
-    "/api/session": () => jsonResponse({ user: server.user, setupNeeded: server.setupNeeded, github: server.github }),
+    "/api/session": () => jsonResponse({ user: server.user, setupNeeded: server.setupNeeded, shared: server.shared }),
     "/api/github": () => jsonResponse({ url: GITHUB_URL }),
+    "/api/google": () => jsonResponse({ url: GOOGLE_URL }),
+    "/api/account/google": () => {
+      server.signIns = server.signIns.filter(({ at }) => at !== "google");
+      return done();
+    },
+    "/api/account/github": () => {
+      const [left] = (server.signIns = server.signIns.filter(({ at }) => at !== "github"));
+      server.user = server.user && { ...server.user, email: left?.as ?? server.user.email };
+      return done();
+    },
     "/api/setup": (_url, init) => signIn({ ...ASHA, name: form(init).name ?? "" }, 201),
     "/api/sign-in": () => signIn(ASHA),
     "/api/sign-out": () => {
@@ -166,7 +179,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       return jsonResponse({
         user: server.user,
         otherSessions: server.otherSessions,
-        ...(server.github === null ? {} : { githubLogin: "asha-rao" }),
+        ...(server.shared === null ? {} : { signIns: server.signIns }),
       });
     },
     "/api/account/password": () => {
@@ -175,7 +188,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
     },
     "/api/join/check": () => jsonResponse({ invitedBy: "Asha Rao", workspace: "Asha Rao’s workspace" }),
     "/api/join": () => {
-      if (server.github === null) {
+      if (server.shared === null) {
         return signIn(DEV, 201);
       }
       server.workspaces = [...workspaces(), { id: "w-asha", name: "Asha Rao’s workspace", role: "member" }];
@@ -348,7 +361,8 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
   const server: AccountServer = {
     user: null,
     setupNeeded: false,
-    github: null,
+    shared: null,
+    signIns: [{ at: "github", as: "asha-rao" }],
     projects: [project("default")],
     runs: {},
     keys: {},
@@ -367,7 +381,7 @@ export function accountServer(state: Partial<Omit<AccountServer, "fetchImpl" | "
       handled.calls.filter(({ url, init }) => url.pathname === route && init.method !== "GET").map(({ init }) => form(init)),
     changes: () =>
       handled.calls
-        .filter(({ url, init }) => init.method !== "GET" && !/^\/api\/(sign-|join|reset|github)/.test(url.pathname))
+        .filter(({ url, init }) => init.method !== "GET" && !/^\/api\/(sign-|join|reset|github|google)/.test(url.pathname))
         .map(({ url, init }) => `${init.method} ${url.pathname}${url.search}`),
   };
   return server;

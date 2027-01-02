@@ -16,7 +16,7 @@ import { createAccountsRouter, type AccountsRouterDeps } from "../../src/modules
 import { createAccountsRepository, type AccountsRepository } from "../../src/modules/accounts/accounts.repo";
 import { createAccountsService, createSetupCode } from "../../src/modules/accounts/accounts.service";
 import { createKeysService } from "../../src/modules/accounts/keys.service";
-import { createGitHubAccountsService } from "../../src/modules/accounts/github-accounts.service";
+import { createIdentitiesService } from "../../src/modules/accounts/identities.service";
 import { createPeopleService } from "../../src/modules/accounts/people.service";
 import { createRunsService } from "../../src/modules/accounts/runs.service";
 import { createSharedRunsService } from "../../src/modules/accounts/shared-runs.service";
@@ -30,9 +30,10 @@ import type { IngestSpan } from "../../src/modules/tracing/types";
 import { createUsageRepository } from "../../src/modules/usage/usage.repo";
 import { createUsageService } from "../../src/modules/usage/usage.service";
 import { DEFAULT_INGEST_MAX_BODY_BYTES, type WorkspaceLimits } from "../../src/config/limits";
-import type { SignUp } from "../../src/config/github-settings";
+import type { SignUp } from "../../src/config/sign-in-settings";
 import { createPlansService, type PlansService } from "../../src/modules/billing/plans.service";
 import { FakeGitHub, type Person } from "./fake-github";
+import { FakeGoogle, type GooglePerson } from "./fake-google";
 import { FakePolar, PRODUCT, WEBHOOK_SECRET } from "./fake-polar";
 
 /** For the tests of accounts on PostgreSQL: a server on a database of its own, and browsers that use it. */
@@ -48,12 +49,16 @@ export interface Reply {
   body: { user?: { id: string; name: string; email: string } | null; error?: { code: string; message: string; details?: Array<{ field: string }> } } & Record<string, unknown>;
 }
 
+/** What someone goes to GitHub or Google for, besides signing in: an invite's token, or another way into their account. */
+type Errand = string | { connect?: true };
+
 /** One browser: it keeps the cookies the server sets, until it clears them. */
 export class Browser {
   private readonly cookies = new Map<string, string>();
   constructor(
     private readonly url: string,
     private readonly github?: FakeGitHub,
+    private readonly google?: FakeGoogle,
   ) {}
 
   /** The cookies it sends, as in the header; undefined while it has none. */
@@ -97,11 +102,20 @@ export class Browser {
   }
 
   /** Goes to GitHub, says yes there as `who`, and comes back: where to. */
-  async throughGitHub(who: Person, invite?: string): Promise<string | null> {
+  async throughGitHub(who: Person, errand: Errand = {}): Promise<string | null> {
     assert.ok(this.github !== undefined);
-    const begun = await this.send("POST", "/api/github", invite === undefined ? {} : { invite });
+    return (await this.send("GET", this.github.yes(await this.begin("github", errand), who))).location;
+  }
+
+  async throughGoogle(who: GooglePerson, errand: Errand = {}): Promise<string | null> {
+    assert.ok(this.google !== undefined);
+    return (await this.send("GET", this.google.yes(await this.begin("google", errand), who))).location;
+  }
+
+  private async begin(at: "github" | "google", errand: Errand): Promise<string> {
+    const begun = await this.send("POST", `/api/${at}`, typeof errand === "string" ? { invite: errand } : errand);
     assert.equal(begun.status, 200, JSON.stringify(begun.body));
-    return (await this.send("GET", this.github.yes(String(begun.body.url), who))).location;
+    return String(begun.body.url);
   }
 
   /** Under which the routes about the person's workspace are: their own, or the one they are in. */
@@ -142,6 +156,7 @@ export interface Harness {
   member: (owner: Browser, name: string) => Promise<Browser>;
   /** With `signUp`: what people sign in with. */
   github: FakeGitHub;
+  google: FakeGoogle;
   chats: FakeChats;
   /** With `paidLimits`: where people pay. */
   polar: FakePolar;
@@ -186,6 +201,7 @@ export async function start(t: TestContext, {
     checkRoom: usage.checkRoom,
   } as unknown as V1Deps;
   const github = new FakeGitHub();
+  const google = new FakeGoogle();
   const chats = new FakeChats();
   const webhooks = createWebhooks({ origins: ["https://chat.example.com"], fetchImpl: chats.fetch });
   const alertChecks = createAlertChecks({ pool, webhooks, afterMs: 3_600_000 });
@@ -211,12 +227,12 @@ export async function start(t: TestContext, {
       scores,
       usage,
       alerts: createAlertsService(pool, webhooks),
-      github:
+      shared:
         signUp === undefined
           ? undefined
           : {
-              github: github.client,
-              accounts: createGitHubAccountsService(pool, { signUp }),
+              providers: { github: github.client, google: google.client },
+              identities: createIdentitiesService(pool, { signUp }),
               publicUrl: "https://app.example.com",
               signUp,
               termsUrl: "https://app.example.com/terms",
@@ -236,13 +252,14 @@ export async function start(t: TestContext, {
     await admin.end();
   });
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const browser = () => new Browser(url, github);
+  const browser = () => new Browser(url, github, google);
   return {
     url,
     databaseUrl: databaseUrl.href,
     pool,
     repository,
     github,
+    google,
     chats,
     polar,
     plans,

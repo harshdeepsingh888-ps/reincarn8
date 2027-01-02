@@ -240,7 +240,7 @@ test("signing in sets a cookie no script or other site can use, Secure and __Hos
 test("a cookie that is no session any more is cleared", async (t) => {
   const { url } = await start(t);
   const response = await fetch(`${url}/api/session`, { headers: { cookie: `reincarn8_session=${createToken().token}` } });
-  assert.deepEqual(await response.json(), { user: null, setupNeeded: false, github: null });
+  assert.deepEqual(await response.json(), { user: null, setupNeeded: false, shared: null });
   assert.match(response.headers.getSetCookie().join("\n"), /^reincarn8_session=; Path=\/; Expires=Thu, 01 Jan 1970/);
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
