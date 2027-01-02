@@ -19,6 +19,7 @@ import { nothingRecordedMessage } from "./replay/messages";
 import { ReplaySession, type SpanReplay } from "./replay/session";
 import type { Cassette, RecordResult, ReplayOptions, ReplayResult } from "./replay/types";
 import { createReport, type Report } from "./report";
+import { sendScore } from "./score";
 import { sharedState } from "./shared-state";
 import {
   clampCostUsd,
@@ -45,6 +46,7 @@ import type {
   ExportedSpan,
   JsonObject,
   JsonValue,
+  Score,
   SpanHandle,
   SpanKind,
   SpanOptions,
@@ -557,6 +559,7 @@ export class Tracer {
     readonly exporter: Exporter | undefined,
     readonly random: RandomBytes | undefined,
     private readonly cassetteFetch?: CassetteFetch,
+    private readonly jitter: () => number = Math.random,
   ) {
     this.recording = config.enabled && exporter !== undefined;
     this.disabledNotice = config.disabledNotice;
@@ -764,6 +767,19 @@ export class Tracer {
   private server(): { baseUrl: string; apiKey: string } | undefined {
     const { enabled, endpoint, apiKey } = this.config;
     return enabled && endpoint !== "" ? { baseUrl: endpoint.replace(/\/v1\/spans$/, ""), apiKey } : undefined;
+  }
+
+  /** r8.score, for a run this client or another sent. */
+  async score(traceId: string, score: Score): Promise<boolean> {
+    const server = this.server();
+    const { fetch, clock, mask } = this.config;
+    if (server === undefined || fetch === undefined || traceId === INVALID_TRACE_ID) {
+      this.reportDisabled();
+      return false;
+    }
+    // The server scores only a run it has.
+    await this.exporter?.flush();
+    return sendScore(traceId, score, { ...server, fetch, clock, mask, report: this.report, random: this.jitter });
   }
 
   /** Whether r8.replay (or cassetteTest, which runs one) is running in this async context. */
@@ -984,7 +1000,7 @@ function buildTracer(options: Reincarn8Options, deps: TracerDeps): Tracer {
       onBeforeExit: deps.onBeforeExit,
     });
   }
-  return new Tracer(config, report, exporter, deps.random, deps.fetchCassette);
+  return new Tracer(config, report, exporter, deps.random, deps.fetchCassette, deps.jitter);
 }
 
 /** createReincarn8 with test seams; the public one passes none. */
@@ -1074,6 +1090,10 @@ export function createReincarn8With(options: Reincarn8Options, deps: TracerDeps)
 
     stats(): Reincarn8Stats {
       return tracer.exporter?.stats() ?? { queuedSpans: 0, exportedSpans: 0, droppedSpans: 0 };
+    },
+
+    score(traceId: string, score: Score) {
+      return tracer.score(traceId, score);
     },
 
     replay<T>(options: ReplayOptions, fn: () => T | Promise<T>): Promise<ReplayResult<Awaited<T>>> {

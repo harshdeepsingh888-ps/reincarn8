@@ -1,16 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  createExporter,
-  GZIP_THRESHOLD_BYTES,
-  MAX_RETRY_DELAY_MS,
-  MAX_STARTING_DELAY_MS,
-  parseRetryAfter,
-  STARTING_BUDGET_MS,
-  type Exporter,
-  type ExporterConfig,
-} from "../src/exporter";
+import { createExporter, GZIP_THRESHOLD_BYTES, type Exporter, type ExporterConfig } from "../src/exporter";
+import { MAX_RETRY_DELAY_MS, MAX_STARTING_DELAY_MS, parseRetryAfter, STARTING_BUDGET_MS } from "../src/post";
 import type { ExportedSpan, ProblemType } from "../src/types";
 import { SDK_VERSION } from "../src/version";
 import { FakeClock, settle } from "./helpers/fake-clock";

@@ -18,6 +18,7 @@ PROBLEM_TYPES = (
     "span_too_large",
     "export_failed",
     "server_unavailable",
+    "score_failed",
     "mask_failed",
 )
 

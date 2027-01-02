@@ -137,6 +137,12 @@ test(
       assert.deepEqual(await call("get_trace", { traceId: id }), [renderTree(cassette).join("\n")]);
     }
 
+    // A check says that the recovered run, which ended without an error, was wrong all the same.
+    assert.equal(await r8.score(recovered, { name: "right city", good: false, value: 0.2, note: "Oslo, not Pune" }), true);
+    assert.match((await call("list_traces", { score: "bad" })).join(), new RegExp(`^${recovered} {2}weather agent {2}ok [^\\n]* scored bad$`));
+    assert.equal((await call("get_trace", { traceId: recovered }))[1], "The run is scored bad:\n- right city: bad (0.2): Oslo, not Pune");
+    assert.match((await call("list_traces", { score: "none" })).join(), new RegExp(`^${traceId} [^\\n]*$`));
+
     const [script, notes = ""] = await call("replay_snippet", { traceId, spanId });
     assert.equal(script, replaySnippet(traceId, spanId));
     assert.match(notes, /^1 step before this span is served from the recording/);

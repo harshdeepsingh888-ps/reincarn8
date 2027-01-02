@@ -15,6 +15,7 @@ export type {
   JsonPrimitive,
   JsonValue,
   ProblemType,
+  Score,
   SpanHandle,
   SpanKind,
   SpanOptions,

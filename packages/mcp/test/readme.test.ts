@@ -14,7 +14,7 @@ test("every flag, environment variable, tool and argument is in README.md", () =
   const server = read("src", "server.ts");
   const tools = [...server.matchAll(/registerTool\(\s*"(\w+)"/g)].map(([, name]) => name!);
   assert.deepEqual(tools, ["list_traces", "get_trace", "get_span", "find_failure", "replay_snippet"]);
-  for (const word of [...tools, "status", "name", "limit", "traceId", "spanId", "language"]) words.add(word);
+  for (const word of [...tools, "status", "score", "name", "limit", "traceId", "spanId", "language"]) words.add(word);
   assert.ok(["--help", "--version", "PORT", "REINCARN8_API_KEY", "REINCARN8_BASE_URL"].every((word) => words.has(word)), [...words].join(" "));
   const readme = read("README.md");
   const missing = [...words].filter((word) => !new RegExp(`(?<![\\w-])${word}(?![\\w-])`).test(readme));

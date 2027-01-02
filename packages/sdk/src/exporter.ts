@@ -1,35 +1,19 @@
 import { gzip as gzipCallback } from "node:zlib";
 import { promisify } from "node:util";
 
+import { MAX_ATTEMPTS, post, STARTING_BUDGET_MS, type PostOutcome } from "./post";
 import type { Report } from "./report";
 import type {
   Reincarn8Stats,
   Clock,
   ExportedSpan,
   FetchLike,
-  FetchResponseLike,
   TimerHandle,
 } from "./types";
 import { USER_AGENT } from "./version";
 
 /** Bodies larger than this are gzipped; smaller ones are not worth it. */
 export const GZIP_THRESHOLD_BYTES = 16 * 1024;
-export const REQUEST_TIMEOUT_MS = 10_000;
-/** Attempts per batch, the first included; more while the server starts (STARTING_BUDGET_MS). */
-export const MAX_ATTEMPTS = 3;
-/** Backoff before the second attempt; it doubles for each one after. */
-export const BASE_RETRY_DELAY_MS = 1000;
-/** Upper bound on any wait, Retry-After included, so shutdown() ends. */
-export const MAX_RETRY_DELAY_MS = 30_000;
-/**
- * What a host answers while it starts the server: a free one that sleeps
- * when nobody uses it, a restart, a deploy. Someone is there, so a batch
- * that gets one of these is tried for STARTING_BUDGET_MS, not MAX_ATTEMPTS times.
- */
-const STARTING_STATUSES: ReadonlySet<number> = new Set([502, 503, 504]);
-export const STARTING_BUDGET_MS = 60_000;
-/** The longest backoff while the server starts: some hosts only wake for requests that come close together. */
-export const MAX_STARTING_DELAY_MS = 5000;
 
 const BODY_PREFIX = '{"spans":[';
 const BODY_SUFFIX = "]}";
@@ -80,14 +64,6 @@ interface QueuedSpan {
   bytes: number;
 }
 
-type SendOutcome =
-  | { kind: "ok" }
-  | { kind: "unauthorized" }
-  | { kind: "too_large" }
-  | { kind: "rejected"; status: number; body: string }
-  /** `waitable`: the server may only be starting, so waiting longer could have sent the batch. */
-  | { kind: "failed"; problem: string; attempts: number; waitable: boolean };
-
 const defaultGzip = promisify(gzipCallback);
 
 function processBeforeExit(listener: () => void): () => void {
@@ -95,48 +71,6 @@ function processBeforeExit(listener: () => void): () => void {
   return () => {
     process.off("beforeExit", listener);
   };
-}
-
-/** Milliseconds to wait from a Retry-After header, or undefined. */
-export function parseRetryAfter(value: string | null, nowMs: number): number | undefined {
-  if (value === null) {
-    return undefined;
-  }
-  const text = value.trim();
-  if (/^\d+$/.test(text)) {
-    return Math.min(Number(text) * 1000, MAX_RETRY_DELAY_MS);
-  }
-  const date = Date.parse(text);
-  if (Number.isNaN(date)) {
-    return undefined;
-  }
-  return Math.min(Math.max(0, date - nowMs), MAX_RETRY_DELAY_MS);
-}
-
-async function readBody(response: FetchResponseLike): Promise<string> {
-  try {
-    // Read even when unused: an unread body holds on to the connection.
-    return await response.text();
-  } catch {
-    return "";
-  }
-}
-
-function readHeader(response: FetchResponseLike, name: string): string | null {
-  try {
-    return response.headers.get(name);
-  } catch {
-    return null;
-  }
-}
-
-function describeFailure(error: unknown): string {
-  if (error instanceof Error) {
-    return error.name === "TimeoutError"
-      ? `no response within ${REQUEST_TIMEOUT_MS} ms`
-      : `${error.name}: ${error.message}`;
-  }
-  return "network error";
 }
 
 /**
@@ -302,14 +236,7 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
     });
   }
 
-  function backoffMs(attempt: number, longest: number): number {
-    const exponential = Math.min(longest, BASE_RETRY_DELAY_MS * 2 ** (attempt - 1));
-    // Half fixed, half random: spread out retries from many processes
-    // without ever retrying immediately.
-    return exponential / 2 + random() * (exponential / 2);
-  }
-
-  async function send(batch: readonly QueuedSpan[], attempts: number): Promise<SendOutcome> {
+  async function send(batch: readonly QueuedSpan[], attempts: number): Promise<PostOutcome> {
     const text = BODY_PREFIX + batch.map((span) => span.json).join(",") + BODY_SUFFIX;
     const headers: Record<string, string> = {
       Authorization: `Bearer ${config.apiKey}`,
@@ -323,62 +250,19 @@ export function createExporter(config: ExporterConfig, deps: ExporterDeps): Expo
       headers["Content-Encoding"] = "gzip";
     }
 
-    const startedAt = clock.now();
-    /** The server, or its host, said that it is starting. */
-    let starting = false;
-    for (let attempt = 1; ; attempt += 1) {
-      let retryAfterMs: number | undefined;
-      let problem: string;
-      let timedOut = false;
-
-      try {
-        const response = await deps.fetch(config.endpoint, {
-          method: "POST",
-          headers,
-          body,
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-        const responseBody = await readBody(response);
-        const { status } = response;
-
-        if (status >= 200 && status < 300) {
-          return { kind: "ok" };
-        }
-        if (status === 401) {
-          return { kind: "unauthorized" };
-        }
-        if (status === 413) {
-          return { kind: "too_large" };
-        }
-        if (status !== 408 && status !== 429 && status < 500) {
-          return { kind: "rejected", status, body: responseBody };
-        }
-        retryAfterMs = parseRetryAfter(readHeader(response, "retry-after"), clock.now());
-        problem = `HTTP ${status}`;
-        starting ||= STARTING_STATUSES.has(status);
-      } catch (error) {
-        problem = describeFailure(error);
-        timedOut = error instanceof Error && error.name === "TimeoutError";
-      }
-
-      if (exiting) {
-        return { kind: "failed", problem, attempts: attempt, waitable: starting || timedOut };
-      }
-      let delay = retryAfterMs ?? backoffMs(attempt, starting ? MAX_STARTING_DELAY_MS : MAX_RETRY_DELAY_MS);
-      if (attempt >= attempts) {
-        const left = startedAt + STARTING_BUDGET_MS - clock.now();
-        // `attempts` is 1 after a send gave up: that one had the time already.
-        if (!starting || attempts === 1 || left <= 0) {
-          return { kind: "failed", problem, attempts: attempt, waitable: false };
-        }
-        if (attempt === attempts) {
-          // shutdown() may wait on this for a minute: say why.
-          report("server_unavailable", unavailable(problem));
-        }
-        delay = Math.min(delay, left);
-      }
-      await sleep(delay);
-    }
+    return post(
+      { url: config.endpoint, headers, body },
+      {
+        fetch: deps.fetch,
+        clock,
+        random,
+        attempts,
+        wait: sleep,
+        exiting: () => exiting,
+        // shutdown() may wait on this for a minute: say why.
+        onStarting: (problem) => report("server_unavailable", unavailable(problem)),
+      },
+    );
   }
 
   async function exportBatch(batch: QueuedSpan[]): Promise<void> {

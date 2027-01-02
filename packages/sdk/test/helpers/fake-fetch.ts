@@ -54,7 +54,8 @@ export class FakeFetch {
       headers: { ...init.headers },
       rawBody: init.body,
       text,
-      spans: (JSON.parse(text) as { spans: ExportedSpan[] }).spans,
+      // A score's request has none.
+      spans: (JSON.parse(text) as { spans?: ExportedSpan[] }).spans ?? [],
       signal: init.signal,
     };
     this.requests.push(request);

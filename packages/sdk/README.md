@@ -548,6 +548,22 @@ Returns a `Reincarn8Stats`, with counters:
 - `exportedSpans`: spans the server accepted;
 - `droppedSpans`: spans given up on.
 
+### `r8.score(traceId, score)`
+
+Says whether a recorded run was good, as a check of your own found: a run that
+ended without an error can still be wrong. Call it once the run has ended, with
+the `traceId` of its span handle and a `Score`: a `name`, `good`, and if you
+like a `value` (a number) and a `note`.
+
+```ts
+await r8.score(runId, { name: "right-amount", good: false, note: "Refunded 20 of 40" });
+```
+
+It sends the run's spans first. The promise resolves to `true` once the server
+has the score. It never rejects: otherwise it resolves to `false`, and `logger`
+gets why. A score of the same name takes the earlier one's place. See
+[SCORES.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SCORES.md).
+
 ### `r8.replay(options, fn)`
 
 Runs `fn` again as a replay of a recorded trace, from one of its spans:
@@ -1110,6 +1126,7 @@ Problems go to `logger`, never to your code. Each has one of these types (`Probl
 | `span_too_large` | A span was too large for the server, even alone |
 | `export_rejected` | The server rejected a batch (`4xx`) |
 | `server_unavailable` | The server, or its host, answered `502`, `503` or `504` three times, so it may still be starting. The spans are kept, and sending goes on for up to 60 s |
+| `score_failed` | `r8.score` could not score a run: the server has no such run, refused the score, or could not be reached |
 | `export_failed` | A batch could not be sent after all retries; the rest of that send was dropped without being tried |
 | `other_client` | During a replay, another Reincarn8 client opened a span: its calls run live, unseen by the replay. Reported to the replaying client's logger, at the first such span of each replay |
 | `internal` | A bug in the SDK. Your code was not affected |

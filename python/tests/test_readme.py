@@ -234,6 +234,19 @@ def recorded_with_the_blocks_mask(code: str, env: Env, value: Any) -> Any:
     return spans_by_name(env.transport)["send"]["input"][0]
 
 
+def check_good_and_bad_runs(code: str, env: Env) -> None:
+    r8 = env.reincarn8()
+    namespace = {"r8": r8, "ticket": {"amount": 40}, "refund_agent": lambda _ticket: {"amount": 20}}
+    run_block(code, namespace)
+    spans, score = env.transport.requests
+    (span,) = json.loads(spans["text"])["spans"]
+    assert span["output"] == {"amount": 20}
+    assert score["url"] == f"http://reincarn8.test/v1/traces/{span['traceId']}/scores"
+    assert json.loads(score["text"]) == {"name": "right-amount", "good": False, "note": "Refunded 20 of 40"}
+    # docs/SCORES.md shows the same one.
+    assert f"```python\n{code.strip()}\n```" in (README.parents[1] / "docs" / "SCORES.md").read_text(encoding="utf-8")
+
+
 def check_hiding_secrets(code: str, env: Env) -> None:
     sent = {"to": "ana@example.com", "api_key": "k-123"}
     recorded = {"to": "ana@example.com", "api_key": "[masked]"}
@@ -775,6 +788,7 @@ COVERAGE: dict[str, Callable[..., None]] = {
     f"{OFFLINE} / The test": check_offline_test,
     "Quick start": check_quick_start,
     "Spans": check_spans,
+    "Good and bad runs": check_good_and_bad_runs,
     "Hiding secrets": check_hiding_secrets,
     "Hiding secrets / Your own mask": check_your_own_mask,
     "LLM wrappers": check_llm_wrappers,

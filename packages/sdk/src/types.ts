@@ -72,6 +72,8 @@ export type ProblemType =
   | "export_failed"
   /** The server is starting, or its host says so (502, 503 or 504): the spans are kept, and sending goes on. */
   | "server_unavailable"
+  /** r8.score could not score a run: the server has no such run, refused the score, or could not be reached. */
+  | "score_failed"
   /** A replay is running while another Reincarn8 client opens a span: its calls run live, unseen by the replay. */
   | "other_client"
   /** The mask threw, or returned something else than a string: the text was recorded as "[mask failed]". */
@@ -173,6 +175,18 @@ export interface WrapOptions {
   replay?: "cache" | "rerun";
 }
 
+/** One thing that a check says about a run. */
+export interface Score {
+  /** What was checked, such as "right-amount": at most 80 characters. "review" is what a person says in the viewer. */
+  name: string;
+  /** Whether the run passed. */
+  good: boolean;
+  /** A number behind it, such as a judge's 0.82: shown as it is, and never judged itself. */
+  value?: number;
+  /** Why, in at most 2,000 characters. The client's `mask` is applied to it. */
+  note?: string;
+}
+
 export interface Reincarn8 {
   /** Runs fn as the root span of a new trace. */
   trace<T>(name: string, fn: (span: SpanHandle) => T): Promise<Awaited<T>>;
@@ -203,6 +217,16 @@ export interface Reincarn8 {
    */
   shutdown(timeoutMs?: number): Promise<boolean>;
   stats(): Reincarn8Stats;
+  /**
+   * Says whether a recorded run was good, as a check of your own found: a run
+   * that ended without an error can still be wrong. The viewer shows it, lists
+   * the bad runs and counts them over time. Sends the run's spans first, so
+   * call it once the run has ended. A score of the same name takes the earlier
+   * one's place. Resolves to true once the server has it, and to false when it
+   * has not, which goes to `logger`, or when nothing is recorded. Never rejects.
+   * See docs/SCORES.md.
+   */
+  score(traceId: string, score: Score): Promise<boolean>;
   /**
    * Runs fn again with the recorded trace standing in for every step before
    * `fromSpanId`: those llm, tool and retrieval calls return their recorded

@@ -3,6 +3,7 @@
 An [MCP](https://modelcontextprotocol.io) server for [Reincarn8](https://github.com/harshdeepsingh888-ps/reincarn8). It
 lets a coding agent, such as Claude Code, look into the runs your own agent recorded:
 - find the run that failed, and the step it failed at;
+- find the runs that somebody, or a check of yours, marked bad, and why;
 - read that step's input, output and error;
 - get the script that replays the run from that step.
 
@@ -73,8 +74,8 @@ All five are marked read-only.
 
 | Tool | Takes | Gives |
 | --- | --- | --- |
-| `list_traces` | `status` (`ok` or `error`), `name`, `contains` (a text in any step), `from` and `to` (times), `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost. With `contains`, also the step the text is in and what it says there |
-| `get_trace` | `traceId` | The run as a tree of steps, with each step's span id: the same text as `reincarn8 inspect` |
+| `list_traces` | `status` (`ok` or `error`), `score` (`good`, `bad` or `none`), `name`, `contains` (a text in any step), `from` and `to` (times), `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost, and whether it is scored good or bad. With `contains`, also the step the text is in and what it says there |
+| `get_trace` | `traceId` | The run as a tree of steps, with each step's span id: the same text as `reincarn8 inspect`. Then its [scores](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SCORES.md), if it has any |
 | `get_span` | `traceId`, `spanId` | One step's error, input, output and attributes |
 | `find_failure` | `traceId` | The span where the run failed, as the server computes it, its error, and the path to it. Failed calls that the run recovered from are listed apart |
 | `replay_snippet` | `traceId`, `spanId`, `language` (`typescript` or `python`, default `typescript`) | The script that replays the run from that step, the same as the viewer's **Replay from here** |

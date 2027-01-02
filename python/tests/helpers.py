@@ -24,7 +24,7 @@ class FakeTransport:
 
     @property
     def spans(self) -> list[dict[str, Any]]:
-        return [span for request in self.requests for span in json.loads(request["text"])["spans"]]
+        return [span for request in self.requests for span in json.loads(request["text"]).get("spans", [])]
 
 
 def counter_random() -> Callable[[int], bytes]:

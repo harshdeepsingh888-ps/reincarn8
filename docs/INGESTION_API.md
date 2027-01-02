@@ -681,7 +681,8 @@ Anything else in them is `400 VALIDATION_ERROR`.
 
 Whether a run was good or bad, which its `status` does not say: an agent can
 finish without an error and still give a wrong answer. A score comes from a
-person, from a check in code, or from whoever used the agent.
+person, from a check in code, or from whoever used the agent. What they are for,
+and how the SDKs send them: [SCORES.md](SCORES.md).
 
 | Route | |
 | --- | --- |
