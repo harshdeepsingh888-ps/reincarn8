@@ -41,6 +41,7 @@ function span(traceId: string, index: number, more: Record<string, unknown> = {}
 interface Line {
   project: string;
   spans: SentSpan[];
+  scores?: Array<Record<string, unknown>>;
 }
 
 async function site(t: TestContext) {
@@ -56,10 +57,14 @@ async function site(t: TestContext) {
     project: async (name: string) => {
       const { project } = (await owner.send("POST", `${workspace}/projects`, { name })).body as unknown as { project: { id: string } };
       const { key } = (await owner.send("POST", `/api/projects/${project.id}/keys`, { name: "ci" })).body as unknown as { key: string };
-      return async (body: { spans: unknown[] }) => {
-        const { status, body: answer } = await agent.send("POST", "/v1/spans", body, { authorization: `Bearer ${key}` });
+      const send = async (path: string, body: object) => {
+        const { status, body: answer } = await agent.send("POST", path, body, { authorization: `Bearer ${key}` });
         assert.equal(status, 200, JSON.stringify(answer));
       };
+      return Object.assign((body: { spans: unknown[] }) => send("/v1/spans", body), {
+        id: project.id,
+        score: (traceId: string, score: object) => send(`/v1/traces/${traceId}/scores`, score),
+      });
     },
     download: async (who: Browser, headers: Record<string, string> = {}) => {
       const response = await fetch(`${server.url}${workspace}/runs.jsonl`, { headers: { cookie: who.cookie ?? "", ...headers } });
@@ -129,6 +134,31 @@ describe(
       const ids = lines.flatMap(({ spans }) => spans.map((one) => `${one.traceId} ${one.spanId}`));
       assert.equal(ids.length, 2300 + 3 + 250);
       assert.equal(new Set(ids).size, ids.length, "each step once");
+    });
+
+    test("a run's scores are in its last line, and only there", async (t) => {
+      const { owner, project, download } = await site(t);
+      const bot = await project("bot");
+      const [long, short, unscored] = [newTrace(), newTrace(), newTrace()];
+      await bot({ spans: Array.from({ length: 1000 }, (_, index) => span(long, index)) });
+      await bot({ spans: [span(long, 1000), span(short, 0), span(unscored, 0)] });
+      await bot.score(long, { name: "right city", good: false, value: 0.2, note: "Lyon,\nnot Paris" });
+      await owner.send("PUT", `/api/projects/${bot.id}/traces/${long}/review`, { good: true });
+      await bot.score(short, { name: "polite", good: true });
+
+      const { lines } = await download(owner);
+      const scoresOf = (traceId: string) => lines.filter(({ spans }) => spans[0]?.traceId === traceId).map(({ scores }) => scores?.map(({ at, ...score }) => ({ ...score, at: typeof at })));
+      const at = "string";
+      const { user } = (await owner.send("GET", "/api/account")).body as unknown as { user: { name: string } };
+      assert.deepEqual(scoresOf(long), [
+        undefined,
+        [
+          { name: "review", good: true, value: null, note: null, by: user.name, at },
+          { name: "right city", good: false, value: 0.2, note: "Lyon,\nnot Paris", by: null, at },
+        ],
+      ]);
+      assert.deepEqual(scoresOf(short), [[{ name: "polite", good: true, value: null, note: null, by: null, at }]]);
+      assert.deepEqual(scoresOf(unscored), [undefined]);
     });
 
     test("a member downloads too; nobody else does", async (t) => {

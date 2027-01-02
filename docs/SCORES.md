@@ -137,7 +137,8 @@ would replace what the person said.
 - **A run has at most 20 scores** besides its `review`.
 - **Scores are not a dataset of tests.** They say how recorded runs went. To run
   an agent again and fail a build, use [traces as tests](TESTING.md).
-- **They go with the run:** deleted with it, and not in a downloaded file of
-  runs.
+- **They go with the run:** deleted with it, and in the file of
+  [a workspace's runs](SELF_HOSTING.md#moving-runs-to-another-server), from which `import`
+  gives them to the runs on another server.
 - **The server must know them.** Releases up to 0.6.0, and Python SDKs up to
   0.3.0, came before scores.

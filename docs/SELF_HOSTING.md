@@ -375,7 +375,7 @@ A restore also brings back the keys, people and passwords of that day. Revoke ag
 
 ## Moving runs to another server
 
-A backup is of the whole server. To take the runs of one workspace somewhere else, open **Usage** in the viewer and choose **Download the runs**. Everyone in the workspace can. The file holds every run of every project in it, with all their prompts and answers: protect it like a backup.
+A backup is of the whole server. To take the runs of one workspace somewhere else, open **Usage** in the viewer and choose **Download the runs**. Everyone in the workspace can. The file holds every run of every project in it, with all their prompts and answers and their [scores](SCORES.md): protect it like a backup.
 
 To record them on another Reincarn8 server, make an API key there and give the file to the [CLI](../packages/cli/README.md#import):
 
@@ -385,9 +385,9 @@ npx -p @reincarn8/cli reincarn8 import "Main runs 2026-12-28.jsonl"
 
 It reads the server's address and the key from `REINCARN8_BASE_URL` and `REINCARN8_API_KEY`. All runs go into the key's project. With `--project <name>`, only those that were in the project of that name do, so you can give each its own.
 
-The runs keep their ids and times, so the new server's [retention](#retention) and its limits count for them too. Accounts, projects and keys aren't in the file.
+The runs keep their ids and times, so the new server's [retention](#retention) and its limits count for them too. Their scores count as given when they are imported, by nobody in particular, so an [alert](#alerts) on bad runs can go off. Accounts, projects and keys aren't in the file.
 
-Each line of the file is JSON: the name of a project, and `spans` in the form [`POST /v1/spans`](INGESTION_API.md) takes.
+Each line of the file is JSON: the name of a project, and `spans` in the form [`POST /v1/spans`](INGESTION_API.md) takes. The last line of a run that has scores has them in `scores`, with who gave each and when.
 
 ## Limits for a workspace
 

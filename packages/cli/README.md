@@ -89,6 +89,7 @@ Recorded 1,132 steps in 61 runs.
 - `--project <name>` takes only the runs that were in that project. Without it, every run in the file goes in.
 - A run keeps its id and times. A step the project has already is not recorded twice, so an import that stopped midway can
   be run again.
+- A run gets its [scores](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SCORES.md) too, but for those it has: what was said of it since stays.
 - When the server is busy, out of reach or fails, `import` tries up to 5 more times, for about half a minute, before it stops.
 - Costs that the first server estimated are worked out again by the second, from its own prices.
 

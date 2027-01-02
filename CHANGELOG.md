@@ -17,6 +17,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - Scores: whether a run was good or bad, which its status does not say. `GET` and `POST /v1/traces/:traceId/scores` read and give them, `GET /v1/traces` takes `score=good`, `bad` or `none`, and `GET /v1/trends` counts both. See [docs/SCORES.md](docs/SCORES.md).
 - An alert can wait for runs that are scored bad. See [Alerts](docs/SELF_HOSTING.md#alerts).
+- **Download the runs** has the scores of each run, and `import` gives them to the runs on another server.
 - Signing in with Google, beside GitHub or alone, for a server that several teams share. Set `REINCARN8_GOOGLE_CLIENT_ID` and `REINCARN8_GOOGLE_CLIENT_SECRET`. See [Signing in with GitHub or Google](docs/SELF_HOSTING.md#signing-in-with-github-or-google).
 
 #### Changed
@@ -46,6 +47,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - `r8.score(traceId, { name, good, value, note })` says from your code whether a recorded run was good.
 - The Vercel AI SDK integration is tested with `ai` 6 as well as 7, and its types fit both. With `ai` 6, TypeScript refused `reincarn8Middleware()`.
+- `reincarn8 import` gives the runs their scores, but for those they have.
 
 #### Fixed
 
@@ -64,6 +66,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - `r8.score(trace_id, name, good, value=None, note=None)` says from your code whether a recorded run was good.
+- `python -m reincarn8 import` gives the runs their scores, but for those they have.
 
 ## [0.6.0] - 2026-12-30
 

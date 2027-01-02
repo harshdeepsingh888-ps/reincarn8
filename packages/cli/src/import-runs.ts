@@ -16,6 +16,8 @@ export interface ImportOptions {
 interface Line {
   project: string;
   spans: Array<{ traceId?: unknown }>;
+  /** The scores of the run that the spans are of, on its last line. */
+  scores?: Array<Record<string, unknown>>;
 }
 
 /** The most of one request: what POST /v1/spans takes, and as much text as the longest line but one of a single large span. */
@@ -29,7 +31,8 @@ const LONGEST_WAIT_MS = 60_000;
 function readLine(text: string): Line | null {
   try {
     const value = JSON.parse(text) as Partial<Line> | null;
-    return typeof value?.project === "string" && Array.isArray(value.spans) ? (value as Line) : null;
+    const { project, spans, scores = [] } = value ?? {};
+    return typeof project === "string" && Array.isArray(spans) && Array.isArray(scores) ? { project, spans, scores } : null;
   } catch {
     return null;
   }
@@ -51,29 +54,51 @@ const count = (number: number, what: string) => `${number.toLocaleString("en-US"
 /** Lines that go in one request, from the first to the last. */
 interface Batch {
   spans: Line["spans"];
+  scored: Array<{ traceId: unknown; scores: NonNullable<Line["scores"]>; line: number }>;
   /** The length of their text. */
   size: number;
   first: number;
   last: number;
 }
 
+/** An answer that is not the one wanted. */
+class Refused extends CliError {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly said: string | undefined,
+  ) {
+    super(message, FAILED);
+  }
+}
+
 /**
  * Records the runs of a file that the viewer's "Download the runs" made, in
- * the key's project. The server keeps a span it has, so a file that stopped
- * midway can be sent again from its start.
+ * the key's project, with their scores. The server keeps a span or a score
+ * it has, so a file that stopped midway can be sent again from its start.
  */
 export async function importRuns({ file, project, baseUrl, apiKey, retryMs = 1000 }: ImportOptions): Promise<string> {
   const runs = new Set<unknown>();
   const projects = new Set<string>();
-  let [steps, had] = [0, 0];
+  let [steps, had, scores] = [0, 0, 0];
+  /** False once the server, from before there were scores, has said so. */
+  let takesScores = true;
   let batch: Batch | undefined;
 
   const flush = async () => {
     if (batch !== undefined) {
-      const { accepted, duplicates } = await send(batch);
+      const { spans, scored, first, last } = batch;
+      const { accepted = 0, duplicates = 0 } = await ask<{ accepted?: number; duplicates?: number }>(
+        first === last ? `line ${first}` : `lines ${first} to ${last}`,
+        "/v1/spans",
+        { spans },
+      );
       steps += accepted;
       had += duplicates;
-      batch.spans.forEach(({ traceId }) => runs.add(traceId));
+      spans.forEach(({ traceId }) => runs.add(traceId));
+      for (const run of scored) {
+        await score(run);
+      }
       batch = undefined;
     }
   };
@@ -88,7 +113,7 @@ export async function importRuns({ file, project, baseUrl, apiKey, retryMs = 100
       const line = readLine(text);
       if (line === null) {
         await flush();
-        throw stopped(`${file}, line ${number}: not a line of a file from "Download the runs".`);
+        throw new CliError(withProgress(`${file}, line ${number}: not a line of a file from "Download the runs".`), FAILED);
       }
       projects.add(line.project);
       if (project !== undefined && line.project !== project) {
@@ -97,8 +122,11 @@ export async function importRuns({ file, project, baseUrl, apiKey, retryMs = 100
       if (batch !== undefined && (batch.spans.length + line.spans.length > BATCH_SPANS || batch.size + text.length > BATCH_SIZE)) {
         await flush();
       }
-      batch ??= { spans: [], size: 0, first: number, last: number };
+      batch ??= { spans: [], scored: [], size: 0, first: number, last: number };
       batch.spans.push(...line.spans);
+      if (line.scores !== undefined && line.scores.length > 0) {
+        batch.scored.push({ traceId: line.spans[0]?.traceId, scores: line.scores, line: number });
+      }
       batch.size += text.length;
       batch.last = number;
     }
@@ -114,38 +142,64 @@ export async function importRuns({ file, project, baseUrl, apiKey, retryMs = 100
     const names = [...projects].map((name) => JSON.stringify(name)).join(", ");
     throw new CliError(`${file} has no project ${JSON.stringify(project)}. ${names === "" ? "It is empty" : `It has ${names}`}.`, FAILED);
   }
-  if (steps === 0) {
-    return runs.size === 0 ? `${file} has no runs.` : `Nothing new: the project has ${runs.size === 1 ? "this run" : `these ${count(runs.size, "run")}`} already.`;
+  const tooOld = takesScores ? "" : " Without their scores: this server is from before there were any.";
+  if (steps === 0 && scores === 0) {
+    return runs.size === 0 ? `${file} has no runs.` : `Nothing new: the project has ${runs.size === 1 ? "this run" : `these ${count(runs.size, "run")}`} already.${tooOld}`;
   }
-  return `Recorded ${count(steps, "step")} in ${count(runs.size, "run")}.${had === 0 ? "" : ` It had ${count(had, "step")} of them already.`}`;
+  if (steps === 0) {
+    return `Recorded ${count(scores, "score")}. The project had ${runs.size === 1 ? "the run" : `the ${count(runs.size, "run")}`} already.`;
+  }
+  const withScores = scores === 0 ? "" : `, with ${count(scores, "score")}`;
+  return `Recorded ${count(steps, "step")} in ${count(runs.size, "run")}${withScores}.${had === 0 ? "" : ` It had ${count(had, "step")} of them already.`}${tooOld}`;
 
   /** What stopped it, and how far it came. */
-  function stopped(why: string): CliError {
-    return new CliError(steps === 0 ? why : `${why} Recorded before it: ${count(steps, "step")}. Run it again to go on.`, FAILED);
+  function withProgress(why: string): string {
+    const recorded = [steps === 0 ? [] : count(steps, "step"), scores === 0 ? [] : count(scores, "score")].flat().join(" and ");
+    return recorded === "" ? why : `${why} Recorded before it: ${recorded}. Run it again to go on.`;
   }
 
-  async function send({ spans, first, last }: Batch): Promise<{ accepted: number; duplicates: number }> {
-    const body = JSON.stringify({ spans });
+  /** Gives a run the scores it does not have: one it has may be newer than the file's. */
+  async function score(run: Batch["scored"][number]): Promise<void> {
+    if (!takesScores) {
+      return;
+    }
+    const path = `/v1/traces/${encodeURIComponent(String(run.traceId))}/scores`;
+    try {
+      const { scores: there = [] } = await ask<{ scores?: Array<{ name: string }> }>(`line ${run.line}`, path);
+      const names = new Set<unknown>(there.map(({ name }) => name));
+      for (const { name, good, value, note } of run.scores.filter((one) => !names.has(one.name))) {
+        await ask(`line ${run.line}`, path, { name, good, value, note });
+        scores += 1;
+      }
+    } catch (error) {
+      if (!(error instanceof Refused && error.status === 404)) {
+        throw error;
+      }
+      // Else the run is gone again: the server deletes what is older than it keeps.
+      takesScores = !(error.said ?? "").startsWith("No route");
+    }
+  }
+
+  /** What the server answers, after as many tries as it takes. With a body it is a POST. `lines` are those it is about. */
+  async function ask<Answer extends object>(lines: string, path: string, body?: object): Promise<Answer> {
     for (let tried = 0; ; tried += 1) {
       let problem: CliError;
       let after: number | undefined;
       try {
-        const response = await fetch(`${baseUrl}/v1/spans`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-          body,
+        const response = await fetch(`${baseUrl}${path}`, {
+          headers: { authorization: `Bearer ${apiKey}`, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+          ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
         });
         const answer: unknown = await response.json().catch(() => undefined);
         if (response.ok) {
-          const { accepted = 0, duplicates = 0 } = (answer ?? {}) as { accepted?: number; duplicates?: number };
-          return { accepted, duplicates };
+          return (answer ?? {}) as Answer;
         }
         const message = serverMessage(answer);
         if (response.status === 401) {
           throw wrongKey(message);
         }
-        const lines = first === last ? `line ${first}` : `lines ${first} to ${last}`;
-        problem = stopped(`${file}, ${lines}: the server answered ${response.status}${afterStatus(response.status, message) || "."}`);
+        const why = `${file}, ${lines}: the server answered ${response.status}${afterStatus(response.status, message) || "."}`;
+        problem = new Refused(withProgress(why), response.status, message);
         if (response.status !== 429 && response.status < 500) {
           throw problem;
         }

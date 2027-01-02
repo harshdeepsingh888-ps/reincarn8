@@ -1032,8 +1032,8 @@ bash:
 
   `--project <name>` takes only the runs that were in that project; without it, every run in the file goes in. A run
   keeps its id and times. A step the project has already is not recorded twice, so an import that stopped midway can
-  be run again. When the server is busy, out of reach or fails, `import` tries up to 5 more times, for about half a
-  minute, before it stops.
+  be run again. A run gets its scores too, but for those it has. When the server is busy, out of reach or fails,
+  `import` tries up to 5 more times, for about half a minute, before it stops.
 
 - **`doctor`** checks your setup, one line per check (`ok`, `warn` or `FAIL`), in this order:
   - the server URL `pull` would use, and where it came from;

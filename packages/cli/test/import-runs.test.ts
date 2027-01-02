@@ -19,7 +19,10 @@ let scratch: string;
 /** What the server is sent, and what it answers before it records again. */
 let sent: Batch[] = [];
 let answers: Answer[] = [];
+let asked: string[] = [];
 const stored = new Set<string>();
+/** The scores the server has of each run, by name; undefined for a server from before there were any. */
+let scores: Map<string, Map<string, unknown>> | undefined;
 
 before(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "reincarn8-import-"));
@@ -31,8 +34,14 @@ before(async () => {
         response.writeHead(status, { "content-type": "application/json", ...headers });
         response.end(JSON.stringify(body));
       };
-      if (request.url !== "/v1/spans" || request.headers.authorization !== `Bearer ${KEY}`) {
+      if (request.headers.authorization !== `Bearer ${KEY}`) {
         send({ status: 401, body: { error: { code: "UNAUTHORIZED", message: "Invalid API key" } } });
+        return;
+      }
+      const run = /^\/v1\/traces\/(.+)\/scores$/.exec(request.url ?? "")?.[1];
+      if (run !== undefined) {
+        asked.push(`${request.method} ${run}`);
+        send(scoresOf(run, text));
         return;
       }
       const batch = JSON.parse(text) as Batch;
@@ -51,7 +60,28 @@ before(async () => {
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
+function scoresOf(run: string, text: string): Answer {
+  const missing = (message: string) => ({ status: 404, body: { error: { code: "NOT_FOUND", message } } });
+  const has = scores?.get(run);
+  if (scores === undefined) {
+    return missing(`No route for GET /v1/traces/${run}/scores`);
+  }
+  if (has === undefined) {
+    return missing(`Trace not found: ${run}`);
+  }
+  if (text !== "") {
+    const score = JSON.parse(text) as { name: string };
+    if (score.name === "refused") {
+      return { status: 400, body: { error: { code: "VALIDATION_ERROR", message: "good is required: true or false" } } };
+    }
+    has.set(score.name, score);
+  }
+  return { status: 200, body: { scores: [...has.values()] } };
+}
+
 beforeEach(() => {
+  asked = [];
+  scores = new Map([["t1", new Map()], ["t2", new Map()]]);
   sent = [];
   answers = [];
   stored.clear();
@@ -138,4 +168,44 @@ test("another file is refused before anything of it is sent", async () => {
   await assert.rejects(run(path.join(scratch, "nowhere.jsonl")), /Could not read .*nowhere\.jsonl: ENOENT/);
   await assert.rejects(run(scratch), /Could not read .*: EISDIR/);
   assert.equal(sent.length, 0);
+});
+
+const scored = (text: string, ...given: unknown[]) => `${JSON.stringify({ ...(JSON.parse(text) as object), scores: given })}\n`;
+const BAD = { name: "right city", good: false, value: 0.2, note: "Lyon, not Paris", by: null, at: "2026-12-28T10:00:00.000Z" };
+const REVIEW = { name: "review", good: true, value: null, note: null, by: "Asha", at: "2026-12-29T10:00:00.000Z" };
+const sentAs = ({ name, good, value, note }: typeof BAD | typeof REVIEW) => ({ name, good, value, note });
+
+test("a run gets its scores, but for those it has", async () => {
+  const file = fileOf(line("bot", "t1", ["a", "b"]) + scored(line("bot", "t1", ["c"]), REVIEW, BAD) + scored(line("quiz", "t2", ["d"]), BAD));
+  assert.equal(await run(file), "Recorded 4 steps in 2 runs, with 3 scores.");
+  assert.deepEqual([...(scores?.get("t1")?.values() ?? [])], [sentAs(REVIEW), sentAs(BAD)]);
+  assert.deepEqual(asked, ["GET t1", "POST t1", "POST t1", "GET t2", "POST t2"]);
+  assert.equal(await run(file), "Nothing new: the project has these 2 runs already.");
+
+  const since = { name: "review", good: false, value: null, note: "No, it is wrong" };
+  scores = new Map([["t1", new Map([["review", since]])], ["t2", new Map()]]);
+  assert.equal(await run(file), "Recorded 2 scores. The project had the 2 runs already.");
+  assert.equal(scores.get("t1")?.get("review"), since, "what was said since stays");
+  assert.equal(await run(fileOf(scored(line("quiz", "t2", ["d"]), BAD)), { project: "quiz" }), "Nothing new: the project has this run already.");
+});
+
+test("a server without scores gets the runs all the same, and so does one that deleted a run again", async () => {
+  const file = fileOf(scored(line("bot", "t1", ["a"]), BAD) + scored(line("quiz", "t2", ["d"]), BAD));
+  scores = undefined;
+  assert.equal(await run(file), "Recorded 2 steps in 2 runs. Without their scores: this server is from before there were any.");
+  assert.deepEqual(asked, ["GET t1"]);
+  assert.equal(await run(file), "Nothing new: the project has these 2 runs already. Without their scores: this server is from before there were any.");
+
+  stored.clear();
+  scores = new Map([["t2", new Map()]]);
+  assert.equal(await run(file), "Recorded 2 steps in 2 runs, with 1 score.");
+});
+
+test("a score the server refuses stops it, with its line and how far it came", async () => {
+  const file = fileOf(line("bot", "t1", ["a"]) + scored(line("quiz", "t2", ["d"]), BAD, { ...BAD, name: "refused" }));
+  await assert.rejects(
+    run(file),
+    /line 2: the server answered 400: good is required: true or false Recorded before it: 2 steps and 1 score\. Run it again to go on\.$/,
+  );
+  await assert.rejects(run(fileOf('{"project":"bot","spans":[],"scores":{}}\n')), /line 1: not a line of a file/);
 });
