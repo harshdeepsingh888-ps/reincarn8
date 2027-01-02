@@ -6,7 +6,8 @@ calls:
 - `reincarn8Middleware()` records every model call as an `llm` span;
 - `traceTools()` records every tool execution as a `tool` span.
 
-Recorded runs can then be [replayed](REPLAY.md) from any step.
+Recorded runs can then be [replayed](REPLAY.md) from any step. It works
+with `ai` 6 and 7.
 
 ## Quickstart
 
@@ -62,6 +63,7 @@ the most recently created one.
   | `reincarn8.ai_sdk.usage` | the full usage, nested as the AI SDK reports it |
   | `reincarn8.ai_sdk.response` | `{ id, modelId, timestamp }`, with `timestamp` as an ISO string |
   | `reincarn8.ai_sdk.provider_metadata` | the provider metadata |
+  | `reincarn8.ai_sdk.structured_output_parts` | which content parts are the structured output, as their indices, when the provider says so (`structuredOutputText`, `ai` 7): OpenAI's models can write drafts before the final answer |
 
   The OpenAI and Anthropic wrappers also record the cache write split by TTL, the service tier and Anthropic's speed mode (`anthropic.usage.cache_creation.*`, `openai.usage.cache_creation.*`, `reincarn8.llm.service_tier`, `reincarn8.llm.speed`). This integration records none of them: the provider package it was checked against (`@ai-sdk/openai-compatible` 3.0.105 with `@ai-sdk/provider` 4.0.40) does not report them in the usage or provider metadata. It does map OpenAI's `cache_write_tokens` to `inputTokens.cacheWrite`, so the cache write total is recorded. `@ai-sdk/openai` and `@ai-sdk/anthropic` were not checked: they are not installed here. Whatever a provider puts in `usage.raw` is kept, untouched, in `reincarn8.ai_sdk.usage`.
 
@@ -90,7 +92,8 @@ In a replay, a model call before the replay point is served from the recording a
   - finish reason;
   - usage;
   - provider metadata;
-  - response id, model id and timestamp.
+  - response id, model id and timestamp;
+  - `structuredOutputText`, so that `Output.object` parses the same text as in the live run.
 - **A served `streamText` step** gets these parts, rebuilt from the recording:
   1. `stream-start`;
   2. `response-metadata`;
@@ -114,13 +117,17 @@ Tools follow the usual [replay rules](REPLAY.md):
 
 ## Versions and limits
 
-- **Supported version:** `ai` 7 (language model specification v4).
-- **`ai` 6 (specification v3) is not supported.** Its types differ from v4 by more than the version string. v3 has no `interrupted` finish reason, no `reasoning` call option, no `ping`, custom-content or reasoning-file stream parts, and no citations on text.
+- **Supported versions:** `ai` 7 (language model specification v4) and `ai` 6 (specification v3), with the same code. In JavaScript, `ai` 6 works with `@reincarn8/sdk` 0.6.0 too; its TypeScript types need a newer one.
+- **`ai` 5 (specification v2) is not supported.** It reports the usage and the finish reason in another shape.
+- **What `ai` 6 does differently, with or without Reincarn8:**
+  - when a run is aborted, it still reads a tool that streams its result to the end, so the tool's span is whole;
+  - a tool that returns a generator object, instead of being a generator function, fails;
+  - `@ai-sdk/openai-compatible` 2 does not report OpenAI's `cache_write_tokens`.
 - **This package's types import nothing from the AI SDK.**
   - `reincarn8Middleware()` is typed by its own shape, which is assignable to `LanguageModelV4Middleware`.
   - `traceTools()` returns the tool set with the type it was given.
 - **Provider metadata, usage and response details are SDK attributes.** Strings in them are cut to 256 characters, so a long one replays cut.
-- **Bytes are recorded only as their hash.** A served call that returned a file returns the hash in place of the bytes.
+- **Bytes are recorded only as their hash.** A model call that returned a file as bytes cannot be served: the AI SDK fails with `Invalid data content`. A file returned as base64 text is recorded, and is served.
 - **Gateway errors are thrown again as plain errors.** The AI Gateway's `GatewayError` subclasses are not rebuilt, so the AI SDK does not retry a served one.
 - **An error inside a stream that has started** (an `error` part after output) is recorded on the span, but the AI SDK's stream retries (`StreamProviderError`) are not rebuilt in a replay.
 - **A streamed result nobody reads is not recorded at all.** The tool's span is sent when the reading ends. The AI SDK always reads the result; code that calls a traced `execute` itself and drops what it returned has no span for that call.

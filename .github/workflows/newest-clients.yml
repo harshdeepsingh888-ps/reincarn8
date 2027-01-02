@@ -36,6 +36,28 @@ jobs:
       - run: npm run typecheck -w @reincarn8/sdk
       - run: npm test -w @reincarn8/sdk
 
+  # Many projects still use the AI SDK's version before. The lockfile has the newest, so this is where it is tested.
+  ai-sdk-6:
+    name: AI SDK 6
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install the newest AI SDK 6
+        run: npm install --no-save -w @reincarn8/sdk ai@ai-v6 @ai-sdk/provider@ai-v6 @ai-sdk/openai-compatible@ai-v6
+      - name: Versions tested
+        run: npm ls -w @reincarn8/sdk ai @ai-sdk/provider @ai-sdk/openai-compatible || true
+      # Its types and its mock model are named V3, where ai 7's are named V4.
+      - run: sed -i 's/LanguageModelV4/LanguageModelV3/g' test/ai-sdk.test.ts
+        working-directory: packages/sdk
+      - run: npm run typecheck -w @reincarn8/sdk
+      - run: npx tsx --test test/ai-sdk.test.ts
+        working-directory: packages/sdk
+
   python:
     name: Python SDK
     runs-on: ubuntu-latest

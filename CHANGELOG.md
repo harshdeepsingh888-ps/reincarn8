@@ -41,6 +41,11 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - `r8.score(traceId, { name, good, value, note })` says from your code whether a recorded run was good.
+- The Vercel AI SDK integration is tested with `ai` 6 as well as 7, and its types fit both. With `ai` 6, TypeScript refused `reincarn8Middleware()`.
+
+#### Fixed
+
+- A replay of an AI SDK run whose model wrote drafts before its structured answer failed with `NoObjectGeneratedError`, because it parsed the drafts as well. OpenAI's newer models do that. The run has to be recorded again with this version.
 
 ### MCP server
 
