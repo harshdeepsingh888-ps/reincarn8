@@ -225,7 +225,7 @@ try {
         child.on("error", reject);
         child.on("close", (code) => (code === 0 ? resolve(stdout.trim()) : reject(new Error(`the MCP client exited ${code}`))));
       });
-      const expected = "list_traces, get_trace, get_span, find_failure, replay_snippet; No runs are recorded in this project.";
+      const expected = "list_traces, get_trace, get_span, find_failure, replay_snippet, compare_traces, test_snippet; No runs are recorded in this project.";
       if (said !== expected) throw new Error(`the MCP server answered: ${said}`);
       return `${printed}: ${said}`;
     } finally {

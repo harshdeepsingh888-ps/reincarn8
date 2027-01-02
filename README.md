@@ -46,7 +46,7 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
   [GitHub Action](actions/replay-tests/action.yml).
 - **Say what was wrong:** a run can end without an error and still be a bad one. Mark it in the viewer, or score it from your
   code, and find the bad ones again: see [docs/SCORES.md](docs/SCORES.md).
-- **Ask your coding agent:** the [MCP server](packages/mcp/README.md) lets it find a failed or bad run, read the failed step and get the replay script.
+- **Ask your coding agent:** the [MCP server](packages/mcp/README.md) lets it find a failed or bad run, read the failed step, get the replay script, compare the replay and turn it into a test.
 
 ## Quickstart: the first 10 minutes
 

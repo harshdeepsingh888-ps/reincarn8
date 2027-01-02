@@ -1,7 +1,4 @@
-import { useCallback, useState } from "react";
-
 import type { DiffRow, DivergenceClass, TraceDiff } from "../api/types";
-import { browserStorage } from "../connection/storage";
 
 export const DIVERGENCE_ORDER: readonly DivergenceClass[] = ["status", "path", "arguments", "wording"];
 
@@ -26,23 +23,6 @@ export const DIVERGENCE_MEANINGS: Record<DivergenceClass, string> = {
   arguments: "the same step with other arguments or another model",
   wording: "the same step with other text",
 };
-
-/** Where the setting is kept, in localStorage. */
-export const HIDE_WORDING_KEY = "reincarn8.diff.hideWording";
-
-/** "Hide wording-only changes": on unless turned off, and remembered. */
-export function useHideWording(): [boolean, (hide: boolean) => void] {
-  const [hide, setHide] = useState(() => browserStorage()?.getItem(HIDE_WORDING_KEY) !== "false");
-  const update = useCallback((next: boolean) => {
-    setHide(next);
-    try {
-      browserStorage()?.setItem(HIDE_WORDING_KEY, String(next));
-    } catch {
-      // Storage full or blocked: the setting lasts for this page only.
-    }
-  }, []);
-  return [hide, update];
-}
 
 /** Whether the tree greys out `row`: a wording-only change, with wording hidden. */
 export function isMutedRow(row: DiffRow, hideWording: boolean): boolean {

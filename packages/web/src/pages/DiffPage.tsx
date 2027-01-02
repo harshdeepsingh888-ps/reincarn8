@@ -10,7 +10,7 @@ import { DiffStateBadge } from "../components/DiffBadges";
 import { DiffRowPanel } from "../components/DiffRowPanel";
 import { DiffTree, type DiffScrollTarget } from "../components/DiffTree";
 import { DivergenceSummary } from "../components/DivergenceSummary";
-import { jumpTarget, noDivergenceMessage, useHideWording } from "../lib/divergence";
+import { jumpTarget, noDivergenceMessage } from "../lib/divergence";
 import { ErrorState } from "../components/ErrorState";
 import { MakeTestButtonFor } from "../components/MakeTestPanel";
 import { StatusBadge } from "../components/StatusBadge";
@@ -21,6 +21,7 @@ import { ancestorKeys, indexDiffRows, isNotRunKey, notRunGroupOf, visibleDiffRow
 import { formatDelta, formatDuration, formatTimestamp, formatTokens } from "../lib/format";
 import { LIST_PATH } from "../lib/list-path";
 import { diffPageName, usePageTitle } from "../lib/page-title";
+import { useHideWording } from "../lib/use-hide-wording";
 
 const TRACE_ID = /^[0-9a-f]{32}$/;
 const STATE_ORDER: DiffState[] = ["changed", "added", "removed", "not_run", "cached", "skipped", "same"];

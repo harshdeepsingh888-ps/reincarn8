@@ -146,5 +146,20 @@ test(
     const [script, notes = ""] = await call("replay_snippet", { traceId, spanId });
     assert.equal(script, replaySnippet(traceId, spanId));
     assert.match(notes, /^1 step before this span is served from the recording/);
+
+    // The fix, and its replay from the step that failed: found, compared with the failure, and made a test.
+    assert.match((await call("test_snippet", { traceId })).join(), new RegExp(`^This run failed, [^]*get_weather \\[${spanId}\\]`));
+    calls = 1;
+    const replay = await r8.replay({ sourceTraceId: traceId, fromSpanId: spanId, liveTools: ["get_weather"] }, () => agent(false));
+    assert.deepEqual(replay.outcome, { ok: true, value: { city: "Oslo", temperatureC: 4 } });
+    await r8.flush();
+    const [fixed = ""] = await call("list_traces", { replayOf: traceId });
+    assert.match(fixed, new RegExp(`^${replay.traceId} {2}weather agent {2}ok [^\\n]* replay of ${traceId}$`));
+    const [compared = ""] = await call("compare_traces", { base: traceId, head: replay.traceId });
+    assert.match(compared, /\nThe head is a replay of the base: 1 step was served from the recording[^\n]*\.\nThey first go apart at get_weather: ok in one run and failed in the other/);
+    assert.match(compared, new RegExp(`\\n- status: tool {2}get_weather {2}other [^\\n]* {2}base \\[${spanId}\\], head \\[[0-9a-f]{16}\\]`));
+    const [file = "", steps = ""] = await call("test_snippet", { traceId: replay.traceId });
+    assert.match(file, /toolCalled\("get_weather"\)/);
+    assert.ok(steps.includes(`npx reincarn8 pull ${replay.traceId} -o test/cassettes/weather-agent-`), steps);
   },
 );

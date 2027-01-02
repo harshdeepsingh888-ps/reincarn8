@@ -47,6 +47,8 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - `list_traces` says which runs are scored good or bad, and lists only those with `score`. `get_trace` shows each score of a run, and why.
+- `compare_traces` shows where two runs go apart, and each step that differs. `list_traces` finds a run's replays with `replayOf`.
+- `test_snippet` gives the test that replays a run offline, as **Make this a test** does in the viewer.
 
 ### Python SDK
 
