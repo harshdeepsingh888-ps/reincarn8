@@ -10,6 +10,7 @@ written here is not part of the contract.
 - [POST /v1/spans](#post-v1spans): send spans
 - [GET /v1/traces](#get-v1traces): list traces, optionally filtered
 - [GET /v1/trends](#get-v1trends): how many traces there were, failed, cost and how long they took
+- [Scores of a trace](#scores-of-a-trace): whether a run was good or bad, as a person or a program says it
 - [POST /v1/test-runs](#post-v1test-runs): records what cassette tests came to
 - [GET /v1/test-runs](#get-v1test-runs): lists them, and shows one
 - [GET /v1/traces/{traceId}](#get-v1tracestraceid): one trace with its span tree
@@ -83,8 +84,8 @@ Every error has the same shape:
 { "error": { "code": "VALIDATION_ERROR", "message": "...", "details": [ ... ] } }
 ```
 
-`details` appears only on per-span validation errors and on a 409 that lists
-what is in the way.
+`details` appears only on validation errors of a span or a score, and on a 409
+that lists what is in the way.
 
 | Status | `code` | When |
 | --- | --- | --- |
@@ -92,9 +93,10 @@ what is in the way.
 | 400 | `MALFORMED_JSON` | Body is not valid JSON |
 | 400 | `BAD_REQUEST` | The body could not be read (aborted, or does not match `Content-Length`), or could not be decompressed as its `Content-Encoding` says, or the URL path has invalid percent-encoding (`/v1/traces/%ff`) |
 | 401 | `UNAUTHORIZED` | Missing, malformed, unknown or revoked API key |
-| 403 | `STEPS_USED_UP`, `STORAGE_FULL`, `SERVER_FULL` | `POST /v1/spans` only: the workspace, or the whole server, is at a [limit the server sets](SELF_HOSTING.md#limits-for-a-workspace). Nothing is stored. The message says when it records again |
+| 403 | `STEPS_USED_UP`, `STORAGE_FULL`, `SERVER_FULL` | `POST /v1/spans`: the workspace, or the whole server, is at a [limit the server sets](SELF_HOSTING.md#limits-for-a-workspace). Nothing is stored. The message says when it records again. The last two also answer a new [score](#scores-of-a-trace) |
 | 404 | `NOT_FOUND` | Unknown route, or the trace does not exist in this project |
 | 409 | `trace_incomplete`, `not_replayable` | The trace cannot be replayed (yet): see [the cassette](#get-v1tracestraceidcassette) |
+| 409 | `TOO_MANY_SCORES` | The trace has as many [scores](#scores-of-a-trace) as it can |
 | 413 | `PAYLOAD_TOO_LARGE` | Body larger than the ingest limit, measured after decompression |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Encoding` other than gzip, deflate or br, or a charset that is not a UTF encoding. Send UTF-8 |
 | 429 | `RATE_LIMITED` | Too many requests: from this address with a wrong or missing key, or with this key. `Retry-After` says how many seconds to wait. See [rate limits](SELF_HOSTING.md#rate-limits) |
@@ -477,7 +479,7 @@ counts all of them.
 ## GET /v1/traces
 
 Lists the project's traces, newest first, optionally only those with a
-given status or name, from a given time, or with a text in one of their
+given status, [score](#scores-of-a-trace) or name, from a given time, or with a text in one of their
 spans.
 
 ### Query parameters
@@ -490,6 +492,7 @@ spans.
 | `replayOf` | A trace ID: only the replays of that trace (see [`replayOf`](#trace-summary)). Omitted or empty means no filter. Anything else is `400 VALIDATION_ERROR` |
 | `q` | Only traces whose `name` contains this text, ignoring case. Surrounding whitespace is ignored; omitted or blank means no filter. `%`, `_` and `\` are matched literally, not as wildcards. At most 200 characters. A repeated `q` or one containing U+0000 is `400 VALIDATION_ERROR` |
 | `from`, `to` | Only traces whose `startTime` is `from` or later, and before `to`. [Timestamps](#timestamps) with an offset, as in a span (a `+` in a URL is written `%2B`). Omitted or empty means no limit on that side. Anything else is `400 VALIDATION_ERROR` |
+| `score` | `good` or `bad`: only traces that are so by their [scores](#scores-of-a-trace). `none`: only those without a score. Omitted or empty means no filter. Anything else, including a repeated parameter, is `400 VALIDATION_ERROR` |
 | `contains` | Only traces with this text in one of their spans: see [Searching the spans](#searching-the-spans). The rules are those of `q` |
 
 **Filters:**
@@ -500,7 +503,7 @@ spans.
 - A trace whose root span has not arrived has no name yet, so `q` never
   matches it.
 - A cursor belongs to the filters of the request that returned it. Send it
-  with the same `status`, `q`, `replayOf`, `from`, `to` and `contains` (an equivalent `q`, differing only in
+  with the same `status`, `q`, `replayOf`, `from`, `to`, `contains` and `score` (an equivalent `q`, differing only in
   surrounding whitespace, is the same); with any other filter it is
   `400 VALIDATION_ERROR`, because its position would skip or repeat
   traces in that list. Change filters by starting again without a cursor.
@@ -596,6 +599,7 @@ traces stored before them have them too.
 | `unpricedLlmSpanCount` | integer | LLM spans that `costUsd` leaves out: calls that were made (no `reincarn8.replay.mode`, or `"live"`) and report a token count, but have no cost. Those stored with estimation on have a [`costNote`](#cost-notes); this also counts those stored before cost notes or with estimation off. An LLM span with a span below it that reports tokens or a cost is not counted: its usage is a [total](#usage-totals) over the calls below it, whose own usage the totals count |
 | `unpricedCostNote` | string or null | The [`costNote`](#cost-notes) most of those spans have, a tie going to the code that sorts first. `null` when none has one |
 | `replayOf` | object or null | For a replay recorded by `r8.replay`: `{ "traceId", "spanId" }`, the trace it replays and the span it replays from, from its root span's [reserved attributes](#reserved-attributes). `spanId` is `null` for a full replay, which has no replay point and serves every recorded call. `null` otherwise, and until the root arrives |
+| `score` | `"good"`, `"bad"` or null | What the trace's [scores](#scores-of-a-trace) come to. `null` without any |
 | `updatedAt` | string | When a new span last arrived. Retries do not change it |
 
 ### Usage totals
@@ -641,6 +645,8 @@ Anything else in them is `400 VALIDATION_ERROR`.
   "total": {
     "runs": 154,
     "failed": 15,
+    "good": 61,
+    "bad": 9,
     "costUsd": 2.84,
     "runsWithoutCost": 2,
     "inputTokens": 138600,
@@ -657,7 +663,8 @@ Anything else in them is `400 VALIDATION_ERROR`.
 ```
 
 - **The numbers:** `failed` counts the traces whose `status` is `error`,
-  which is the root span's. `costUsd` is `null` if none of the traces has a
+  which is the root span's. `good` and `bad` count those that are so by their
+  [scores](#scores-of-a-trace); the rest have none. `costUsd` is `null` if none of the traces has a
   cost, and `runsWithoutCost` counts those with tokens and no cost, which it
   leaves out. Half the traces took `medianMs` or less, and 95 of 100 took
   `p95Ms` or less; both are `null` without traces.
@@ -669,6 +676,54 @@ Anything else in them is `400 VALIDATION_ERROR`.
   not arrived has the name `null`.
 - **`replays`** counts the replays in that time. No other number has them:
   they are tries at a fix, with most of their steps from a recording.
+
+## Scores of a trace
+
+Whether a run was good or bad, which its `status` does not say: an agent can
+finish without an error and still give a wrong answer. A score comes from a
+person, from a check in code, or from whoever used the agent.
+
+| Route | |
+| --- | --- |
+| `GET /v1/traces/{traceId}/scores` | The trace's scores |
+| `POST /v1/traces/{traceId}/scores` | Gives it one, or changes the one it has of that name |
+| `DELETE /v1/traces/{traceId}/scores/{name}` | Takes one back. One that the trace does not have is no error |
+
+```json
+{ "name": "right city", "good": false, "value": 0.2, "note": "It answered for Oslo, not Pune." }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Required: what was looked at, in at most 80 characters, on one line. Use the same names for every trace |
+| `good` | Required: `true` or `false` |
+| `value` | A number behind it, on whatever scale you use. Left out or `null` for none |
+| `note` | Why, in at most 2,000 characters. Left out or `null` for none |
+
+Any other field is `400 VALIDATION_ERROR`. All three routes answer
+**200 OK** with every score the trace has now:
+
+```json
+{
+  "scores": [
+    { "name": "review", "good": true, "value": null, "note": null, "by": "Asha", "at": "2026-01-15T09:31:00.120Z" },
+    { "name": "right city", "good": false, "value": 0.2, "note": "It answered for Oslo, not Pune.", "by": null, "at": "2026-01-15T09:30:02.481Z" }
+  ]
+}
+```
+
+- **`by`** is the name of the person who gave it in the web UI. It is `null`
+  for a score sent with an API key, and once that person's account is deleted.
+- **What they come to** is the `score` of the [trace summary](#trace-summary).
+  The score named `review`, which **Good** and **Bad** in the web UI give,
+  decides. Without one, a single bad score makes the trace bad.
+- **The trace has to be there.** A trace that the server does not have is
+  `404 NOT_FOUND`, so send its spans first. Later spans leave the scores as
+  they are.
+- **A trace has at most 20 scores** besides its `review`. One more is
+  `409 TOO_MANY_SCORES`.
+- They count in what the workspace keeps, not as steps, and are deleted with
+  their trace. A shared link to a run does not show them.
 
 ## POST /v1/test-runs
 

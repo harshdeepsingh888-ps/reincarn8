@@ -39,16 +39,16 @@ export interface DecodedCursor {
 
 /**
  * A short, stable fingerprint of a filter, compared by the controller.
- * replayOf, and then the times and the text in the spans, join the key only
- * when set, so cursors issued before they existed still match the list they
+ * replayOf, then the times and the text in the spans, and the score join the
+ * key only when set, so cursors issued before they existed still match the list they
  * came from.
  */
 export function traceFilterKey(filter: TraceFilter): string {
   const replayOf = filter.replayOf ?? null;
-  const { from = null, to = null, contains = null } = filter;
+  const { from = null, to = null, contains = null, score = null } = filter;
   const parts: unknown[] = [filter.status, filter.nameContains];
-  if (from !== null || to !== null || contains !== null) {
-    parts.push(replayOf, { from, to, contains });
+  if (from !== null || to !== null || contains !== null || score !== null) {
+    parts.push(replayOf, { from, to, contains, ...(score === null ? {} : { score }) });
   } else if (replayOf !== null) {
     parts.push(replayOf);
   }

@@ -21,6 +21,9 @@ export interface TrendsQuery {
 export interface RunNumbers {
   runs: number;
   failed: number;
+  /** Good and bad by their scores. The rest of the runs have none. */
+  good: number;
+  bad: number;
   /** Null when no run has a cost. */
   costUsd: number | null;
   /** Runs with token counts and no cost, which costUsd leaves out. */
@@ -60,6 +63,8 @@ const RUNS = `
 const NUMBERS = `
   count(*)::int AS runs,
   count(*) FILTER (WHERE status = 'error')::int AS failed,
+  count(*) FILTER (WHERE good)::int AS good,
+  count(*) FILTER (WHERE NOT good)::int AS bad,
   sum(cost_usd)::float8 AS cost_usd,
   count(*) FILTER (WHERE cost_usd IS NULL AND (input_tokens > 0 OR output_tokens > 0))::int AS without_cost,
   sum(input_tokens)::float8 AS input_tokens,
@@ -69,6 +74,8 @@ const NUMBERS = `
 interface NumbersRow {
   runs: number;
   failed: number;
+  good: number;
+  bad: number;
   cost_usd: number | null;
   without_cost: number;
   input_tokens: number | null;
@@ -79,6 +86,8 @@ interface NumbersRow {
 const toNumbers = (row: NumbersRow): RunNumbers => ({
   runs: row.runs,
   failed: row.failed,
+  good: row.good,
+  bad: row.bad,
   costUsd: row.cost_usd,
   runsWithoutCost: row.without_cost,
   inputTokens: row.input_tokens,

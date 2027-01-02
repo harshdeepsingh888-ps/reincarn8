@@ -77,7 +77,7 @@ describe("how a project's runs went", { skip: TEST_DATABASE_URL === undefined &&
 
   const trends = createTrends(pool);
   const query = { from: FROM, to: TO, by: "day" as const, timeZone: "UTC", name: null };
-  const NOTHING = { runs: 0, failed: 0, costUsd: null, runsWithoutCost: 0, inputTokens: null, outputTokens: null, medianMs: null, p95Ms: null };
+  const NOTHING = { runs: 0, failed: 0, good: 0, bad: 0, costUsd: null, runsWithoutCost: 0, inputTokens: null, outputTokens: null, medianMs: null, p95Ms: null };
   const failed = { status: "error" as const, error: { type: "Error", message: "no" } };
   const paid = { inputTokens: 100, outputTokens: 10, costUsd: 0.25, costSource: "reported" as const };
 
@@ -103,11 +103,11 @@ describe("how a project's runs went", { skip: TEST_DATABASE_URL === undefined &&
 
     const { total, before: earlier, buckets, names, nameCount, replays, ...asked } = await trends(project, query);
     assert.deepEqual(asked, query);
-    assert.deepEqual(total, { runs: 4, failed: 1, costUsd: 0.5, runsWithoutCost: 1, inputTokens: 205, outputTokens: 25, medianMs: 2000, p95Ms: 2850 });
+    assert.deepEqual(total, { runs: 4, failed: 1, good: 0, bad: 0, costUsd: 0.5, runsWithoutCost: 1, inputTokens: 205, outputTokens: 25, medianMs: 2000, p95Ms: 2850 });
     assert.deepEqual(earlier, { ...NOTHING, runs: 1, failed: 1, medianMs: 500, p95Ms: 500 });
     assert.deepEqual(buckets, [
-      { start: FROM, runs: 3, failed: 1, costUsd: 0.25, runsWithoutCost: 1, inputTokens: 105, outputTokens: 15, medianMs: 2000, p95Ms: 2900 },
-      { start: "2026-12-21T00:00:00.000Z", runs: 1, failed: 0, costUsd: 0.25, runsWithoutCost: 0, inputTokens: 100, outputTokens: 10, medianMs: 2000, p95Ms: 2000 },
+      { start: FROM, runs: 3, failed: 1, good: 0, bad: 0, costUsd: 0.25, runsWithoutCost: 1, inputTokens: 105, outputTokens: 15, medianMs: 2000, p95Ms: 2900 },
+      { start: "2026-12-21T00:00:00.000Z", runs: 1, failed: 0, good: 0, bad: 0, costUsd: 0.25, runsWithoutCost: 0, inputTokens: 100, outputTokens: 10, medianMs: 2000, p95Ms: 2000 },
     ]);
     assert.deepEqual(names.map(({ name, runs, costUsd }) => [name, runs, costUsd]), [["support agent", 3, 0.25], ["trip planner", 1, 0.25]]);
     assert.deepEqual([nameCount, replays], [2, 0]);

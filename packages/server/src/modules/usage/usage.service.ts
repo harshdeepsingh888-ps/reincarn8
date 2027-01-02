@@ -26,9 +26,10 @@ export interface UsageService {
    *
    * The batch that passes a limit is stored whole, and so are those that
    * came at the same moment: the limits keep a server from filling up, and
-   * need not be exact.
+   * need not be exact. With `steps` false it looks only at the room: for what
+   * is kept with a run and is no step of one.
    */
-  checkRoom?: (projectId: ProjectId) => Promise<void>;
+  checkRoom?: (projectId: ProjectId, options?: { steps?: boolean }) => Promise<void>;
 }
 
 const megabytes = (bytes: number) => Math.round(bytes / 1_000_000).toLocaleString("en-US");
@@ -75,7 +76,7 @@ export function createUsageService(
     return total.full;
   }
 
-  async function checkRoom(projectId: ProjectId): Promise<void> {
+  async function checkRoom(projectId: ProjectId, { steps: countsSteps = true }: { steps?: boolean } = {}): Promise<void> {
     if (await serverIsFull()) {
       throw new LimitError("SERVER_FULL", "This server has no room for more runs. It records again once whoever runs it has made some.");
     }
@@ -84,7 +85,7 @@ export function createUsageService(
     }
     const { steps, bytes, paid } = await repository.ofWorkspaceWith(projectId);
     const limits = limitsFor(paid);
-    if (limits.steps !== null && steps >= limits.steps) {
+    if (countsSteps && limits.steps !== null && steps >= limits.steps) {
       const next = MONTHS[(now().getUTCMonth() + 1) % 12];
       throw new LimitError(
         "STEPS_USED_UP",

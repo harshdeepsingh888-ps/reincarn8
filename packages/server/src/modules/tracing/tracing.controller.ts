@@ -74,6 +74,17 @@ function parseStatusParam(value: unknown): SpanStatus | null {
   throw new ValidationError('status must be "ok" or "error"');
 }
 
+/** `?score=`: good, bad, or none for the traces without a score. Absent or empty means any. */
+function parseScoreParam(value: unknown): NonNullable<TraceFilter["score"]> | null {
+  if (value === undefined || value === "") {
+    return null;
+  }
+  if (value === "good" || value === "bad" || value === "none") {
+    return value;
+  }
+  throw new ValidationError('score must be "good", "bad" or "none"');
+}
+
 /**
  * `?q=`: text the trace name must contain, ignoring case; `?contains=`: text
  * one of its spans must. Surrounding whitespace is ignored, and absent or
@@ -164,7 +175,7 @@ function parseCursorParam(value: unknown, filter: TraceFilter): TraceCursor | nu
   }
   if (cursor.filterKey !== traceFilterKey(filter)) {
     throw new ValidationError(
-      "cursor belongs to a list with a different status or q (or replayOf, from, to, contains): send the same filters as the " +
+      "cursor belongs to a list with a different status or q (or replayOf, from, to, contains, score): send the same filters as the " +
         "request that returned it, or start again without a cursor",
     );
   }
@@ -191,7 +202,7 @@ export function createTracingController(deps: TracingControllerDeps) {
       response.status(200).json(await deps.ingestSpans(projectId, batch.spans));
     },
 
-    /** GET /v1/traces?limit=&cursor=&status=&q=&replayOf=&from=&to=&contains=. Newest first, keyset-paginated. */
+    /** GET /v1/traces?limit=&cursor=&status=&q=&replayOf=&from=&to=&contains=&score=. Newest first, keyset-paginated. */
     async listTraces(request: Request, response: Response): Promise<void> {
       const projectId = requireProjectId(request);
       const limit = parseListLimit(request.query.limit);
@@ -202,6 +213,7 @@ export function createTracingController(deps: TracingControllerDeps) {
         from: parseTimeParam(request.query.from, "from"),
         to: parseTimeParam(request.query.to, "to"),
         contains: parseTextParam(request.query.contains, "contains"),
+        score: parseScoreParam(request.query.score),
       };
       const after = parseCursorParam(request.query.cursor, filter);
 

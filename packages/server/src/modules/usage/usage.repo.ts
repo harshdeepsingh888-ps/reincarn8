@@ -10,6 +10,9 @@ import type { ProjectId } from "../tracing/types";
  */
 export const SPAN_BYTES = "(s.payload_bytes + COALESCE(octet_length(s.error::text), 0) + 400)";
 
+/** What a score `c` of a run takes (src/modules/scores/), by the same rule. */
+export const SCORE_BYTES = "(octet_length(c.name) + COALESCE(octet_length(c.note), 0) + 200)";
+
 /** The month's first day, in UTC. */
 const THIS_MONTH = "date_trunc('month', now() AT TIME ZONE 'UTC')::date";
 
@@ -39,13 +42,23 @@ export const COUNT_STORED_SQL = `
   ) AS run
   ${ADD_TO_MONTH}`;
 
-/** Deletes every span of the traces $2 of project $1, and answers how many. What was recorded stays counted; what is kept does not. */
+/** Counts $2 more bytes, or fewer, for project $1. */
+export const ADD_BYTES_SQL = `
+  INSERT INTO project_usage (project_id, month, runs, steps, bytes) VALUES ($1::uuid, ${THIS_MONTH}, 0, 0, $2)
+  ${ADD_TO_MONTH}`;
+
+/**
+ * Deletes every span of the traces $2 of project $1, and answers how many.
+ * Their scores go with them. What was recorded stays counted; what is kept does not.
+ */
 export const DELETE_SPANS_SQL = `
   WITH gone AS (
     DELETE FROM spans AS s WHERE s.project_id = $1::uuid AND s.trace_id = ANY ($2::text[]) RETURNING ${SPAN_BYTES} AS bytes
+  ), unscored AS (
+    DELETE FROM scores AS c WHERE c.project_id = $1::uuid AND c.trace_id = ANY ($2::text[]) RETURNING ${SCORE_BYTES} AS bytes
   ), freed AS (
     INSERT INTO project_usage (project_id, month, runs, steps, bytes)
-    SELECT $1::uuid, ${THIS_MONTH}, 0, 0, -sum(bytes) FROM gone HAVING count(*) > 0
+    SELECT $1::uuid, ${THIS_MONTH}, 0, 0, -sum(bytes) FROM (SELECT bytes FROM gone UNION ALL SELECT bytes FROM unscored) AS freed HAVING count(*) > 0
     ${ADD_TO_MONTH}
   )
   SELECT count(*)::int AS spans FROM gone`;

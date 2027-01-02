@@ -11,6 +11,8 @@ import { ForbiddenError, NotFoundError, UnauthorizedError } from "../../shared/e
 import type { AlertsService } from "../alerts/alerts.service";
 import { MAX_RETENTION_DAYS } from "../retention/retention";
 import type { SamplesService } from "../samples/samples.service";
+import { addReviewRoutes } from "../scores/scores.routes";
+import type { ScoresService } from "../scores/scores.service";
 import { isTraceId } from "../tracing/span-validation";
 import { addPlanRoutes, type Billing } from "../billing/billing.routes";
 import type { UsageService } from "../usage/usage.service";
@@ -40,6 +42,7 @@ export interface AccountsRouterDeps {
   runs: RunsService;
   samples: SamplesService;
   sharedRuns: SharedRunsService;
+  scores: ScoresService;
   usage: Pick<UsageService, "of">;
   alerts: AlertsService;
   /** Set, people sign in with GitHub. Absent, with a password. */
@@ -75,7 +78,7 @@ export interface RouteTools {
  * an API key. Only the server's own pages may call them, whatever
  * REINCARN8_CORS_ORIGINS says.
  */
-export function createAccountsRouter({ accounts, keys, people, workspaces, runs, samples, sharedRuns, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
+export function createAccountsRouter({ accounts, keys, people, workspaces, runs, samples, sharedRuns, scores, usage, alerts, github, billing, signInLimits }: AccountsRouterDeps): Router {
   const router = Router();
   const limits = new SignInLimits(signInLimits);
 
@@ -119,6 +122,7 @@ export function createAccountsRouter({ accounts, keys, people, workspaces, runs,
     addGitHubRoutes(tools, github, { accounts, people, workspaces });
   }
   addSharedRunRoutes(tools, sharedRuns);
+  addReviewRoutes(tools, { scores, accounts });
   addAlertRoutes(tools, alerts, github?.publicUrl);
   if (billing !== undefined) {
     addPlanRoutes(tools, billing);

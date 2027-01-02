@@ -67,6 +67,7 @@ function trace(traceId: string, spans: DiffSpan[], overrides: Partial<TraceSumma
       unpricedCostNote: null,
       updatedAt: "2026-06-01T00:00:00.000Z",
       replayOf: null,
+      score: null,
       ...overrides,
       // A cost is a reported one unless the test says otherwise.
       costSource: overrides.costSource ?? (costUsd === null ? null : "reported"),

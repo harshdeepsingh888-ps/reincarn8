@@ -394,7 +394,7 @@ describe(
       const { alert } = (await asha.browser.send("POST", `/api/projects/${asha.project}/alerts`, { metric: "failed", atLeast: "1", per: "hour", agent: "", webhookUrl }))
         .body as unknown as { alert: { id: string } };
       const routes = routesWithIds({ github: { publicUrl: "https://app.example.com" } as GitHubSignIn });
-      assert.equal(routes.length, 28, "every route about a thing with an id");
+      assert.equal(routes.length, 30, "every route about a thing with an id");
       const state = async () =>
         JSON.stringify([
           await listed(asha.browser),

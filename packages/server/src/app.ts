@@ -9,6 +9,7 @@ import { createAccountsRouter, type AccountsRouterDeps } from "./modules/account
 import { createApiKeyAuth, createReadAuth, type ApiKeyAuthDeps } from "./modules/auth/auth.middleware";
 import { POLAR_WEBHOOK_PATH, polarMessages } from "./modules/billing/billing.routes";
 import { createOtlpRouter } from "./modules/otlp/otlp.routes";
+import { createScoresRouter, type ScoresRouterDeps } from "./modules/scores/scores.routes";
 import { createTestRunsRouter } from "./modules/test-runs/test-runs.routes";
 import type { TestRunsService } from "./modules/test-runs/test-runs.service";
 import { createTracingRouter, type TracingRouterDeps } from "./modules/tracing/tracing.routes";
@@ -62,6 +63,8 @@ export interface AppDeps {
   accounts?: AccountsRouterDeps;
   /** What replay tests came to in CI, under /v1/test-runs. Needs `v1`. */
   testRuns?: TestRunsService;
+  /** How good the runs were, under /v1/traces/:traceId/scores. Needs `v1`. */
+  scores?: ScoresRouterDeps;
   /**
    * The web UI's build (packages/web/dist), served at /. With built false,
    * pages a browser asks for get a page saying how to build it instead.
@@ -159,6 +162,9 @@ export function createApp(deps: AppDeps): Express {
     app.use("/v1", ...(limits === undefined ? [readAuth] : [readAuth, limits.v1]));
     if (deps.testRuns !== undefined) {
       app.use("/v1/test-runs", createTestRunsRouter(deps.testRuns));
+    }
+    if (deps.scores !== undefined) {
+      app.use("/v1/traces", createScoresRouter(deps.scores));
     }
     app.use("/v1", createTracingRouter(deps.v1));
     // OpenTelemetry exporters: the same key, validation, limits and storage.

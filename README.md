@@ -638,10 +638,11 @@ curl.exe -s http://127.0.0.1:4000/v1/traces/4bf92f3577b34da6a3ce929d0e0e4736 -H 
 | Route | Auth | Purpose |
 | --- | --- | --- |
 | `POST /v1/spans` | API key | Ingest 1–1000 spans. Idempotent and all-or-nothing |
-| `GET /v1/traces?limit=&cursor=&status=&q=&replayOf=` | API key | List traces, newest first, with keyset pagination. Filter by status, by name, and to the replays of a trace |
+| `GET /v1/traces?limit=&cursor=&status=&score=&q=&replayOf=` | API key | List traces, newest first, with keyset pagination. Filter by status, by score, by name, and to the replays of a trace |
 | `GET /v1/traces/:traceId?payloads=false` | API key | One trace: summary, span tree, orphans and [failure signals](docs/INGESTION_API.md#failure-signals). `payloads=false` leaves out inputs, outputs and attributes |
 | `GET /v1/traces/:traceId/spans/:spanId` | API key | One span with its input, output, error and attributes |
 | `GET /v1/traces/:traceId/cassette` | API key | The trace in the form the SDK replays from, spans by sequence. 409 when it cannot be replayed |
+| `GET`, `POST /v1/traces/:traceId/scores` | API key | Whether the run was [good or bad](docs/INGESTION_API.md#scores-of-a-trace), as a person or a check in code says it |
 | `GET /v1/diff?base=&head=` | API key | Two traces aligned span by span: each pair's state and what changed, totals, what a replay saved, and the first divergence |
 | `GET /v1/pricing` | API key | The prices costs are estimated from |
 | `GET /health` | none | Liveness check |

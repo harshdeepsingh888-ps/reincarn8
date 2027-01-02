@@ -625,6 +625,7 @@ describe("tracing on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? SKIP
       unpricedCostNote: null,
       updatedAt: detail.trace.updatedAt,
       replayOf: null,
+      score: null,
     });
     assert.match(detail.trace.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
     assert.deepEqual(detail.orphans, []);

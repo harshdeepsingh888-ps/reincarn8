@@ -12,6 +12,7 @@ import type { PeopleService } from "../src/modules/accounts/people.service";
 import type { RunsService } from "../src/modules/accounts/runs.service";
 import type { SamplesService } from "../src/modules/samples/samples.service";
 import type { SharedRunsService } from "../src/modules/accounts/shared-runs.service";
+import type { ScoresService } from "../src/modules/scores/scores.service";
 import type { WorkspacesService } from "../src/modules/accounts/workspaces.service";
 import type { UsageService } from "../src/modules/usage/usage.service";
 import { hashPassword, verifyAgainstNoAccount, verifyPassword } from "../src/modules/accounts/password";
@@ -34,7 +35,7 @@ const unused = async (): Promise<never> => {
 };
 
 /** Keys and people, which only accounts.integration.test.ts uses. */
-const NONE = new Proxy({} as KeysService & PeopleService & WorkspacesService & RunsService & SamplesService & SharedRunsService & UsageService & AlertsService, { get: () => unused });
+const NONE = new Proxy({} as KeysService & PeopleService & WorkspacesService & RunsService & SamplesService & SharedRunsService & ScoresService & UsageService & AlertsService, { get: () => unused });
 
 interface Harness {
   url: string;
@@ -89,7 +90,7 @@ async function start(t: TestContext, deps: Omit<AppDeps, "v1" | "accounts"> = {}
     getDiff: unused,
     ingestMaxBodyBytes: 100_000,
   } as unknown as V1Deps;
-  const server = createApp({ ...deps, v1, accounts: { accounts, keys: NONE, people: NONE, workspaces: NONE, runs: NONE, samples: NONE, sharedRuns: NONE, usage: NONE, alerts: NONE, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
+  const server = createApp({ ...deps, v1, accounts: { accounts, keys: NONE, people: NONE, workspaces: NONE, runs: NONE, samples: NONE, sharedRuns: NONE, scores: NONE, usage: NONE, alerts: NONE, signInLimits: { wrongPerMinute, clock: STOPPED } } }).listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));
   t.after(() => {
     server.close();
