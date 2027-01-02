@@ -10,11 +10,12 @@ import {
   type LanguageModelV4StreamPart,
   type LanguageModelV4Usage,
 } from "@ai-sdk/provider";
-import { generateText, jsonSchema, stepCountIs, streamText, tool, wrapLanguageModel, type ToolSet } from "ai";
+import { generateText, jsonSchema, Output, stepCountIs, streamText, tool, wrapLanguageModel, type ToolSet } from "ai";
+import { version as aiVersion } from "ai/package.json";
 import { convertArrayToReadableStream, MockLanguageModelV4 } from "ai/test";
 
 import { OUTPUT_SOURCE_ATTRIBUTE, REPLAY_MODE_ATTRIBUTE } from "../src/attributes";
-import { AI_SDK_ERROR_RETRYABLE_ATTRIBUTE } from "../src/ai-sdk";
+import { AI_SDK_ERROR_RETRYABLE_ATTRIBUTE, AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE } from "../src/ai-sdk";
 import { reincarn8Middleware, ReplaySetupError, traceTools } from "../src/index";
 import type { Cassette, CassetteSpan } from "../src/replay/types";
 import type { Reincarn8, ExportedSpan } from "../src/types";
@@ -24,12 +25,15 @@ import { createTestTrace, only } from "./helpers/test-trace";
 /**
  * The Vercel AI SDK integration, against the real `ai` package and its
  * mock model: what model calls and tool executions record, and how they
- * replay.
+ * replay. The lockfile has ai 7. .github/workflows/newest-clients.yml runs
+ * this file against ai 6 as well, whose names say V3 where ai 7's say V4.
  */
+const AI_6 = aiVersion.startsWith("6.");
 
-// The middleware is a LanguageModelV4Middleware: the typecheck checks it.
+// The middleware fits the types of both: the typecheck checks it.
 const middleware: LanguageModelV4Middleware = reincarn8Middleware();
-void middleware;
+const middlewareOf6: import("@ai-sdk/provider").LanguageModelV3Middleware = reincarn8Middleware();
+void [middleware, middlewareOf6];
 
 const TIMESTAMP = new Date("2026-03-04T05:06:07.000Z");
 
@@ -349,6 +353,50 @@ describe("reincarn8Middleware and traceTools", () => {
     ]);
   });
 
+  test("the text a provider names for the structured output is served again, apart from the drafts before it", { skip: AI_6 && "ai 7 added it" }, async () => {
+    const agent = (at: Reincarn8, model: MockLanguageModelV4) =>
+      at.trace("agent", async () => {
+        const output = Output.object({ schema: jsonSchema<{ city: string }>({ type: "object" }) });
+        return (await generateText({ model: traced(model, at), prompt: "Where?", output })).output;
+      });
+    const text = (...texts: string[]) => texts.map((one) => ({ type: "text" as const, text: one }));
+    const source = { type: "source" as const, sourceType: "url" as const, id: "1", url: "https://example.test" };
+    const draft = { type: "text" as const, text: 'Maybe {"city":"Bergen"}.' };
+    for (const [content, structuredOutputText, parts] of [
+      // The final answer alone, and one in two parts with a source between them.
+      [[draft, ...text('{"city":"Oslo"}')], '{"city":"Oslo"}', [1]],
+      [[draft, ...text('{"city":'), source, ...text('"Oslo"}')], '{"city":"Oslo"}', [1, 3]],
+      // Said twice: the last one is the answer. Without drafts, every part is it.
+      [text('{"city":"Oslo"}', '{"city":"Oslo"}'), '{"city":"Oslo"}', [1]],
+      [text('{"city":"Oslo"}'), undefined, undefined],
+    ] as const) {
+      const recorder = createTestTrace();
+      const reply = { ...answer(""), content: [...content], ...(structuredOutputText === undefined ? {} : { structuredOutputText }) };
+      assert.deepEqual(await agent(recorder.at, mockModel({ doGenerate: [reply] })), { city: "Oslo" });
+      const spans = await recorder.sent();
+      assert.deepEqual(ofKind(spans, "llm")[0]?.attributes?.[AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE], parts);
+      const replayer = createTestTrace();
+      const replay = await replayer.at.replay({ cassette: toCassette(spans) }, () => agent(replayer.at, mockModel({})));
+      assert.deepEqual(replay.outcome, { ok: true, value: { city: "Oslo" } });
+    }
+  });
+
+  test("a structured output text that is in no part, or empty", { skip: AI_6 && "ai 7 added it" }, async () => {
+    for (const [structuredOutputText, parts] of [["elsewhere", undefined], ["", []]] as const) {
+      const recorder = createTestTrace();
+      const reply = Object.assign(answer("12C"), { structuredOutputText });
+      const model = traced(mockModel({ doGenerate: [reply] }), recorder.at);
+      const call = (at: Reincarn8, of: typeof model) => at.trace("agent", async () => (await of.doGenerate({ prompt: [] })) as unknown);
+      await call(recorder.at, model);
+      const spans = await recorder.sent();
+      assert.deepEqual(ofKind(spans, "llm")[0]?.attributes?.[AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE], parts);
+      const replayer = createTestTrace();
+      const replay = await replayer.at.replay({ cassette: toCassette(spans) }, () => call(replayer.at, traced(mockModel({}), replayer.at)));
+      assert.ok(replay.outcome.ok);
+      assert.equal((replay.outcome.value as { structuredOutputText?: string }).structuredOutputText, parts === undefined ? undefined : "");
+    }
+  });
+
   test("a streamed call replays as the stream it was", async () => {
     const recorder = createTestTrace();
     const at = recorder.at;
@@ -606,7 +654,8 @@ describe("cached prompt tokens and provider names", () => {
     assert.equal(llm?.provider, "openai");
     assert.equal(llm?.inputTokens, 3000);
     assert.equal(llm?.attributes?.["gen_ai.usage.cache_read.input_tokens"], 100);
-    assert.equal(llm?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], 2800);
+    // ai 6's package leaves it out.
+    assert.equal(llm?.attributes?.["gen_ai.usage.cache_creation.input_tokens"], AI_6 ? undefined : 2800);
     const ttl = Object.keys(llm?.attributes ?? {}).filter((key) => key.startsWith("openai.usage."));
     assert.deepEqual(ttl, []);
   });
@@ -816,7 +865,7 @@ describe("a served APICallError is retried as the live run retried it", () => {
       apiCallError: false,
       statusCode: undefined,
       isRetryable: undefined,
-      message: "Failed after 3 attempts. Last error: AI_APICallError: HTTP 429",
+      message: `Failed after 3 attempts. Last error: ${AI_6 ? "" : "AI_APICallError: "}HTTP 429`,
       reason: "maxRetriesExceeded",
       errors: Array.from({ length: 3 }, () => ({ name: "AI_APICallError", apiCallError: true, statusCode: 429, isRetryable: true })),
     };
@@ -1149,7 +1198,7 @@ describe("a tool that streams its result: execute returns an async iterable", ()
   }
 
   for (const [how, aborted] of [
-    ["is aborted while the tool runs: the AI SDK closes the tool's generator, so the span is marked incomplete", true],
+    ["is aborted while the tool runs: the AI SDK (not ai 6) closes the tool's generator, so the span is marked incomplete", true],
     ["is no longer read while the tool runs: the AI SDK still reads the tool to its end, so the span is whole", false],
   ] as const) {
     test(`a streamText that ${how}`, async () => {
@@ -1201,13 +1250,14 @@ describe("a tool that streams its result: execute returns an async iterable", ()
       const spans = await recorder.sent();
       const weather = only(spans, "weather");
       assert.equal(weather.status, "ok");
-      // Aborted, the value after the abort is the last one the AI SDK read.
-      assert.deepEqual(weather.output, { status: aborted ? "halfway" : "ok" });
-      assert.equal(weather.attributes?.["reincarn8.stream.incomplete"], aborted ? true : undefined);
+      // Aborted, the value after the abort is the last one the AI SDK read. ai 6 reads on to the end.
+      const cutShort = aborted && !AI_6;
+      assert.deepEqual(weather.output, { status: cutShort ? "halfway" : "ok" });
+      assert.equal(weather.attributes?.["reincarn8.stream.incomplete"], cutShort ? true : undefined);
 
       // The live run never had "halfway" as the tool's result, so a replay does not give it one.
       const replay = createTestTrace().at.replay({ cassette: toCassette(spans) }, () => "ran");
-      if (aborted) {
+      if (cutShort) {
         await refused(
           replay,
           weather.spanId,
@@ -1284,7 +1334,8 @@ describe("a tool that streams its result: execute returns an async iterable", ()
     ["a promise of an async generator", async (input) => loadThenAnswer(input)],
   ];
   for (const [what, execute] of notStreamed) {
-    test(`${what} is not streamed: the AI SDK takes the generator object as the result, so the output is {}`, async () => {
+    // ai 6 fails such a tool by itself: it cannot clone the generator.
+    test(`${what} is not streamed: the AI SDK takes the generator object as the result, so the output is {}`, { skip: AI_6 }, async () => {
       const { live, weather, cassette } = await recordRun("generateText", execute);
       // What the model was told is what the span says.
       assert.match(JSON.stringify(live.prompts[1]), /"output":\{"type":"json","value":\{\}\}/);

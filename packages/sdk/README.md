@@ -682,7 +682,7 @@ const result = await generateText({
 
 The middleware records each model call, streamed or not, as an `llm`
 span. `traceTools` records each tool's `execute` as a `tool` span. Both
-replay. `reincarn8Middleware(options?)` returns a `Reincarn8Middleware`, and
+replay, and work with `ai` 6 and 7. `reincarn8Middleware(options?)` returns a `Reincarn8Middleware`, and
 both take an `AiSdkOptions`. `AiSdkModelLike`, `AiSdkCallOptionsLike`,
 `AiSdkWrapOptions`, `AiSdkGenerateResultLike`, `AiSdkStreamResultLike` and
 `AiSdkToolLike` are structural stand-ins for the AI SDK's own types, so the

@@ -23,28 +23,29 @@ import type { RecordingSpan, SpanContext, StartSpanRequest, Tracer } from "./tra
 import type { JsonObject } from "./types";
 
 /**
- * The Vercel AI SDK integration (ai 7, language model specification v4):
- * a middleware that records every model call as an "llm" span, and
+ * The Vercel AI SDK integration, for ai 6 and 7 (language model
+ * specifications v3 and v4, which name what is read here alike): a
+ * middleware that records every model call as an "llm" span, and
  * traceTools(), which records every tool execution as a "tool" span.
  *
  * The types below are the parts of the AI SDK's own types that Reincarn8
  * reads, declared here so that this package's types import nothing from
- * the AI SDK. reincarn8Middleware() is assignable to the AI SDK's
- * LanguageModelV4Middleware, and traceTools() returns the tool set it is
- * given, with the same type.
+ * the AI SDK. reincarn8Middleware() is assignable to the AI SDK's own
+ * middleware type of both versions, and traceTools() returns the tool set
+ * it is given, with the same type.
  */
 
 /** Options of reincarn8Middleware() and traceTools(). */
 export type AiSdkOptions = LlmWrapperOptions;
 
-/** The parts of a language model (LanguageModelV4) the middleware reads. */
+/** The parts of a language model (LanguageModelV3, LanguageModelV4) the middleware reads. */
 export interface AiSdkModelLike {
   readonly provider: string;
   readonly modelId: string;
 }
 
 /**
- * The call options (LanguageModelV4CallOptions) the middleware records.
+ * The call options (LanguageModelV3CallOptions, V4's too) the middleware records.
  * Headers and the abort signal are never read.
  */
 export interface AiSdkCallOptionsLike {
@@ -64,16 +65,17 @@ export interface AiSdkCallOptionsLike {
   providerOptions?: unknown;
 }
 
-/** A model call's result (LanguageModelV4GenerateResult), as recorded. */
+/** A model call's result (LanguageModelV3GenerateResult, V4's too), as recorded. */
 export interface AiSdkGenerateResultLike {
   content: readonly unknown[];
+  structuredOutputText?: unknown;
   finishReason?: unknown;
   usage?: unknown;
   providerMetadata?: unknown;
   response?: unknown;
 }
 
-/** A streamed model call's result (LanguageModelV4StreamResult). */
+/** A streamed model call's result (LanguageModelV3StreamResult, V4's too). */
 export interface AiSdkStreamResultLike {
   stream: ReadableStream<unknown>;
 }
@@ -85,12 +87,14 @@ export interface AiSdkWrapOptions {
 }
 
 /**
- * The middleware reincarn8Middleware() returns: a LanguageModelV4Middleware.
+ * The middleware reincarn8Middleware() returns: a LanguageModelV3Middleware
+ * (ai 6) and a LanguageModelV4Middleware (ai 7).
  * Each method returns what the model call returns (in a replay, a result
  * rebuilt from the recording).
  */
 export interface Reincarn8Middleware {
-  readonly specificationVersion: "v4";
+  /** "v4". The AI SDK's types want their own version's name here, which nothing reads: any fits both. */
+  readonly specificationVersion: any;
   wrapGenerate<R extends AiSdkGenerateResultLike>(
     options: AiSdkWrapOptions & { doGenerate: () => PromiseLike<R> },
   ): PromiseLike<R>;
@@ -109,6 +113,12 @@ export const AI_SDK_FINISH_REASON_ATTRIBUTE = "reincarn8.ai_sdk.finish_reason";
 export const AI_SDK_USAGE_ATTRIBUTE = "reincarn8.ai_sdk.usage";
 export const AI_SDK_RESPONSE_ATTRIBUTE = "reincarn8.ai_sdk.response";
 export const AI_SDK_PROVIDER_METADATA_ATTRIBUTE = "reincarn8.ai_sdk.provider_metadata";
+/**
+ * Which content parts the AI SDK parses as the structured output, when the
+ * provider said so (structuredOutputText: a model's drafts come before its
+ * final answer). Their indices, not the text, which an attribute would cut.
+ */
+export const AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE = "reincarn8.ai_sdk.structured_output_parts";
 /**
  * A failed call's APICallError.isRetryable, which the AI SDK's retry loop
  * reads: a replay retries the served error as the live run did. Kept apart
@@ -410,12 +420,34 @@ function fullUsage(usage: unknown, fallback: RecordedLlmCall["usage"] | undefine
   return full;
 }
 
+/** The last text parts of a content that together are this text: their indices. None are an empty text. */
+function partsThatAre(text: string, content: readonly unknown[]): number[] | undefined {
+  const parts = content.flatMap((part, index) => {
+    const own = read(part, "type") === "text" ? read(part, "text") : undefined;
+    return typeof own === "string" ? [{ index, own }] : [];
+  });
+  if (text === "") {
+    return [];
+  }
+  for (let end = parts.length; end > 0; end -= 1) {
+    let joined = "";
+    for (let start = end - 1; start >= 0 && joined.length < text.length; start -= 1) {
+      joined = `${parts[start]?.own ?? ""}${joined}`;
+      if (joined === text) {
+        return parts.slice(start, end).map(({ index }) => index);
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Records a model call's result on its span: output, model, usage and the SDK attributes. */
 function recordResult(
   span: RecordingSpan,
   model: AiSdkModelLike,
   result: {
     content: readonly unknown[];
+    structuredOutputText?: unknown;
     finishReason: unknown;
     usage: unknown;
     providerMetadata: unknown;
@@ -423,6 +455,11 @@ function recordResult(
   },
 ): void {
   span.setOutput(result.content.map((part) => recordableValue(part)));
+  const { structuredOutputText } = result;
+  const structured = typeof structuredOutputText === "string" ? partsThatAre(structuredOutputText, result.content) : undefined;
+  if (structured !== undefined) {
+    span.setSdkAttribute(AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE, structured);
+  }
   const responseModel = read(result.response, "modelId");
   span.setModel(typeof responseModel === "string" ? responseModel : modelIdOf(model), providerName(model));
 
@@ -495,6 +532,13 @@ function generateResult(call: RecordedLlmCall): Fields {
     usage: fullUsage(attributes[AI_SDK_USAGE_ATTRIBUTE], call.usage),
     warnings: [],
   };
+  const structured = attributes[AI_SDK_STRUCTURED_OUTPUT_ATTRIBUTE];
+  if (Array.isArray(structured)) {
+    const text = structured.map((index) => (typeof index === "number" ? read(content[index], "text") : undefined));
+    if (text.every((part) => typeof part === "string")) {
+      result.structuredOutputText = text.join("");
+    }
+  }
   const providerMetadata = attributes[AI_SDK_PROVIDER_METADATA_ATTRIBUTE];
   if (isRecord(providerMetadata)) {
     result.providerMetadata = providerMetadata;
@@ -772,6 +816,8 @@ function traced(tracer: Tracer | undefined): tracer is Tracer {
  * ```ts
  * const model = wrapLanguageModel({ model: openai("gpt-4.1"), middleware: reincarn8Middleware() });
  * ```
+ *
+ * For ai 6 and 7.
  */
 export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware {
   return {
@@ -820,6 +866,7 @@ export function reincarn8Middleware(options?: AiSdkOptions): Reincarn8Middleware
         const content = Array.isArray(result.content) ? result.content : [];
         recordResult(span, model, {
           content,
+          structuredOutputText: result.structuredOutputText,
           finishReason: result.finishReason,
           usage: result.usage,
           providerMetadata: result.providerMetadata,
