@@ -233,7 +233,11 @@ export interface TraceSummary {
    * for a full replay). Null otherwise.
    */
   replayOf: ReplayOf | null;
+  /** What its scores come to (src/modules/scores/); null without any. */
+  score: RunScore | null;
 }
+
+export type RunScore = "good" | "bad";
 
 /** Keyset position in the newest-first trace list. */
 export interface TraceCursor {
@@ -255,6 +259,8 @@ export interface TraceFilter {
   to?: string | null;
   /** Only traces with this text in one of their spans, ignoring case. Absent or null: no filter. */
   contains?: string | null;
+  /** Only traces that are good or bad by their scores, or those without any. Absent or null: no filter. */
+  score?: RunScore | "none" | null;
 }
 
 /** The part of a span a search found the text in. */

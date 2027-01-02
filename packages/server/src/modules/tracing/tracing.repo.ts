@@ -411,7 +411,7 @@ const LLM_COUNTS = `
 const TRACE_COLUMNS = `
   t.trace_id, t.name, t.root_span_id, t.status, t.started_at, t.ended_at, t.span_count,
   t.error_count, t.input_tokens, t.output_tokens, t.cost_usd, t.cost_source, t.updated_at,
-  t.source_trace_id, t.replayed_from_span_id,
+  t.source_trace_id, t.replayed_from_span_id, t.good,
   llm.llm_span_count, llm.unpriced_llm_span_count, llm.unpriced_cost_notes`;
 
 /**
@@ -501,6 +501,12 @@ export function traceConditions(projectId: ProjectId, filter: TraceFilter, after
   }
   if (to !== null) {
     conditions.push(`t.started_at < ${parameter(to)}::timestamptz`);
+  }
+  // traces_project_good_started_idx serves good and bad in index order. It has
+  // only runs with a score, which for the bad ones PostgreSQL has to be told.
+  const score = filter.score ?? null;
+  if (score !== null) {
+    conditions.push(score === "none" ? "t.good IS NULL" : `t.good IS NOT NULL AND t.good = ${score === "good"}`);
   }
   return { conditions, values, parameter };
 }
@@ -621,6 +627,7 @@ export interface TraceRow {
   updated_at: Date;
   source_trace_id: TraceId | null;
   replayed_from_span_id: SpanId | null;
+  good: boolean | null;
   llm_span_count: number;
   unpriced_llm_span_count: number;
   /** Spans per cost note; null when no LLM span has one. */
@@ -746,6 +753,7 @@ export function toTraceSummary(row: TraceRow): TraceSummary {
     unpricedCostNote: mostCommonCostNote(row.unpriced_cost_notes ?? {}),
     updatedAt: row.updated_at.toISOString(),
     replayOf: row.source_trace_id !== null ? { traceId: row.source_trace_id, spanId: row.replayed_from_span_id } : null,
+    score: row.good === null ? null : row.good ? "good" : "bad",
   };
 }
 

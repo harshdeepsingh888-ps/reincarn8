@@ -611,6 +611,7 @@ test("GET /v1/traces/:traceId returns the summary and the span tree", async (t) 
     unpricedCostNote: null,
     updatedAt: "2026-06-01T00:00:00.000Z",
     replayOf: null,
+    score: null,
   });
   assert.deepEqual(shape(body.spans), [
     { "00f067aa0ba902b7": ["00f067aa0ba902b8", "00f067aa0ba902b9"] },

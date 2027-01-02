@@ -28,6 +28,7 @@ import { createFirstKeyIfNone, describeFirstKeyError, firstKeyMessage, parseFirs
 import { describePricing, loadPricing, type Pricing } from "./modules/pricing/pricing.config";
 import { parseRetentionDays, startRetention } from "./modules/retention/retention";
 import { createSamplesService } from "./modules/samples/samples.service";
+import { createScoresService } from "./modules/scores/scores.service";
 import { createRunSearch } from "./modules/tracing/run-search";
 import { createTestRunsService } from "./modules/test-runs/test-runs.service";
 import { createTracingRepository } from "./modules/tracing/tracing.repo";
@@ -297,6 +298,7 @@ function startServer(config: ServerConfig): void {
   const alertChecks = createAlertChecks({ pool, webhooks });
 
   // The real PostgreSQL repositories; API keys use their service's default.
+  const scores = createScoresService(pool);
   const app = createApp({
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),
@@ -317,6 +319,7 @@ function startServer(config: ServerConfig): void {
       checkRoom: usage.checkRoom,
     },
     testRuns: createTestRunsService(pool),
+    scores: { scores, checkRoom: usage.checkRoom },
     accounts: {
       accounts: createAccountsService(createAccountsRepository(pool)),
       keys: createKeysService(pool),
@@ -328,6 +331,7 @@ function startServer(config: ServerConfig): void {
         checkRoom: usage.checkRoom,
       }),
       sharedRuns: createSharedRunsService(pool, reader),
+      scores,
       usage,
       alerts: createAlertsService(pool, webhooks),
       github,

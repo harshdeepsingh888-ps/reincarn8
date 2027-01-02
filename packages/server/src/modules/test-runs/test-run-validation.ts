@@ -1,6 +1,6 @@
 import { ValidationError } from "../../shared/errors";
 import type { JsonObject } from "../../shared/json";
-import { isRecord } from "../../shared/validation";
+import { isRecord, storable } from "../../shared/validation";
 
 /** How the cassette tests of one CI job went, as the replay-tests action sends it. */
 export interface NewTestRun {
@@ -33,8 +33,6 @@ const MAX_FAILURES_LENGTH = 60_000;
 
 const STATUSES: readonly string[] = ["passed", "failed", "recorded"];
 
-/** PostgreSQL's text and jsonb hold no U+0000, and no half of a surrogate pair. */
-const storable = (text: string) => text.replace(/\u0000|\p{Surrogate}/gu, "\uFFFD");
 /** Of a storable text, and storable: a cut can split a pair. */
 const cut = (text: string, most: number) => (text.length <= most ? text : storable(`${text.slice(0, Math.max(0, most - 1))}…`));
 

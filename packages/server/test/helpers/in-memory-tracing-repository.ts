@@ -96,6 +96,7 @@ function summarize(traceId: TraceId, spans: IngestSpan[]): TraceSummary {
     ...llmCounts(spans),
     updatedAt: UPDATED_AT,
     replayOf: replayOfRoot(root),
+    score: null,
   };
 }
 

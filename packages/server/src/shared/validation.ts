@@ -13,6 +13,9 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** PostgreSQL's text and jsonb hold no U+0000, and no half of a surrogate pair. */
+export const storable = (text: string): string => text.replace(/\u0000|\p{Surrogate}/gu, "\uFFFD");
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** A UUID as PostgreSQL's gen_random_uuid() writes them: anything else in a query would be a 500. */

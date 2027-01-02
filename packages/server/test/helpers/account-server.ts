@@ -22,6 +22,7 @@ import { createRunsService } from "../../src/modules/accounts/runs.service";
 import { createSharedRunsService } from "../../src/modules/accounts/shared-runs.service";
 import { createWorkspacesService } from "../../src/modules/accounts/workspaces.service";
 import { createSamplesService } from "../../src/modules/samples/samples.service";
+import { createScoresService } from "../../src/modules/scores/scores.service";
 import { createTestRunsService } from "../../src/modules/test-runs/test-runs.service";
 import { createTracingRepository } from "../../src/modules/tracing/tracing.repo";
 import { getSpan, getTraceOutline, ingestSpans } from "../../src/modules/tracing/tracing.service";
@@ -188,9 +189,11 @@ export async function start(t: TestContext, {
   const chats = new FakeChats();
   const webhooks = createWebhooks({ origins: ["https://chat.example.com"], fetchImpl: chats.fetch });
   const alertChecks = createAlertChecks({ pool, webhooks, afterMs: 3_600_000 });
+  const scores = createScoresService(pool);
   const app = createApp({
     v1,
     testRuns: createTestRunsService(pool),
+    scores: { scores, checkRoom: usage.checkRoom },
     accounts: {
       accounts: createAccountsService(repository),
       keys: createKeysService(pool),
@@ -205,6 +208,7 @@ export async function start(t: TestContext, {
         getTraceOutline: (projectId, traceId) => getTraceOutline(projectId, traceId, { repository: tracing }),
         getSpan: (projectId, traceId, spanId) => getSpan(projectId, traceId, spanId, { repository: tracing }),
       }),
+      scores,
       usage,
       alerts: createAlertsService(pool, webhooks),
       github:

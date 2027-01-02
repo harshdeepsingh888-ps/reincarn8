@@ -149,7 +149,8 @@ export function createSharedRunsService(pool: Pool, reader: RunReader): SharedRu
       if (outline === null) {
         throw noLink();
       }
-      return outline;
+      // What the workspace thinks of the run stays in it.
+      return { ...outline, trace: { ...outline.trace, score: null } };
     },
 
     async readSpan(token, spanId) {
