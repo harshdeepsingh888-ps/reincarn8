@@ -36,6 +36,12 @@ export const DOC_GROUPS: DocGroup[] = [
         about: "Save a run as a file, commit it, and let CI replay it with no API key.",
       },
       {
+        file: "docs/SCORES.md",
+        slug: "scores",
+        name: "Good and bad runs",
+        about: "Say that a run was wrong though it did not fail, by hand or from your code, and find it again.",
+      },
+      {
         file: "docs/COSTS.md",
         slug: "costs",
         name: "Estimated costs",

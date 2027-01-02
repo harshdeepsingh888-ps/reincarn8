@@ -8,6 +8,9 @@ longer does what it did:
 - **No API key or server is needed.**
 - **Your own code runs again:** the agent and function spans run live.
 
+A test says whether the agent still does what it did. Whether a recorded run was
+a good one is for its [scores](SCORES.md).
+
 ## The workflow
 
 ```ts

@@ -177,6 +177,64 @@ test("list_traces with a text in the steps: where it is, and that older runs wer
   assert.match(old.texts[0] ?? "", /too old to search inside the runs/);
 });
 
+test("list_traces says which runs are scored, and finds the bad ones", async (t) => {
+  const { trace } = exampleOutline();
+  const bad: TraceSummary = { ...trace, score: "bad", replayOf: { traceId: "b".repeat(32), spanId: null } };
+  const { call } = await connect(t, {
+    "/v1/traces?limit=20": { body: { traces: [bad, { ...trace, score: "good" }, { ...trace, score: null }], nextCursor: null } },
+    "/v1/traces?limit=20&score=bad": { body: { traces: [bad], nextCursor: null } },
+    "/v1/traces?limit=20&score=none": { body: { traces: [], nextCursor: null } },
+    // A server before scores does not know the filter, and answers with every run.
+    "/v1/traces?limit=20&score=good": { body: { traces: [trace], nextCursor: null } },
+  });
+  const ends = (await call("list_traces")).texts[0]?.split("\n").map((line) => line.split("  ").slice(7));
+  assert.deepEqual(ends, [["$0.000085", "scored bad", `replay of ${"b".repeat(32)}`], ["$0.000085", "scored good"], ["$0.000085"]]);
+  assert.match((await call("list_traces", { score: "bad" })).texts[0] ?? "", /^\S+ {2}weather-agent {2}ok .* scored bad /);
+  assert.deepEqual((await call("list_traces", { score: "none" })).texts, ["No runs match."]);
+  const tooOld = await call("list_traces", { score: "good" });
+  assert.equal(tooOld.isError, true);
+  assert.match(tooOld.texts[0] ?? "", /too old to know which runs are good or bad/);
+});
+
+test("get_trace shows a scored run's scores after its tree, and find_failure points there", async (t) => {
+  const run = exampleOutline();
+  const scored = (score: "good" | "bad") => ({ body: { ...run, trace: { ...run.trace, score }, failureSpanId: null } });
+  const at = "2026-01-01T12:01:00.000Z";
+  const { call, requests } = await connect(t, {
+    [outlineUrl(TRACE_ID)]: scored("bad"),
+    [`/v1/traces/${TRACE_ID}/scores`]: {
+      body: {
+        scores: [
+          { name: "review", good: false, value: null, note: "Said Oslo,\nnot Pune.", by: "Asha", at },
+          { name: "right city", good: false, value: 0.2, note: null, by: null, at },
+          { name: "tone", good: true, value: null, note: null, by: null, at },
+        ],
+      },
+    },
+    [outlineUrl("b".repeat(32))]: { body: run },
+    [outlineUrl("c".repeat(32))]: scored("good"),
+    [`/v1/traces/${"c".repeat(32)}/scores`]: {
+      body: { scores: Array.from({ length: 21 }, (_, index) => ({ name: `s${index}`, good: true, value: null, note: "é".repeat(2000), by: null, at })) },
+    },
+  });
+  const [tree, scores, ...more] = (await call("get_trace", { traceId: TRACE_ID })).texts;
+  assert.equal(
+    scores,
+    "The run is scored bad:\n- review: bad, by Asha: Said Oslo, not Pune.\n- right city: bad (0.2)\n- tone: good",
+  );
+  assert.deepEqual(more, []);
+  assert.match((await call("find_failure", { traceId: TRACE_ID })).texts[0] ?? "", /did not fail[^]*\n\nIt is scored bad\. get_trace shows by what, and why\.$/);
+
+  // Without scores nothing is asked for, and the tree is all there is.
+  const before = requests.length;
+  assert.deepEqual((await call("get_trace", { traceId: "b".repeat(32) })).texts, [tree]);
+  assert.equal(requests.length, before + 1);
+
+  const long = (await call("get_trace", { traceId: "c".repeat(32) })).texts[1] ?? "";
+  assert.ok(Buffer.byteLength(long) < MAX_DATA_BYTES + 200);
+  assert.match(long, /\nCut: 17 more scores are not shown\.$/);
+});
+
 test("get_trace prints what `reincarn8 inspect` prints, for every tree both CLIs check", async (t) => {
   const file = path.resolve("..", "..", "fixtures", "cli-inspect-cases.json");
   const cases = (JSON.parse(readFileSync(file, "utf8")) as Array<{ name: string; cassette: Cassette; code: number; stdout: string }>).filter(

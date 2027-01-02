@@ -34,12 +34,12 @@ from ._version import USER_AGENT
 
 GZIP_THRESHOLD_BYTES = 16 * 1024
 REQUEST_TIMEOUT_SECONDS = 10.0
-#: Attempts per batch, the first included; more while the server starts (STARTING_BUDGET_SECONDS).
+#: Attempts per request, the first included; more while the server starts (STARTING_BUDGET_SECONDS).
 MAX_ATTEMPTS = 3
 BASE_RETRY_DELAY_SECONDS = 1.0
 MAX_RETRY_DELAY_SECONDS = 30.0
 #: What a host answers while it starts the server: a free one that sleeps when nobody uses it, a restart, a deploy.
-#: Someone is there, so a batch that gets one of these is tried for STARTING_BUDGET_SECONDS, not MAX_ATTEMPTS times.
+#: Someone is there, so a request that gets one of these is tried for STARTING_BUDGET_SECONDS, not MAX_ATTEMPTS times.
 STARTING_STATUSES = frozenset({502, 503, 504})
 STARTING_BUDGET_SECONDS = 60.0
 #: The longest backoff while the server starts: some hosts only wake for requests that come close together.
@@ -102,6 +102,91 @@ def parse_retry_after(value: str | None, now: float) -> float | None:
     if moment is None:
         return None
     return min(max(0.0, moment.timestamp() - now), MAX_RETRY_DELAY_SECONDS)
+
+
+@dataclass(frozen=True)
+class PostOutcome:
+    #: "ok", "unauthorized" (401), "too_large" (413), "rejected" (any other 4xx) or "failed" (attempts used up).
+    kind: str
+    #: What to report: the last problem, or the answer's status and body.
+    detail: str
+    attempts: int
+    #: The answer's status, unless the last attempt had none.
+    status: int | None = None
+    #: The server may only be starting, so waiting longer could have helped.
+    waitable: bool = False
+
+
+def _backoff(attempt: int, longest: float, jitter: Callable[[], float]) -> float:
+    exponential = min(longest, BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1))
+    return exponential / 2 + jitter() * (exponential / 2)
+
+
+def post(
+    transport: Transport,
+    url: str,
+    headers: dict[str, str],
+    body: bytes,
+    attempts: int,
+    sleep: Callable[[float], None],
+    jitter: Callable[[], float],
+    *,
+    on_starting: Callable[[str], None],
+    exiting: Callable[[], bool] = lambda: False,
+) -> PostOutcome:
+    """Posts to the server, and tries again what may pass: no answer, a 408, a 429 or a 5xx, with a backoff that
+    honours Retry-After. While the server starts (a 502, 503 or 504), for a minute; on_starting is called once,
+    when the attempts are used up. Never raises."""
+    attempt = 1
+    #: Seconds this request has taken: its attempts, and the waits between them.
+    spent = 0.0
+    #: The server, or its host, said that it is starting.
+    starting = False
+    while True:
+        retry_after: float | None = None
+        status: int | None = None
+        timed_out = False
+        began = time.monotonic()
+        try:
+            response = transport(url, headers, body)
+            status = response.status
+            if 200 <= status < 300:
+                return PostOutcome("ok", "", attempt, status)
+            if status == 401:
+                return PostOutcome("unauthorized", "", attempt, status)
+            if status == 413:
+                return PostOutcome("too_large", "", attempt, status)
+            if status not in (408, 429) and status < 500:
+                return PostOutcome("rejected", f"HTTP {status}: {response.body[:2000]}", attempt, status)
+            header = next((v for k, v in response.headers.items() if k.lower() == "retry-after"), None)
+            retry_after = parse_retry_after(header, time.time())
+            problem = f"HTTP {status}"
+            starting = starting or status in STARTING_STATUSES
+        except Exception as error:
+            timed_out = isinstance(error, TimeoutError)
+            problem = (
+                f"no response within {REQUEST_TIMEOUT_SECONDS:g} s" if timed_out else f"{type(error).__name__}: {error}"
+            )
+        spent += time.monotonic() - began
+        failed = PostOutcome("failed", problem, attempt, status, waitable=starting or timed_out)
+        if exiting():
+            return failed
+        delay = (
+            retry_after
+            if retry_after is not None
+            else _backoff(attempt, MAX_STARTING_DELAY_SECONDS if starting else MAX_RETRY_DELAY_SECONDS, jitter)
+        )
+        if attempt >= attempts:
+            left = STARTING_BUDGET_SECONDS - spent
+            # attempts is 1 after a send gave up: that one had the time already.
+            if not starting or attempts == 1 or left <= 0:
+                return failed
+            if attempt == attempts:
+                on_starting(problem)
+            delay = min(delay, left)
+        sleep(delay)
+        spent += delay
+        attempt += 1
 
 
 @dataclass(frozen=True)
@@ -254,6 +339,17 @@ class Exporter:
             )
         return done
 
+    def post(self, url: str, body: bytes, on_starting: Callable[[str], None]) -> PostOutcome:
+        """One request of its own, from the caller's thread, with the exporter's transport and patience."""
+        headers = {
+            "Authorization": f"Bearer {self._config.api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        }
+        return post(
+            self._transport, url, headers, body, MAX_ATTEMPTS, self._sleep, self._jitter, on_starting=on_starting
+        )
+
     def stats(self) -> Stats:
         with self._cond:
             return Stats(len(self._queue), self._exported, self._dropped)
@@ -364,7 +460,8 @@ class Exporter:
             self._settle(dropped=len(batch))
             return
         attempts = 1 if self._unreachable else MAX_ATTEMPTS
-        kind, detail, tried = self._send(batch, attempts)
+        outcome = self._send(batch, attempts)
+        kind, detail, tried = outcome.kind, outcome.detail, outcome.attempts
         if kind != "failed":
             self._unreachable = False  # the server answered
         if kind == "ok":
@@ -422,12 +519,7 @@ class Exporter:
             self._gave_up_attempts = tried
             self._unreachable = True
 
-    def _backoff(self, attempt: int, longest: float) -> float:
-        exponential = min(longest, BASE_RETRY_DELAY_SECONDS * 2 ** (attempt - 1))
-        return exponential / 2 + self._jitter() * (exponential / 2)
-
-    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> tuple[str, str, int]:
-        """What became of the batch, the detail to report, and how often it was tried."""
+    def _send(self, batch: list[_Queued], attempts: int = MAX_ATTEMPTS) -> PostOutcome:
         text = _BODY_PREFIX + ",".join(span.json for span in batch) + _BODY_SUFFIX
         body = text.encode("utf-8")
         headers = {
@@ -438,57 +530,15 @@ class Exporter:
         if len(body) > GZIP_THRESHOLD_BYTES:
             body = gzip.compress(body)
             headers["Content-Encoding"] = "gzip"
-        attempt = 1
-        #: Seconds this batch has taken: its requests, and the waits between them.
-        spent = 0.0
-        #: The server, or its host, said that it is starting.
-        starting = False
-        while True:
-            retry_after: float | None = None
-            timed_out = False
-            began = time.monotonic()
-            try:
-                response = self._transport(self._config.endpoint, headers, body)
-                status = response.status
-                if 200 <= status < 300:
-                    return "ok", "", attempt
-                if status == 401:
-                    return "unauthorized", "", attempt
-                if status == 413:
-                    return "too_large", "", attempt
-                if status not in (408, 429) and status < 500:
-                    return "rejected", f"HTTP {status}: {response.body[:2000]}", attempt
-                header = next((v for k, v in response.headers.items() if k.lower() == "retry-after"), None)
-                retry_after = parse_retry_after(header, time.time())
-                problem = f"HTTP {status}"
-                starting = starting or status in STARTING_STATUSES
-            except Exception as error:
-                timed_out = isinstance(error, TimeoutError)
-                problem = (
-                    f"no response within {REQUEST_TIMEOUT_SECONDS:g} s"
-                    if timed_out
-                    else f"{type(error).__name__}: {error}"
-                )
-            spent += time.monotonic() - began
-            #: The server may only be starting, so waiting longer could have sent the batch.
-            self._waitable = starting or timed_out
-            if self._exiting:
-                return "failed", problem, attempt
-            longest = MAX_STARTING_DELAY_SECONDS if starting else MAX_RETRY_DELAY_SECONDS
-            delay = retry_after if retry_after is not None else self._backoff(attempt, longest)
-            if attempt >= attempts:
-                left = STARTING_BUDGET_SECONDS - spent
-                # attempts is 1 after a send gave up: that one had the time already.
-                if not starting or attempts == 1 or left <= 0:
-                    return "failed", problem, attempt
-                if attempt == attempts:
-                    # shutdown() may wait on this for a minute: say why.
-                    self._report(
-                        "server_unavailable",
-                        f"The server answered {problem}, so it may still be starting. The spans are kept, and "
-                        f"sending them is tried again for up to {STARTING_BUDGET_SECONDS:g} s",
-                    )
-                delay = min(delay, left)
-            self._sleep(delay)
-            spent += delay
-            attempt += 1
+        outcome = post(
+            self._transport, self._config.endpoint, headers, body, attempts, self._sleep, self._jitter,
+            exiting=lambda: self._exiting,
+            # shutdown() may wait on this for a minute: say why.
+            on_starting=lambda problem: self._report(
+                "server_unavailable",
+                f"The server answered {problem}, so it may still be starting. The spans are kept, and "
+                f"sending them is tried again for up to {STARTING_BUDGET_SECONDS:g} s",
+            ),
+        )
+        self._waitable = outcome.waitable
+        return outcome

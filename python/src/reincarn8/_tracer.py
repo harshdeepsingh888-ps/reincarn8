@@ -36,6 +36,7 @@ from ._ids import INVALID_SPAN_ID, INVALID_TRACE_ID, RandomBytes, new_span_id, n
 from ._mask import Mask, resolve_mask
 from ._replay_messages import dotenv_key_hint
 from ._report import Logger, Report, create_report
+from ._score import send_score
 from ._serialize import (
     MAX_INT4,
     MAX_LABEL_LENGTH,
@@ -796,11 +797,22 @@ class Tracer:
     # -- replay and record --
 
     def server(self) -> tuple[str, str] | None:
-        """(base URL, API key) of the server to download cassettes from, if the SDK can reach one."""
+        """(base URL, API key) of the server, if the SDK can reach one."""
         endpoint = self.config.endpoint
         if not self.config.enabled or not endpoint:
             return None
         return endpoint[: -len("/v1/spans")], self.config.api_key
+
+    def score(self, trace_id: Any, name: Any, good: Any, value: Any, note: Any) -> bool:
+        """r8.score, for a run this client or another sent."""
+        server = self.server()
+        if server is None or self.exporter is None or trace_id == INVALID_TRACE_ID:
+            self._report_disabled()
+            return False
+        # The server scores only a run it has.
+        self.exporter.flush()
+        score = {"name": name, "good": good, "value": value, "note": note}
+        return send_score(server[0], trace_id, score, exporter=self.exporter, report=self.report, mask=self.config.mask)
 
     def _replay_session(self, fn: Any, options: dict[str, Any], cassette_fetch: Any) -> Any:
         from ._cassette import fetch_cassette, is_trace_id, validate_cassette
@@ -1344,6 +1356,19 @@ class Reincarn8:
     async def arecord(self, fn: Callable[[], Any]) -> Any:
         """record() for an async function."""
         return await self._tracer.arecord(fn)
+
+    def score(
+        self, trace_id: str, name: str, good: bool, *, value: float | None = None, note: str | None = None
+    ) -> bool:
+        """Says whether a recorded run was good, as a check of your own found: a run that ended without an error
+        can still be wrong. The viewer shows it, lists the bad runs and counts them over time.
+
+        Sends the run's spans first, so call it once the run has ended. name is what was checked, such as
+        "right-amount"; a score of the same name takes the earlier one's place. value is a number behind it, such
+        as a judge's 0.82, and note is why. The client's mask is applied to the note. True once the server has it,
+        False when it has not (which goes to logger) or when nothing is recorded. Never raises. It waits for the
+        answer: in async code, `await asyncio.to_thread(r8.score, ...)`. See docs/SCORES.md."""
+        return self._tracer.score(trace_id, name, good, value, note)
 
     def stats(self) -> Stats:
         exporter = self._tracer.exporter

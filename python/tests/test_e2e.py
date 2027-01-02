@@ -62,4 +62,17 @@ def test_record_send_download_and_replay_offline(server) -> None:
         replay_cassette = json.loads(response.read())
     root = next(s for s in replay_cassette["spans"] if s["parentSpanId"] is None)
     assert root["attributes"]["reincarn8.replay.source_trace_id"] == with_spans.trace_id
+
+    # A check says what the run's status does not. The same name again changes what it said.
+    assert r8.score(full.trace_id, "right city", good=True)
+    assert r8.score(full.trace_id, "right city", good=False, value=0.5, note="Bergen, not Oslo ☔")
+    scores = urllib.request.Request(
+        f"{base_url}/v1/traces/{full.trace_id}/scores", headers={"Authorization": f"Bearer {api_key}"}
+    )
+    with urllib.request.urlopen(scores, timeout=10) as response:
+        (score,) = json.loads(response.read())["scores"]
+    assert (score["name"], score["good"], score["value"], score["note"]) == (
+        "right city", False, 0.5, "Bergen, not Oslo ☔",
+    )
+    assert not r8.score("f" * 32, "right city", good=True)
     r8.shutdown(10)

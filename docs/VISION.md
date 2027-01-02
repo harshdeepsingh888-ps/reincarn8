@@ -42,8 +42,9 @@ These were left out on purpose until replay worked end to end. Built since:
 - alerting; see [SELF_HOSTING.md](SELF_HOSTING.md#alerts)
 - billing, for whoever runs a server and wants to sell a plan; see
   [SELF_HOSTING.md](SELF_HOSTING.md#selling-a-paid-plan)
+- saying whether a run was good or bad, by hand or from code; see [SCORES.md](SCORES.md)
 
-Not built: an evals platform.
+Not built: an evals platform, with datasets and a model as the judge.
 
 ## Roadmap
 
@@ -68,7 +69,7 @@ Not built: an evals platform.
    [MCP server](../packages/mcp/README.md).
 9. **Hosted server.** It runs, for invited people only.
 10. **Later.**
-    - evals
+    - evals over datasets
     - a hosted server that is open to everyone
 
 Trace and span IDs use the OpenTelemetry formats (32 and 16 lowercase hex

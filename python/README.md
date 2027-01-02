@@ -275,6 +275,29 @@ A span's input is serialized when the call starts, so a function that mutates it
 were when it was called. A `set_output` value is serialized when it is set, a return value when the span ends;
 attributes are read when the span ends.
 
+## Good and bad runs
+
+A run that ended without an error can still be wrong. A check of your own can say so, and the viewer then shows it,
+lists the bad runs and counts them over time. Score a run once it has ended, by its trace ID:
+
+```python
+with r8.trace("refund agent", input=ticket) as span:
+    answer = refund_agent(ticket)
+    span.set_output(answer)
+
+r8.score(
+    span.trace_id,
+    "right-amount",
+    good=answer["amount"] == ticket["amount"],
+    note=f"Refunded {answer['amount']} of {ticket['amount']}",
+)
+```
+
+`r8.score(trace_id, name, good, *, value=None, note=None)` sends the run's spans first, then the score, and waits for the
+answer: in async code, `await asyncio.to_thread(r8.score, ...)`. It returns True once the server has the score. It never
+raises: otherwise it returns False, and `logger` gets why, as `score_failed`. `value` is a number behind it, such as a
+judge's 0.82. A score of the same name takes the earlier one's place. See [docs/SCORES.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SCORES.md).
+
 ## Hiding secrets
 
 A mask hides secrets and personal data in what is recorded, and leaves the rest readable. Your agent, its tools and the

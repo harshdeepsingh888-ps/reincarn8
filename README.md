@@ -44,7 +44,9 @@ See [docs/VISION.md](docs/VISION.md) for the principles and the roadmap.
 - **Test:** replay a recorded run offline as a regression test, in CI too, with
   [`@reincarn8/sdk/testing`](docs/TESTING.md), the [`reincarn8` CLI](packages/cli/README.md) and a
   [GitHub Action](actions/replay-tests/action.yml).
-- **Ask your coding agent:** the [MCP server](packages/mcp/README.md) lets it find a failed run, read the failed step and get the replay script.
+- **Say what was wrong:** a run can end without an error and still be a bad one. Mark it in the viewer, or score it from your
+  code, and find the bad ones again: see [docs/SCORES.md](docs/SCORES.md).
+- **Ask your coding agent:** the [MCP server](packages/mcp/README.md) lets it find a failed or bad run, read the failed step and get the replay script.
 
 ## Quickstart: the first 10 minutes
 
@@ -282,6 +284,8 @@ step 4. The server URL defaults to the page's own address.
   tokens and cost. Filter by status or name; both stay in the URL, so a
   filtered list can be shared. **Live** polls for new runs every 3
   seconds while the tab is visible.
+- **Good** and **Bad** on a run's page say how it went, which its status does not. The list shows the mark and filters
+  by it, and **Trends** counts them: see [docs/SCORES.md](docs/SCORES.md).
 - **Costs** a call does not report are estimated from OpenAI's and Anthropic's list prices and shown with `≈`: see [docs/COSTS.md](docs/COSTS.md).
 - **A trace** shows its span tree next to a timeline. Failed spans are
   red. A failed call the run recovered from (retried, or followed by more
@@ -693,7 +697,7 @@ audit; check each project's docs.
 
 Where Reincarn8 is behind:
 - It has SDKs for TypeScript and Python only.
-- It has no evals.
+- It has no evals over datasets, and runs no model as a judge. It keeps the [scores](docs/SCORES.md) that you, or your own checks, give to recorded runs.
 - Its replay relies on your code: code that runs again must be deterministic, and a served call's side effects do not happen (see [docs/REPLAY.md](docs/REPLAY.md#limitations)).
 - It does not offer durable execution.
 
