@@ -1,4 +1,5 @@
-import { type FetchLike, statusProblem } from "./client";
+import { type FetchLike, isScore, statusProblem } from "./client";
+import type { Score } from "./types";
 
 /**
  * The server's /api routes: accounts, who is signed in, workspaces, projects and keys.
@@ -262,6 +263,9 @@ export interface AccountApi {
   /** Makes a link to a run, or answers the one it has. */
   share(projectId: string, traceId: string): Promise<SharedRun>;
   stopSharing(projectId: string, traceId: string): Promise<void>;
+  /** Says whether a run was good, and why, in place of what was said before. This and the next answer with all of its scores. */
+  review(projectId: string, traceId: string, review: { good: boolean; note: string | null }): Promise<Score[]>;
+  takeReviewBack(projectId: string, traceId: string): Promise<Score[]>;
   /** All that a workspace shares, the newest link first. */
   sharedRuns(workspaceId: string): Promise<ListedSharedRun[]>;
   /** Of every project in a workspace. */
@@ -459,7 +463,7 @@ export function createAccountApi(
   /** When a call finds that the person's session has ended, before it fails. */
   onSignedOut: () => void = () => {},
 ): AccountApi {
-  async function call(method: "GET" | "POST" | "PATCH" | "DELETE", route: string, form?: object): Promise<unknown> {
+  async function call(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", route: string, form?: object): Promise<unknown> {
     let response: Response;
     try {
       response = await fetchImpl(`${origin}/api${route}`, {
@@ -512,7 +516,8 @@ export function createAccountApi(
 
   const inWorkspace = (workspaceId: string, route: string) => `/workspaces/${inPath(workspaceId)}${route}`;
 
-  const linkTo = (projectId: string, traceId: string) => `/projects/${inPath(projectId)}/traces/${inPath(traceId)}/link`;
+  const ofRun = (projectId: string, traceId: string, route: string) => `/projects/${inPath(projectId)}/traces/${inPath(traceId)}${route}`;
+  const linkTo = (projectId: string, traceId: string) => ofRun(projectId, traceId, "/link");
 
   const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -601,6 +606,8 @@ export function createAccountApi(
     async stopSharing(projectId, traceId) {
       await call("DELETE", linkTo(projectId, traceId));
     },
+    review: (projectId, traceId, review) => part(call("PUT", ofRun(projectId, traceId, "/review"), review), "scores", listOf(isScore)),
+    takeReviewBack: (projectId, traceId) => part(call("DELETE", ofRun(projectId, traceId, "/review")), "scores", listOf(isScore)),
     sharedRuns: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "/shared-runs")), "sharedRuns", listOf(isListedSharedRun)),
     alerts: (workspaceId) => part(call("GET", inWorkspace(workspaceId, "/alerts")), "alerts", listOf(isListedAlert)),
     makeAlert: (projectId, form) => part(call("POST", `/projects/${inPath(projectId)}/alerts`, form), "alert", isListedAlert),

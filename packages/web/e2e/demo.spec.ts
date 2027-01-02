@@ -222,9 +222,12 @@ test("the Failed filter finds the failed run, which jumps to its failure and say
   expect(problems).toEqual([]);
 });
 
-test("the looping run ends OK, and its signal goes to the call it repeats", async ({ page }) => {
+test("the looping run ends OK, was bad all the same, and its signal goes to the call it repeats", async ({ page }) => {
   await page.goto(`${DEMO_BASE}traces/${LOOPING_RUN}`);
   await expect(page.getByRole("heading", { level: 1, name: "demo-looping-agent" })).toBeVisible();
+  await expect(page.getByText(/^Bad, .* never found the port\.$/)).toBeVisible();
+  await page.getByRole("button", { name: "1 score from code, 1 bad" }).click();
+  await expect(page.getByRole("list", { name: "Scores from code" }).getByRole("listitem")).toContainText("answers-the-question");
   const signals = page.getByRole("region", { name: "Signals" }).getByRole("button");
   await expect(signals).toHaveCount(1);
   await expect(signals).toHaveText(/^Repeated tool call\s*×5$/);

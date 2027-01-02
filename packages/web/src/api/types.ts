@@ -52,6 +52,22 @@ export interface ReplayOf {
   spanId: string | null;
 }
 
+/** Whether a run was good, as people and programs say it: one that ended without an error can still be wrong. */
+export type RunScore = "good" | "bad";
+
+// GET /v1/traces/:traceId/scores
+
+/** One thing that someone, or some code, says about a run. A run has one of each name. */
+export interface Score {
+  name: string;
+  good: boolean;
+  value: number | null;
+  note: string | null;
+  /** Who gave it in the viewer; null for one sent with an API key, and once that account is deleted. */
+  by: string | null;
+  at: string;
+}
+
 export interface TraceSummary {
   traceId: string;
   name: string | null;
@@ -75,6 +91,8 @@ export interface TraceSummary {
   updatedAt: string;
   /** Set when the trace is a replay recorded by the SDK's r8.replay. */
   replayOf: ReplayOf | null;
+  /** What its scores come to; null without any. Absent from a server before them. */
+  score?: RunScore | null;
   /** In a search inside the runs. */
   match?: TraceMatch;
 }
@@ -239,6 +257,8 @@ export interface ListTracesParams {
   to?: string | null;
   /** Only those with this text in one of their steps. */
   contains?: string | null;
+  /** Only those that are so by their scores, or those without any. */
+  score?: RunScore | "none" | null;
 }
 
 // GET /v1/trends?from=&to=&by=&timeZone=&name=
@@ -259,6 +279,9 @@ export interface TrendsParams {
 export interface RunNumbers {
   runs: number;
   failed: number;
+  /** By their scores. The rest have none. Absent from a server before scores. */
+  good?: number;
+  bad?: number;
   costUsd: number | null;
   /** Runs with token counts and no cost, which costUsd leaves out. */
   runsWithoutCost: number;

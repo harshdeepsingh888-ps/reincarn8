@@ -6,7 +6,7 @@
  * the example agent's run (its weather call times out, the retry answers),
  * its replay from the failed call (examples/basic-agent), and the synthetic
  * runs of src/demo/demo-runs.ts: one with many priced LLM calls and one
- * unpriced, one that loops, and one that fails. Then it fetches what the
+ * unpriced, one that loops, and one that fails; and scores two of them. Then it fetches what the
  * viewer asks for, as the viewer asks, and writes .demo/demo-data.json:
  * ids and the start time made fixed (two recordings differ only in the real
  * runs' timings, and in updatedAt, which no page shows), the repository's
@@ -22,7 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import type { DemoData } from "../src/demo/demo-data";
-import { DEMO_RUNS, REAL_RUNS_AT, syntheticRuns } from "../src/demo/demo-runs";
+import { DEMO_RUNS, DEMO_SCORES, REAL_RUNS_AT, syntheticRuns } from "../src/demo/demo-runs";
 import { normalizeRecording, outlineSpanIds } from "../src/demo/normalize";
 import { scrubFindings } from "../src/demo/scrub";
 
@@ -35,6 +35,8 @@ const PORT = Number(process.env.DEMO_RECORD_PORT ?? 4300);
 const BASE_URL = `http://localhost:${PORT}`;
 /** The earliest recorded run starts here; the others keep their offsets from it. */
 const FIXED_START = Date.parse("2026-03-02T09:00:00.000Z");
+/** How long after a run ended it was scored, as the demo tells it. */
+const SCORED_AFTER = 5 * 60_000;
 const MAX_BYTES = 1024 * 1024;
 
 function runTs(cwd: string, file: string, args: string[], env: NodeJS.ProcessEnv): SpawnSyncReturns<string> {
@@ -64,6 +66,17 @@ async function waitForHealth(output: () => string): Promise<void> {
   throw new Error(`The server did not start on port ${PORT}:\n${output()}`);
 }
 
+async function postJson(apiKey: string, path: string, body: unknown): Promise<void> {
+  const response = await fetch(`${BASE_URL}${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) {
+    throw new Error(`POST ${path}: HTTP ${response.status} ${await response.text()}`);
+  }
+}
+
 async function getJson(apiKey: string, pathAndQuery: string): Promise<unknown> {
   const response = await fetch(`${BASE_URL}${pathAndQuery}`, {
     headers: { authorization: `Bearer ${apiKey}`, accept: "application/json" },
@@ -87,6 +100,7 @@ async function fetchAll(apiKey: string, diffPairs: Array<[string, string]>): Pro
 
   const outlines: DemoData["outlines"] = {};
   const spans: DemoData["spans"] = {};
+  const scores: NonNullable<DemoData["scores"]> = {};
   for (const trace of traces) {
     const outline = await getJson(apiKey, `/v1/traces/${trace.traceId}?payloads=false`);
     outlines[trace.traceId] = outline;
@@ -96,12 +110,17 @@ async function fetchAll(apiKey: string, diffPairs: Array<[string, string]>): Pro
       details[spanId] = await getJson(apiKey, `/v1/traces/${trace.traceId}/spans/${spanId}`);
     }
     spans[trace.traceId] = details;
+    if (trace.score !== null) {
+      const body = (await getJson(apiKey, `/v1/traces/${trace.traceId}/scores`)) as { scores: object[] };
+      const at = new Date(Date.parse(trace.endTime) + SCORED_AFTER).toISOString();
+      scores[trace.traceId] = { scores: body.scores.map((score) => ({ ...score, at })) };
+    }
   }
   const diffs: DemoData["diffs"] = [];
   for (const [base, head] of diffPairs) {
     diffs.push({ base, head, body: await getJson(apiKey, `/v1/diff?base=${base}&head=${head}`) });
   }
-  return { version: 1, traces, outlines, spans, diffs, pricing: await getJson(apiKey, "/v1/pricing") };
+  return { version: 1, traces, outlines, spans, scores, diffs, pricing: await getJson(apiKey, "/v1/pricing") };
 }
 
 /** The hosts the server's own price table cites: the only ones besides localhost the data may name. */
@@ -138,13 +157,11 @@ async function main(): Promise<void> {
   try {
     await waitForHealth(() => output);
 
-    const posted = await fetch(`${BASE_URL}/v1/spans`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-      body: JSON.stringify({ spans: syntheticRuns(Date.now() - REAL_RUNS_AT) }),
-    });
-    if (!posted.ok) {
-      throw new Error(`Posting the synthetic runs: HTTP ${posted.status} ${await posted.text()}`);
+    const synthetic = syntheticRuns(Date.now() - REAL_RUNS_AT);
+    await postJson(apiKey, "/v1/spans", { spans: synthetic });
+    for (const { run: name, score } of DEMO_SCORES) {
+      const scored = synthetic.find((span) => span.parentSpanId === undefined && span.name === name);
+      await postJson(apiKey, `/v1/traces/${scored?.traceId}/scores`, score);
     }
 
     const exampleEnv = { ...env, REINCARN8_API_KEY: apiKey, REINCARN8_BASE_URL: BASE_URL };

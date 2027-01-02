@@ -3,9 +3,10 @@ import { useCallback } from "react";
 
 import { useApiClient, useConnection } from "../connection/ConnectionProvider";
 import { isSampleRun } from "../lib/sample-runs";
+import { sumUp } from "../lib/scores";
 import type { TrendTimes } from "../lib/trends";
 import type { Contents, SharedRun } from "./account";
-import type { SpanStatus, TraceSummary } from "./types";
+import type { RunScore, Score, SpanStatus, TraceOutline, TraceSummary } from "./types";
 
 export const TRACE_PAGE_SIZE = 50;
 export const LIVE_POLL_MS = 3000;
@@ -18,10 +19,12 @@ export interface TraceListFilter {
   /** When they started: at this time or later, and before that one. */
   from?: string | null;
   to?: string | null;
+  /** Good or bad, or without a score. */
+  score?: RunScore | "none" | null;
 }
 
 /** What the server is asked for. */
-const asked = ({ status, q, inside = false, from, to }: TraceListFilter) => ({ status, ...(inside ? { contains: q } : { q }), from, to });
+const asked = ({ status, q, inside = false, from, to, score }: TraceListFilter) => ({ status, ...(inside ? { contains: q } : { q }), from, to, score });
 
 /** Every key starts with the client's scope, its server and project, so two connections never share data. */
 export const queryKeys = {
@@ -38,6 +41,7 @@ export const queryKeys = {
   span: (scope: string, traceId: string, spanId: string) =>
     ["traces", scope, "span", traceId, spanId] as const,
   replays: (scope: string, traceId: string) => ["traces", scope, "replays", traceId] as const,
+  scores: (scope: string, traceId: string) => ["traces", scope, "scores", traceId] as const,
   diff: (scope: string, base: string, head: string) => ["traces", scope, "diff", base, head] as const,
   pricing: (scope: string) => ["pricing", scope] as const,
   // Of the person signed in: signing out empties the cache.
@@ -160,6 +164,37 @@ export function useReplays(traceId: string) {
     queryKey: queryKeys.replays(client.scope, traceId),
     queryFn: ({ signal }) => client.listTraces({ limit: REPLAYS_PAGE_SIZE, replayOf: traceId }, signal),
   });
+}
+
+/** Whether a run was good, as people and programs say it. Those it has from useSetScores show without asking for them. */
+export function useScores(traceId: string, { enabled }: { enabled: boolean }) {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: queryKeys.scores(client.scope, traceId),
+    queryFn: ({ signal }) => client.getScores(traceId, signal),
+    enabled,
+  });
+}
+
+/** Where a run is listed or counted by what its scores come to. */
+const COUNT_SCORES: readonly unknown[] = ["list", "head", "replays", "trends"];
+
+/** For after a run's scores changed, with all that it has now. */
+export function useSetScores(traceId: string): (scores: Score[]) => void {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return (scores) => {
+    queries.setQueryData(queryKeys.scores(client.scope, traceId), scores);
+    queries.setQueryData<TraceOutline>(
+      queryKeys.traceOutline(client.scope, traceId),
+      (outline) => outline && { ...outline, trace: { ...outline.trace, score: sumUp(scores) } },
+    );
+    // Read again when they next show.
+    void queries.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === "traces" && COUNT_SCORES.includes(queryKey[2]),
+      refetchType: "none",
+    });
+  };
 }
 
 /** head compared with base, span by span. */

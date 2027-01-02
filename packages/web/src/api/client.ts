@@ -1,6 +1,7 @@
 import type {
   ListTracesParams,
   PricingInfo,
+  Score,
   SpanDetail,
   TestRun,
   TestRunPage,
@@ -67,6 +68,7 @@ export interface ApiClient {
   listTraces(params: ListTracesParams, signal?: AbortSignal): Promise<TracePage>;
   getTraceOutline(traceId: string, signal?: AbortSignal): Promise<TraceOutline>;
   getSpan(traceId: string, spanId: string, signal?: AbortSignal): Promise<SpanDetail>;
+  getScores(traceId: string, signal?: AbortSignal): Promise<Score[]>;
   getDiff(baseTraceId: string, headTraceId: string, signal?: AbortSignal): Promise<TraceDiff>;
   getTrends(params: TrendsParams, signal?: AbortSignal): Promise<Trends>;
   /** The newest first; with `before`, those older than that one. */
@@ -159,6 +161,18 @@ function isTraceDiff(value: unknown): value is TraceDiff {
     isObject(value.head) &&
     isObject(value.summary) &&
     Array.isArray(value.rows)
+  );
+}
+
+export function isScore(value: unknown): value is Score {
+  return (
+    isObject(value) &&
+    typeof value.name === "string" &&
+    typeof value.good === "boolean" &&
+    (value.value === null || typeof value.value === "number") &&
+    (value.note === null || typeof value.note === "string") &&
+    (value.by === null || typeof value.by === "string") &&
+    typeof value.at === "string"
   );
 }
 
@@ -285,7 +299,7 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
     baseUrl,
     scope: signedIn ? `${baseUrl} ${connection.projectId}` : baseUrl,
 
-    async listTraces({ limit, cursor, status, q, replayOf, from, to, contains }, signal) {
+    async listTraces({ limit, cursor, status, q, replayOf, from, to, contains, score }, signal) {
       const query = new URLSearchParams();
       if (limit !== undefined) query.set("limit", String(limit));
       if (cursor) query.set("cursor", cursor);
@@ -295,6 +309,7 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
       if (from) query.set("from", from);
       if (to) query.set("to", to);
       if (contains && contains.trim() !== "") query.set("contains", contains.trim());
+      if (score) query.set("score", score);
       const search = query.toString();
 
       const body = await getJson(`/v1/traces${search ? `?${search}` : ""}`, signal);
@@ -305,6 +320,10 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
       if (query.has("contains") && body.traces.some(({ match }) => match === undefined)) {
         throw new ApiError("invalid_response", "This server is too old to search inside the runs. Search their names, or update it.");
       }
+      // As one before scores does with what they should be.
+      if (score && body.traces.some((trace) => (trace.score === undefined ? null : (trace.score ?? "none")) !== score)) {
+        throw new ApiError("invalid_response", "This server is too old to know which runs are good or bad. Update it.");
+      }
       return body;
     },
 
@@ -312,6 +331,14 @@ export function createApiClient(connection: Connection, fetchImpl?: FetchLike): 
 
     getSpan: (traceId, spanId, signal) =>
       span(`/v1/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}`, signal),
+
+    async getScores(traceId, signal) {
+      const body = await getJson(`/v1/traces/${encodeURIComponent(traceId)}/scores`, signal);
+      if (!isObject(body) || !Array.isArray(body.scores) || !body.scores.every(isScore)) {
+        throw invalid();
+      }
+      return body.scores;
+    },
 
     async getDiff(baseTraceId, headTraceId, signal) {
       const query = new URLSearchParams({ base: baseTraceId, head: headTraceId });
@@ -377,6 +404,7 @@ export function createSharedRunClient(baseUrl: string, token: string, fetchImpl?
     getTraceOutline: (_traceId, signal) => outline(path, signal),
     getSpan: (_traceId, spanId, signal) => span(`${path}/spans/${encodeURIComponent(spanId)}`, signal),
     listTraces: notShared,
+    getScores: notShared,
     getDiff: notShared,
     getTrends: notShared,
     listTestRuns: notShared,

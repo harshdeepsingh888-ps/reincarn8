@@ -14,6 +14,8 @@ export interface DemoData {
   outlines: Record<string, unknown>;
   /** GET /v1/traces/:id/spans/:spanId, by trace id, then span id. */
   spans: Record<string, Record<string, unknown>>;
+  /** GET /v1/traces/:id/scores, for the runs that have some. */
+  scores?: Record<string, unknown>;
   /** GET /v1/diff?base=&head=, for the pairs the demo links to. */
   diffs: Array<{ base: string; head: string; body: unknown }>;
   /** GET /v1/pricing. */

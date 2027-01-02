@@ -276,6 +276,13 @@ export function syntheticRuns(start: number): DemoSpan[] {
   return [...researchRun(start), ...loopingRun(start + LOOPING_AT), ...failedRun(start + FAILED_AT)];
 }
 
+/** What is said about some of the runs, by name, as POST /v1/traces/:id/scores takes it: neither of them failed. */
+export const DEMO_SCORES: ReadonlyArray<{ run: string; score: { name: string; good: boolean; value?: number; note?: string } }> = [
+  { run: "demo-looping-agent", score: { name: "review", good: false, note: "Searched for the same thing five times, and never found the port." } },
+  { run: "demo-looping-agent", score: { name: "answers-the-question", good: false, value: 0.1, note: "The answer says that it was not found." } },
+  { run: "demo-research-agent", score: { name: "cites-every-note", good: true, value: 1 } },
+];
+
 /** Every run in the demo, newest first: what the recorder must find, and the list shows. */
 export const DEMO_RUNS = [
   "demo-failed-booking",

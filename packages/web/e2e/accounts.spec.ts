@@ -78,6 +78,18 @@ test("the owner's account, a project's first run, signing out and in, and someon
   await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
   await expect(picker.locator("option:checked")).toHaveText(name);
 
+  // It ended well and was wrong all the same, which a person can say; the list finds it by that.
+  await page.getByRole("button", { name: "Bad" }).click();
+  await page.getByRole("textbox", { name: "Marked as bad. What was wrong?" }).fill("It is the weather of yesterday.");
+  await page.getByRole("button", { name: "Save the note" }).click();
+  await expect(page.getByText(/^Bad, says Asha Rao, just now: It is the weather of yesterday\.$/)).toBeVisible();
+  await page.goto("/?score=good");
+  await expect(page.getByRole("button", { name: "Clear filters" })).toBeVisible();
+  await page.getByRole("combobox", { name: "Filter by score" }).selectOption("bad");
+  await expect(page.getByRole("row", { name: /weather-agent/ })).toContainText("Bad");
+  await page.goto("/trends");
+  await expect(page.getByRole("link", { name: "See the 1 bad" })).toBeVisible();
+
   // The menu has the key that recorded the run, and where to make an invite.
   await page.getByRole("banner").getByRole("link", { name: "API keys" }).click();
   await expect(page.getByRole("row", { name: /^first run/ }).getByRole("cell", { name: "just now", exact: true })).toBeVisible();
