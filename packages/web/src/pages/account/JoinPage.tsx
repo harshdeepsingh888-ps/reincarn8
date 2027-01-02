@@ -1,18 +1,17 @@
 import { useCallback, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 
-import type { GitHubServer, Invitation } from "../../api/account";
+import type { Invitation, SharedServer } from "../../api/account";
 import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
 import { useAccess, useConnection } from "../../connection/ConnectionProvider";
-import { goTo } from "../../lib/go-to";
 import { labelName } from "../../lib/label-name";
 import { LIST_PATH } from "../../lib/list-path";
 import { PATHS } from "../../lib/paths";
 import { useAction, useForm } from "../../lib/use-form";
 import { AccessFailed, Opening } from "./AccessGate";
-import { GitHubButton, Rules } from "./GitHubButton";
 import { LinkFailed } from "./LinkFailed";
+import { Rules, SignInButtons, whatWeLearn } from "./SignInButtons";
 import { useLink } from "./use-link";
 
 /** An invite, opened from its link: /join#<token>. It lets one person into a workspace. */
@@ -29,7 +28,7 @@ function Invite({ token }: { token: string }) {
   const [link, retry] = useLink(token, useCallback((value: string) => accountApi.invitation(value), [accountApi]));
 
   const signedIn = access.state === "signed-in";
-  if (signedIn && access.github === null) {
+  if (signedIn && access.shared === null) {
     return joined ? <Navigate to={LIST_PATH} replace /> : <InviteForSomeoneElse name={access.user.name} />;
   }
   if (access.state === "failed") {
@@ -59,8 +58,8 @@ function Invite({ token }: { token: string }) {
       if (access.state === "checking") {
         return <Opening />;
       }
-      return "github" in access && access.github !== null ? (
-        <JoinWithGitHub token={token} invitation={link.answer} name={signedIn ? access.user.name : null} server={access.github} />
+      return "shared" in access && access.shared !== null ? (
+        <JoinShared token={token} invitation={link.answer} name={signedIn ? access.user.name : null} server={access.shared} />
       ) : (
         <JoinForm token={token} host={link.answer.invitedBy} onJoin={() => setJoined(true)} />
       );
@@ -122,18 +121,19 @@ function JoinForm({ token, host, onJoin }: { token: string; host: string; onJoin
   );
 }
 
-interface JoinWithGitHubProps {
+interface JoinSharedProps {
   token: string;
   invitation: Invitation;
   /** Who is signed in, if someone is. */
   name: string | null;
-  server: GitHubServer;
+  server: SharedServer;
 }
 
-function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name, server }: JoinWithGitHubProps) {
+function JoinShared({ token, invitation: { invitedBy, workspace }, name, server }: JoinSharedProps) {
   const { accountApi, openWorkspace } = useConnection();
   const navigate = useNavigate();
   const action = useAction();
+  const [asSomeoneElse, setAsSomeoneElse] = useState(false);
 
   const join = () =>
     action.run(async () => {
@@ -141,8 +141,6 @@ function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name, ser
       await openWorkspace(workspaceId);
       void navigate(`${PATHS.signIn}?joined=${workspaceId}`, { replace: true });
     });
-
-  const useAnother = () => action.run(async () => goTo(await accountApi.gitHubUrl(token)));
 
   return (
     <AuthPage
@@ -158,12 +156,10 @@ function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name, ser
         print: [window.location.host, ""],
       }}
     >
-      {name === null ? (
+      {name === null || asSomeoneElse ? (
         <>
-          <GitHubButton invite={token}>Join with GitHub</GitHubButton>
-          <p className="text-[15px] text-gray-600 dark:text-gray-400">
-            GitHub tells us your name and email address. We can’t see your code. This link works once.
-          </p>
+          <SignInButtons server={server} verb="Join" errand={{ invite: token }} />
+          <p className="text-[15px] text-gray-600 dark:text-gray-400">{whatWeLearn(server)} This link works once.</p>
           <Rules server={server} />
         </>
       ) : (
@@ -173,7 +169,7 @@ function JoinWithGitHub({ token, invitation: { invitedBy, workspace }, name, ser
             <button type="button" onClick={join} aria-disabled={action.busy} className="key go big max-sm:w-full">
               {action.busy ? "One moment…" : `Join as ${name}`}
             </button>
-            <button type="button" onClick={useAnother} aria-disabled={action.busy} className={helpLinkClass}>
+            <button type="button" onClick={() => setAsSomeoneElse(true)} className={helpLinkClass}>
               Use another account
             </button>
           </div>

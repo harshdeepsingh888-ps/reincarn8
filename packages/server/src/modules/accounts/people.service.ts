@@ -138,7 +138,7 @@ export function createPeopleService(pool: Pool): PeopleService {
       return inTransaction(pool, async (client) => {
         const { name, hasPassword } = await holdMember(client, workspaceId, personId);
         if (!hasPassword) {
-          throw new ConflictError("NO_PASSWORD", `${name} signs in with GitHub, so there is no password to reset.`);
+          throw new ConflictError("NO_PASSWORD", `${name} signs in with GitHub or Google, so there is no password to reset.`);
         }
         if (await isElsewhere(client, personId, workspaceId)) {
           throw new ConflictError("IN_OTHER_WORKSPACES", `${name} is in another workspace too, so you can't reset their password.`);

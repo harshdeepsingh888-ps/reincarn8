@@ -9,7 +9,7 @@ import { PATHS } from "../../lib/paths";
 import { Opening } from "./AccessGate";
 
 /**
- * Someone back from GitHub, signed in: leads on to the workspace they joined
+ * Someone back from GitHub or Google, signed in: leads on to the workspace they joined
  * (?joined=), to their first run with a key for it when everything is new,
  * or to where they were going.
  */

@@ -234,6 +234,14 @@
     --key-ink: var(--color-ink);
   }
 
+  /* Google's, whose mark has to be on white. */
+  .key.white {
+    --key: #fff;
+    --key-edge: #cfcbdd;
+    --key-ink: #1f1f1f;
+    box-shadow: inset 0 0 0 1px #8f8a9e, inset 0 -4px 0 var(--key-edge);
+  }
+
   .key.fail {
     --key: var(--color-coral);
     --key-edge: #d04a31;

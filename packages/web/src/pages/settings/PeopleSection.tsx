@@ -26,8 +26,8 @@ type Open =
 export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) {
   const { user, workspaces, workspace } = signedIn;
   const where = isWholeServer(signedIn) ? "on this server" : `in ${workspace.name}`;
-  /** Whoever signs in with GitHub has no password to lose, and may well have an account already. */
-  const withGitHub = signedIn.github !== null;
+  /** Whoever signs in with GitHub or Google has no password to lose, and may well have an account already. */
+  const isShared = signedIn.shared !== null;
   usePageTitle("People");
   const { accountApi } = useConnection();
   const people = usePeople(workspace.id);
@@ -70,7 +70,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
           </button>
         }
       >
-        Everyone here can see every run {where}{withGitHub && workspaces.length > 1 && ", and nothing in your others"}.
+        Everyone here can see every run {where}{isShared && workspaces.length > 1 && ", and nothing in your others"}.
       </PageHead>
       <FormProblem>{action.problem}</FormProblem>
       {gone !== null && <RowGone>{gone}</RowGone>}
@@ -94,7 +94,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
               person={person}
               you={person.id === user.id}
               busy={action.busy}
-              onReset={withGitHub ? undefined : () => makeResetLink(person)}
+              onReset={isShared ? undefined : () => makeResetLink(person)}
               onRemove={() => {
                 setGone(null);
                 setOpen({ dialog: "remove", person });
@@ -118,7 +118,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
       </div>
       {open?.dialog === "invite" && (
         <LinkDialog title="Send this link" path={PATHS.join} token={open.token} onClose={() => setOpen(null)}>
-          It lets one person {withGitHub ? `join ${workspace.name}` : "make an account"}. It works once, for 7 days, and is shown only now.
+          It lets one person {isShared ? `join ${workspace.name}` : "make an account"}. It works once, for 7 days, and is shown only now.
         </LinkDialog>
       )}
       {open?.dialog === "reset" && (
@@ -133,7 +133,7 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
       )}
       {open?.dialog === "remove" && (
         <RemoveDialog
-          withGitHub={withGitHub}
+          isShared={isShared}
           person={people.data?.people.find(({ id }) => id === open.person.id) ?? open.person}
           onClose={() => setOpen(null)}
           onRemove={async (revokeKeys) => {
@@ -153,12 +153,12 @@ export function PeopleSection({ person: signedIn }: { person: SignedInAccess }) 
 
 interface RemoveDialogProps {
   person: Person;
-  withGitHub: boolean;
+  isShared: boolean;
   onRemove(revokeKeys: boolean): Promise<void>;
   onClose(): void;
 }
 
-function RemoveDialog({ person, withGitHub, onRemove, onClose }: RemoveDialogProps) {
+function RemoveDialog({ person, isShared, onRemove, onClose }: RemoveDialogProps) {
   const id = useId();
   const [revokeKeys, setRevokeKeys] = useState(false);
   const first = firstName(person.name);
@@ -194,7 +194,7 @@ function RemoveDialog({ person, withGitHub, onRemove, onClose }: RemoveDialogPro
         )
       }
     >
-      {first} {withGitHub ? "stops seeing this workspace at once," : "is signed out at once"} and can’t come back without a new invite.
+      {first} {isShared ? "stops seeing this workspace at once," : "is signed out at once"} and can’t come back without a new invite.
     </ConfirmDialog>
   );
 }

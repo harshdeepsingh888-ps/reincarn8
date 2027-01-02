@@ -12,7 +12,7 @@ import { startServer, WEB_DIR, type RunningServer } from "./server";
 
 test.skip(!e2eEnabled(), "Set E2E=1 and TEST_DATABASE_URL to run the e2e tests.");
 
-/** A second server on the same database, which signs people in with GitHub. */
+/** A second server on the same database, which signs people in with GitHub and with Google. */
 const PORT = E2E_PORT + 1;
 const BASE_URL = `http://localhost:${PORT}`;
 const POLAR_SECRET = "whsec_of-the-e2e-tests";
@@ -27,6 +27,8 @@ test.beforeAll(async () => {
       DATABASE_URL: process.env.TEST_DATABASE_URL,
       REINCARN8_GITHUB_CLIENT_ID: "e2e",
       REINCARN8_GITHUB_CLIENT_SECRET: "e2e-secret",
+      REINCARN8_GOOGLE_CLIENT_ID: "e2e.apps.googleusercontent.com",
+      REINCARN8_GOOGLE_CLIENT_SECRET: "e2e-secret",
       REINCARN8_PUBLIC_URL: BASE_URL,
       // One run of the example.
       REINCARN8_WORKSPACE_STEPS_PER_MONTH: "5",
@@ -41,24 +43,25 @@ test.beforeAll(async () => {
       REINCARN8_RETENTION_DAYS: "14",
       REINCARN8_PAID_RETENTION_DAYS: "90",
     },
-    pathToFileURL(path.join(WEB_DIR, "e2e", "fake-github.mjs")).href,
+    pathToFileURL(path.join(WEB_DIR, "e2e", "fake-elsewhere.mjs")).href,
   );
 });
 test.afterAll(() => server?.stop());
 
-/** GitHub's page, at its own address, which sends a browser back as this person once they agree. */
-async function atGitHubAs(page: Page, login: string): Promise<void> {
-  await page.context().unroute("https://github.com/**");
-  await page.context().route("https://github.com/**", async (route) => {
+/** GitHub's page and Google's, at their own addresses, which send a browser back as this person once they agree. */
+async function elsewhereAs(page: Page, name: string): Promise<void> {
+  const theirs = /^https:\/\/(github\.com|accounts\.google\.com)\//;
+  await page.context().unroute(theirs);
+  await page.context().route(theirs, async (route) => {
     const asked = new URL(route.request().url()).searchParams;
     const back = new URL(asked.get("redirect_uri") ?? "");
-    back.search = new URLSearchParams({ code: login, state: asked.get("state") ?? "" }).toString();
+    back.search = new URLSearchParams({ code: name, state: asked.get("state") ?? "" }).toString();
     const no = new URL(back);
     no.search = new URLSearchParams({ error: "access_denied", state: asked.get("state") ?? "" }).toString();
     const attribute = (url: URL) => url.href.replaceAll("&", "&amp;");
     await route.fulfill({
       contentType: "text/html",
-      body: `<title>GitHub</title><a href="${attribute(back)}">Authorize</a> <a href="${attribute(no)}">Cancel</a>`,
+      body: `<title>Elsewhere</title><a href="${attribute(back)}">Authorize</a> <a href="${attribute(no)}">Cancel</a>`,
     });
   });
 }
@@ -90,11 +93,11 @@ function watch(page: Page): string[] {
   return problems;
 }
 
-test("signing up with GitHub, a first run, sharing it, an invite, a second workspace, and deleting it and the account", async ({ page, browser }) => {
+test("signing up with GitHub, a first run, sharing it, connecting Google, an invite, a second workspace, and deleting it and the account", async ({ page, browser }) => {
   const problems = watch(page);
 
   // There and back, first turning back at GitHub.
-  await atGitHubAs(page, "asha-rao");
+  await elsewhereAs(page, "asha-rao");
   await page.goto("/");
   await expect(page.getByRole("link", { name: "terms" })).toHaveAttribute("href", "https://example.com/terms");
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
@@ -175,6 +178,29 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   await expect(page).toHaveURL(`${BASE_URL}/traces/${traceId}`);
   await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
 
+  // Google does not open an account made with GitHub, until whoever has it connects the two.
+  const signOut = async () => {
+    await page.getByRole("button", { name: "Asha, your account" }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  };
+  await signOut();
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await page.getByRole("link", { name: "Authorize" }).click();
+  await expect(page.getByRole("alert")).toContainText("it signs in with GitHub");
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.getByRole("link", { name: "Authorize" }).click();
+  await page.getByRole("button", { name: "Asha, your account" }).click();
+  await page.getByRole("link", { name: "Your account", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Google" }).click();
+  await page.getByRole("link", { name: "Authorize" }).click();
+  await expect(page.getByText("Google is connected. Either one signs you in now.")).toBeVisible();
+  await signOut();
+  await page.getByRole("button", { name: "Continue with Google" }).click();
+  await page.getByRole("link", { name: "Authorize" }).click();
+  await expect(page.getByRole("button", { name: "Asha, your account" })).toBeVisible();
+  await page.goto(`/traces/${traceId}`);
+  await expect(page.getByRole("tree", { name: "Spans" }).getByRole("treeitem")).toHaveCount(5);
+
   // A second workspace, and someone invited to it.
   await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
   await page.getByRole("button", { name: "New workspace" }).click();
@@ -189,7 +215,7 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
   const other = await browser.newContext({ baseURL: BASE_URL });
   const theirs = await other.newPage();
   const theirProblems = watch(theirs);
-  await atGitHubAs(theirs, "dev-m");
+  await elsewhereAs(theirs, "dev-m");
   await theirs.goto(invite);
   await expect(theirs.getByRole("heading", { name: "Asha invited you" })).toBeVisible();
   await expect(theirs.getByText("Client’s shop")).toBeVisible();
@@ -229,9 +255,9 @@ test("signing up with GitHub, a first run, sharing it, an invite, a second works
 
 test("a workspace that used its month up says so, and its owner takes the runs along and deletes them", async ({ page }) => {
   const problems = watch(page);
-  await atGitHubAs(page, "dev-m");
+  await elsewhereAs(page, "dev-m");
   await page.goto("/");
-  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await page.getByRole("button", { name: "Continue with Google" }).click();
   await page.getByRole("link", { name: "Authorize" }).click();
   await expect(page.getByRole("heading", { name: "Record your first run" })).toBeVisible();
   const example = await runExample(page);

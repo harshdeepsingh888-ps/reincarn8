@@ -266,7 +266,7 @@ export function createAccountsRepository(pool: Pool) {
 
     /**
      * Throws a unique violation when another account with a password has the
-     * email. Without `email` it stays, as it is GitHub's to change.
+     * email. Without `email` it stays, as it is GitHub's or Google's to change.
      */
     async updateUser(userId: string, { name, email }: { name: string; email?: string }): Promise<User | null> {
       const updated = await pool.query<User>(

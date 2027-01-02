@@ -92,7 +92,7 @@ function Setup({ project }: { project: Project }) {
   const server = cliBaseUrl(window.location.origin);
   // Both at once, to paste into one place. The server at the SDKs' own default address needs only the key.
   const lines = apiKey === null || server === null ? null : `REINCARN8_BASE_URL=${server}\nREINCARN8_API_KEY=${apiKey}`;
-  const isElsewhere = access.state === "signed-in" && access.github !== null;
+  const isElsewhere = access.state === "signed-in" && access.shared !== null;
 
   if (hasRuns && waited) {
     return <ToTheRuns />;

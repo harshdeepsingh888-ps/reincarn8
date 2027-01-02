@@ -1,57 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { parseGitHubSettings } from "../src/config/github-settings";
-import { GitHubError } from "../src/modules/accounts/github";
+import { ProviderError } from "../src/modules/accounts/identity";
 import { FakeGitHub, person, type Person } from "./helpers/fake-github";
-
-const SET = {
-  REINCARN8_GITHUB_CLIENT_ID: "Ov23liTheClient",
-  REINCARN8_GITHUB_CLIENT_SECRET: "s3cr3t",
-  REINCARN8_PUBLIC_URL: "https://app.example.com",
-};
-
-test("the settings for GitHub: all of them, or none", () => {
-  assert.equal(parseGitHubSettings({}), undefined);
-  assert.equal(parseGitHubSettings({ REINCARN8_GITHUB_CLIENT_ID: "", REINCARN8_PUBLIC_URL: " " }), undefined, "as Docker Compose passes unset ones");
-  const parsed = { clientId: "Ov23liTheClient", clientSecret: "s3cr3t", publicUrl: "https://app.example.com", termsUrl: null, privacyUrl: null };
-  assert.deepEqual(parseGitHubSettings(SET), { ...parsed, signUp: "open" });
-  assert.deepEqual(parseGitHubSettings({ ...SET, REINCARN8_SIGN_UP: "Invited" }), { ...parsed, signUp: "invited" });
-
-  for (const name of Object.keys(SET)) {
-    assert.throws(() => parseGitHubSettings({ ...SET, [name]: undefined }), new RegExp(`needs ${name} too`));
-  }
-  assert.throws(() => parseGitHubSettings({ REINCARN8_SIGN_UP: "invited" }), /needs REINCARN8_GITHUB_CLIENT_ID and REINCARN8_GITHUB_CLIENT_SECRET and/);
-  assert.throws(() => parseGitHubSettings({ ...SET, REINCARN8_SIGN_UP: "yes" }), /expected open or invited/);
-
-  const pages = { REINCARN8_TERMS_URL: "https://example.com/terms", REINCARN8_PRIVACY_URL: " https://example.com/privacy#what " };
-  assert.deepEqual(parseGitHubSettings({ ...SET, ...pages }), {
-    ...parsed,
-    signUp: "open",
-    termsUrl: "https://example.com/terms",
-    privacyUrl: "https://example.com/privacy#what",
-  });
-  assert.throws(() => parseGitHubSettings(pages), /or none of them and no REINCARN8_TERMS_URL or REINCARN8_PRIVACY_URL to sign in/);
-  for (const value of ["/terms", "example.com/terms", "javascript:alert(1)", "mailto:me@example.com"]) {
-    assert.throws(() => parseGitHubSettings({ ...SET, REINCARN8_TERMS_URL: value }), /Invalid REINCARN8_TERMS_URL value/, value);
-  }
-  assert.throws(
-    () => parseGitHubSettings({ ...SET, REINCARN8_GITHUB_CLIENT_SECRET: "s3cr3t twice" }),
-    (error: Error) => /REINCARN8_GITHUB_CLIENT_SECRET/.test(error.message) && !error.message.includes("s3cr3t"),
-  );
-});
-
-test("the public address: an origin, over HTTPS unless it is this machine", () => {
-  const at = (url: string) => parseGitHubSettings({ ...SET, REINCARN8_PUBLIC_URL: url })?.publicUrl;
-  for (const url of ["https://app.example.com", "https://app.example.com:8443", "http://localhost:4000", "http://127.0.0.1:4000"]) {
-    assert.equal(at(url), url);
-  }
-  assert.throws(() => at("https://app.example.com/"), /did you mean https:\/\/app\.example\.com\?/);
-  assert.throws(() => at("https://app.example.com/runs"), /did you mean https:\/\/app\.example\.com\?/);
-  assert.throws(() => at("app.example.com"), /expected scheme, host and port only/);
-  assert.throws(() => at("javascript:alert(1)"), /expected scheme, host and port only/);
-  assert.throws(() => at("http://app.example.com"), /expected https/);
-});
 
 const codeOf = (path: string) => new URL(path, "https://app.example.com").searchParams.get("code") ?? "";
 const VERIFIER = "v".repeat(43);
@@ -61,8 +12,8 @@ async function come(github: FakeGitHub, who: Person) {
   return github.client.accountOf(codeOf(path), VERIFIER);
 }
 
-const problem = (expected: GitHubError["problem"]) => (error: unknown) => {
-  assert.ok(error instanceof GitHubError, String(error));
+const problem = (expected: ProviderError["problem"]) => (error: unknown) => {
+  assert.ok(error instanceof ProviderError, String(error));
   assert.equal(error.problem, expected);
   return true;
 };
@@ -71,7 +22,7 @@ test("who someone is: their number, login, name and verified primary address", a
   const github = new FakeGitHub();
   assert.deepEqual(await come(github, person(7, "asha-rao", "Asha Rao", "Asha@Example.com")), {
     id: "7",
-    login: "asha-rao",
+    label: "asha-rao",
     name: "Asha Rao",
     email: "asha@example.com",
   });

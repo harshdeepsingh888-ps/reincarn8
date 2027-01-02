@@ -14,7 +14,7 @@ const RAVIS = { id: "w-ravi", name: "Ravi and co", role: "member" } as const;
 const shared = (state: Parameters<typeof accountServer>[0] = {}) =>
   accountServer({
     user: ASHA,
-    github: signUpBy("open"),
+    shared: signUpBy("open"),
     workspaces: [OWN, RAVIS],
     projects: [project("default", RECENT), project("quiz-agent"), project("support-bot", null, RAVIS.id)],
     contents: { people: 2, projects: 2, runs: 1275, keys: 1 },

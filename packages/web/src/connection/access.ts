@@ -12,11 +12,11 @@ export type Access =
   | SignedOutAccess
   | SignedInAccess;
 
-export interface SignedOutAccess extends Pick<Session, "setupNeeded" | "github"> {
+export interface SignedOutAccess extends Pick<Session, "setupNeeded" | "shared"> {
   state: "signed-out";
 }
 
-export interface SignedInAccess extends Pick<Session, "github"> {
+export interface SignedInAccess extends Pick<Session, "shared"> {
   state: "signed-in";
   user: User;
   /** Those the person is in, their own first. At least one. */
@@ -30,18 +30,18 @@ export interface SignedInAccess extends Pick<Session, "github"> {
 }
 
 /** Whether the person's workspace is all of this server, so that the pages need not name it. */
-export function isWholeServer({ github, workspaces }: SignedInAccess): boolean {
-  return github === null && workspaces.length === 1;
+export function isWholeServer({ shared, workspaces }: SignedInAccess): boolean {
+  return shared === null && workspaces.length === 1;
 }
 
 /** Shows a project; undefined when its workspace is not among the person's. */
 export function showing(
-  { user, github }: Pick<SignedInAccess, "user" | "github">,
+  { user, shared }: Pick<SignedInAccess, "user" | "shared">,
   { workspaces, projects }: Pick<SignedInAccess, "workspaces" | "projects">,
   project: Project,
 ): SignedInAccess | undefined {
   const workspace = workspaces.find(({ id }) => id === project.workspaceId);
-  return workspace === undefined ? undefined : { state: "signed-in", user, github, workspaces, projects, project, workspace };
+  return workspace === undefined ? undefined : { state: "signed-in", user, shared, workspaces, projects, project, workspace };
 }
 
 /** The project looked at last in this browser, else the one with the newest run, else the first. */
@@ -56,7 +56,7 @@ export function pickProject(projects: readonly Project[], lastId: string | null)
 }
 
 export async function signedInAs(
-  who: Pick<SignedInAccess, "user" | "github">,
+  who: Pick<SignedInAccess, "user" | "shared">,
   api: AccountApi,
   storage: KeyValueStorage | null,
 ): Promise<SignedInAccess> {
@@ -74,15 +74,15 @@ export async function askAccess(api: AccountApi, storage: KeyValueStorage | null
   let session: Session | undefined;
   try {
     session = await api.session();
-    const { user, setupNeeded, github } = session;
-    return user === null ? { state: "signed-out", setupNeeded, github } : await signedInAs({ user, github }, api, storage);
+    const { user, setupNeeded, shared } = session;
+    return user === null ? { state: "signed-out", setupNeeded, shared } : await signedInAs({ user, shared }, api, storage);
   } catch (error) {
     if (!(error instanceof AccountError)) {
       throw error;
     }
     if (error.status === 401 && session !== undefined) {
       // It ended between the two calls.
-      return { state: "signed-out", setupNeeded: false, github: session.github };
+      return { state: "signed-out", setupNeeded: false, shared: session.shared };
     }
     // No such route, or a page where its answer should be.
     if (error.status === 404 || (error.status === 200 && !error.fromApi)) {

@@ -1,4 +1,4 @@
-import type { GitHubSettings } from "./github-settings";
+import type { SignInSettings } from "./sign-in-settings";
 import { parseDays } from "../modules/retention/retention";
 import { parsePaidLimits, type WorkspaceLimits } from "./limits";
 
@@ -34,7 +34,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
  * Whatever would take money and give nothing for it throws. No message
  * repeats a secret.
  */
-export function parsePolarSettings(env: NodeJS.ProcessEnv, github: GitHubSettings | undefined, free: FreePlan): PolarSettings | undefined {
+export function parsePolarSettings(env: NodeJS.ProcessEnv, signIn: SignInSettings | undefined, free: FreePlan): PolarSettings | undefined {
   const read = (name: string) => env[name]?.trim() ?? "";
   const missing = REQUIRED.filter((name) => read(name) === "");
   const extra = OPTIONAL.filter((name) => read(name) !== "");
@@ -44,8 +44,8 @@ export function parsePolarSettings(env: NodeJS.ProcessEnv, github: GitHubSetting
   if (missing.length > 0) {
     throw new Error(`A paid plan needs ${missing.join(" and ")} too. Set ${REQUIRED.join(", ")} together, or none of the settings for one`);
   }
-  if (github === undefined) {
-    throw new Error("A paid plan needs people to sign in with GitHub. Set REINCARN8_GITHUB_CLIENT_ID and the settings beside it too");
+  if (signIn === undefined) {
+    throw new Error("A paid plan needs people to sign in with GitHub or Google. Set REINCARN8_GITHUB_CLIENT_ID or REINCARN8_GOOGLE_CLIENT_ID and the settings beside it too");
   }
   for (const name of ["REINCARN8_POLAR_ACCESS_TOKEN", "REINCARN8_POLAR_WEBHOOK_SECRET"]) {
     if (!/^[\x21-\x7e]+$/.test(read(name))) {

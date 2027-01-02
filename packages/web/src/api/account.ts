@@ -13,17 +13,25 @@ export interface User {
   email: string;
 }
 
-/** Who can make an account on a server that signs people in with GitHub: anyone, or someone with an invite. */
+/** Where people can sign in on a server that many teams share, in the order its pages show them. */
+export type Provider = "github" | "google";
+export const PROVIDERS: readonly Provider[] = ["github", "google"];
+export const PROVIDER_NAMES: Readonly<Record<Provider, string>> = { github: "GitHub", google: "Google" };
+
+/** Who can make an account on such a server: anyone, or someone with an invite. */
 export type SignUp = "open" | "invited";
 
 export interface Session {
   user: User | null;
   setupNeeded: boolean;
   /** Null on a server that signs people in with a password. */
-  github: GitHubServer | null;
+  shared: SharedServer | null;
 }
 
-export interface GitHubServer {
+/** A server that many teams share. */
+export interface SharedServer {
+  /** At least one. */
+  signInWith: Provider[];
   signUp: SignUp;
   /** What a person agrees to by signing in; null where the server has no such page. */
   termsUrl: string | null;
@@ -199,10 +207,19 @@ export interface OtherSessions {
 }
 
 export interface Account {
+  user: User;
   otherSessions: OtherSessions;
-  /** What GitHub calls the person; null for one who signs in with a password. */
-  githubLogin: string | null;
+  /** Where the person can sign in, and what they are called there. None with a password. */
+  signIns: WayIn[];
 }
+
+export interface WayIn {
+  at: Provider;
+  as: string;
+}
+
+/** What someone goes to GitHub or Google for besides signing in: the invite they have, or another way into their account. */
+export type Errand = { invite: string } | { connect: true };
 
 /** A failed call. The message is for a person to read: the server's own, where it sent one. */
 export class AccountError extends Error {
@@ -274,7 +291,7 @@ export interface AccountApi {
   makeAlert(projectId: string, form: AlertForm): Promise<ListedAlert>;
   deleteAlert(alertId: string): Promise<void>;
   account(): Promise<Account>;
-  /** The email only of someone who signs in with a password: GitHub's is not ours to change. */
+  /** The email only of someone who signs in with a password: GitHub's or Google's is not ours to change. */
   updateAccount(form: { name: string; email?: string }): Promise<User>;
   /** Signs every other browser of the account out. */
   changePassword(form: { currentPassword: string; newPassword: string }): Promise<void>;
@@ -289,10 +306,12 @@ export interface AccountApi {
   invite(workspaceId: string): Promise<string>;
   cancelInvite(workspaceId: string, inviteId: string): Promise<void>;
 
-  // From here on, only where people sign in with GitHub.
+  // From here on, only on a server that many teams share.
 
-  /** The page on GitHub to go to, which leads back here. It asks someone signed in here which account to use. */
-  gitHubUrl(invite?: string): Promise<string>;
+  /** The page there to go to, which leads back here. It asks someone signed in here which account to use. */
+  signInUrl(at: Provider, errand?: Errand): Promise<string>;
+  /** The person signs in there no more. Refused for their only way in. */
+  disconnect(at: Provider): Promise<void>;
   /** Uses an invite as the person signed in. Answers the workspace they are in now. */
   acceptInvite(token: string): Promise<string>;
   /** With a first project in it. Answers its id. */
@@ -427,6 +446,10 @@ function isListedAlert(value: unknown): value is ListedAlert {
   );
 }
 
+function isWayIn(value: unknown): value is WayIn {
+  return isObject(value) && PROVIDERS.some((at) => at === value.at) && typeof value.as === "string";
+}
+
 function isOtherSessions(value: unknown): value is OtherSessions {
   return isObject(value) && typeof value.count === "number" && isTimeOrNull(value.lastUsedAt);
 }
@@ -527,12 +550,17 @@ export function createAccountApi(
       if (!isObject(body) || typeof body.setupNeeded !== "boolean" || !(body.user === null || isUser(body.user))) {
         throw new AccountError("This server has no accounts.", 200, {}, false);
       }
-      const { github } = body;
+      const { shared } = body;
       return {
         user: body.user,
         setupNeeded: body.setupNeeded,
-        github: isObject(github)
-          ? { signUp: github.signUp === "open" ? "open" : "invited", termsUrl: pageUrl(github.termsUrl), privacyUrl: pageUrl(github.privacyUrl) }
+        shared: isObject(shared)
+          ? {
+              signInWith: PROVIDERS.filter((at) => Array.isArray(shared.signInWith) && shared.signInWith.includes(at)),
+              signUp: shared.signUp === "open" ? "open" : "invited",
+              termsUrl: pageUrl(shared.termsUrl),
+              privacyUrl: pageUrl(shared.privacyUrl),
+            }
           : null,
       };
     },
@@ -617,8 +645,9 @@ export function createAccountApi(
     async account() {
       const body = await call("GET", "/account");
       return {
+        user: partOf(body, "user", isUser),
         otherSessions: partOf(body, "otherSessions", isOtherSessions),
-        githubLogin: isObject(body) && isString(body.githubLogin) ? body.githubLogin : null,
+        signIns: isObject(body) && Array.isArray(body.signIns) ? body.signIns.filter(isWayIn) : [],
       };
     },
     updateAccount: (form) => part(call("PATCH", "/account", form), "user", isUser),
@@ -641,7 +670,10 @@ export function createAccountApi(
     async cancelInvite(workspaceId, inviteId) {
       await call("DELETE", `${inWorkspace(workspaceId, "/invites")}/${inPath(inviteId)}`);
     },
-    gitHubUrl: (invite) => part(call("POST", "/github", { invite }), "url", isString),
+    signInUrl: (at, errand) => part(call("POST", `/${at}`, errand ?? {}), "url", isString),
+    async disconnect(at) {
+      await call("DELETE", `/account/${at}`);
+    },
     acceptInvite: (token) => part(call("POST", "/join", { token }), "workspaceId", isString),
     async makeWorkspace(name) {
       const isMade = (value: unknown): value is { id: string } => isObject(value) && isString(value.id);

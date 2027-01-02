@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 
-import { createGitHub, type GitHub } from "../../src/modules/accounts/github";
+import { createGitHub } from "../../src/modules/accounts/github";
+import type { Provider } from "../../src/modules/accounts/identity";
 
 /** GitHub, as far as signing in goes: its page that asks, and the three answers the server reads. */
 
@@ -32,7 +33,7 @@ export class FakeGitHub {
   private readonly codes = new Map<string, { person: Person; challenge: string }>();
   private readonly tokens = new Map<string, Person>();
 
-  readonly client: GitHub = createGitHub({ ...CLIENT, callbackUrl: CALLBACK, fetchImpl: (input, init) => this.fetch(String(input), init ?? {}) });
+  readonly client: Provider = createGitHub({ ...CLIENT, callbackUrl: CALLBACK, fetchImpl: (input, init) => this.fetch(String(input), init ?? {}) });
 
   /** Someone says yes on the page at `url`: the path that GitHub sends their browser back to. */
   yes(url: string, who: Person): string {

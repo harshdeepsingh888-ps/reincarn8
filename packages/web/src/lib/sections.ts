@@ -27,8 +27,8 @@ export const WORKSPACE_SECTIONS: readonly Section[] = [
   { path: PATHS.sharedRuns, name: "Shared runs", icon: "shared" },
   { path: PATHS.usage, name: "Usage", icon: "usage" },
   { path: PATHS.people, name: "People", icon: "people", isFor: ({ workspace }) => workspace.role === "owner" },
-  // A server that signs people in with a password has one workspace, and it is the server's.
-  { path: PATHS.workspace, name: "Settings", icon: "settings", isFor: ({ github }) => github !== null },
+  // A server of one team has one workspace, and it is the server's.
+  { path: PATHS.workspace, name: "Settings", icon: "settings", isFor: ({ shared }) => shared !== null },
 ];
 
 export const isFor = (section: Section, person: SignedInAccess): boolean => section.isFor?.(person) !== false;

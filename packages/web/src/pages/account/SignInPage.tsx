@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from "react";
 import { Link } from "react-router";
 
-import type { GitHubServer } from "../../api/account";
+import type { SharedServer } from "../../api/account";
 import { AuthPage, helpLinkClass } from "../../components/AuthPage";
 import { FormProblem, TextField } from "../../components/TextField";
 import { useAccess, useConnection } from "../../connection/ConnectionProvider";
@@ -11,25 +11,25 @@ import { SITE_URL } from "../../lib/site";
 import { useForm } from "../../lib/use-form";
 import { SignedOutOnly } from "./AccessGate";
 import { ComeIn } from "./ComeIn";
-import { GitHubButton, Rules, Said } from "./GitHubButton";
 import { KeyInstead } from "./KeyInstead";
+import { Rules, Said, SignInButtons, whatWeLearn } from "./SignInButtons";
 
 export function SignInPage() {
   const destination = useDestination();
   const access = useAccess();
-  if (access.state === "signed-in" && access.github !== null) {
+  if (access.state === "signed-in" && access.shared !== null) {
     return <ComeIn person={access} />;
   }
   return (
     <SignedOutOnly setup={false} signedInTo={destination}>
-      {access.state === "signed-out" && access.github !== null ? <WithGitHub server={access.github} /> : <SignInForm />}
+      {access.state === "signed-out" && access.shared !== null ? <SignInToShared server={access.shared} /> : <SignInForm />}
     </SignedOutOnly>
   );
 }
 
 const smallPrint = "text-[15px] text-gray-600 dark:text-gray-400";
 
-function WithGitHub({ server }: { server: GitHubServer }) {
+function SignInToShared({ server }: { server: SharedServer }) {
   const tape = {
     lines: ["Your agent, take 2", "play from step 4,", "keep the first three"],
     print: [window.location.host, ""],
@@ -37,9 +37,9 @@ function WithGitHub({ server }: { server: GitHubServer }) {
   if (server.signUp === "invited") {
     return (
       <AuthPage title="Sign in" lead="To see your agents’ runs on this server." tape={tape}>
-        <GitHubButton>Continue with GitHub</GitHubButton>
+        <SignInButtons server={server} verb="Continue" />
         <div className={`flex flex-col gap-2 ${smallPrint}`}>
-          <p>GitHub tells this server your name and email address, and nothing of your code.</p>
+          <p>{whatWeLearn(server)}</p>
           <p>No account yet? Ask someone who has a workspace here for an invite link.</p>
           <KeyInstead />
         </div>
@@ -53,9 +53,9 @@ function WithGitHub({ server }: { server: GitHubServer }) {
       lead="Record every step, replay from the one that broke, and keep the run as a test."
       tape={tape}
     >
-      <GitHubButton>Continue with GitHub</GitHubButton>
+      <SignInButtons server={server} verb="Continue" />
       <p className={smallPrint}>
-        The same button makes your account and signs you in. GitHub tells us your name and email address. We can’t see your code.
+        {server.signInWith.length > 1 ? "Either button" : "The same button"} makes your account and signs you in. {whatWeLearn(server)}
       </p>
       <Rules server={server} />
       <p className={`border-t border-gray-200 pt-[18px] dark:border-gray-700 ${smallPrint}`}>

@@ -29,7 +29,7 @@ describe("askAccess", () => {
     expect(await ask(fetchImpl, OLD.id)).toEqual({
       state: "signed-in",
       user: ASHA,
-      github: null,
+      shared: null,
       workspaces: [workspace],
       projects: [NEW, OLD],
       project: OLD,
@@ -38,14 +38,14 @@ describe("askAccess", () => {
   });
 
   test("signed out, with or without an owner yet", async () => {
-    expect(await ask(accountServer().fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, github: null });
-    expect(await ask(accountServer({ setupNeeded: true }).fetchImpl)).toEqual({ state: "signed-out", setupNeeded: true, github: null });
-    expect(await ask(accountServer({ github: signUpBy("open") }).fetchImpl)).toMatchObject({ github: signUpBy("open") });
+    expect(await ask(accountServer().fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, shared: null });
+    expect(await ask(accountServer({ setupNeeded: true }).fetchImpl)).toEqual({ state: "signed-out", setupNeeded: true, shared: null });
+    expect(await ask(accountServer({ shared: signUpBy("open") }).fetchImpl)).toMatchObject({ shared: signUpBy("open") });
   });
 
   test("a session that ends between the two calls is one that ended", async () => {
-    const server = accountServer({ user: ASHA, github: signUpBy("invited"), answers: { "/api/workspaces": () => refusal(401, "Sign in first.") } });
-    expect(await ask(server.fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, github: signUpBy("invited") });
+    const server = accountServer({ user: ASHA, shared: signUpBy("invited"), answers: { "/api/workspaces": () => refusal(401, "Sign in first.") } });
+    expect(await ask(server.fetchImpl)).toEqual({ state: "signed-out", setupNeeded: false, shared: signUpBy("invited") });
   });
 
   test("a server without accounts takes only keys: no such route, or a page in its place", async () => {

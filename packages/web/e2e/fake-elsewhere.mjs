@@ -1,9 +1,17 @@
-// Loaded before the server: GitHub's part of a sign-in, for people whose code and token are their login;
+// Loaded before the server: GitHub's and Google's part of a sign-in, for people whose code is their name there;
 // Slack, with one channel; and Polar, with one plan, where whoever went to the checkout has paid.
 const PEOPLE = {
   "asha-rao": { id: 7, name: "Asha Rao" },
   "dev-m": { id: 8, name: "Dev Mehta" },
 };
+
+/** What Google answers a code with: who it is for, in a token that only its own server could have sent. */
+function idToken(name) {
+  const part = (value) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const email = `${name}@example.com`;
+  const claims = { iss: "https://accounts.google.com", aud: process.env.REINCARN8_GOOGLE_CLIENT_ID, exp: Math.floor(Date.now() / 1000) + 3600, sub: `google-${PEOPLE[name].id}`, email, email_verified: true, name: PEOPLE[name].name };
+  return `${part({ alg: "RS256" })}.${part(claims)}.c2ln`;
+}
 
 /** Of Polar's customers, by their id. */
 const paying = new Map();
@@ -36,6 +44,10 @@ globalThis.fetch = async (input, init) => {
   if (host === "github.com" && pathname === "/login/oauth/access_token") {
     const code = new URLSearchParams(init?.body?.toString()).get("code") ?? "";
     return Response.json(code in PEOPLE ? { access_token: code } : { error: "bad_verification_code" });
+  }
+  if (host === "oauth2.googleapis.com") {
+    const code = new URLSearchParams(init?.body?.toString()).get("code") ?? "";
+    return code in PEOPLE ? Response.json({ id_token: idToken(code) }) : Response.json({ error: "invalid_grant" }, { status: 400 });
   }
   if (host === "api.github.com") {
     const login = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";

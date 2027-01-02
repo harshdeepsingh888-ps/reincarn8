@@ -321,7 +321,8 @@ elsewhere. The first account, from the link in the server's log, is the owner's.
 under **People**. Everyone makes and revokes API keys under **API keys**, and changes their own password in
 their account. What members can do, and what to do about a forgotten password, is in
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#accounts). For a server that several teams share, people can
-[sign in with GitHub](docs/SELF_HOSTING.md#signing-in-with-github) instead, each with a workspace of their own.
+[sign in with GitHub or Google](docs/SELF_HOSTING.md#signing-in-with-github-or-google) instead, each with a workspace of
+their own.
 
 A session lasts 30 days and is kept in a cookie that no script can read. An API key opens the viewer too,
 without an account, and shows its own project. The viewer then keeps the key in this browser's
@@ -568,7 +569,7 @@ PowerShell, `$env:MIGRATE_ON_START = "1"` first, then `npm start`), or run `npm 
 `npm start`. It listens on `127.0.0.1` unless you set `HOST`. See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md#without-docker).
 
 [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) covers:
-- accounts, inviting others, and signing in with GitHub;
+- accounts, inviting others, and signing in with GitHub or Google;
 - the environment variables;
 - backups with `pg_dump`;
 - upgrading;

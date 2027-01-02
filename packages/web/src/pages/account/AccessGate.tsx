@@ -65,7 +65,7 @@ export function WayIn() {
 /** The pages about passwords, on a server that has any. */
 export function PasswordOnly({ children }: { children: ReactNode }) {
   const access = useAccess();
-  return "github" in access && access.github !== null ? <Navigate to={PATHS.signIn} replace /> : children;
+  return "shared" in access && access.shared !== null ? <Navigate to={PATHS.signIn} replace /> : children;
 }
 
 interface SignedOutOnlyProps {
