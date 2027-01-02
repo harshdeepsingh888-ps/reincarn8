@@ -72,7 +72,7 @@ export function AccountMenu({ access }: { access: SignedInAccess }) {
       {open && (
         <div
           id={panelId}
-          className="flex flex-col bg-white p-1.5 text-[15px] lg:absolute lg:bottom-full lg:left-0 lg:z-30 lg:mb-1.5 lg:w-64 lg:rounded-lg lg:border lg:border-gray-500 max-lg:px-0 dark:bg-gray-950"
+          className="flex flex-col bg-white p-1.5 text-[15px] lg:absolute lg:bottom-full lg:left-0 lg:z-30 lg:mb-1.5 lg:w-max lg:max-w-88 lg:min-w-64 lg:rounded-lg lg:border lg:border-gray-500 max-lg:px-0 dark:bg-gray-950"
         >
           <div className="mb-1.5 border-b border-gray-200 px-3 pt-1.5 pb-3 text-sm text-gray-600 dark:border-gray-800 dark:text-gray-400">
             <div className="font-semibold [overflow-wrap:anywhere] text-gray-900 dark:text-gray-100">{user.name}</div>

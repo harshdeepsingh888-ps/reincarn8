@@ -12,7 +12,7 @@
 /* Where the menu beside the page has room for its icons only (components/AppHeader.tsx). */
 @custom-variant rail (@media (width >= 64rem) and (width < 80rem));
 /* A small laptop, where that menu has to fit in less height. */
-@custom-variant short (@media (width >= 64rem) and (height < 45rem));
+@custom-variant short (@media (width >= 64rem) and (height < 47.5rem));
 
 @theme {
   --color-gray-50: #f7f4fd;
@@ -110,10 +110,13 @@
     /* The trace list keeps its own scroll position when Live adds rows. */
     overflow-anchor: none;
     color-scheme: light;
+    /* Inherited: a bar inside the page is in its colours, too. */
+    scrollbar-color: var(--color-gray-300) transparent;
   }
 
   html[data-theme="dark"] {
     color-scheme: dark;
+    scrollbar-color: var(--color-gray-700) transparent;
     --color-tape: #2c1870;
     --color-tape-selected: #4a2a9e;
     --ring: var(--color-indigo-400);
