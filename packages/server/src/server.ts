@@ -298,7 +298,7 @@ function startServer(config: ServerConfig): void {
   const alertChecks = createAlertChecks({ pool, webhooks });
 
   // The real PostgreSQL repositories; API keys use their service's default.
-  const scores = createScoresService(pool);
+  const scores = createScoresService(pool, alertChecks.noticed);
   const app = createApp({
     v1: {
       findProjectIdByApiKey: (key) => findProjectIdByApiKey(key),

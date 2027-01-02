@@ -19,7 +19,7 @@ import { cell, fromMd, headCell, Loading, RowGone, SettingsTable } from "./parts
 
 type Open = { dialog: "make" } | { dialog: "delete"; alert: ListedAlert } | null;
 
-/** Messages to Slack or Discord when runs of the workspace fail or cost too much. */
+/** Messages to Slack or Discord when runs of the workspace fail, are scored bad or cost too much. */
 export function AlertsSection({ person: { workspace, project } }: { person: SignedInAccess }) {
   usePageTitle("Alerts");
   const { accountApi } = useConnection();
@@ -44,7 +44,7 @@ export function AlertsSection({ person: { workspace, project } }: { person: Sign
           )
         }
       >
-        A message in Slack or Discord when runs fail or cost too much, within a minute or two. While it goes on, you hear once an hour, or once a day.
+        A message in Slack or Discord when runs fail, are scored bad or cost too much, within a minute or two. While it goes on, you hear once an hour, or once a day.
         {!owns && " The owner of this workspace adds and deletes them."}
       </PageHead>
       {done !== null && <RowGone>{done}</RowGone>}
@@ -148,10 +148,11 @@ function AlertRow({ alert, onDelete }: { alert: ListedAlert; onDelete?(): void }
 }
 
 /** What the number is, by what is counted, and one to begin with. */
-const AMOUNTS: Record<string, { label: string; first: string }> = {
+const AMOUNTS: Record<string, { label: string; first: string; hint?: string }> = {
   failed: { label: "At least how many", first: "1" },
-  failedShare: { label: "At least what percent", first: "20" },
+  failedShare: { label: "At least what percent", first: "20", hint: "Counts once there are 10 runs." },
   cost: { label: "At least how many dollars", first: "5" },
+  bad: { label: "At least how many", first: "1", hint: "Marked Bad here, or by a check in your code." },
 };
 
 const EMPTY: AlertForm = { metric: "failed", atLeast: "1", per: "hour", agent: "", webhookUrl: "" };
@@ -174,6 +175,7 @@ function AddAlertDialog({ project, onClose, onMade }: { project: Project; onClos
           <SelectField label="Write when" name="metric" value={values.metric} onChange={(metric) => set({ metric, atLeast: AMOUNTS[metric]?.first ?? "" })} first>
             <option value="failed">Runs fail</option>
             <option value="failedShare">A share of the runs fails</option>
+            <option value="bad">Runs are scored bad</option>
             <option value="cost">The runs cost too much</option>
           </SelectField>
           <SelectField label="Agent" name="agent" value={values.agent} onChange={(agent) => set({ agent })}>
@@ -190,7 +192,7 @@ function AddAlertDialog({ project, onClose, onMade }: { project: Project; onClos
             value={values.atLeast}
             onChange={(atLeast) => set({ atLeast })}
             autoComplete="off"
-            hint={values.metric === "failedShare" ? "Counts once there are 10 runs." : undefined}
+            hint={amount?.hint}
             problem={form.fieldProblems.atLeast}
           />
           <SelectField label="Within" name="per" value={values.per} onChange={(per) => set({ per })}>

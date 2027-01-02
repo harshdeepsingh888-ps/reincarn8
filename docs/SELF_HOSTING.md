@@ -197,10 +197,10 @@ Without Docker, run `npm run users:reset -- --email you@example.com` in the clon
 
 ### Alerts
 
-An alert writes in Slack or Discord when a project's runs fail or cost too much, with a link to one of the runs. The owner of a workspace adds and deletes them under **Alerts**; everyone in it sees them.
+An alert writes in Slack or Discord when a project's runs fail, are [scored bad](SCORES.md) or cost too much, with a link to one of the runs. The owner of a workspace adds and deletes them under **Alerts**; everyone in it sees them.
 
-- **It waits for** a number of runs that failed, a share of the runs that failed, or a cost, within an hour or a day: of every agent, or of the one you choose. A share counts once there are 10 runs. Replays are left out.
-- **It writes** within about a minute or two after the runs come in, and at most once an hour, or once a day.
+- **It waits for** a number of runs that failed, a share of the runs that failed, a number of runs scored bad, or a cost, within an hour or a day: of every agent, or of the one you choose. A share counts once there are 10 runs. A bad run counts when somebody, or a check, first says so, however long ago it ran. Replays are left out.
+- **It writes** within about a minute or two after the runs, or their scores, come in, and at most once an hour, or once a day.
 - **Its address** is an "incoming webhook". In Slack, make an app at <https://api.slack.com/apps>, turn on **Incoming Webhooks** and choose **Add New Webhook to Workspace**. In Discord, open **Edit Channel**, **Integrations**, **Webhooks**, and copy the URL of a new one. Whoever has the address can write there. The server keeps it in the database, so it is in your backups, and never shows it again.
 - **A first message** goes there when you add the alert, which is made only if that works. If a later message does not get there, the list says why.
 - **A workspace** can have 20 alerts.

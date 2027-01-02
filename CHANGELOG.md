@@ -16,6 +16,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - Scores: whether a run was good or bad, which its status does not say. `GET` and `POST /v1/traces/:traceId/scores` read and give them, `GET /v1/traces` takes `score=good`, `bad` or `none`, and `GET /v1/trends` counts both. See [docs/SCORES.md](docs/SCORES.md).
+- An alert can wait for runs that are scored bad. See [Alerts](docs/SELF_HOSTING.md#alerts).
 
 #### Changed
 
@@ -26,6 +27,7 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 #### Added
 
 - **Good** and **Bad** on a run's page, with a note. The list shows which runs are marked and filters by it, and **Trends** says how many were good. Scores sent from code are shown too.
+- **Alerts** has a new choice, **Runs are scored bad**.
 - **Load sample runs**, on the page of the first run and in an empty list, for someone with an account and no agent at hand: a run that failed, its replay with the fix, one that went in circles and one with many model calls. A note over the list says where to start, and deletes them again. They count towards a workspace's limits as any run does, and set off no alert.
 - **Set up an agent**, above the list of runs and on the page of API keys: the key and the lines to add for the next agent. The page with them was only there until the first run, and then sent its reader away.
 - A new API key is shown with the server's address, which the SDK needs as well.

@@ -45,14 +45,15 @@ const SIZE_SQL = `
   SELECT count(*) FILTER (WHERE c.name <> '${REVIEW}')::int AS count, COALESCE(sum(${SCORE_BYTES}), 0)::int AS bytes
   FROM scores AS c WHERE c.project_id = $1 AND c.trace_id = $2`;
 
-export function createScoresService(pool: Pool): ScoresService {
+/** `changed` hears of each project whose scores did. */
+export function createScoresService(pool: Pool, changed: (projectId: ProjectId) => void = () => {}): ScoresService {
   async function list(client: Pick<Pool, "query">, projectId: ProjectId, traceId: TraceId): Promise<Score[]> {
     return (await client.query<Score>(LIST_SQL, [projectId, traceId])).rows;
   }
 
   /** Changes the run's scores, one at a time for each run, so that what they come to is right. */
-  function change(projectId: ProjectId, traceId: TraceId, work: (client: PoolClient) => Promise<unknown>): Promise<Score[]> {
-    return inTransaction(pool, async (client) => {
+  async function change(projectId: ProjectId, traceId: TraceId, work: (client: PoolClient) => Promise<unknown>): Promise<Score[]> {
+    const scores = await inTransaction(pool, async (client) => {
       const run = await client.query("SELECT 1 FROM traces WHERE project_id = $1 AND trace_id = $2 FOR NO KEY UPDATE", [projectId, traceId]);
       if (run.rowCount === 0) {
         throw new TraceNotFoundError(traceId);
@@ -71,6 +72,8 @@ export function createScoresService(pool: Pool): ScoresService {
       }
       return list(client, projectId, traceId);
     });
+    changed(projectId);
+    return scores;
   }
 
   return {

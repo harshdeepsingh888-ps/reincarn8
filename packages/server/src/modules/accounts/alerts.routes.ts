@@ -14,7 +14,7 @@ const oneOf =
 const MAX_ADDRESS_LENGTH = 500;
 
 const form = {
-  metric: oneOf("failed", "failedShare", "cost"),
+  metric: oneOf("failed", "failedShare", "cost", "bad"),
   per: oneOf("hour", "day"),
   atLeast: (value: unknown) => (typeof value === "string" && /^\d{1,7}(\.\d{1,4})?$/.test(value.trim()) && Number(value) > 0 ? { value: value.trim() } : { problem: "Enter a number over 0." }),
   /** Empty for every one. */
@@ -25,7 +25,7 @@ const form = {
 
 function readRule(metric: AlertRule["metric"], text: string): number {
   const atLeast = Number(text);
-  if (metric === "failed" && !Number.isInteger(atLeast)) {
+  if ((metric === "failed" || metric === "bad") && !Number.isInteger(atLeast)) {
     throw fieldError("atLeast", "Enter a whole number of runs.");
   }
   if (metric === "failedShare" && atLeast > 100) {

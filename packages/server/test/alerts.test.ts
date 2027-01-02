@@ -85,11 +85,13 @@ test("what went wrong is said without the address, and a redirect is not followe
 });
 
 test("when an alert is reached", () => {
-  const counted = (runs: number, failed: number, cost = 0) => ({ runs, failed, cost });
+  const counted = (runs: number, failed: number, cost = 0) => ({ runs, failed, cost, bad: 0 });
   assert.deepEqual([counted(9, 4), counted(9, 5), counted(9, 6)].map((numbers) => isReached(rule(), numbers)), [false, true, true]);
   // One of one is 100%, and says little.
   assert.deepEqual([counted(1, 1), counted(9, 9), counted(10, 1), counted(10, 2)].map((numbers) => isReached(rule({ metric: "failedShare", atLeast: 20 }), numbers)), [false, false, false, true]);
   assert.deepEqual([4.99, 0.1 + 0.2 + 4.7, 5].map((cost) => isReached(rule({ metric: "cost" }), counted(1, 0, cost))), [false, true, true]);
+  // The runs called bad may be none of those that ended.
+  assert.deepEqual([4, 5].map((bad) => isReached(rule({ metric: "bad" }), { ...counted(0, 0), bad })), [false, true]);
 });
 
 test("alerts in words", () => {
@@ -97,10 +99,14 @@ test("alerts in words", () => {
   assert.equal(describeRule(rule({ atLeast: 1, agent: "support agent" })), "a run of support agent fails");
   assert.equal(describeRule(rule({ metric: "failedShare", atLeast: 12.5, per: "day" })), "12.5% or more of the runs fail in a day");
   assert.equal(describeRule(rule({ metric: "cost", atLeast: 0.005, agent: "x" })), "the runs of x cost $0.0050 or more in an hour");
-  const numbers = { runs: 1200, failed: 30, cost: 1234.5 };
+  assert.equal(describeRule(rule({ metric: "bad", per: "day" })), "5 or more runs are scored bad in a day");
+  assert.equal(describeRule(rule({ metric: "bad", atLeast: 1, agent: "x" })), "a run of x is scored bad");
+  const numbers = { runs: 1200, failed: 30, cost: 1234.5, bad: 1 };
   assert.equal(describeReached(rule({ agent: "a\n\u202eb" }), numbers, "default"), "30 runs of a b failed in the last hour, in the project default.");
   assert.equal(describeReached(rule({ metric: "failedShare" }), numbers, "default"), "2.5% of the runs failed in the last hour, in the project default. That is 30 of 1,200.");
   assert.equal(describeReached(rule({ metric: "cost", per: "day" }), numbers, "p".repeat(100)), `The runs cost $1234.50 in the last day, in the project ${"p".repeat(80)}….`);
+  assert.equal(describeReached(rule({ metric: "bad", agent: "x" }), numbers, "default"), "1 run of x was scored bad in the last hour, in the project default.");
+  assert.equal(describeReached(rule({ metric: "bad" }), { ...numbers, bad: 2 }, "default"), "2 runs were scored bad in the last hour, in the project default.");
 });
 
 test("REINCARN8_ALERT_ORIGINS", () => {

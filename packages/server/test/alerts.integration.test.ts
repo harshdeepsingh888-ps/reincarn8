@@ -19,6 +19,8 @@ interface Site extends Harness {
   projectId: string;
   /** A run that ended so many minutes ago; its id. */
   record: (minutesAgo: number, more?: object) => Promise<string>;
+  /** As a check in code does. */
+  score: (traceId: string, good: boolean, name?: string) => Promise<void>;
   make: (more?: object) => Promise<ListedAlert>;
   alerts: () => Promise<ListedAlert[]>;
   /** What the chat got since the last time. */
@@ -53,6 +55,10 @@ async function site(t: TestContext): Promise<Site> {
       const { status, body } = await harness.browser().send("POST", "/v1/spans", { spans: [span] }, { authorization: `Bearer ${key}` });
       assert.equal(status, 200, JSON.stringify(body));
       return traceId;
+    },
+    score: async (traceId, good, name = "right city") => {
+      const { status, body } = await harness.browser().send("POST", `/v1/traces/${traceId}/scores`, { name, good }, { authorization: `Bearer ${key}` });
+      assert.equal(status, 200, JSON.stringify(body));
     },
     make: async (more) => {
       const made = await asha.send("POST", `/api/projects/${project.id}/alerts`, { ...FORM, ...more }, { origin: harness.url });
@@ -151,6 +157,64 @@ describe("alerts, on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? "TES
     ]);
   });
 
+  test("runs scored bad: by when that was said, not by when they ran, and each run once", async (t) => {
+    const { url, pool, chats, asha, projectId, record, score, make, got } = await site(t);
+    await make({ metric: "bad", atLeast: "2" });
+    await make({ metric: "bad", atLeast: "1", agent: "trip planner" });
+    assert.match(got()[0] ?? "", /^Reincarn8 will write here when 2 or more runs are scored bad in an hour, in the project bot\./);
+    const checkIn = async (minutes: number) => {
+      const checks = createAlertChecks({ pool, webhooks: createWebhooks({ fetchImpl: chats.fetch }), now: () => new Date(Date.now() + minutes * MINUTE) });
+      checks.noticed(projectId);
+      await checks.check();
+      checks.stop();
+      return got();
+    };
+    const say = async (traceId: string, good: boolean) =>
+      assert.equal((await asha.send("PUT", `/api/projects/${projectId}/traces/${traceId}/review`, { good })).status, 200);
+
+    // It ran two days ago. A failed run is not a bad one, and a replay or a good one counts in neither.
+    const old = await record(2 * 24 * 60, OK);
+    await record(1);
+    const replay = await record(1, { ...OK, attributes: { "reincarn8.replay.source_trace_id": old, "reincarn8.replay.from_span_id": "0".repeat(15) + "1" } });
+    const fine = await record(1, OK);
+    await score(old, false);
+    await score(replay, false);
+    await score(fine, false);
+    await say(fine, true);
+    assert.deepEqual(await checkIn(0), []);
+
+    const trip = await record(1, { ...OK, name: "trip planner" });
+    await say(trip, false);
+    assert.deepEqual((await checkIn(0)).sort(), [
+      `Reincarn8: 1 run of trip planner was scored bad in the last hour, in the project bot. The last one:\n${url}/traces/${trip}`,
+      `Reincarn8: 2 runs were scored bad in the last hour, in the project bot. The last one:\n${url}/traces/${trip}`,
+    ]);
+
+    // An hour on, another check calls both bad again: nobody hears of them twice.
+    await pool.query("UPDATE scores SET scored_at = scored_at - interval '61 minutes'");
+    await pool.query("UPDATE alerts SET next_at = now()");
+    await score(old, false, "polite");
+    await score(trip, false, "polite");
+    assert.deepEqual(await checkIn(0), []);
+  });
+
+  test("a score is noticed, whoever gives it", async (t) => {
+    const { asha, projectId, record, score, make, got, alertChecks } = await site(t);
+    await make({ metric: "bad", atLeast: "1" });
+    const run = await record(0, OK);
+    got();
+    await alertChecks.check();
+    assert.deepEqual(got(), []);
+    // No run comes in from here on.
+    await score(run, false);
+    await asha.send("PUT", `/api/projects/${projectId}/traces/${run}/review`, { good: true });
+    await alertChecks.check();
+    assert.deepEqual(got(), []);
+    await asha.send("DELETE", `/api/projects/${projectId}/traces/${run}/review`);
+    await alertChecks.check();
+    assert.equal(got().length, 1);
+  });
+
   test("a message that does not get there: said in Settings, and tried again when that can help", async (t) => {
     const { pool, chats, record, make, alerts, got, projectId } = await site(t);
     await make({ atLeast: "1" });
@@ -200,7 +264,7 @@ describe("alerts, on PostgreSQL", { skip: TEST_DATABASE_URL === undefined ? "TES
     assert.deepEqual(await refused({}), [["webhookUrl"], "The first message did not get there: Slack no longer takes messages at that address (it answered 404)."]);
     chats.answer = 200;
     assert.deepEqual((await refused({ metric: "x", per: "week", atLeast: "0", agent: null, webhookUrl: "" }))[0], ["metric", "per", "atLeast", "agent", "webhookUrl"]);
-    for (const [metric, atLeast] of [["failed", "1.5"], ["failedShare", "101"], ["cost", "-1"], ["cost", "1e3"], ["cost", ""]]) {
+    for (const [metric, atLeast] of [["failed", "1.5"], ["bad", "1.5"], ["failedShare", "101"], ["cost", "-1"], ["cost", "1e3"], ["cost", ""]]) {
       assert.deepEqual((await refused({ metric, atLeast }))[0], ["atLeast"], `${metric} ${atLeast}`);
     }
     assert.deepEqual(await alerts(), []);
