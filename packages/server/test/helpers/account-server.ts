@@ -189,7 +189,7 @@ export async function start(t: TestContext, {
   const chats = new FakeChats();
   const webhooks = createWebhooks({ origins: ["https://chat.example.com"], fetchImpl: chats.fetch });
   const alertChecks = createAlertChecks({ pool, webhooks, afterMs: 3_600_000 });
-  const scores = createScoresService(pool);
+  const scores = createScoresService(pool, alertChecks.noticed);
   const app = createApp({
     v1,
     testRuns: createTestRunsService(pool),

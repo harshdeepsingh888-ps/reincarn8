@@ -7,8 +7,8 @@ import { describeReached, isReached, PER_MS, type AlertRule, type Counted } from
 import type { Webhooks } from "./webhooks";
 
 /**
- * Checks the alerts of a project a little after its runs come in. While
- * nothing is recorded nothing is checked, so that a server nobody uses
+ * Checks the alerts of a project a little after its runs, or scores, come in.
+ * While nothing is recorded nothing is checked, so that a server nobody uses
  * leaves its database alone.
  *
  * An alert sends one message an hour (or a day) at most, and counts the last
@@ -31,20 +31,33 @@ interface Waiting extends AlertRule, Counted {
   viewerUrl: string | null;
 }
 
-/** Runs count by when they ended, or a run of two hours would be in no "last hour"; those longer than a day are not looked for. A sample run is nobody's agent. */
+/** A replay is somebody trying something, and a sample run is nobody's agent. */
+const COUNTS = `t.source_trace_id IS NULL AND NOT ${isSample("t.trace_id")} AND (alert.agent IS NULL OR t.name = alert.agent)`;
+
+/** Runs count by when they ended, or a run of two hours would be in no "last hour"; those longer than a day are not looked for. */
 const IN_TIME = `t.started_at >= $2::timestamptz - alert.length - interval '1 day' AND t.started_at < $2::timestamptz + interval '1 day'
-  AND t.ended_at >= $2::timestamptz - alert.length AND t.source_trace_id IS NULL AND NOT ${isSample("t.trace_id")} AND (alert.agent IS NULL OR t.name = alert.agent)`;
+  AND t.ended_at >= $2::timestamptz - alert.length AND ${COUNTS}`;
+
+/**
+ * Bad runs count by when they were first called bad, which can be days after
+ * they ended: by whoever used the agent, or by a second check of the same run.
+ */
+const BAD_RUNS = `
+  (SELECT trace_id, max(scored_at) AS said_at FROM scores WHERE project_id = alert.project_id AND NOT good AND scored_at >= $2::timestamptz - alert.length GROUP BY trace_id) AS said
+  JOIN traces AS t ON t.project_id = alert.project_id AND t.trace_id = said.trace_id AND NOT t.good AND ${COUNTS}
+    AND NOT EXISTS (SELECT 1 FROM scores AS earlier WHERE earlier.project_id = alert.project_id AND earlier.trace_id = said.trace_id AND NOT earlier.good AND earlier.scored_at < $2::timestamptz - alert.length)`;
 
 /** The alerts that may send now, and what each one counts. */
 const WAITING_SQL = `
   SELECT alert.id, alert.project_id AS "projectId", p.name AS project, alert.metric, alert.at_least AS "atLeast", alert.per, alert.agent,
-    alert.webhook_url AS "webhookUrl", alert.viewer_url AS "viewerUrl", counted.*
+    alert.webhook_url AS "webhookUrl", alert.viewer_url AS "viewerUrl", counted.*, called.*
   FROM (SELECT *, ('1 ' || per)::interval AS length FROM alerts) AS alert
   JOIN projects AS p ON p.id = alert.project_id
   CROSS JOIN LATERAL (
     SELECT count(*)::int AS runs, count(*) FILTER (WHERE t.status = 'error')::int AS failed, coalesce(sum(t.cost_usd), 0)::float8 AS cost
-    FROM traces AS t WHERE t.project_id = alert.project_id AND ${IN_TIME}
+    FROM traces AS t WHERE alert.metric <> 'bad' AND t.project_id = alert.project_id AND ${IN_TIME}
   ) AS counted
+  CROSS JOIN LATERAL (SELECT count(*)::int AS bad FROM ${BAD_RUNS} WHERE alert.metric = 'bad') AS called
   WHERE alert.project_id = ANY ($1::uuid[]) AND alert.next_at <= $2::timestamptz`;
 
 /** The run to look at: the last that failed, or the one that cost most. */
@@ -55,8 +68,16 @@ const RUN_SQL = `
   ORDER BY CASE WHEN alert.metric = 'cost' THEN t.cost_usd END DESC NULLS LAST, t.ended_at DESC, t.trace_id
   LIMIT 1`;
 
+/** The one that was called bad last. */
+const BAD_RUN_SQL = `
+  SELECT t.trace_id FROM (SELECT *, ('1 ' || per)::interval AS length FROM alerts) AS alert
+  CROSS JOIN LATERAL (SELECT t.trace_id, said.said_at FROM ${BAD_RUNS}) AS t
+  WHERE alert.id = $1
+  ORDER BY t.said_at DESC, t.trace_id
+  LIMIT 1`;
+
 export interface AlertChecks {
-  /** That runs of this project came in. */
+  /** That runs of this project came in, or what is said of them changed. */
   noticed(projectId: ProjectId): void;
   /** Checks what was noticed now. */
   check(): Promise<void>;
@@ -93,7 +114,7 @@ export function createAlertChecks({ pool, webhooks, afterMs = CHECK_AFTER_MS, no
     if (mine.rowCount === 0) {
       return;
     }
-    const run = alert.viewerUrl === null ? undefined : (await pool.query<{ trace_id: string }>(RUN_SQL, [alert.id, at])).rows[0];
+    const run = alert.viewerUrl === null ? undefined : (await pool.query<{ trace_id: string }>(alert.metric === "bad" ? BAD_RUN_SQL : RUN_SQL, [alert.id, at])).rows[0];
     const sent = await webhooks.send(alert.webhookUrl, {
       text: `Reincarn8: ${describeReached(alert, alert, alert.project)}${run === undefined ? "" : alert.metric === "cost" ? " The one that cost most:" : " The last one:"}`,
       link: run === undefined ? null : `${alert.viewerUrl}/traces/${run.trace_id}`,

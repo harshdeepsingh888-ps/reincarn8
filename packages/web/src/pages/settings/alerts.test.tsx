@@ -62,6 +62,19 @@ test("the owner adds an alert, for one agent, and hears that its first message i
   expect(await screen.findByRole("rowheader", { name: /^The runs of trip planner cost \$2\.50 or more in a day/ })).toBeInTheDocument();
 });
 
+test("an alert on runs that are scored bad", async () => {
+  const from = server();
+  const user = open(from);
+  await user.click(await screen.findByRole("button", { name: "Add an alert" }));
+  await user.selectOptions(screen.getByLabelText("Write when"), "Runs are scored bad");
+  expect(screen.getByLabelText("At least how many")).toHaveValue("1");
+  expect(screen.getByText("Marked Bad here, or by a check in your code.")).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Webhook address"), SLACK);
+  await user.click(button("Add the alert"));
+  expect(await screen.findByRole("rowheader", { name: /^A run is scored bad/ })).toBeInTheDocument();
+  expect(from.sent("/api/projects/p-default/alerts")).toEqual([{ metric: "bad", atLeast: "1", per: "hour", agent: "", webhookUrl: SLACK }]);
+});
+
 test("what the server says is wrong with the address is beside it, and nothing typed is lost", async () => {
   const problem = "The first message did not get there: Slack no longer takes messages at that address (it answered 404).";
   const user = open(server({ answers: { "/api/projects/p-default/alerts": () => refusal(400, problem, { webhookUrl: problem }) } }));
@@ -110,4 +123,6 @@ test("alerts in words", () => {
   expect(words({ atLeast: 1 })).toBe("A run fails");
   expect(words({ atLeast: 1200, per: "day", agent: "x" })).toBe("1,200 or more runs of x fail in a day");
   expect(words({ metric: "failedShare", atLeast: 12.5 })).toBe("12.5% or more of the runs fail in an hour");
+  expect(words({ metric: "bad", atLeast: 1, agent: "x" })).toBe("A run of x is scored bad");
+  expect(words({ metric: "bad", atLeast: 3, per: "day" })).toBe("3 or more runs are scored bad in a day");
 });

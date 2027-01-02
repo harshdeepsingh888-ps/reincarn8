@@ -162,7 +162,7 @@ export interface ListedSharedRun extends SharedRun {
 
 /** What an alert waits for. */
 export interface AlertRule {
-  metric: "failed" | "failedShare" | "cost";
+  metric: "failed" | "failedShare" | "cost" | "bad";
   /** Runs, percent of the runs, or dollars. */
   atLeast: number;
   per: "hour" | "day";
@@ -170,7 +170,7 @@ export interface AlertRule {
   agent: string | null;
 }
 
-/** A message to Slack or Discord when a project's runs fail or cost too much. */
+/** A message to Slack or Discord when a project's runs fail, are scored bad or cost too much. */
 export interface ListedAlert extends AlertRule {
   id: string;
   projectId: string;
@@ -418,7 +418,7 @@ function isListedAlert(value: unknown): value is ListedAlert {
   return (
     isObject(value) &&
     ["id", "projectId", "project", "sendsTo"].every((name) => typeof value[name] === "string") &&
-    ["failed", "failedShare", "cost"].includes(value.metric as string) &&
+    ["failed", "failedShare", "cost", "bad"].includes(value.metric as string) &&
     ["hour", "day"].includes(value.per as string) &&
     isNumber(value.atLeast) &&
     isStringOrNull(value.agent) &&

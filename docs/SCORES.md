@@ -112,6 +112,8 @@ say whether the fix helped: score `result.traceId` (`result.trace_id`).
   choose: good, bad, or without a score.
 - **Trends** says how many of the scored runs were good in the time you look at,
   in all and for each agent, with a link to the bad ones.
+- **An alert** writes in Slack or Discord when a run is scored bad, or several
+  are: see [Alerts](SELF_HOSTING.md#alerts).
 - **Your coding agent** finds them through the
   [MCP server](../packages/mcp/README.md): `list_traces` takes `score: "bad"`, and
   `get_trace` shows each score and why.
