@@ -26,11 +26,17 @@ class Server:
         self.sent: list[dict[str, Any]] = []
         self.answers: list[Answer] = []
         self.stored: set[str] = set()
+        #: The scores it has of each run, by name; None for a server from before there were any.
+        self.scores: dict[str, dict[str, Any]] | None = {"t1": {}, "t2": {}}
+        self.asked: list[str] = []
         server = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *_args: Any) -> None:
                 pass
+
+            def do_GET(self) -> None:
+                self.answer(*server.answer(self.path, self.headers.get("Authorization"), b""))
 
             def do_POST(self) -> None:
                 body = self.rfile.read(int(self.headers["Content-Length"]))
@@ -51,8 +57,12 @@ class Server:
         self.thread.start()
 
     def answer(self, path: str, authorization: str | None, body: bytes) -> Answer:
-        if path != "/v1/spans" or authorization != f"Bearer {KEY}":
+        if authorization != f"Bearer {KEY}":
             return 401, {"error": {"code": "UNAUTHORIZED", "message": "Invalid API key"}}, {}
+        run = re.fullmatch(r"/v1/traces/(.+)/scores", path)
+        if run:
+            self.asked.append(f"{'POST' if body else 'GET'} {run[1]}")
+            return self.scores_of(run[1], body)
         batch = json.loads(body.decode("utf-8"))
         self.sent.append(batch)
         if self.answers:
@@ -60,6 +70,18 @@ class Server:
         fresh = {span["spanId"] for span in batch["spans"]} - self.stored
         self.stored |= fresh
         return 200, {"accepted": len(fresh), "duplicates": len(batch["spans"]) - len(fresh)}, {}
+
+    def scores_of(self, run: str, body: bytes) -> Answer:
+        if self.scores is None or run not in self.scores:
+            what = f"Trace not found: {run}" if self.scores is not None else f"No route for GET /v1/traces/{run}/scores"
+            return 404, {"error": {"code": "NOT_FOUND", "message": what}}, {}
+        if body:
+            score = json.loads(body.decode("utf-8"))
+            if score["name"] == "refused":
+                wrong = {"code": "VALIDATION_ERROR", "message": "good is required: true or false"}
+                return 400, {"error": wrong}, {}
+            self.scores[run][score["name"]] = score
+        return 200, {"scores": list(self.scores[run].values())}, {}
 
     def close(self) -> None:
         self.http.shutdown()
@@ -188,7 +210,8 @@ def test_a_line_the_server_refuses_stops_it_with_the_reason_and_how_far_it_came(
 
 
 @pytest.mark.parametrize("text", ["{}\n", "not json\n", '{\n  "format": "reincarn8.cassette"\n}\n', '{"spans":[]}\n',
-                                  "[]\n", '{"project":"bot","spans":{}}\n'])
+                                  "[]\n", '{"project":"bot","spans":{}}\n',
+                                  '{"project":"bot","spans":[],"scores":{}}\n'])
 def test_another_file_is_refused_before_anything_of_it_is_sent(run, server: Server, file_of, text: str) -> None:
     assert refused(run, file_of(text)).endswith('line 1: not a line of a file from "Download the runs".')
     assert server.sent == []
@@ -198,6 +221,57 @@ def test_a_file_that_cannot_be_read_says_why(run, tmp_path: Path) -> None:
     nowhere = str(tmp_path / "nowhere.jsonl")
     assert refused(run, nowhere) == f"Could not read {nowhere}: No such file or directory"
     assert refused(run, str(tmp_path)).startswith(f"Could not read {tmp_path}: ")
+
+
+BAD = {"name": "right city", "good": False, "value": 0.2, "note": "Lyon, not Paris", "by": None,
+       "at": "2026-12-28T10:00:00.000Z"}
+REVIEW = {"name": "review", "good": True, "value": None, "note": None, "by": "Asha", "at": "2026-12-29T10:00:00.000Z"}
+
+
+def scored(text: str, *given: dict[str, Any]) -> str:
+    return json.dumps({**json.loads(text), "scores": given}, ensure_ascii=False) + "\n"
+
+
+def sent_as(score: dict[str, Any]) -> dict[str, Any]:
+    return {field: score[field] for field in ("name", "good", "value", "note")}
+
+
+def test_a_run_gets_its_scores_but_for_those_it_has(run, server: Server, file_of) -> None:
+    file = file_of(line("bot", "t1", ["a", "b"]) + scored(line("bot", "t1", ["c"]), REVIEW, BAD)
+                   + scored(line("quiz", "t2", ["d"]), BAD))
+    assert run(file) == "Recorded 4 steps in 2 runs, with 3 scores."
+    assert server.scores is not None
+    assert list(server.scores["t1"].values()) == [sent_as(REVIEW), sent_as(BAD)]
+    assert server.asked == ["GET t1", "POST t1", "POST t1", "GET t2", "POST t2"]
+    assert run(file) == "Nothing new: the project has these 2 runs already."
+
+    since = {"name": "review", "good": False, "value": None, "note": "No, it is wrong"}
+    server.scores = {"t1": {"review": since}, "t2": {}}
+    assert run(file) == "Recorded 2 scores. The project had the 2 runs already."
+    assert server.scores["t1"]["review"] is since  # what was said since stays
+    alone = file_of(scored(line("quiz", "t2", ["d"]), BAD))
+    assert run(alone, project="quiz") == "Nothing new: the project has this run already."
+
+
+def test_a_server_without_scores_gets_the_runs_all_the_same_and_so_does_one_that_deleted_a_run_again(
+    run, server: Server, file_of
+) -> None:
+    file = file_of(scored(line("bot", "t1", ["a"]), BAD) + scored(line("quiz", "t2", ["d"]), BAD))
+    server.scores = None
+    without = "Without their scores: this server is from before there were any."
+    assert run(file) == f"Recorded 2 steps in 2 runs. {without}"
+    assert server.asked == ["GET t1"]
+    assert run(file) == f"Nothing new: the project has these 2 runs already. {without}"
+
+    server.stored.clear()
+    server.scores = {"t2": {}}
+    assert run(file) == "Recorded 2 steps in 2 runs, with 1 score."
+
+
+def test_a_score_the_server_refuses_stops_it_with_its_line_and_how_far_it_came(run, server: Server, file_of) -> None:
+    file = file_of(line("bot", "t1", ["a"]) + scored(line("quiz", "t2", ["d"]), BAD, {**BAD, "name": "refused"}))
+    assert refused(run, file).endswith("line 2: the server answered 400: good is required: true or false "
+                                       "Recorded before it: 2 steps and 1 score. Run it again to go on.")
 
 
 def test_the_command_line(

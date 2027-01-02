@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 
+import { listScores } from "../scores/scores.service";
 import { SPAN_BYTES } from "../usage/usage.repo";
 import { MAX_SPANS_PER_BATCH } from "./span-validation";
 import { SPAN_COLUMNS, toStoredSpan, type SpanRow } from "./tracing.repo";
@@ -16,7 +17,7 @@ const LINE_BYTES = 1_000_000;
 
 /** Oldest first. The time is text, since a Date has no microseconds. */
 const LIST_RUNS_SQL = `
-  SELECT trace_id, started_at::text AS started_at FROM traces
+  SELECT trace_id, started_at::text AS started_at, good IS NOT NULL AS scored FROM traces
   WHERE project_id = $1::uuid AND (started_at, trace_id) > ($2::timestamptz, $3)
   ORDER BY started_at, trace_id
   LIMIT ${RUNS_AT_A_TIME}`;
@@ -36,7 +37,8 @@ const GET_THESE_SPANS_SQL = `
 /**
  * Every run of the projects, one line of JSON at a time. A line is a body
  * for POST /v1/spans, with the project's name beside it, so that another
- * server can record the runs again. A long run takes several lines.
+ * server can record the runs again. A long run takes several lines, and its
+ * scores are in the last.
  *
  * What a server works out itself is left out: a cost it estimated, for one,
  * would come back as one the program reported.
@@ -47,29 +49,31 @@ const GET_THESE_SPANS_SQL = `
  */
 export async function* runsFile(pool: Pool, projects: ReadonlyArray<{ id: ProjectId; name: string }>): AsyncGenerator<string> {
   for (const { id, name } of projects) {
-    for await (const traceId of runsOf(pool, id)) {
+    for await (const { trace_id: traceId, scored } of runsOf(pool, id)) {
       const { rows } = await pool.query<{ span_id: SpanId; bytes: number }>(LIST_SPANS_SQL, [id, traceId]);
-      for (const spanIds of inLines(rows)) {
+      const lines = [...inLines(rows)];
+      for (const [index, spanIds] of lines.entries()) {
         const found = await pool.query<SpanRow>(GET_THESE_SPANS_SQL, [id, traceId, spanIds]);
         if (found.rows.length > 0) {
-          yield `${JSON.stringify({ project: name, spans: found.rows.map(toSentSpan) })}\n`;
+          const scores = scored && index === lines.length - 1 ? { scores: await listScores(pool, id, traceId) } : {};
+          yield `${JSON.stringify({ project: name, spans: found.rows.map(toSentSpan), ...scores })}\n`;
         }
       }
     }
   }
 }
 
-async function* runsOf(pool: Pool, projectId: ProjectId): AsyncGenerator<TraceId> {
+interface Run {
+  trace_id: TraceId;
+  started_at: string;
+  scored: boolean;
+}
+
+async function* runsOf(pool: Pool, projectId: ProjectId): AsyncGenerator<Run> {
   let after: { started_at: string; trace_id: string } | undefined = { started_at: "-infinity", trace_id: "" };
   while (after !== undefined) {
-    const { rows }: { rows: Array<{ started_at: string; trace_id: TraceId }> } = await pool.query(LIST_RUNS_SQL, [
-      projectId,
-      after.started_at,
-      after.trace_id,
-    ]);
-    for (const { trace_id } of rows) {
-      yield trace_id;
-    }
+    const { rows }: { rows: Run[] } = await pool.query(LIST_RUNS_SQL, [projectId, after.started_at, after.trace_id]);
+    yield* rows;
     after = rows.length < RUNS_AT_A_TIME ? undefined : rows.at(-1);
   }
 }
