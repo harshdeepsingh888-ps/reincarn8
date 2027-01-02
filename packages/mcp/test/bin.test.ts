@@ -86,7 +86,7 @@ test("an MCP client starts it, and its tools read the server the environment nam
     REINCARN8_BASE_URL: `http://127.0.0.1:${(http.address() as AddressInfo).port}/`,
   });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [BIN], env, stderr: "ignore" }));
-  assert.equal((await client.listTools()).tools.length, 5);
+  assert.equal((await client.listTools()).tools.length, 7);
   assert.deepEqual((await client.callTool({ name: "list_traces", arguments: {} })).content, [
     { type: "text", text: "No runs are recorded in this project." },
   ]);

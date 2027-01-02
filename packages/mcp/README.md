@@ -5,7 +5,8 @@ lets a coding agent, such as Claude Code, look into the runs your own agent reco
 - find the run that failed, and the step it failed at;
 - find the runs that somebody, or a check of yours, marked bad, and why;
 - read that step's input, output and error;
-- get the script that replays the run from that step.
+- get the script that replays the run from that step;
+- compare the replay with the run that failed, and get the test that keeps the fix.
 
 It only reads. It never runs your agent, and it changes nothing on the server.
 
@@ -70,22 +71,26 @@ If the key is missing or the URL is wrong, the server still starts, and the firs
 
 ## Tools
 
-All five are marked read-only.
+All seven are marked read-only.
 
 | Tool | Takes | Gives |
 | --- | --- | --- |
-| `list_traces` | `status` (`ok` or `error`), `score` (`good`, `bad` or `none`), `name`, `contains` (a text in any step), `from` and `to` (times), `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost, and whether it is scored good or bad. With `contains`, also the step the text is in and what it says there |
+| `list_traces` | `status` (`ok` or `error`), `score` (`good`, `bad` or `none`), `name`, `contains` (a text in any step), `replayOf` (a run, for its replays), `from` and `to` (times), `limit` (1 to 100, default 20), all optional | The latest runs, one a line: id, name, status, start, duration, spans, tokens, cost, and whether it is scored good or bad. With `contains`, also the step the text is in and what it says there |
 | `get_trace` | `traceId` | The run as a tree of steps, with each step's span id: the same text as `reincarn8 inspect`. Then its [scores](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/SCORES.md), if it has any |
 | `get_span` | `traceId`, `spanId` | One step's error, input, output and attributes |
 | `find_failure` | `traceId` | The span where the run failed, as the server computes it, its error, and the path to it. Failed calls that the run recovered from are listed apart |
 | `replay_snippet` | `traceId`, `spanId`, `language` (`typescript` or `python`, default `typescript`) | The script that replays the run from that step, the same as the viewer's **Replay from here** |
+| `compare_traces` | `base`, `head` (two runs, such as one that failed and its replay) | Where they first go apart, and each step that differs, with its span id in both runs and [how much it matters](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/INGESTION_API.md#divergence-classes). Without inputs and outputs, which `get_span` shows |
+| `test_snippet` | `traceId`, `language` | The test file that replays the run offline, the same as the viewer's **Make this a test**, and the command that pulls its recording. For a run that failed, what to do first |
 
 - **Large recordings are cut.** `get_span` and `find_failure` give about 20 KB of recorded data at most, and `get_trace` about 40 KB of
   the tree. A cut answer says how much is missing. The viewer shows everything.
 - **The failed step is not always the one to change.** `find_failure` reads the recording and runs nothing. To find which step to change, use
   [`r8.findBreak` or `r8.find_break`](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md#find-where-it-broke)
   in your own project: it runs your fixed agent from one step after another.
-- **`replay_snippet` only writes the script.** Running it runs your agent: the calls before the chosen step are served
+- **Make the test from a run that is right.** A test of a failed run fails the same way, so `test_snippet` asks for the
+  fix and its replay first. It warns when the run is scored bad. See [TESTING.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/TESTING.md).
+- **`replay_snippet` only writes the script,** as `test_snippet` only writes the test. Running the script runs your agent: the calls before the chosen step are served
   from the recording, and that step and everything after it run live. See
   [REPLAY.md](https://github.com/harshdeepsingh888-ps/reincarn8/blob/master/docs/REPLAY.md).
 

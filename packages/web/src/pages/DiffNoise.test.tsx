@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 
 import type { DiffRow, DiffState, DivergenceClass, SpanBrief, TraceDiff } from "../api/types";
 import { DivergenceBadge } from "../components/DivergenceBadge";
-import { HIDE_WORDING_KEY } from "../lib/divergence";
+import { HIDE_WORDING_KEY } from "../lib/use-hide-wording";
 import { connectedStorage, jsonResponse, renderApp, traceSummary } from "../test/helpers";
 
 const BASE = "a".repeat(32);

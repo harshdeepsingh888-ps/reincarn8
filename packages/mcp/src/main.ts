@@ -11,7 +11,7 @@ const HELP = `reincarn8-mcp: an MCP server that lets a coding agent read Reincar
 
 An MCP client starts it and talks to it over stdin and stdout; there is
 nothing to type. It only reads: list_traces, get_trace, get_span,
-find_failure and replay_snippet.
+find_failure, replay_snippet, compare_traces and test_snippet.
 
 Usage:
   reincarn8-mcp                        Serve, over stdin and stdout
