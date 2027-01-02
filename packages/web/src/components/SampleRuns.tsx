@@ -16,6 +16,11 @@ import { FormProblem } from "./TextField";
 
 const linkClass = "font-medium underline";
 
+/** Up to so many runs of its own, a project's list says where to start with the samples. */
+const FEW_RUNS = 5;
+
+const isOwn = ({ traceId }: TraceSummary) => !isSampleRun(traceId);
+
 /** A sample's name, as a link unless it is deleted. */
 function Named({ run, name }: { run: TraceSummary | undefined; name: string }) {
   return run === undefined ? (
@@ -57,13 +62,29 @@ export function LoadSampleRuns({ onLoaded }: { onLoaded?: () => void }) {
   );
 }
 
-/** Over a list with sample runs in it: which to open first and why, until the project has a run of its own; and the way to be rid of them. */
+/** Under a list of a few runs, all of one's own: the samples show what those may not, such as a run that failed. */
+export function OfferSampleRuns({ traces }: { traces: readonly TraceSummary[] }) {
+  if (useSignedIn() === null || traces.length > FEW_RUNS || !traces.every(isOwn)) {
+    return null;
+  }
+  return (
+    <div className="mt-6 flex flex-col items-center gap-3 text-center text-base">
+      <p className="max-w-[34em] text-gray-600 dark:text-gray-400">
+        Want to see what Reincarn8 shows of a run that failed, and of its replay? Look around in four sample runs.
+      </p>
+      <LoadSampleRuns />
+    </div>
+  );
+}
+
+/** Over a list with sample runs in it: which to open first and why, until the project has more than a few runs of its own; and the way to be rid of them. */
 export function SampleRunsNote({ traces }: { traces: readonly TraceSummary[] }) {
   const person = useSignedIn();
   const { accountApi } = useConnection();
   const readAgain = useReadRunsAgain();
   const { busy, problem, run } = useAction();
-  const samples = traces.filter(({ traceId }) => isSampleRun(traceId));
+  const samples = traces.filter((trace) => !isOwn(trace));
+  const own = traces.length - samples.length;
   if (person === null || samples.length === 0) {
     return null;
   }
@@ -73,9 +94,9 @@ export function SampleRunsNote({ traces }: { traces: readonly TraceSummary[] }) 
   return (
     <section aria-label="About the sample runs" className="mb-4 space-y-2 rounded-lg bg-cyan px-4 py-3 text-sm text-ink [--ring:var(--color-ink)]">
       <p className="max-w-[52em] text-base leading-snug font-semibold">
-        The runs whose names start with “sample-” are examples{samples.length === traces.length ? ", to look around in until your own agent sends one." : "."}
+        The runs whose names start with “sample-” are examples{own === 0 ? ", to look around in until your own agent sends one." : "."}
       </p>
-      {samples.length === traces.length && (
+      {own <= FEW_RUNS && (
         <>
           <p className="max-w-[60em]">
             <strong>Start here:</strong> <Named run={failed} name="sample-refund-agent" /> failed at issue_refund, but the mistake is one step

@@ -76,9 +76,39 @@ describe("without a run of one's own", () => {
   });
 });
 
+describe("with runs of one's own", () => {
+  const runs = (count: number) => Array.from({ length: count }, (_, index) => run({ traceId: String(index).padStart(32, "b") }));
+
+  test("a few of them: the samples are offered under the list, and the note over it says where to start", async () => {
+    const server = accountServer({ user: ASHA, runs: { "p-default": runs(1) } });
+    const { user } = open("/", server);
+    await user.click(await button("Load sample runs"));
+    const about = within(await note());
+    expect(about.getByText("The runs whose names start with “sample-” are examples.")).toBeInTheDocument();
+    expect(about.getByRole("link", { name: "compare the two" })).toHaveAttribute("href", DIFF);
+    expect(within(screen.getByRole("table")).getAllByRole("link")).toHaveLength(5);
+    expect(screen.queryByRole("button", { name: "Load sample runs" })).not.toBeInTheDocument();
+  });
+
+  test("more than a few, or a search: they are not offered", async () => {
+    const { user } = open("/", accountServer({ user: ASHA, runs: { "p-default": runs(6) } }));
+    expect(await screen.findByText("6 traces, all shown")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load sample runs" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "OK" }));
+    expect(screen.queryByRole("button", { name: "Load sample runs" })).not.toBeInTheDocument();
+  });
+
+  test("with an API key alone they are not offered", async () => {
+    renderApp("/", { fetchImpl: fakeFetch({ "/v1/traces": () => jsonResponse({ traces: runs(1), nextCursor: null }) }), storage: connectedStorage() });
+    expect(await screen.findByText("1 trace, all shown")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load sample runs" })).not.toBeInTheDocument();
+  });
+});
+
 describe("over the list", () => {
-  test("among runs of one's own the note only says what they are; in a search it is gone", async () => {
-    const server = accountServer({ user: ASHA, runs: { "p-default": [run(), ...sampleRuns()] } });
+  test("among more than a few runs of one's own the note only says what they are; in a search it is gone", async () => {
+    const own = Array.from({ length: 6 }, (_, index) => run({ traceId: String(index).padStart(32, "b") }));
+    const server = accountServer({ user: ASHA, runs: { "p-default": [...own, ...sampleRuns()] } });
     const { user } = open("/", server);
     expect(await note()).toHaveTextContent("The runs whose names start with “sample-” are examples.Delete the samples");
     await user.click(screen.getByRole("button", { name: "Failed" }));

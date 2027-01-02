@@ -11,7 +11,7 @@ import { GettingStarted } from "../components/GettingStarted";
 import { LimitNotice } from "../components/LimitNotice";
 import { MatchLine } from "../components/MatchLine";
 import { PageHead } from "../components/PageHead";
-import { LoadSampleRuns, SampleRunsNote } from "../components/SampleRuns";
+import { LoadSampleRuns, OfferSampleRuns, SampleRunsNote } from "../components/SampleRuns";
 import { ScoreBadge } from "../components/ScoreBadge";
 import { StatusBadge } from "../components/StatusBadge";
 import { TimeFilter } from "../components/TimeFilter";
@@ -345,9 +345,12 @@ export function TraceListPage() {
                   {list.isFetchingNextPage ? "Loading…" : `Load ${TRACE_PAGE_SIZE} more`}
                 </button>
               ) : (
-                <p className="text-gray-500 dark:text-gray-400">
-                  {traces.length === 1 ? "1 trace" : `${traces.length} traces`}, all shown
-                </p>
+                <>
+                  <p className="text-gray-500 dark:text-gray-400">
+                    {traces.length === 1 ? "1 trace" : `${traces.length} traces`}, all shown
+                  </p>
+                  {!filtered && <OfferSampleRuns traces={traces} />}
+                </>
               )}
             </div>
           </>

@@ -28,13 +28,15 @@ Unreleased into a section of its own (see [docs/RELEASING.md](docs/RELEASING.md)
 
 - **Good** and **Bad** on a run's page, with a note. The list shows which runs are marked and filters by it, and **Trends** says how many were good. Scores sent from code are shown too.
 - **Alerts** has a new choice, **Runs are scored bad**.
-- **Load sample runs**, on the page of the first run and in an empty list, for someone with an account and no agent at hand: a run that failed, its replay with the fix, one that went in circles and one with many model calls. A note over the list says where to start, and deletes them again. They count towards a workspace's limits as any run does, and set off no alert.
+- **Load sample runs**, on the page of the first run, in an empty list and under a list of up to five runs, for someone with an account and no agent at hand: a run that failed, its replay with the fix, one that went in circles and one with many model calls. A note over the list says where to start, and deletes them again. They count towards a workspace's limits as any run does, and set off no alert.
 - **Set up an agent**, above the list of runs and on the page of API keys: the key and the lines to add for the next agent. The page with them was only there until the first run, and then sent its reader away.
 - A new API key is shown with the server's address, which the SDK needs as well.
 
 #### Fixed
 
 - The list that the first run leads to could still say for some seconds that there are none.
+- On a laptop's screen the menu beside the page had a scroll bar for a few pixels. It now gets denser a little earlier, and the bars inside a page have its colours.
+- The menu of one's account broke an email address of usual length in two.
 
 ### TypeScript SDK
 

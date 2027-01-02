@@ -61,7 +61,7 @@ export function AppHeader() {
         }}
       >
         {person !== null && <ProjectPicker access={person} onDone={close} />}
-        <nav aria-label="Main" className="flex flex-col gap-4 short:gap-2 lg:-mx-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-1 lg:py-0.5">
+        <nav aria-label="Main" className="flex flex-col gap-4 short:gap-2 lg:-mx-1 lg:min-h-0 lg:flex-1 lg:[scrollbar-width:thin] lg:overflow-y-auto lg:px-1 lg:py-0.5">
           <Sections of={person === null ? RUN_SECTIONS : [...RUN_SECTIONS, ...PROJECT_SECTIONS]} />
           {person !== null && (
             <Sections name={isWholeServer(person) ? "Server" : "Workspace"} of={WORKSPACE_SECTIONS.filter((section) => isFor(section, person))} />
